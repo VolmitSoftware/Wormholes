@@ -16,6 +16,7 @@ public final class ClipShaderTransformation {
     public static final String CLIP_PLANE_DEFINE = "WORMHOLES_CLIP_PLANE";
     private static final Pattern MAIN = Pattern.compile("\\bvoid\\s+main\\s*\\(\\s*(?:void)?\\s*\\)");
     private static final Pattern VERSION = Pattern.compile("(?m)^\\s*#version[^\\r\\n]*");
+    private static final Pattern EXTENSION = Pattern.compile("(?m)^\\s*#extension[^\\r\\n]*");
     /** Sky programs: the sky sits at infinity, beyond any portal plane, so it is never clipped. */
     private static final Set<String> UNCLIPPED = Set.of("position", "position_tex");
     private static final String RENAMED_MAIN = "void wormholes_main()";
@@ -50,10 +51,15 @@ public final class ClipShaderTransformation {
         if (matcher.find() || start < version.end()) {
             return Optional.empty();
         }
+        int header = version.end();
+        Matcher extension = EXTENSION.matcher(source);
+        while (extension.find() && extension.start() < start) {
+            header = Math.max(header, extension.end());
+        }
         boolean clipped = !unclipped(program);
         String uniform = clipped ? "\n#define " + CLIP_PLANE_DEFINE + "\nuniform vec4 " + CLIP_PLANE + ";\n" : "\n";
         String distance = clipped ? "    gl_ClipDistance[0] = dot(gl_Position, " + CLIP_PLANE + ");\n" : "    gl_ClipDistance[0] = 1.0;\n";
-        return Optional.of(source.substring(0, version.end()) + uniform + source.substring(version.end(), start) + RENAMED_MAIN
+        return Optional.of(source.substring(0, header) + uniform + source.substring(header, start) + RENAMED_MAIN
             + source.substring(end) + "\nvoid main() {\n    wormholes_main();\n" + distance + "}\n");
     }
 }

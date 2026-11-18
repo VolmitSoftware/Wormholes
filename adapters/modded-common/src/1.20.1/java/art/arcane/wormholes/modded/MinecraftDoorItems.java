@@ -109,7 +109,7 @@ public final class MinecraftDoorItems {
     }
 
     private static CompoundTag data(ItemStack item) {
-        CompoundTag tag = item.getTag();
+        CompoundTag tag = item.isEmpty() ? null : item.getTag();
         return tag == null ? new CompoundTag() : tag;
     }
 

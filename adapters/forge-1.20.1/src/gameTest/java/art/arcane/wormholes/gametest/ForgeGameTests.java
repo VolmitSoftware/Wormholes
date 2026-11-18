@@ -1,5 +1,6 @@
 package art.arcane.wormholes.gametest;
 
+import art.arcane.wormholes.modded.MinecraftClipShaderGameTest;
 import art.arcane.wormholes.modded.RuntimeBaselineEnvironment;
 import art.arcane.wormholes.modded.WormholesGameTests;
 import net.minecraft.gametest.framework.AfterBatch;
@@ -529,5 +530,13 @@ public final class ForgeGameTests {
     @AfterBatch(batch = "look_continuity_runtime")
     public void lookContinuityRuntimeTeardown(ServerLevel level) {
         RuntimeBaselineEnvironment.teardown(level);
+    }
+
+    @GameTest(template = STRUCTURE, timeoutTicks = 20)
+    public void clipShaderHeader(GameTestHelper helper) {
+        if (skipped(helper, "clipShaderHeader")) {
+            return;
+        }
+        MinecraftClipShaderGameTest.run(helper);
     }
 }

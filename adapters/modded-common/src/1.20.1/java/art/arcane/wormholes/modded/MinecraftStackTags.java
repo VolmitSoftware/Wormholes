@@ -8,7 +8,7 @@ final class MinecraftStackTags {
     }
 
     static CompoundTag read(ItemStack stack) {
-        CompoundTag tag = stack.getTag();
+        CompoundTag tag = stack.isEmpty() ? null : stack.getTag();
         return tag == null ? new CompoundTag() : tag;
     }
 

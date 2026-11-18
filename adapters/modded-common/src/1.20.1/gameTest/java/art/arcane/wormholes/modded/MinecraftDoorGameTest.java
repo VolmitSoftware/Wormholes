@@ -129,6 +129,7 @@ public final class MinecraftDoorGameTest {
             .thenExecute(this::placePersonal)
             .thenWaitUntil(() -> helper.assertTrue(level.getBlockState(source).is(Blocks.DARK_OAK_DOOR)
                 && runtime.doors().state().findEndpointByItem(personal.itemId()).isPresent(), "Personal door was not placed"))
+            .thenExecute(this::emptiedHandOpensDoor)
             .thenExecute(this::approachPersonal)
             .thenIdle(3)
             .thenExecute(() -> player.setPos(source.getX() + 0.5, source.getY(), source.getZ() + 1.2))
@@ -180,6 +181,14 @@ public final class MinecraftDoorGameTest {
         BlockPos support = source.below();
         helper.assertTrue(runtime.useBlock(player, InteractionHand.MAIN_HAND,
             new BlockHitResult(Vec3.atCenterOf(support).add(0, 0.5, 0), Direction.UP, support, false)), "Personal door placement was not consumed");
+    }
+
+    private void emptiedHandOpensDoor() {
+        ItemStack spent = player.getItemInHand(InteractionHand.MAIN_HAND);
+        helper.assertTrue(spent.isEmpty(), "Placing the personal door did not use up the held item");
+        helper.assertTrue(MinecraftDoorItems.identity(spent).isEmpty(), "A used-up door stack still reads as a door item");
+        helper.assertFalse(runtime.useBlock(player, InteractionHand.MAIN_HAND,
+            new BlockHitResult(Vec3.atCenterOf(source), Direction.SOUTH, source, false)), "Opening the placed door with the emptied hand was consumed");
     }
 
     private void approachPersonal() {
