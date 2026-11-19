@@ -1,6 +1,7 @@
 package art.arcane.wormholes.gametest;
 
 import art.arcane.wormholes.modded.MinecraftClipShaderGameTest;
+import art.arcane.wormholes.modded.MinecraftViewSkyGameTest;
 import art.arcane.wormholes.modded.RuntimeBaselineEnvironment;
 import art.arcane.wormholes.modded.WormholesGameTests;
 import net.minecraft.gametest.framework.AfterBatch;
@@ -538,5 +539,13 @@ public final class ForgeGameTests {
             return;
         }
         MinecraftClipShaderGameTest.run(helper);
+    }
+
+    @GameTest(template = STRUCTURE, timeoutTicks = 20)
+    public void viewSky(GameTestHelper helper) {
+        if (skipped(helper, "viewSky")) {
+            return;
+        }
+        MinecraftViewSkyGameTest.run(helper);
     }
 }

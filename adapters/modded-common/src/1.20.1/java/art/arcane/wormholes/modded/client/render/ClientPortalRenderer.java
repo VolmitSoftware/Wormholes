@@ -1147,6 +1147,7 @@ public final class ClientPortalRenderer {
         for (RenderType layer : TRANSLUCENT_LAYERS) {
             drawTerrain(portal, layer, reflected);
         }
+        portal.environment.renderClouds(clippedProjection, PortalSkyPass.PLAIN);
         RenderSystem.disableScissor();
         camera = portal.camera;
     }
@@ -1166,13 +1167,20 @@ public final class ClientPortalRenderer {
         // The streamed shaders discard where the camera plane is positive; gl_ClipDistance keeps the positive side.
         Vector4f clipPlane = portal.scene.fullWorld() ? null : PortalLayerMath.clipPlane(PortalLayerMath.viewPlane(
             new Vector4d(cameraPlane(portal)).negate(), new Vec3d(0.0D, 0.0D, 0.0D), camera.viewRotation()), frameProjection);
-        IrisShadedViews.Frame frame = IrisShadedViews.open(portal.key, dimension, destination, portal.target, camera.viewRotation(),
+        // The pack's sun, sky and lighting directions follow its model-view, so it is the camera turned into the
+        // destination's world; the view's geometry is drawn in source space with the camera's own rotation.
+        IrisShadedViews.Frame frame = IrisShadedViews.open(portal.key, dimension, destination,
+            world == null ? null : world.biomeKey(), portal.target, portal.environment.view(),
             frameProjection, clippedProjection, clipPlane, fog.color().x, fog.color().y, fog.color().z, rootFrame.partialTicks());
         if (frame == null) {
             return false;
         }
         shadedView = frame;
         try (frame) {
+            if (portal.environment.skybox()) {
+                RenderSystem.setProjectionMatrix(new Matrix4f(frameProjection), VertexSorting.DISTANCE_TO_ORIGIN);
+                portal.environment.renderSky(new Matrix4f(frameProjection), frame);
+            }
             RenderSystem.setProjectionMatrix(frame.projection(), VertexSorting.DISTANCE_TO_ORIGIN);
             portal.environment.applyFog();
             boolean reflected = portal.contentToRoot.determinant3x3() < 0;
@@ -1195,6 +1203,7 @@ public final class ClientPortalRenderer {
             for (RenderType layer : TRANSLUCENT_LAYERS) {
                 drawTerrain(portal, layer, reflected);
             }
+            portal.environment.renderClouds(frame.projection(), frame);
         } finally {
             shadedView = null;
         }
@@ -1284,7 +1293,7 @@ public final class ClientPortalRenderer {
         RenderSystem.clear(GL11C.GL_COLOR_BUFFER_BIT | GL11C.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
         if (portal.environment.skybox()) {
             RenderSystem.setProjectionMatrix(new Matrix4f(frameProjection), VertexSorting.DISTANCE_TO_ORIGIN);
-            portal.environment.renderSky(new Matrix4f(frameProjection));
+            portal.environment.renderSky(new Matrix4f(frameProjection), PortalSkyPass.PLAIN);
             RenderSystem.clear(GL11C.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
         }
     }

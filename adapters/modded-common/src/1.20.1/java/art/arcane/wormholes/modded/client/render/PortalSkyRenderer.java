@@ -2,6 +2,7 @@ package art.arcane.wormholes.modded.client.render;
 
 import art.arcane.optics.stream.EnvironmentState;
 import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.blaze3d.shaders.FogShape;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
@@ -12,6 +13,7 @@ import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.math.Axis;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
@@ -33,7 +35,7 @@ final class PortalSkyRenderer {
     }
 
     static void render(EnvironmentState.Sky sky, float sunAngle, float starAngle, Matrix4f view, Matrix4f projection,
-                       PortalEnvironment.Fog fog, boolean belowHorizon) {
+                       PortalEnvironment.Fog fog, boolean belowHorizon, PortalSkyPass pass) {
         if (sky.skybox() == EnvironmentState.Skybox.NONE) {
             return;
         }
@@ -42,20 +44,25 @@ final class PortalSkyRenderer {
         RenderSystem.depthMask(false);
         try {
             if (sky.skybox() == EnvironmentState.Skybox.END) {
+                pass.stage(PortalSkyPass.Stage.CUSTOM_SKY);
                 renderEnd(pose);
                 return;
             }
             prepare();
             RenderSystem.setShaderFogStart(0.0F);
             RenderSystem.setShaderFogEnd(fog.end());
+            RenderSystem.setShaderFogShape(FogShape.CYLINDER);
             RenderSystem.setShaderFogColor(fog.color().x, fog.color().y, fog.color().z, 1.0F);
+            pass.stage(PortalSkyPass.Stage.SKY);
             RenderSystem.setShader(GameRenderer::getPositionShader);
+            ShaderInstance skyShader = RenderSystem.getShader();
             RenderSystem.setShaderColor(sky.color().red(), sky.color().green(), sky.color().blue(), 1.0F);
             light.bind();
-            light.drawWithShader(pose.last().pose(), projection, RenderSystem.getShader());
+            light.drawWithShader(pose.last().pose(), projection, skyShader);
             VertexBuffer.unbind();
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
+            pass.stage(PortalSkyPass.Stage.SUNSET);
             if (sky.sunrise().alpha() > 0.0F) {
                 sunrise(pose, sky.sunrise(), sunAngle);
             }
@@ -63,40 +70,49 @@ final class PortalSkyRenderer {
                 GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ZERO);
             float rain = 1.0F - sky.rain();
             pose.pushPose();
-            pose.mulPose(Axis.YP.rotationDegrees(-90.0F));
-            pose.mulPose(Axis.XP.rotation(sunAngle));
+            celestial(pose, sunAngle, pass);
             RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, rain);
-            sunAndMoon(pose.last().pose(), sky.moonPhase());
+            sunAndMoon(pose.last().pose(), sky.moonPhase(), pass);
             pose.popPose();
+            pass.stage(PortalSkyPass.Stage.STARS);
             float starBrightness = sky.starBrightness() * rain;
             if (starBrightness > 0.0F) {
                 pose.pushPose();
-                pose.mulPose(Axis.YP.rotationDegrees(-90.0F));
-                pose.mulPose(Axis.XP.rotation(starAngle));
+                celestial(pose, starAngle, pass);
                 RenderSystem.setShaderColor(starBrightness, starBrightness, starBrightness, starBrightness);
                 RenderSystem.setShaderFogStart(Float.MAX_VALUE);
                 stars.bind();
                 stars.drawWithShader(pose.last().pose(), projection, GameRenderer.getPositionShader());
                 VertexBuffer.unbind();
+                RenderSystem.setShaderFogStart(0.0F);
                 pose.popPose();
             }
             RenderSystem.disableBlend();
             RenderSystem.defaultBlendFunc();
+            pass.stage(PortalSkyPass.Stage.VOID);
             if (belowHorizon) {
                 RenderSystem.setShaderColor(0.0F, 0.0F, 0.0F, 1.0F);
                 pose.pushPose();
                 pose.translate(0.0F, 12.0F, 0.0F);
                 dark.bind();
-                dark.drawWithShader(pose.last().pose(), projection, GameRenderer.getPositionShader());
+                dark.drawWithShader(pose.last().pose(), projection, skyShader);
                 VertexBuffer.unbind();
                 pose.popPose();
             }
         } finally {
+            pass.stage(PortalSkyPass.Stage.NONE);
             RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
             RenderSystem.disableBlend();
             RenderSystem.defaultBlendFunc();
             RenderSystem.depthMask(true);
         }
+    }
+
+    /** Turns the pose onto the sun's path: east to west through the zenith, tilted by the pack's sun path rotation. */
+    private static void celestial(PoseStack pose, float angle, PortalSkyPass pass) {
+        pose.mulPose(Axis.YP.rotationDegrees(-90.0F));
+        pose.mulPose(Axis.ZP.rotationDegrees(pass.sunPathRotation()));
+        pose.mulPose(Axis.XP.rotation(angle));
     }
 
     private static void sunrise(PoseStack pose, EnvironmentState.ColorAlpha color, float sunAngle) {
@@ -121,18 +137,25 @@ final class PortalSkyRenderer {
         pose.popPose();
     }
 
-    private static void sunAndMoon(Matrix4f matrix, int moonPhase) {
+    private static void sunAndMoon(Matrix4f matrix, int moonPhase, PortalSkyPass pass) {
         BufferBuilder builder = Tesselator.getInstance().getBuilder();
         RenderSystem.setShader(GameRenderer::getPositionTexShader);
-        RenderSystem.setShaderTexture(0, SUN);
-        float size = 30.0F;
-        builder.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
-        builder.vertex(matrix, -size, 100.0F, -size).uv(0.0F, 0.0F).endVertex();
-        builder.vertex(matrix, size, 100.0F, -size).uv(1.0F, 0.0F).endVertex();
-        builder.vertex(matrix, size, 100.0F, size).uv(1.0F, 1.0F).endVertex();
-        builder.vertex(matrix, -size, 100.0F, size).uv(0.0F, 1.0F).endVertex();
-        BufferUploader.drawWithShader(builder.end());
-        size = 20.0F;
+        pass.stage(PortalSkyPass.Stage.SUN);
+        if (pass.sun()) {
+            RenderSystem.setShaderTexture(0, SUN);
+            float size = 30.0F;
+            builder.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
+            builder.vertex(matrix, -size, 100.0F, -size).uv(0.0F, 0.0F).endVertex();
+            builder.vertex(matrix, size, 100.0F, -size).uv(1.0F, 0.0F).endVertex();
+            builder.vertex(matrix, size, 100.0F, size).uv(1.0F, 1.0F).endVertex();
+            builder.vertex(matrix, -size, 100.0F, size).uv(0.0F, 1.0F).endVertex();
+            BufferUploader.drawWithShader(builder.end());
+        }
+        pass.stage(PortalSkyPass.Stage.MOON);
+        if (!pass.moon()) {
+            return;
+        }
+        float size = 20.0F;
         RenderSystem.setShaderTexture(0, MOON);
         int column = moonPhase % 4;
         int row = moonPhase / 4 % 2;

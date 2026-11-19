@@ -78,11 +78,11 @@ final class PortalEnvironment {
             color.lerp(new Vector3f(sky.sunrise().red(), sky.sunrise().green(), sky.sunrise().blue()), sunrise);
         }
         Vector3f skyColor = new Vector3f(sky.color().red(), sky.color().green(), sky.color().blue());
-        skyColor.mul(1.0F - sky.rain() * 0.5F, 1.0F - sky.rain() * 0.5F, 1.0F - sky.rain() * 0.4F);
-        skyColor.mul(1.0F - sky.thunder() * 0.5F);
         float blend = 1.0F - (float) Math.pow(0.25F + 0.75F * Math.clamp(Math.min(source.skyEnd() / 16.0F, renderDistanceChunks) / 32.0F,
             0.0F, 1.0F), 0.25);
         color.lerp(skyColor, blend);
+        color.mul(1.0F - sky.rain() * 0.5F, 1.0F - sky.rain() * 0.5F, 1.0F - sky.rain() * 0.4F);
+        color.mul(1.0F - sky.thunder() * 0.5F);
         float renderEnd = renderDistanceChunks * 16.0F;
         float renderStart = renderEnd - Math.clamp(renderEnd / 10.0F, 4.0F, 64.0F);
         if (source.end() < renderEnd) {

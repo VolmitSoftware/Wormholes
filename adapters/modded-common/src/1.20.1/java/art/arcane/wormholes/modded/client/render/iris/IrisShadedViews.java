@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client.render.iris;
 
+import art.arcane.wormholes.modded.client.render.PortalSkyPass;
 import art.arcane.wormholes.modded.client.render.stencil.ClipShaderTransformation;
 import art.arcane.wormholes.modded.client.render.stencil.PortalClipShaders;
 import art.arcane.wormholes.modded.client.render.stencil.PortalClipState;
@@ -30,6 +31,11 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ShaderInstance;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.biome.Biome;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3d;
@@ -71,6 +77,7 @@ public final class IrisShadedViews {
     private static final Set<IrisRenderingPipeline> REPORTED = Collections.newSetFromMap(new WeakHashMap<>());
     private static ShaderPack owner;
     private static boolean rendering;
+    private static Holder<Biome> biome;
 
     private IrisShadedViews() {
     }
@@ -96,12 +103,18 @@ public final class IrisShadedViews {
         return rendering;
     }
 
+    /** The destination biome the running view frame's biome uniforms read, or {@code null} outside one. */
+    public static Holder<Biome> biome() {
+        return rendering ? biome : null;
+    }
+
     /**
      * Opens a shaded frame for {@code key} into {@code target}, or returns {@code null} when the view cannot be shaded
      * (no pack, or its pipeline failed to build) and must be drawn unshaded. {@code level} is the destination's client
-     * level when the client holds one, or {@code null} to keep the camera's.
+     * level when the client holds one, or {@code null} to keep the camera's. {@code biomeKey} is the biome at the
+     * destination eye, or {@code null} to keep the player's.
      */
-    public static Frame open(int key, String dimension, ClientLevel level, RenderTarget target, Matrix4fc view, Matrix4fc projection,
+    public static Frame open(int key, String dimension, ClientLevel level, String biomeKey, RenderTarget target, Matrix4fc view, Matrix4fc projection,
                              Matrix4fc obliqueProjection, Vector4fc clipPlane, float fogRed, float fogGreen, float fogBlue, float partialTicks) {
         if (rendering || !available() || FAILED.contains(key)) {
             return null;
@@ -115,7 +128,7 @@ public final class IrisShadedViews {
             entry.pipeline.destroy();
             entry = null;
         }
-        Frame frame = new Frame(target, level);
+        Frame frame = new Frame(target, level, biomeKey);
         try {
             // The pipeline is built and run against the view's target as Minecraft's main target, so its depth
             // attachments, final pass and buffer sizes all follow the view's target rather than the screen's.
@@ -235,13 +248,14 @@ public final class IrisShadedViews {
     }
 
     /**
-     * One shaded view frame. Draw opaque terrain and features, call {@link #translucents()}, draw translucent terrain,
-     * then close.
+     * One shaded view frame. Draw the sky through this frame's sky pass, then opaque terrain and features, call
+     * {@link #translucents()}, draw translucent terrain and clouds, then close.
      */
-    public static final class Frame implements AutoCloseable {
+    public static final class Frame implements AutoCloseable, PortalSkyPass {
         private IrisRenderingPipeline pipeline;
         private final RenderTarget target;
         private final ClientLevel level;
+        private final Holder<Biome> destinationBiome;
         private final Minecraft minecraft = Minecraft.getInstance();
         private final ClientLevel camera;
         private final RenderTarget main;
@@ -259,10 +273,13 @@ public final class IrisShadedViews {
         private boolean begun;
         private boolean closed;
 
-        private Frame(RenderTarget target, ClientLevel level) {
+        private Frame(RenderTarget target, ClientLevel level, String biomeKey) {
             this.target = target;
             this.level = level;
             camera = minecraft.level;
+            ResourceLocation biomeId = biomeKey == null ? null : ResourceLocation.tryParse(biomeKey);
+            destinationBiome = biomeId == null || camera == null ? null : camera.registryAccess().registryOrThrow(Registries.BIOME)
+                .getHolder(ResourceKey.create(Registries.BIOME, biomeId)).orElse(null);
             main = minecraft.getMainRenderTarget();
             selected = ((IrisPortalPipelineAccess) Iris.getPipelineManager()).wormholes$pipeline();
             CapturedRenderingState state = CapturedRenderingState.INSTANCE;
@@ -276,6 +293,7 @@ public final class IrisShadedViews {
 
         private void swap() {
             rendering = true;
+            biome = destinationBiome;
             ((ClientWorldMinecraftAccess) minecraft).wormholes$mainRenderTarget(target);
             swapped = true;
             if (level != null) {
@@ -355,6 +373,37 @@ public final class IrisShadedViews {
                 : layer == RenderType.solid() ? ShaderKey.TERRAIN_SOLID : ShaderKey.TERRAIN_CUTOUT);
         }
 
+        /** Selects the pack's sky and cloud programs: the game's shader getters return them while a sky stage is active. */
+        @Override
+        public void stage(Stage stage) {
+            pipeline.setPhase(switch (stage) {
+                case CUSTOM_SKY -> WorldRenderingPhase.CUSTOM_SKY;
+                case SKY -> WorldRenderingPhase.SKY;
+                case SUNSET -> WorldRenderingPhase.SUNSET;
+                case SUN -> WorldRenderingPhase.SUN;
+                case MOON -> WorldRenderingPhase.MOON;
+                case STARS -> WorldRenderingPhase.STARS;
+                case VOID -> WorldRenderingPhase.VOID;
+                case CLOUDS -> WorldRenderingPhase.CLOUDS;
+                case NONE -> WorldRenderingPhase.NONE;
+            });
+        }
+
+        @Override
+        public float sunPathRotation() {
+            return pipeline.getSunPathRotation();
+        }
+
+        @Override
+        public boolean sun() {
+            return pipeline.shouldRenderSun();
+        }
+
+        @Override
+        public boolean moon() {
+            return pipeline.shouldRenderMoon();
+        }
+
         /** Selects the pack's entity programs for the entities and block entities drawn next. */
         public void features() {
             pipeline.setPhase(WorldRenderingPhase.ENTITIES);
@@ -418,6 +467,7 @@ public final class IrisShadedViews {
                 }
                 ((IrisPortalPipelineAccess) Iris.getPipelineManager()).wormholes$pipeline(selected);
                 rendering = false;
+                biome = null;
                 if (begun) {
                     main.bindWrite(true);
                     // The pack's final pass turns depth writes off; the streamed targets cleared next need them.

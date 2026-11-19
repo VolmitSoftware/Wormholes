@@ -12,12 +12,13 @@ import net.minecraft.world.effect.MobEffects;
 import org.joml.Matrix4f;
 
 /**
- * A streamed view's environment: its own lightmap texture built from the destination's light, its fog, and its sky,
- * with sky angles blended between environment updates so the sun does not jump.
+ * A streamed view's environment: its own lightmap texture built from the destination's light, its fog, its sky and
+ * clouds, with sky angles blended between environment updates so the sun does not jump.
  */
 final class PortalEnvironmentRenderer implements AutoCloseable {
     private final DynamicTexture lightmap = new DynamicTexture(16, 16, false);
     private final Matrix4f view = new Matrix4f();
+    private final PortalCloudRenderer clouds = new PortalCloudRenderer();
     private EnvironmentState previous;
     private long receivedTime;
     private float previousSun;
@@ -30,6 +31,8 @@ final class PortalEnvironmentRenderer implements AutoCloseable {
     private PortalEnvironment.Fog fog;
     private EnvironmentState environment;
     private boolean belowHorizon;
+    private Vec3d eye;
+    private float partialTicks;
 
     void prepare(EnvironmentState environment, PortalViewCamera camera) {
         Minecraft minecraft = Minecraft.getInstance();
@@ -53,7 +56,8 @@ final class PortalEnvironmentRenderer implements AutoCloseable {
             lightBrightness = brightness;
             lightNightVision = nightVision;
         }
-        Vec3d eye = environment.transform().inverse().point(new Vec3d(camera.pos().x, camera.pos().y, camera.pos().z));
+        eye = environment.transform().inverse().point(new Vec3d(camera.pos().x, camera.pos().y, camera.pos().z));
+        partialTicks = camera.partialTicks();
         belowHorizon = eye.y() < environment.dimension().horizonHeight();
         float blend = blendTicks == 0 ? 1 : Math.clamp((now - receivedTime + camera.partialTicks()) / blendTicks, 0.0F, 1.0F);
         sunAngle = PortalEnvironment.angle(previousSun, environment.sky().sunAngle(), blend);
@@ -88,12 +92,22 @@ final class PortalEnvironmentRenderer implements AutoCloseable {
         RenderSystem.setShaderFogColor(fog.color().x, fog.color().y, fog.color().z, 1.0F);
     }
 
-    void renderSky(Matrix4f projection) {
-        PortalSkyRenderer.render(environment.sky(), sunAngle, starAngle, view, projection, fog, belowHorizon);
+    /** The camera's rotation turned into the destination's world, which the sky, clouds and a shader pack's sun follow. */
+    Matrix4f view() {
+        return new Matrix4f(view);
+    }
+
+    void renderSky(Matrix4f projection, PortalSkyPass pass) {
+        PortalSkyRenderer.render(environment.sky(), sunAngle, starAngle, view, projection, fog, belowHorizon, pass);
+    }
+
+    void renderClouds(Matrix4f projection, PortalSkyPass pass) {
+        clouds.render(environment.clouds(), eye, partialTicks, view, projection, pass);
     }
 
     @Override
     public void close() {
         lightmap.close();
+        clouds.close();
     }
 }
