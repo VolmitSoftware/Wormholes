@@ -6,6 +6,7 @@ import art.arcane.wormholes.modded.client.render.stencil.PortalClipShaders;
 import art.arcane.wormholes.modded.client.render.stencil.PortalClipState;
 import art.arcane.wormholes.modded.client.render.stencil.PortalStencil;
 import art.arcane.wormholes.modded.mixin.client.ClientWorldMinecraftAccess;
+import art.arcane.wormholes.modded.mixin.client.IrisPortalFinalPassAccess;
 import art.arcane.wormholes.modded.mixin.client.IrisPortalPipelineAccess;
 import art.arcane.wormholes.modded.mixin.client.IrisPortalRenderingAccess;
 import art.arcane.wormholes.modded.mixin.client.IrisPortalTargetsAccess;
@@ -63,16 +64,26 @@ import java.util.WeakHashMap;
  * (clear, prepare passes, gbuffers, deferred, composite and final) with Minecraft's main target pointed at the view's
  * target, so the final pass writes the shaded destination image where the streamed composite expects it.
  *
+ * <p>Building a pipeline compiles the whole pack and stalls the render thread for up to seconds, so a pipeline outlives
+ * its view: a closed or replaced view parks it, and the next view into the same dimension takes it over. Crossing to a
+ * two-sided portal's other side replaces the view's scene, and leaving and re-entering a portal's range opens a new
+ * view; neither builds again.
+ *
  * <p>The view's shadow map is never drawn, which would need a shadow pass over the destination world; it is cleared
  * to full occlusion, so views show no direct sunlight. Render thread only.
  */
 public final class IrisShadedViews {
     private static final Logger LOGGER = LogUtils.getLogger();
+    /** Pipelines held at once, in use and parked; each holds a full set of the pack's render targets. */
     private static final int MAX_PIPELINES = 4;
     /** A pipeline unused for this long may be replaced; one in use is never evicted to make room for another view. */
     private static final long IDLE_NANOS = 2_000_000_000L;
+    /** A parked pipeline no view has taken over for this long is released. */
+    private static final long PARKED_NANOS = 300_000_000_000L;
 
     private static final Map<Integer, View> VIEWS = new LinkedHashMap<>(8, 0.75F, true);
+    /** Pipelines of closed views, oldest first. */
+    private static final List<View> PARKED = new ArrayList<>();
     private static final Set<Integer> FAILED = new HashSet<>();
     private static final Set<IrisRenderingPipeline> REPORTED = Collections.newSetFromMap(new WeakHashMap<>());
     private static ShaderPack owner;
@@ -95,6 +106,7 @@ public final class IrisShadedViews {
             clear();
             owner = pack;
         }
+        expire(System.nanoTime());
         return true;
     }
 
@@ -120,13 +132,15 @@ public final class IrisShadedViews {
             return null;
         }
         View entry = VIEWS.get(key);
+        if (entry != null && !entry.dimension.equals(dimension)) {
+            park(VIEWS.remove(key));
+            entry = null;
+        }
+        if (entry == null) {
+            entry = adopt(key, dimension);
+        }
         if (entry == null && !room()) {
             return null;
-        }
-        if (entry != null && !entry.dimension.equals(dimension)) {
-            VIEWS.remove(key);
-            entry.pipeline.destroy();
-            entry = null;
         }
         Frame frame = new Frame(target, level, biomeKey);
         try {
@@ -141,14 +155,17 @@ public final class IrisShadedViews {
                 }
             }
             entry.used = System.nanoTime();
-            frame.begin(entry.pipeline, view, projection, obliqueProjection, clipPlane, fogRed, fogGreen, fogBlue, partialTicks);
+            frame.begin(entry, view, projection, obliqueProjection, clipPlane, fogRed, fogGreen, fogBlue, partialTicks);
         } catch (RuntimeException | Error failure) {
             try {
                 frame.restore();
             } catch (RuntimeException | Error cleanup) {
                 failure.addSuppressed(cleanup);
             }
-            forget(key);
+            View failed = VIEWS.remove(key);
+            if (failed != null) {
+                failed.pipeline.destroy();
+            }
             FAILED.add(key);
             LOGGER.error("Unable to shade portal view {} into {}; it is drawn unshaded", key, dimension, failure);
             return null;
@@ -156,19 +173,21 @@ public final class IrisShadedViews {
         return frame;
     }
 
-    /** Releases the pipeline of a view that closed. */
+    /** Parks the pipeline of a view that closed or whose scene was replaced, for the next view into its dimension. */
     public static void forget(int key) {
         View entry = VIEWS.remove(key);
         FAILED.remove(key);
         if (entry != null) {
-            entry.pipeline.destroy();
+            park(entry);
         }
     }
 
     /** Releases every view pipeline, after a pack reload or when the streamed renderer resets. */
     public static void clear() {
         List<View> entries = new ArrayList<>(VIEWS.values());
+        entries.addAll(PARKED);
         VIEWS.clear();
+        PARKED.clear();
         FAILED.clear();
         owner = null;
         for (View entry : entries) {
@@ -202,9 +221,40 @@ public final class IrisShadedViews {
         }
     }
 
-    /** Whether another pipeline fits, evicting the least recently used idle one when the cache is full. */
+    private static void park(View entry) {
+        entry.used = System.nanoTime();
+        PARKED.add(entry);
+    }
+
+    /** Hands the most recently parked pipeline of {@code dimension} to view {@code key}. */
+    private static View adopt(int key, String dimension) {
+        for (int index = PARKED.size() - 1; index >= 0; index--) {
+            View entry = PARKED.get(index);
+            if (entry.dimension.equals(dimension)) {
+                PARKED.remove(index);
+                VIEWS.put(key, entry);
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    private static void expire(long now) {
+        while (!PARKED.isEmpty() && now - PARKED.get(0).used >= PARKED_NANOS) {
+            PARKED.remove(0).pipeline.destroy();
+        }
+    }
+
+    /**
+     * Whether another pipeline fits, releasing the oldest parked one, or else the least recently used idle one, when
+     * the cache is full.
+     */
     private static boolean room() {
-        if (VIEWS.size() < MAX_PIPELINES) {
+        if (VIEWS.size() + PARKED.size() < MAX_PIPELINES) {
+            return true;
+        }
+        if (!PARKED.isEmpty()) {
+            PARKED.remove(0).pipeline.destroy();
             return true;
         }
         Iterator<Map.Entry<Integer, View>> eldest = VIEWS.entrySet().iterator();
@@ -221,6 +271,8 @@ public final class IrisShadedViews {
         private final String dimension;
         private final IrisRenderingPipeline pipeline;
         private long used;
+        /** The target the pipeline last drew into. */
+        private RenderTarget target;
 
         private View(String dimension, IrisRenderingPipeline pipeline) {
             this.dimension = dimension;
@@ -303,9 +355,9 @@ public final class IrisShadedViews {
             }
         }
 
-        private void begin(IrisRenderingPipeline pipeline, Matrix4fc view, Matrix4fc projection, Matrix4fc obliqueProjection, Vector4fc clipPlane,
+        private void begin(View entry, Matrix4fc view, Matrix4fc projection, Matrix4fc obliqueProjection, Vector4fc clipPlane,
                            float fogRed, float fogGreen, float fogBlue, float partialTicks) {
-            this.pipeline = pipeline;
+            pipeline = entry.pipeline;
             // The pack reconstructs distances from depth assuming an ordinary projection, so an oblique near plane
             // reads as distant fog. The portal plane clips through gl_ClipDistance when the terrain programs carry
             // the clip patch, and only falls back to the oblique projection when they do not.
@@ -319,11 +371,16 @@ public final class IrisShadedViews {
             PortalStencil.clipping(planeClip);
             ((IrisPortalPipelineAccess) Iris.getPipelineManager()).wormholes$pipeline(pipeline);
             RenderTargets targets = ((IrisPortalRenderingAccess) pipeline).wormholes$renderTargets();
-            if (targets.getDepthTexture() != target.getDepthTextureId()) {
-                // Iris rebinds its depth attachments only when the main target's depth version changes, and that
-                // counter is per target, so a different target can carry the same version.
+            if (entry.target != target || targets.getDepthTexture() != target.getDepthTextureId()) {
+                // Iris rebinds its depth attachments, and its final pass its colour attachment, only when the main
+                // target's buffer versions or texture ids change. The versions count per target, and a recreated
+                // target can get the freed texture names back, so another target can match both and the pipeline
+                // would keep drawing into the textures of a target that no longer exists.
                 ((IrisPortalTargetsAccess) targets).wormholes$depthBufferVersion(Integer.MIN_VALUE);
+                ((IrisPortalFinalPassAccess) ((IrisPortalRenderingAccess) pipeline).wormholes$finalPassRenderer())
+                    .wormholes$colorTextureVersion(Integer.MIN_VALUE);
             }
+            entry.target = target;
             CapturedRenderingState state = CapturedRenderingState.INSTANCE;
             state.setGbufferModelView(new Matrix4f(view));
             state.setGbufferProjection(new Matrix4f(viewProjection));

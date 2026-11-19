@@ -41,6 +41,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.FrameTimer;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.level.GameRules;
@@ -86,6 +87,9 @@ public final class QaHarness {
     private CompletableFuture<String> serverTask;
 
     private final QaWatch watch = new QaWatch();
+    private final List<Long> frameTimes = new ArrayList<>();
+    private boolean recordingFrames;
+    private int frameCursor;
 
     private QaHarness(Path script, List<QaStep> steps) {
         this.script = script;
@@ -168,6 +172,7 @@ public final class QaHarness {
             minecraft.options.onboardAccessibility = false;
             report.graphics(minecraft.options.graphicsMode().get().name());
         }
+        drainFrames(minecraft);
         while (index < steps.size()) {
             QaStep step = steps.get(index);
             if (!stepBegun) {
@@ -240,6 +245,7 @@ public final class QaHarness {
             case "graphics" -> graphics(minecraft, args);
             case "dump_views" -> dumpViews();
             case "particles" -> particles(minecraft, integer(args, 0, 1));
+            case "frames" -> frames(args);
             case "quit" -> new Outcome("ok", null, true);
             default -> Outcome.fail("Unknown step " + step.op());
         };
@@ -608,6 +614,50 @@ public final class QaHarness {
         }
         String detail = total + " live " + classes;
         return total >= minimum ? Outcome.ok(detail) : Outcome.fail(detail);
+    }
+
+    /**
+     * frames start: begins collecting frame times from the game's frame timer. frames report [max ms]: summarises the
+     * frames since start (count, mean, 99th percentile and worst in ms, and frames over 50 ms) and fails when the worst
+     * frame took longer than the given limit.
+     */
+    private Outcome frames(String[] args) {
+        String mode = args.length > 0 ? args[0].toLowerCase(Locale.ROOT) : "report";
+        if (mode.equals("start")) {
+            frameTimes.clear();
+            frameCursor = Minecraft.getInstance().getFrameTimer().getLogEnd();
+            recordingFrames = true;
+            return Outcome.ok(null);
+        }
+        drainFrames(Minecraft.getInstance());
+        if (frameTimes.isEmpty()) {
+            return Outcome.fail("no frames recorded; run frames start first");
+        }
+        long[] sorted = frameTimes.stream().mapToLong(Long::longValue).sorted().toArray();
+        long total = 0L;
+        int slow = 0;
+        for (long time : sorted) {
+            total += time;
+            slow += time > 50_000_000L ? 1 : 0;
+        }
+        double worst = sorted[sorted.length - 1] / 1.0E6D;
+        String summary = String.format(Locale.ROOT, "frames=%d mean=%.1fms p99=%.1fms max=%.1fms over50ms=%d", sorted.length,
+            total / 1.0E6D / sorted.length, sorted[Math.min(sorted.length - 1, (int) Math.ceil(sorted.length * 0.99D) - 1)] / 1.0E6D,
+            worst, slow);
+        return args.length > 1 && worst > Double.parseDouble(args[1]) ? Outcome.fail(summary) : Outcome.ok(summary);
+    }
+
+    private void drainFrames(Minecraft minecraft) {
+        if (!recordingFrames) {
+            return;
+        }
+        FrameTimer timer = minecraft.getFrameTimer();
+        long[] log = timer.getLog();
+        int end = timer.getLogEnd();
+        while (frameCursor != end) {
+            frameTimes.add(log[frameCursor]);
+            frameCursor = timer.wrapIndex(frameCursor + 1);
+        }
     }
 
     private Outcome dumpViews() {

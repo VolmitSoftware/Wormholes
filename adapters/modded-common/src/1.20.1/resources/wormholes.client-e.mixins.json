@@ -18,6 +18,7 @@
     "client.IrisPortalBiomeMixin",
     "client.IrisPortalCompositeMixin",
     "client.IrisPortalPipelineAccess",
+    "client.IrisPortalFinalPassAccess",
     "client.IrisPortalRenderingAccess",
     "client.IrisPortalTargetsAccess"
   ],

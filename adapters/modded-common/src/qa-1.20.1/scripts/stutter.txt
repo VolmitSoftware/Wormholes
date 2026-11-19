@@ -1,0 +1,66 @@
+# Wormholes frame-time QA under a shader pack. Lights a vanilla nether portal (replaced by a managed two-sided
+# portal) and moves the camera between its two sides, then teleports far from portal A and back so its view
+# reopens. Each phase reports frame times. A side flip or a reload must not rebuild the view's shader pipeline, which
+# stalls a frame for a second or more under BSL; the first load into a dimension builds one and is not limited.
+
+include portals.txt
+
+# Vanilla nether portal in the overworld: obsidian frame on the plane z=2, interior x -14..-13, y 101..103.
+command fill -22 99 -8 -10 99 12 minecraft:smooth_stone
+command fill -22 100 -8 -10 110 12 minecraft:air
+command fill -15 100 2 -12 104 2 minecraft:obsidian
+command fill -14 101 2 -13 103 2 minecraft:air
+command tp @s -12.5 100 6.5 180 0
+wait_ticks 40
+command item replace entity @s weapon.mainhand with minecraft:flint_and_steel
+use -14 100 2
+wait_ticks 200
+wait_views 1 30
+wait_ticks 60
+
+# Baseline: teleports that stay on the portal's south side.
+frames start
+command tp @s -13.0 101 6.5 180 0
+wait_ticks 30
+command tp @s -13.0 101 7.5 180 0
+wait_ticks 30
+command tp @s -13.0 101 6.5 180 0
+wait_ticks 30
+command tp @s -13.0 101 7.5 180 0
+wait_ticks 30
+frames report
+screenshot vanilla_south
+
+# Side flips: alternate between the south and north side, looking at the portal each time.
+frames start
+command tp @s -13.0 101 -2.5 0 0
+wait_ticks 30
+command tp @s -13.0 101 6.5 180 0
+wait_ticks 30
+command tp @s -13.0 101 -2.5 0 0
+wait_ticks 30
+command tp @s -13.0 101 6.5 180 0
+wait_ticks 30
+frames report 300
+wait_ticks 40
+screenshot vanilla_south_flipped
+command tp @s -13.0 101 -2.5 0 0
+wait_ticks 40
+screenshot vanilla_north
+
+# Projection reload: 400 blocks south the portals reopen as new views, and again on the way back; the first
+# phase may build pipelines for views that were never open at once before.
+command tp @s 0.5 100 3.5 180 0
+wait_ticks 60
+wait_views 1 20
+frames start
+command tp @s 0.5 100 400.5 180 0
+wait_ticks 100
+frames report
+frames start
+command tp @s 0.5 100 3.5 180 0
+wait_ticks 100
+frames report 300
+screenshot projection_back
+expect_no_errors
+quit
