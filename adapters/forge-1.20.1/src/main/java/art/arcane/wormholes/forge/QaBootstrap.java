@@ -18,6 +18,8 @@ final class QaBootstrap {
         try {
             Class.forName("art.arcane.wormholes.qa.QaHarness", true, QaBootstrap.class.getClassLoader())
                 .getMethod("start", String.class).invoke(null, script);
+            Class.forName("art.arcane.wormholes.qa.QaDistantHorizons", true, QaBootstrap.class.getClassLoader())
+                .getMethod("start").invoke(null);
         } catch (ClassNotFoundException ignored) {
             // Release build: the harness source set is not packaged.
         } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {

@@ -17,10 +17,16 @@ public abstract class DhPortalClientApiMixin {
         }
     }
 
-    @Inject(method = {"renderDeferredLodsForShaders()V", "renderFadeOpaque()V", "renderFadeTransparent()V"}, at = @At("HEAD"),
-        cancellable = true)
+    @Inject(method = {"renderDeferredLodsForShaders()V", "renderFadeOpaque()V"}, at = @At("HEAD"), cancellable = true)
     private void wormholes$pass(CallbackInfo callback) {
         if (DhLodPasses.beginPass()) {
+            callback.cancel();
+        }
+    }
+
+    @Inject(method = "renderFadeTransparent()V", at = @At("HEAD"), cancellable = true)
+    private void wormholes$transparentFade(CallbackInfo callback) {
+        if (DhLodPasses.beginTransparentFade()) {
             callback.cancel();
         }
     }

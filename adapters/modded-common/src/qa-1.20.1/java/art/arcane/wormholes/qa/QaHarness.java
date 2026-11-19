@@ -290,9 +290,13 @@ public final class QaHarness {
             } else {
                 LevelSettings settings = new LevelSettings(name, GameType.CREATIVE, false, Difficulty.PEACEFUL, true,
                     new GameRules(), WorldDataConfiguration.DEFAULT);
-                WorldOptions options = new WorldOptions(WorldOptions.randomSeed(), false, false);
+                // world <name> <seconds> [flat|normal] [seed]: terrain worlds give Distant Horizons something to draw.
+                boolean normal = args.length > 2 && args[2].equalsIgnoreCase("normal");
+                long seed = args.length > 3 ? Long.parseLong(args[3]) : WorldOptions.randomSeed();
+                WorldOptions options = new WorldOptions(seed, false, false);
                 minecraft.createWorldOpenFlows().createFreshLevel(name, settings, options, registries ->
-                    registries.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions());
+                    registries.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(normal ? WorldPresets.NORMAL : WorldPresets.FLAT).value()
+                        .createWorldDimensions());
             }
             return null;
         }

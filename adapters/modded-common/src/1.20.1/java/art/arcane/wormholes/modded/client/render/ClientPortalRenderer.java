@@ -12,6 +12,7 @@ import art.arcane.wormholes.modded.client.ClientMeshWorld;
 import art.arcane.wormholes.modded.client.ClientRenderAccess;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.WormholesClientConfig;
+import art.arcane.wormholes.modded.client.render.dh.DhPortalRendering;
 import art.arcane.wormholes.modded.client.render.iris.IrisShadedViews;
 import art.arcane.wormholes.modded.client.render.stencil.FrameCamera;
 import art.arcane.wormholes.modded.client.render.stencil.PortalLayerMath;
@@ -1127,6 +1128,12 @@ public final class ClientPortalRenderer {
         }
         bindDestination(portal);
         clearDestinationSky(portal);
+        if (dimensions.depth() == 0 && !StreamedViewHost.shaderPack()) {
+            drawLods(portal, lodLevel(portal));
+            // Distant Horizons turns the scissor test off behind the game's state cache.
+            RenderSystem.disableScissor();
+            bindDestination(portal);
+        }
         RenderSystem.setProjectionMatrix(clippedProjection, VertexSorting.DISTANCE_TO_ORIGIN);
         portal.environment.applyFog();
         boolean reflected = portal.contentToRoot.determinant3x3() < 0;
@@ -1210,6 +1217,36 @@ public final class ClientPortalRenderer {
         drawNestedDestinations(portal, dimensions, clippedProjection);
         RenderSystem.disableScissor();
         return true;
+    }
+
+    /** The client level holding the destination: the camera's own, a resident one from seamless travel, or {@code null}. */
+    private ClientLevel lodLevel(Portal portal) {
+        EnvironmentState.World world = portal.scene.environment().world();
+        String dimension = world == null || world.dimensionKey() == null ? null : world.dimensionKey();
+        if (dimension == null || dimension.equals(frameLevel.dimension().location().toString())) {
+            return frameLevel;
+        }
+        WormholesClient client = WormholesClient.instance();
+        return client == null ? null : client.seamlessTravel().residents().level(dimension);
+    }
+
+    /**
+     * Draws the destination's Distant Horizons LODs into the view's target, under the streamed sections drawn next.
+     * Mirrored, scaled and moving (affine) views show none: DH culls faces by its own winding and knows no content
+     * scale.
+     */
+    private void drawLods(Portal portal, ClientLevel level) {
+        if (portal.affine != null || portal.scene.environment().scale() != 1.0F) {
+            return;
+        }
+        // Streamed sections arrive in the source's frame; DH draws the destination level in its own coordinates.
+        Matrix4d destinationToRoot = new Matrix4d(portal.contentToRoot)
+            .mul(PortalProjection.destinationToSource(portal.scene.environment().transform()));
+        if (destinationToRoot.determinant3x3() < 0) {
+            return;
+        }
+        PortalViewCamera eye = rootCamera.transformed(destinationToRoot, frameProjection);
+        DhPortalRendering.drawLods(level, portal.target, eye.pos(), eye.viewRotation(), frameProjection);
     }
 
     private void bindDestination(Portal portal) {

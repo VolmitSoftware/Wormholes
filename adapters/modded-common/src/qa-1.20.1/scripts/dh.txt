@@ -1,0 +1,72 @@
+# Distant Horizons QA: a terrain world with a same-dimension portal from a savanna (-100, 58) to a forest (252, 410),
+# both built in the air over glass platforms. Run with a low render distance so LODs fill the distance, and keep the
+# long waits: Distant Horizons needs them to generate LODs.
+
+world qa_world 300 normal 20251119
+wait_world 120
+wait_terrain 60
+gui off
+command gamemode creative
+command time set 6000
+command gamerule doDaylightCycle false
+command gamerule doWeatherCycle false
+command weather clear
+command wormholes admin deleteallportals
+command forceload add 236 394 268 426
+command forceload add -116 42 -84 74
+command item replace entity @s weapon.mainhand with minecraft:blaze_rod{"wormholes:wand":1b}
+
+# D: destination over the forest.
+command fill 251 119 412 253 119 420 minecraft:glass
+command tp @s 252.5 120 412.5 180 0
+wait_ticks 60
+wait_terrain 60
+command setblock 250 119 410 minecraft:stone
+command setblock 254 122 410 minecraft:stone
+wait_ticks 10
+attack 250 119 410
+wait_ticks 5
+use 254 122 410
+wait_ticks 5
+command wormholes build
+wait_ticks 10
+command setblock 250 119 410 minecraft:air
+command setblock 254 122 410 minecraft:air
+capture_portal D 252 120 410
+command tp @s 252.5 120 416.5 180 8
+wait_ticks 1800
+screenshot dest_reference
+
+# S: source over the savanna, built and viewed from its north side so the view looks south out of D, linked to D.
+command fill -101 119 44 -99 119 56 minecraft:glass
+command tp @s -99.5 120 55.5 0 0
+wait_ticks 60
+wait_terrain 60
+command setblock -102 119 58 minecraft:stone
+command setblock -98 122 58 minecraft:stone
+wait_ticks 10
+attack -102 119 58
+wait_ticks 5
+use -98 122 58
+wait_ticks 5
+command wormholes build
+wait_ticks 10
+command setblock -102 119 58 minecraft:air
+command setblock -98 122 58 minecraft:air
+capture_portal S -100 120 58
+command wormholes portals retarget ${S} ${D}
+
+command tp @s -99.5 120 51.5 0 8
+wait_ticks 1800
+wait_views 1 30
+wait_ticks 100
+screenshot portal_view
+command tp @s -99.5 120 51.5 -90 8
+wait_ticks 60
+screenshot main_east
+command tp @s -99.5 120 44.5 0 8
+wait_ticks 100
+screenshot portal_far
+dump_views
+expect_no_errors
+quit
