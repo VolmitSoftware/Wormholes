@@ -1,5 +1,8 @@
 package art.arcane.wormholes.fabric;
 
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Registry;
+import art.arcane.wormholes.modded.MinecraftRecipeSerializers;
 import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.clientview.ClientViewPayload;
 import art.arcane.wormholes.modded.menu.MenuPayload;
@@ -36,6 +39,7 @@ public final class WormholesFabric implements ModInitializer {
     @Override
     public void onInitialize() {
         runtime.seamlessEvents(new FabricSeamlessEvents());
+        MinecraftRecipeSerializers.register((id, serializer) -> Registry.register(BuiltInRegistries.RECIPE_SERIALIZER, id, serializer));
         PayloadTypeRegistry.clientboundConfiguration().register(ClientViewPayload.TYPE, ClientViewPayload.CODEC);
         PayloadTypeRegistry.serverboundConfiguration().register(ClientViewPayload.TYPE, ClientViewPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ClientViewPayload.TYPE, ClientViewPayload.CODEC);

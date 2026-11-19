@@ -1,5 +1,6 @@
 package art.arcane.wormholes.gametest;
 
+import art.arcane.wormholes.modded.MinecraftRecipeSerializers;
 import art.arcane.wormholes.modded.MinecraftProxyPayload;
 import art.arcane.wormholes.modded.clientview.ClientViewPayload;
 import art.arcane.wormholes.modded.menu.MenuPayload;
@@ -25,6 +26,8 @@ import net.neoforged.neoforge.registries.RegisterEvent;
 @Mod("wormholes")
 public final class NeoForgeGameTests {
     public NeoForgeGameTests(IEventBus bus) {
+        bus.addListener((RegisterEvent event) -> event.register(Registries.RECIPE_SERIALIZER,
+            helper -> MinecraftRecipeSerializers.register(helper::register)));
         bus.addListener((RegisterPayloadHandlersEvent event) -> event.registrar("1").optional()
             .playToClient(MinecraftProxyPayload.TYPE, MinecraftProxyPayload.CODEC, (payload, context) -> { })
             .commonBidirectional(ClientViewPayload.TYPE, ClientViewPayload.CODEC, (payload, context) -> { })

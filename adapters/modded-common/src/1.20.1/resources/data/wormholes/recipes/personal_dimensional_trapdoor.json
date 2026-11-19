@@ -1,0 +1,20 @@
+{
+  "type": "wormholes:door",
+  "product": "personal_trapdoor",
+  "pattern": [
+    " R ",
+    "CDE"
+  ],
+  "key": {
+    "C": {
+      "item": "minecraft:recovery_compass"
+    },
+    "D": {
+      "tag": "minecraft:wooden_trapdoors"
+    },
+    "E": {
+      "item": "minecraft:ender_chest"
+    }
+  },
+  "rune": "R"
+}

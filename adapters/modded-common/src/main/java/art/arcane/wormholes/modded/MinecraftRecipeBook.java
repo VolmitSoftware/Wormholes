@@ -1,40 +1,27 @@
 package art.arcane.wormholes.modded;
 
 import art.arcane.volmlib.util.localization.LocalizationSnapshot;
-import art.arcane.wormholes.modded.mixin.RecipeMapAccess;
-import com.google.common.collect.ImmutableMap;
-import com.google.common.collect.ImmutableMultimap;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
-import net.minecraft.world.item.crafting.RecipeManager;
-import net.minecraft.world.item.crafting.RecipeMap;
-import net.minecraft.world.item.crafting.RecipeType;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import net.minecraft.world.level.Level;
 
 import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
+/**
+ * Grants the data-driven Wormholes recipes to players and gates them on the live config. A recipe that the config or
+ * Dimensional Doors turns off stays loaded, so datapacks and recipe tools still see it, but it never matches and is
+ * taken out of every recipe book.
+ */
 public final class MinecraftRecipeBook implements AutoCloseable {
-    private static final Logger LOGGER = LoggerFactory.getLogger("Wormholes");
     private static final Map<MinecraftServer, MinecraftRecipeBook> ACTIVE = new ConcurrentHashMap<>();
 
     private final WormholesModRuntime runtime;
     private MinecraftServer server;
-    private boolean open;
-    private List<RecipeHolder<?>> shared = List.of();
-    private List<RecipeHolder<?>> doors = List.of();
     private LocalizationSnapshot language;
 
     public MinecraftRecipeBook(WormholesModRuntime runtime) {
@@ -45,35 +32,25 @@ public final class MinecraftRecipeBook implements AutoCloseable {
         return ACTIVE.get(server);
     }
 
-    public static List<ResourceKey<Recipe<?>>> keys() {
-        List<ResourceKey<Recipe<?>>> keys = new ArrayList<>(MinecraftDoorRecipes.keys().size() + 1);
-        keys.add(MinecraftPortalTools.WAND_RECIPE);
-        keys.addAll(MinecraftDoorRecipes.keys());
-        return List.copyOf(keys);
+    /** Client levels have no server and always match; on a server only an open, enabled recipe matches. */
+    static boolean permits(Level level, Recipe<?> recipe) {
+        MinecraftServer server = level.getServer();
+        if (server == null) {
+            return true;
+        }
+        MinecraftRecipeBook book = ACTIVE.get(server);
+        return book != null && book.enabled(recipe);
     }
 
-    public static RecipeMap inject(RecipeManager manager, RecipeMap loaded) {
-        for (MinecraftRecipeBook book : ACTIVE.values()) {
-            if (book.server.getRecipeManager() == manager) {
-                return book.merge(loaded);
-            }
-        }
-        return loaded;
-    }
-
-    public static Collection<RecipeHolder<?>> learnable(RecipeMap recipes) {
-        List<RecipeHolder<?>> learnable = new ArrayList<>(recipes.values().size());
-        for (RecipeHolder<?> holder : recipes.values()) {
-            if (!holder.value().isSpecial()) {
-                learnable.add(holder);
-            }
-        }
-        return Collections.unmodifiableList(learnable);
+    /** Items in the language of the running server, or null when no Wormholes runtime is open. */
+    static MinecraftPortalItems items() {
+        return ACTIVE.values().stream().findFirst()
+            .map(book -> new MinecraftPortalItems(book.server.registryAccess(), book.runtime.localization().snapshot(null)))
+            .orElse(null);
     }
 
     public void open(MinecraftServer server) {
         this.server = server;
-        open = true;
         ACTIVE.put(server, this);
         refresh();
     }
@@ -83,50 +60,56 @@ public final class MinecraftRecipeBook implements AutoCloseable {
         if (server == null) {
             return;
         }
-        open = false;
-        server.getRecipeManager().finalizeRecipeLoading(server.getWorldData().enabledFeatures());
         ACTIVE.remove(server, this);
         server = null;
     }
 
     public void tick() {
-        if (open && runtime.localization().snapshot(null) != language) {
+        if (server != null && runtime.localization().snapshot(null) != language) {
             refresh();
         }
     }
 
     public List<RecipeHolder<?>> sharedRecipes() {
-        return shared;
+        List<RecipeHolder<?>> shared = new ArrayList<>(1);
+        for (RecipeHolder<?> holder : server.getRecipeManager().getRecipes()) {
+            if (holder.value() instanceof MinecraftWandRecipe) {
+                shared.add(holder);
+            }
+        }
+        return List.copyOf(shared);
     }
 
     public List<RecipeHolder<?>> doorRecipes() {
-        return doors;
+        return doorRecipes(true);
     }
 
     public void refresh() {
         runtime.requireServerThread();
         language = runtime.localization().snapshot(null);
         server.getRecipeManager().finalizeRecipeLoading(server.getWorldData().enabledFeatures());
-        List<ResourceKey<Recipe<?>>> retired = new ArrayList<>(keys());
-        for (RecipeHolder<?> holder : shared) {
-            retired.remove(holder.id());
-        }
-        for (RecipeHolder<?> holder : doors) {
-            retired.remove(holder.id());
-        }
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            for (ResourceKey<Recipe<?>> key : retired) {
-                player.getRecipeBook().remove(key);
-            }
             player.getRecipeBook().sendInitialRecipeBook(player);
             synchronize(player);
         }
     }
 
+    public void synchronizeAll() {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            synchronize(player);
+        }
+    }
+
     public void synchronize(ServerPlayer player) {
+        List<RecipeHolder<?>> shared = sharedRecipes();
         if (!shared.isEmpty()) {
             player.awardRecipes(shared);
         }
+        List<RecipeHolder<?>> disabled = doorRecipes(false);
+        if (!disabled.isEmpty()) {
+            player.resetRecipes(disabled);
+        }
+        List<RecipeHolder<?>> doors = doorRecipes(true);
         if (doors.isEmpty()) {
             return;
         }
@@ -137,64 +120,20 @@ public final class MinecraftRecipeBook implements AutoCloseable {
         }
     }
 
-    private RecipeMap merge(RecipeMap loaded) {
-        Set<RecipeHolder<?>> previous = Collections.newSetFromMap(new IdentityHashMap<>());
-        previous.addAll(shared);
-        previous.addAll(doors);
-        rebuild();
-        List<RecipeHolder<?>> injected = new ArrayList<>(shared.size() + doors.size());
-        injected.addAll(shared);
-        injected.addAll(doors);
-        Set<ResourceKey<Recipe<?>>> replaced = new HashSet<>();
-        for (RecipeHolder<?> holder : injected) {
-            replaced.add(holder.id());
-        }
-        List<RecipeHolder<?>> merged = new ArrayList<>(loaded.values().size() + injected.size());
-        boolean changed = !injected.isEmpty();
-        for (RecipeType<?> type : BuiltInRegistries.RECIPE_TYPE) {
-            for (RecipeHolder<?> holder : holders(loaded, type)) {
-                if (previous.contains(holder) || replaced.contains(holder.id())) {
-                    changed = true;
-                } else {
-                    merged.add(holder);
-                }
+    private List<RecipeHolder<?>> doorRecipes(boolean enabled) {
+        List<RecipeHolder<?>> doors = new ArrayList<>();
+        for (RecipeHolder<?> holder : server.getRecipeManager().getRecipes()) {
+            if (holder.value() instanceof MinecraftDoorRecipes.DoorRecipe && enabled(holder.value()) == enabled) {
+                doors.add(holder);
             }
         }
-        if (!changed) {
-            return loaded;
-        }
-        merged.addAll(injected);
-        return recipeMap(merged);
+        return List.copyOf(doors);
     }
 
-    private void rebuild() {
-        if (!open) {
-            shared = List.of();
-            doors = List.of();
-            return;
+    private boolean enabled(Recipe<?> recipe) {
+        if (!(recipe instanceof MinecraftDoorRecipes.DoorRecipe door)) {
+            return true;
         }
-        MinecraftPortalItems items = new MinecraftPortalItems(server.registryAccess(), language);
-        shared = List.of(MinecraftPortalTools.wandRecipe(items));
-        try {
-            doors = runtime.doors().enabled() ? MinecraftDoorRecipes.build(runtime.configuration().settings().getRecipes(), items) : List.of();
-        } catch (RuntimeException failure) {
-            LOGGER.error("Could not build the dimensional-door recipes; they are unavailable until the next reload", failure);
-            doors = List.of();
-        }
-    }
-
-    private static RecipeMap recipeMap(List<RecipeHolder<?>> holders) {
-        ImmutableMultimap.Builder<RecipeType<?>, RecipeHolder<?>> byType = ImmutableMultimap.builder();
-        ImmutableMap.Builder<ResourceKey<Recipe<?>>, RecipeHolder<?>> byKey = ImmutableMap.builderWithExpectedSize(holders.size());
-        for (RecipeHolder<?> holder : holders) {
-            byType.put(holder.value().getType(), holder);
-            byKey.put(holder.id(), holder);
-        }
-        return RecipeMapAccess.wormholesCreate(byType.build(), byKey.build());
-    }
-
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private static Collection<RecipeHolder<?>> holders(RecipeMap map, RecipeType<?> type) {
-        return (Collection) map.byType((RecipeType) type);
+        return runtime.doors().enabled() && door.enabled(runtime.configuration().settings().getRecipes());
     }
 }

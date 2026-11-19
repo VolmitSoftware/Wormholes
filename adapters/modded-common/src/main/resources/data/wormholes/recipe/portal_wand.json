@@ -1,0 +1,12 @@
+{
+  "type": "wormholes:wand",
+  "pattern": [
+    "G G",
+    " B ",
+    " G "
+  ],
+  "key": {
+    "G": "minecraft:glowstone_dust",
+    "B": "minecraft:blaze_rod"
+  }
+}

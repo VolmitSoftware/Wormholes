@@ -1,0 +1,21 @@
+{
+  "type": "wormholes:door",
+  "product": "trapdoor_pair_kit",
+  "pattern": [
+    "EDE",
+    "ORO",
+    " D "
+  ],
+  "key": {
+    "E": {
+      "item": "minecraft:ender_eye"
+    },
+    "D": {
+      "tag": "minecraft:wooden_trapdoors"
+    },
+    "O": {
+      "item": "minecraft:obsidian"
+    }
+  },
+  "rune": "R"
+}

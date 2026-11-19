@@ -1,11 +1,14 @@
 package art.arcane.wormholes.modded;
 
+import art.arcane.wormholes.config.toml.RecipeConfig;
 import art.arcane.wormholes.config.toml.RecipesConfig;
 import art.arcane.wormholes.door.DoorCraftProduct;
 import art.arcane.wormholes.door.DoorForm;
 import art.arcane.wormholes.door.DoorItemIdentity;
-import art.arcane.wormholes.door.DoorRecipeSettings;
-import art.arcane.wormholes.door.DoorRecipeSpec;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonSyntaxException;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -13,6 +16,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.ItemTags;
+import net.minecraft.util.GsonHelper;
 import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
@@ -21,67 +25,30 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingBookCategory;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 public final class MinecraftDoorRecipes {
-    private static final Logger LOGGER = LoggerFactory.getLogger("Wormholes");
     private static final CraftingBookCategory BOOK = CraftingBookCategory.MISC;
+    private static final int GRID = 3;
 
     private MinecraftDoorRecipes() {
-    }
-
-    public static ResourceLocation key(DoorCraftProduct product) {
-        return key(product.recipeName());
-    }
-
-    public static ResourceLocation skinKey(DoorForm form) {
-        return key(form == DoorForm.DOOR ? "dimensional_door_skin" : "dimensional_trapdoor_skin");
-    }
-
-    public static List<ResourceLocation> keys() {
-        List<ResourceLocation> keys = new ArrayList<>(DoorCraftProduct.values().length + DoorForm.values().length);
-        for (DoorCraftProduct product : DoorCraftProduct.values()) {
-            keys.add(key(product));
-        }
-        for (DoorForm form : DoorForm.values()) {
-            keys.add(skinKey(form));
-        }
-        return List.copyOf(keys);
-    }
-
-    static List<Recipe<?>> build(RecipesConfig configured, MinecraftPortalItems items) {
-        DoorRecipeSettings recipes = DoorRecipeSettings.from(configured, (product, rejected) ->
-            LOGGER.warn("Invalid dimensional-door recipe {}; using its shipped recipe", product.recipeName(), rejected));
-        List<Recipe<?>> built = new ArrayList<>(DoorCraftProduct.values().length + DoorForm.values().length);
-        for (DoorCraftProduct product : DoorCraftProduct.values()) {
-            DoorRecipeSpec recipe = recipes.products().get(product);
-            if (recipe != null) {
-                built.add(product(product, recipe, items));
-            }
-        }
-        if (recipes.doorSkinEnabled()) {
-            built.add(new SkinRecipe(DoorForm.DOOR));
-        }
-        if (recipes.trapdoorSkinEnabled()) {
-            built.add(new SkinRecipe(DoorForm.TRAPDOOR));
-        }
-        return List.copyOf(built);
     }
 
     static ItemStack mint(DoorCraftProduct product) {
@@ -128,12 +95,79 @@ public final class MinecraftDoorRecipes {
         return MinecraftDoorItems.door(identity, target.getItem());
     }
 
-    static Grid resolve(DoorRecipeSpec spec, MinecraftPortalItems items) {
+    /**
+     * Reads a shaped grid in the vanilla {@code pattern}/{@code key} form. With runes allowed, the optional {@code rune}
+     * symbol names a slot that only takes a Wormhole Rune; it stays out of {@code key} because no plain ingredient can
+     * describe the rune's tag.
+     */
+    static Grid grid(JsonObject json, boolean runes) {
         Map<Character, Cell> cells = new LinkedHashMap<>();
-        for (Map.Entry<Character, String> entry : spec.ingredients().entrySet()) {
-            cells.put(entry.getKey(), cell(entry.getValue(), items));
+        for (Map.Entry<String, JsonElement> entry : GsonHelper.getAsJsonObject(json, "key").entrySet()) {
+            cells.put(symbol(entry.getKey()), plain(Ingredient.fromJson(entry.getValue(), false)));
         }
-        List<String> rows = spec.shape().rows();
+        if (runes && json.has("rune")) {
+            char rune = symbol(GsonHelper.getAsString(json, "rune"));
+            if (cells.containsKey(rune)) {
+                throw new JsonSyntaxException("Rune symbol '" + rune + "' must not also be defined in the key");
+            }
+            cells.put(rune, new Cell(Ingredient.of(Items.DARK_PRISMARINE), MinecraftDoorItems::isWormholeRune, true));
+        }
+        JsonArray pattern = GsonHelper.getAsJsonArray(json, "pattern");
+        if (pattern.isEmpty() || pattern.size() > GRID) {
+            throw new JsonSyntaxException("Pattern must have 1 to " + GRID + " rows");
+        }
+        List<String> rows = new ArrayList<>(pattern.size());
+        for (JsonElement row : pattern) {
+            String line = GsonHelper.convertToString(row, "pattern row");
+            if (line.isEmpty() || line.length() > GRID || !rows.isEmpty() && rows.getFirst().length() != line.length()) {
+                throw new JsonSyntaxException("Pattern rows must all be 1 to " + GRID + " wide and the same width");
+            }
+            rows.add(line);
+        }
+        Set<Character> unused = new HashSet<>(cells.keySet());
+        for (String row : rows) {
+            for (int x = 0; x < row.length(); x++) {
+                char symbol = row.charAt(x);
+                if (symbol != ' ' && !cells.containsKey(symbol)) {
+                    throw new JsonSyntaxException("Pattern uses '" + symbol + "' with no ingredient for it");
+                }
+                unused.remove(symbol);
+            }
+        }
+        if (!unused.isEmpty()) {
+            throw new JsonSyntaxException("Key defines symbols the pattern never uses: " + unused);
+        }
+        return new Grid(trim(rows), Map.copyOf(cells));
+    }
+
+    static DoorCraftProduct product(JsonObject json) {
+        String name = GsonHelper.getAsString(json, "product");
+        for (DoorCraftProduct product : DoorCraftProduct.values()) {
+            if (product.name().toLowerCase(Locale.ROOT).equals(name)) {
+                return product;
+            }
+        }
+        throw new JsonSyntaxException("Unknown door product " + name);
+    }
+
+    static DoorForm form(JsonObject json) {
+        String name = GsonHelper.getAsString(json, "form");
+        for (DoorForm form : DoorForm.values()) {
+            if (form.name().toLowerCase(Locale.ROOT).equals(name)) {
+                return form;
+            }
+        }
+        throw new JsonSyntaxException("Unknown door form " + name);
+    }
+
+    private static char symbol(String key) {
+        if (key.length() != 1 || key.charAt(0) == ' ') {
+            throw new JsonSyntaxException("Invalid key symbol '" + key + "': it must be one non-space character");
+        }
+        return key.charAt(0);
+    }
+
+    private static List<String> trim(List<String> rows) {
         int minX = rows.getFirst().length();
         int maxX = -1;
         int minY = rows.size();
@@ -149,58 +183,16 @@ public final class MinecraftDoorRecipes {
             }
         }
         if (maxX < 0) {
-            throw new IllegalArgumentException("A door recipe cannot be empty");
+            throw new JsonSyntaxException("A recipe pattern cannot be empty");
         }
         List<String> trimmed = new ArrayList<>(maxY - minY + 1);
         for (int y = minY; y <= maxY; y++) {
             trimmed.add(rows.get(y).substring(minX, maxX + 1));
         }
-        return new Grid(List.copyOf(trimmed), Map.copyOf(cells));
+        return List.copyOf(trimmed);
     }
 
-    private static ResourceLocation key(String name) {
-        return new ResourceLocation("wormholes", name);
-    }
-
-    private static ProductRecipe product(DoorCraftProduct product, DoorRecipeSpec recipe, MinecraftPortalItems items) {
-        try {
-            return new ProductRecipe(product, resolve(recipe, items));
-        } catch (IllegalArgumentException exception) {
-            LOGGER.warn("Invalid dimensional-door recipe {}; using its shipped recipe", product.recipeName(), exception);
-        }
-        return new ProductRecipe(product, resolve(product.defaultSpec(), items));
-    }
-
-    private static Cell cell(String token, MinecraftPortalItems items) {
-        String normalized = token.trim().toLowerCase(Locale.ROOT).replace('_', '-');
-        if (normalized.startsWith("#")) {
-            return switch (normalized) {
-                case "#doors" -> group(token, item -> formOf(item) == DoorForm.DOOR);
-                case "#trapdoors" -> group(token, item -> item.builtInRegistryHolder().is(ItemTags.WOODEN_TRAPDOORS));
-                case "#any-trapdoors" -> group(token, item -> formOf(item) == DoorForm.TRAPDOOR);
-                case "#wormhole-rune" -> new Cell(Ingredient.of(items.wormholeRune()), MinecraftDoorItems::isWormholeRune, true);
-                default -> throw new IllegalArgumentException("Unknown door ingredient group " + token);
-            };
-        }
-        List<Item> accepted = new ArrayList<>();
-        for (String alternative : token.split("/")) {
-            if (alternative.isBlank()) {
-                continue;
-            }
-            ResourceLocation id = ResourceLocation.tryParse(alternative.trim().toLowerCase(Locale.ROOT));
-            Item item = id == null ? null : BuiltInRegistries.ITEM.getOptional(id).orElse(null);
-            if (item == null || item == Items.AIR) {
-                throw new IllegalArgumentException("Unknown door ingredient " + alternative);
-            }
-            accepted.add(item);
-        }
-        if (accepted.isEmpty()) {
-            throw new IllegalArgumentException("Door ingredient contains no items: " + token);
-        }
-        return plain(Ingredient.of(accepted.toArray(new Item[0])));
-    }
-
-    private static Cell group(String token, Predicate<Item> member) {
+    private static Ingredient group(String token, Predicate<Item> member) {
         List<Item> items = new ArrayList<>();
         for (Item item : BuiltInRegistries.ITEM) {
             if (member.test(item)) {
@@ -210,7 +202,7 @@ public final class MinecraftDoorRecipes {
         if (items.isEmpty()) {
             throw new IllegalArgumentException("Door ingredient group matches no items: " + token);
         }
-        return plain(Ingredient.of(items.toArray(new Item[0])));
+        return Ingredient.of(items.toArray(new Item[0]));
     }
 
     private static Cell plain(Ingredient ingredient) {
@@ -250,32 +242,34 @@ public final class MinecraftDoorRecipes {
         DoorCraftProduct personal = form == DoorForm.DOOR ? DoorCraftProduct.PERSONAL_DOOR : DoorCraftProduct.PERSONAL_TRAPDOOR;
         DoorCraftProduct shared = form == DoorForm.DOOR ? DoorCraftProduct.PUBLIC_DOOR : DoorCraftProduct.PUBLIC_TRAPDOOR;
         Stream<ItemStack> previews = Stream.of(preview(personal), preview(shared));
-        Stream<ItemStack> members = Stream.of(group(form.name(), item -> formOf(item) == form).ingredient().getItems());
+        Stream<ItemStack> members = Stream.of(group(form.name(), item -> formOf(item) == form).getItems());
         return Ingredient.of(Stream.concat(previews, members));
     }
 
+    // Recipes load before the reload binds tags, so the trapdoor tag has to stay a lazy tag ingredient here.
     private static Ingredient skinTarget(DoorForm form) {
-        return form == DoorForm.DOOR ? group(form.name(), item -> formOf(item) == form).ingredient()
-            : group(form.name(), item -> item.builtInRegistryHolder().is(ItemTags.WOODEN_TRAPDOORS)).ingredient();
+        return form == DoorForm.DOOR ? group(form.name(), item -> formOf(item) == form) : Ingredient.of(ItemTags.WOODEN_TRAPDOORS);
     }
 
     public interface DoorRecipe {
+        boolean enabled(RecipesConfig recipes);
+
         void place(MinecraftDoorRecipePlacement.Placement<?> placement);
     }
 
-    private static final class ProductRecipe extends ShapedRecipe implements DoorRecipe {
+    static final class ProductRecipe extends ShapedRecipe implements DoorRecipe, MinecraftRecipeBook.Synced {
         private final DoorCraftProduct product;
         private final Grid grid;
 
-        private ProductRecipe(DoorCraftProduct product, Grid grid) {
-            super(key(product), "", BOOK, grid.width(), grid.rows().size(), grid.ingredients(), preview(product));
+        ProductRecipe(ResourceLocation id, DoorCraftProduct product, Grid grid) {
+            super(id, "", BOOK, grid.width(), grid.rows().size(), grid.ingredients(), preview(product));
             this.product = product;
             this.grid = grid;
         }
 
         @Override
         public boolean matches(CraftingContainer input, Level level) {
-            return grid.matches(input);
+            return grid.matches(input) && MinecraftRecipeBook.permits(level, this);
         }
 
         @Override
@@ -284,22 +278,49 @@ public final class MinecraftDoorRecipes {
         }
 
         @Override
+        public RecipeSerializer<?> getSerializer() {
+            return MinecraftRecipeSerializers.DOOR;
+        }
+
+        @Override
+        public boolean enabled(RecipesConfig recipes) {
+            RecipeConfig recipe = recipes.forProduct(product);
+            return recipe != null && recipe.enabled;
+        }
+
+        @Override
         public void place(MinecraftDoorRecipePlacement.Placement<?> placement) {
             MinecraftDoorRecipePlacement.shaped(placement, this, grid.placement());
         }
+
+        @Override
+        public Recipe<?> clientForm(MinecraftPortalItems items) {
+            NonNullList<Ingredient> shown = grid.ingredients();
+            Ingredient rune = Ingredient.of(items.wormholeRune());
+            int index = 0;
+            for (String row : grid.rows()) {
+                for (int x = 0; x < row.length(); x++, index++) {
+                    Cell cell = grid.cells().get(row.charAt(x));
+                    if (cell != null && cell.exact()) {
+                        shown.set(index, rune);
+                    }
+                }
+            }
+            return new ShapedRecipe(getId(), "", BOOK, getWidth(), getHeight(), shown, preview(product), true);
+        }
     }
 
-    private static final class SkinRecipe extends ShapelessRecipe implements DoorRecipe {
+    static final class SkinRecipe extends ShapelessRecipe implements DoorRecipe, MinecraftRecipeBook.Synced {
         private final DoorForm form;
 
-        private SkinRecipe(DoorForm form) {
-            super(skinKey(form), "", BOOK, skinPreview(form), NonNullList.of(Ingredient.EMPTY, skinSource(form), skinTarget(form)));
+        SkinRecipe(ResourceLocation id, DoorForm form) {
+            super(id, "", BOOK, skinPreview(form), NonNullList.of(Ingredient.EMPTY, skinSource(form), skinTarget(form)));
             this.form = form;
         }
 
         @Override
         public boolean matches(CraftingContainer input, Level level) {
-            return !skin(form, input.getItems()).isEmpty();
+            return !skin(form, input.getItems()).isEmpty() && MinecraftRecipeBook.permits(level, this);
         }
 
         @Override
@@ -308,8 +329,24 @@ public final class MinecraftDoorRecipes {
         }
 
         @Override
+        public RecipeSerializer<?> getSerializer() {
+            return MinecraftRecipeSerializers.DOOR_SKIN;
+        }
+
+        @Override
+        public boolean enabled(RecipesConfig recipes) {
+            return form == DoorForm.DOOR ? recipes.doorSkin == null || recipes.doorSkin.enabled
+                : recipes.trapdoorSkin == null || recipes.trapdoorSkin.enabled;
+        }
+
+        @Override
         public void place(MinecraftDoorRecipePlacement.Placement<?> placement) {
             MinecraftDoorRecipePlacement.reskin(placement, this, form);
+        }
+
+        @Override
+        public Recipe<?> clientForm(MinecraftPortalItems items) {
+            return new ShapelessRecipe(getId(), "", BOOK, skinPreview(form), getIngredients());
         }
     }
 

@@ -1,5 +1,6 @@
 package art.arcane.wormholes.fabric;
 
+import art.arcane.wormholes.modded.MinecraftRecipeSerializers;
 import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.clientview.ClientViewPayload;
 import art.arcane.wormholes.modded.menu.MenuPayload;
@@ -16,6 +17,8 @@ import net.fabricmc.fabric.api.networking.v1.S2CPlayChannelEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -35,6 +38,7 @@ public final class WormholesFabric implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        MinecraftRecipeSerializers.register((id, serializer) -> Registry.register(BuiltInRegistries.RECIPE_SERIALIZER, id, serializer));
         runtime.seamlessEvents(new FabricSeamlessEvents());
         runtime.clientViews().packets(payload -> {
             FriendlyByteBuf buffer = PacketByteBufs.create();

@@ -27,26 +27,15 @@ import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.UuidArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.ItemStackTemplate;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.CustomData;
-import net.minecraft.world.item.crafting.CraftingBookCategory;
-import net.minecraft.world.item.crafting.CraftingRecipe;
-import net.minecraft.world.item.crafting.Ingredient;
-import net.minecraft.world.item.crafting.Recipe;
-import net.minecraft.world.item.crafting.RecipeHolder;
-import net.minecraft.world.item.crafting.ShapedRecipe;
-import net.minecraft.world.item.crafting.ShapedRecipePattern;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -66,7 +55,6 @@ public final class MinecraftPortalTools implements AutoCloseable {
     private static final Logger LOGGER = LoggerFactory.getLogger("Wormholes");
     private static final TravellerScale<Entity> TRAVELLER_SCALE = new TravellerScale<>(MinecraftScaleAccess.scaleAttribute());
     static final CompoundTag WAND_IDENTITY = wandIdentity();
-    public static final ResourceKey<Recipe<?>> WAND_RECIPE = ResourceKey.create(Registries.RECIPE, Identifier.fromNamespaceAndPath("wormholes", "portal_wand"));
 
     private final WormholesModRuntime runtime;
     private final Map<UUID, Selection> selections = new HashMap<>();
@@ -238,14 +226,7 @@ public final class MinecraftPortalTools implements AutoCloseable {
         blockInputs.clear();
     }
 
-    static RecipeHolder<ShapedRecipe> wandRecipe(MinecraftPortalItems items) {
-        ShapedRecipePattern pattern = ShapedRecipePattern.of(Map.of('d', Ingredient.of(Items.GLOWSTONE_DUST), 'r', Ingredient.of(Items.BLAZE_ROD)),
-            "d d", " r ", " d ");
-        return new RecipeHolder<>(WAND_RECIPE, new ShapedRecipe(new Recipe.CommonInfo(true),
-            new CraftingRecipe.CraftingBookInfo(CraftingBookCategory.MISC, ""), pattern, ItemStackTemplate.fromNonEmptyStack(items.wand())));
-    }
-
-    static boolean isWand(ItemStack item) {
+    public static boolean isWand(ItemStack item) {
         return item.is(Items.BLAZE_ROD)
             && item.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).matchedBy(WAND_IDENTITY);
     }

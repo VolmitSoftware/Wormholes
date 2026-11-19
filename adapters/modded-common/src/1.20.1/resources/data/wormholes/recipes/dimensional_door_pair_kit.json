@@ -1,0 +1,21 @@
+{
+  "type": "wormholes:door",
+  "product": "pair_kit",
+  "pattern": [
+    "EDE",
+    "ORO",
+    " D "
+  ],
+  "key": {
+    "E": {
+      "item": "minecraft:ender_eye"
+    },
+    "D": {
+      "tag": "minecraft:doors"
+    },
+    "O": {
+      "item": "minecraft:obsidian"
+    }
+  },
+  "rune": "R"
+}

@@ -6,27 +6,40 @@ import art.arcane.wormholes.door.DoorForm;
 import art.arcane.wormholes.door.DoorItemIdentity;
 import art.arcane.wormholes.door.DoorKind;
 import art.arcane.wormholes.door.DoorRecipeSpec;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.mojang.serialization.DataResult;
+import com.mojang.serialization.JsonOps;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.resources.RegistryOps;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.crafting.CraftingInput;
-import net.minecraft.world.item.crafting.CraftingRecipe;
-import net.minecraft.world.item.crafting.Recipe;
-import net.minecraft.world.item.crafting.RecipeHolder;
-import net.minecraft.world.item.crafting.ShapedRecipe;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 public class MinecraftDoorRecipeTest {
+    private static RegistryOps<JsonElement> ops;
+
     @BeforeClass
     public static void bootstrap() {
         MinecraftTestBase.bootstrap();
@@ -35,6 +48,7 @@ public class MinecraftDoorRecipeTest {
             Items.DARK_PRISMARINE, Items.STONE, Items.DIRT, Items.GLOWSTONE_DUST, Items.BLAZE_ROD)) {
             item.builtInRegistryHolder().bindComponents(DataComponents.COMMON_ITEM_COMPONENTS);
         }
+        ops = MinecraftTestAccess.registries().createSerializationContext(JsonOps.INSTANCE);
     }
 
     @Test
@@ -59,7 +73,9 @@ public class MinecraftDoorRecipeTest {
 
     @Test
     public void shapedRecipesAcceptMirrorAndRequireExactEmptyCells() {
-        MinecraftDoorRecipes.Grid recipe = MinecraftDoorRecipes.resolve(DoorRecipeSpec.parse("AB| C", "A=STONE, B=DIRT, C=GLOWSTONE_DUST"), MinecraftPortalItemsTest.english());
+        MinecraftDoorRecipes.Grid recipe = definition("""
+            {"product": "personal_door", "pattern": ["AB", " C"],
+             "key": {"A": "minecraft:stone", "B": "minecraft:dirt", "C": "minecraft:glowstone_dust"}}""").grid();
         assertTrue(recipe.matches(CraftingInput.of(2, 2, List.of(new ItemStack(Items.STONE), new ItemStack(Items.DIRT),
             ItemStack.EMPTY, new ItemStack(Items.GLOWSTONE_DUST)))));
         assertTrue(recipe.matches(CraftingInput.of(2, 2, List.of(new ItemStack(Items.DIRT), new ItemStack(Items.STONE),
@@ -69,10 +85,87 @@ public class MinecraftDoorRecipeTest {
     }
 
     @Test
-    public void wormholeRuneIngredientRejectsOrdinaryDarkPrismarine() {
-        MinecraftDoorRecipes.Grid recipe = MinecraftDoorRecipes.resolve(DoorRecipeSpec.parse("R", "R=#wormhole-rune"), MinecraftPortalItemsTest.english());
+    public void patternIsTrimmedToItsUsedCells() {
+        MinecraftDoorRecipes.Grid recipe = definition("""
+            {"product": "pair_kit", "pattern": ["   ", " A ", "   "], "key": {"A": "minecraft:stone"}}""").grid();
+        assertEquals(List.of("A"), recipe.rows());
+        assertTrue(recipe.matches(CraftingInput.of(1, 1, List.of(new ItemStack(Items.STONE)))));
+    }
+
+    @Test
+    public void runeSymbolRejectsOrdinaryDarkPrismarine() {
+        MinecraftDoorRecipes.Grid recipe = definition("""
+            {"product": "pair_kit", "pattern": ["R"], "key": {}, "rune": "R"}""").grid();
         assertTrue(recipe.matches(CraftingInput.of(1, 1, List.of(MinecraftPortalItemsTest.english().wormholeRune()))));
         assertFalse(recipe.matches(CraftingInput.of(1, 1, List.of(new ItemStack(Items.DARK_PRISMARINE)))));
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void runeSymbolCannotAlsoBeAKeyIngredient() {
+        definition("""
+            {"product": "pair_kit", "pattern": ["R"], "key": {"R": "minecraft:stone"}, "rune": "R"}""").grid();
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void unusedKeySymbolsAreRejected() {
+        definition("""
+            {"product": "pair_kit", "pattern": ["A"], "key": {"A": "minecraft:stone", "B": "minecraft:dirt"}}""").grid();
+    }
+
+    @Test
+    public void unknownProductFailsToDecode() {
+        JsonElement json = JsonParser.parseString("""
+            {"product": "return_door", "pattern": ["A"], "key": {"A": "minecraft:stone"}}""");
+        assertTrue(MinecraftDoorRecipes.Definition.CODEC.codec().parse(ops, json).isError());
+    }
+
+    @Test
+    public void definitionRoundTripsThroughItsCodec() {
+        MinecraftDoorRecipes.Definition decoded = definition("""
+            {"product": "public_trapdoor", "pattern": ["RAR"], "key": {"A": "minecraft:stone"}, "rune": "R"}""");
+        JsonElement encoded = MinecraftDoorRecipes.Definition.CODEC.codec().encodeStart(ops, decoded).getOrThrow();
+        assertEquals(decoded, MinecraftDoorRecipes.Definition.CODEC.codec().parse(ops, encoded).getOrThrow());
+    }
+
+    @Test
+    public void shippedDoorRecipesMatchTheBukkitDefaults() throws IOException {
+        for (DoorCraftProduct product : DoorCraftProduct.values()) {
+            JsonObject json = shipped(product.recipeName());
+            assertEquals("wormholes:door", json.get("type").getAsString());
+            assertEquals(product.name().toLowerCase(Locale.ROOT), json.get("product").getAsString());
+            DoorRecipeSpec spec = product.defaultSpec();
+            List<String> pattern = new ArrayList<>();
+            for (JsonElement row : json.getAsJsonArray("pattern")) {
+                pattern.add(row.getAsString());
+            }
+            assertEquals(product.name(), spec.shape().rows(), pattern);
+            JsonObject key = json.getAsJsonObject("key");
+            for (Map.Entry<Character, String> ingredient : spec.ingredients().entrySet()) {
+                String symbol = String.valueOf(ingredient.getKey());
+                String expected = switch (ingredient.getValue()) {
+                    case "#wormhole-rune" -> null;
+                    case "#doors" -> "#minecraft:doors";
+                    case "#trapdoors" -> "#minecraft:wooden_trapdoors";
+                    default -> "minecraft:" + ingredient.getValue().toLowerCase(Locale.ROOT);
+                };
+                if (expected == null) {
+                    assertEquals(product.name(), symbol, json.get("rune").getAsString());
+                    assertFalse(key.has(symbol));
+                } else {
+                    assertEquals(product.name() + " " + symbol, expected, key.get(symbol).getAsString());
+                }
+            }
+            assertEquals(product.name(), spec.ingredients().size(), key.size() + (json.has("rune") ? 1 : 0));
+        }
+        for (DoorForm form : DoorForm.values()) {
+            JsonObject json = shipped(form == DoorForm.DOOR ? "dimensional_door_skin" : "dimensional_trapdoor_skin");
+            assertEquals("wormholes:door_skin", json.get("type").getAsString());
+            assertEquals(form.name().toLowerCase(Locale.ROOT), json.get("form").getAsString());
+        }
+        JsonObject wand = shipped("portal_wand");
+        assertEquals("wormholes:wand", wand.get("type").getAsString());
+        JsonArray rows = wand.getAsJsonArray("pattern");
+        assertEquals(List.of("G G", " B ", " G "), List.of(rows.get(0).getAsString(), rows.get(1).getAsString(), rows.get(2).getAsString()));
     }
 
     @Test
@@ -88,45 +181,34 @@ public class MinecraftDoorRecipeTest {
     }
 
     @Test
-    public void configuredRecipesBuildOnlyEnabledHoldersWithConfiguredShape() {
-        RecipesConfig first = doorRecipesOnly();
-        first.personalDoor.shape = "A";
-        first.personalDoor.ingredients = "A=STONE";
-        List<ResourceKey<Recipe<?>>> doorKeys = List.of(MinecraftDoorRecipes.key(DoorCraftProduct.PAIR_KIT),
-            MinecraftDoorRecipes.key(DoorCraftProduct.PERSONAL_DOOR), MinecraftDoorRecipes.key(DoorCraftProduct.PUBLIC_DOOR),
-            MinecraftDoorRecipes.skinKey(DoorForm.DOOR));
-        List<RecipeHolder<?>> built = MinecraftDoorRecipes.build(first, MinecraftPortalItemsTest.english());
-        assertEquals(doorKeys, built.stream().<ResourceKey<Recipe<?>>>map(RecipeHolder::id).toList());
-        RecipeHolder<?> personal = built.get(1);
-        assertTrue(((CraftingRecipe) personal.value()).matches(CraftingInput.of(1, 1, List.of(new ItemStack(Items.STONE))), null));
-        assertFalse(personal.value().isSpecial());
-        assertFalse(personal.value().placementInfo().isImpossibleToPlace());
-        RecipesConfig second = doorRecipesOnly();
-        second.personalDoor.enabled = false;
-        second.doorSkin.enabled = false;
-        assertEquals(List.of(MinecraftDoorRecipes.key(DoorCraftProduct.PAIR_KIT), MinecraftDoorRecipes.key(DoorCraftProduct.PUBLIC_DOOR)),
-            MinecraftDoorRecipes.build(second, MinecraftPortalItemsTest.english()).stream().<ResourceKey<Recipe<?>>>map(RecipeHolder::id).toList());
-    }
-
-    @Test
-    public void wandRecipeCraftsTheCommandWand() {
-        RecipeHolder<ShapedRecipe> recipe = MinecraftPortalTools.wandRecipe(MinecraftPortalItemsTest.english());
-        assertEquals(MinecraftPortalTools.WAND_RECIPE, recipe.id());
-        CraftingInput input = CraftingInput.of(3, 3, List.of(new ItemStack(Items.GLOWSTONE_DUST), ItemStack.EMPTY, new ItemStack(Items.GLOWSTONE_DUST),
-            ItemStack.EMPTY, new ItemStack(Items.BLAZE_ROD), ItemStack.EMPTY, ItemStack.EMPTY, new ItemStack(Items.GLOWSTONE_DUST), ItemStack.EMPTY));
-        assertTrue(recipe.value().matches(input, null));
-        ItemStack crafted = recipe.value().assemble(input);
-        assertTrue(MinecraftPortalTools.isWand(crafted));
-        assertTrue(ItemStack.isSameItemSameComponents(crafted, MinecraftPortalItemsTest.english().wand()));
-        assertFalse(recipe.value().isSpecial());
-    }
-
-    private static RecipesConfig doorRecipesOnly() {
+    public void configTogglesDisableProductsAndSkins() {
         RecipesConfig recipes = new RecipesConfig();
-        recipes.trapdoorPairKit.enabled = false;
-        recipes.personalTrapdoor.enabled = false;
-        recipes.publicTrapdoor.enabled = false;
+        recipes.personalDoor.enabled = false;
         recipes.trapdoorSkin.enabled = false;
-        return recipes;
+        MinecraftDoorRecipes.ProductRecipe personal = product("personal_door");
+        MinecraftDoorRecipes.ProductRecipe pair = product("pair_kit");
+        assertFalse(personal.enabled(recipes));
+        assertTrue(pair.enabled(recipes));
+        assertFalse(personal.isSpecial());
+        assertFalse(personal.placementInfo().isImpossibleToPlace());
+    }
+
+    private static MinecraftDoorRecipes.Definition definition(String json) {
+        DataResult<MinecraftDoorRecipes.Definition> decoded = MinecraftDoorRecipes.Definition.CODEC.codec().parse(ops, JsonParser.parseString(json));
+        return decoded.getOrThrow();
+    }
+
+    private static MinecraftDoorRecipes.ProductRecipe product(String name) {
+        JsonElement json = JsonParser.parseString("{\"product\": \"" + name + "\", \"pattern\": [\"A\"], \"key\": {\"A\": \"minecraft:stone\"}}");
+        return MinecraftDoorRecipes.ProductRecipe.CODEC.codec().parse(ops, json).getOrThrow();
+    }
+
+    private static JsonObject shipped(String name) throws IOException {
+        try (InputStream stream = MinecraftDoorRecipeTest.class.getResourceAsStream("/data/wormholes/recipe/" + name + ".json")) {
+            assertNotNull("Missing shipped recipe " + name, stream);
+            try (Reader reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
+                return JsonParser.parseReader(reader).getAsJsonObject();
+            }
+        }
     }
 }

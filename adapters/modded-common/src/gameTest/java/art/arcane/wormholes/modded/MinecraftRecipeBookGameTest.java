@@ -44,7 +44,6 @@ import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeManager;
-import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.item.crafting.display.RecipeDisplayId;
 import net.minecraft.world.item.crafting.display.SlotDisplay;
 import net.minecraft.world.level.block.Blocks;
@@ -66,12 +65,24 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
+import java.util.Comparator;
+import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.CraftingInput;
+import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.server.packs.repository.PackRepository;
 
 public final class MinecraftRecipeBookGameTest {
     private static final String NAME = "recipe-book";
     private static final String ITEMS_NODE = "wormholes.admin.items";
     private static final String TEST_LOCALE = "de_DE";
     private static final String TEST_WAND_NAME = "Testwand";
+    private static final String PACK_NAME = "wormholes_recipe_override";
+    private static final String PACK_ID = "file/" + PACK_NAME;
+    private static final ResourceKey<Recipe<?>> WAND_RECIPE = recipeKey("portal_wand");
+    private static final List<ResourceKey<Recipe<?>>> DOOR_KEYS = doorKeys();
+    private static final List<ResourceKey<Recipe<?>>> ALL_KEYS = allKeys();
 
     private final GameTestHelper helper;
     private final WormholesModRuntime runtime;
@@ -84,6 +95,8 @@ public final class MinecraftRecipeBookGameTest {
     private MinecraftGameTestPlayer connection;
     private ServerPlayer player;
     private CompletableFuture<Void> persisted;
+    private CompletableFuture<Void> reloading;
+    private Path overridePack;
     private RecipeManager loadedRecipes;
     private String originalLanguage;
     private Path languageFile;
@@ -115,28 +128,37 @@ public final class MinecraftRecipeBookGameTest {
             : !node.equals(DoorAccessPolicy.CRAFT_NODE) ? MinecraftAccessService.Decision.UNSET
             : permitted ? MinecraftAccessService.Decision.ALLOW : MinecraftAccessService.Decision.DENY);
         for (DoorCraftProduct product : DoorCraftProduct.values()) {
-            RecipeHolder<?> holder = registered(MinecraftDoorRecipes.key(product));
-            helper.assertTrue(holder.value() instanceof MinecraftDoorRecipes.DoorRecipe, "Door recipe has the wrong type: " + holder.id());
+            RecipeHolder<?> holder = registered(key(product));
+            helper.assertTrue(holder.value() instanceof MinecraftDoorRecipes.ProductRecipe recipe && recipe.product() == product,
+                "Door recipe has the wrong type: " + holder.id());
+            assertSerializer(holder, "door");
         }
-        for (ResourceKey<Recipe<?>> key : MinecraftDoorRecipes.keys()) {
+        for (DoorForm form : DoorForm.values()) {
+            RecipeHolder<?> holder = registered(skinKey(form));
+            helper.assertTrue(holder.value() instanceof MinecraftDoorRecipes.SkinRecipe skin && skin.form() == form,
+                "Door skin recipe has the wrong type: " + holder.id());
+            assertSerializer(holder, "door_skin");
+        }
+        for (ResourceKey<Recipe<?>> key : DOOR_KEYS) {
             RecipeHolder<?> holder = registered(key);
             helper.assertTrue(!holder.value().isSpecial() && !holder.value().placementInfo().isImpossibleToPlace(),
                 "Door recipe is hidden from the recipe book: " + key);
             helper.assertTrue(displays(key).size() == 1, "Door recipe has no recipe-book display: " + key);
         }
-        helper.assertTrue(runtime.recipeBook().doorRecipes().size() == MinecraftDoorRecipes.keys().size(),
+        helper.assertTrue(runtime.recipeBook().doorRecipes().size() == DOOR_KEYS.size(),
             "Enabled door recipes were not all registered");
-        RecipeHolder<?> wand = registered(MinecraftPortalTools.WAND_RECIPE);
-        helper.assertTrue(wand.value() instanceof ShapedRecipe && !(wand.value() instanceof MinecraftDoorRecipes.DoorRecipe)
-            && !wand.value().isSpecial() && displays(MinecraftPortalTools.WAND_RECIPE).size() == 1, "Portal Wand recipe is not a recipe-book recipe");
+        RecipeHolder<?> wand = registered(WAND_RECIPE);
+        assertSerializer(wand, "wand");
+        helper.assertTrue(wand.value() instanceof MinecraftWandRecipe
+            && !wand.value().isSpecial() && displays(WAND_RECIPE).size() == 1, "Portal Wand recipe is not a recipe-book recipe");
         helper.assertTrue(runtime.recipeBook().sharedRecipes().contains(wand), "Portal Wand recipe is not shared with every player");
         level.setBlockAndUpdate(table, Blocks.CRAFTING_TABLE.defaultBlockState());
         connection = MinecraftGameTestPlayer.connect(runtime, level, NAME);
         player = connection.player();
         player.setPos(table.getX() + 0.5, table.getY(), table.getZ() + 1.5);
-        assertBook(MinecraftRecipeBook.keys(), List.of());
+        assertBook(ALL_KEYS, List.of());
         Set<RecipeDisplayId> added = addedDisplays(connection.drainPackets());
-        for (ResourceKey<Recipe<?>> key : MinecraftRecipeBook.keys()) {
+        for (ResourceKey<Recipe<?>> key : ALL_KEYS) {
             helper.assertTrue(added.containsAll(displays(key)), "Join did not send the recipe to the client book: " + key);
         }
         autofillWand(openTable());
@@ -150,12 +172,13 @@ public final class MinecraftRecipeBookGameTest {
         }
         rejectMissingRune();
         rejectOversizedInventoryPlacement();
+        wandIsNotABlazeRod();
         disableDoorsKeepsWand();
-        LoggerFactory.getLogger("WormholesGameTest").info("WORMHOLES_GAME_TEST_PASS recipe_book_runtime registered unlocked autofill_wand autofill_products autofill_maximum autofill_skins ghost_missing_rune doors_disabled_wand_kept");
+        LoggerFactory.getLogger("WormholesGameTest").info("WORMHOLES_GAME_TEST_PASS recipe_book_runtime data_registered unlocked autofill_wand autofill_products autofill_maximum autofill_skins ghost_missing_rune wand_not_blaze_rod doors_disabled_wand_kept");
         permitted = false;
         command("wormholes reload");
         helper.startSequence()
-            .thenWaitUntil(() -> assertBook(List.of(MinecraftPortalTools.WAND_RECIPE), MinecraftDoorRecipes.keys()))
+            .thenWaitUntil(() -> assertBook(List.of(WAND_RECIPE), DOOR_KEYS))
             .thenIdle(20)
             .thenExecute(this::assertRevoked)
             .thenExecute(() -> {
@@ -168,8 +191,8 @@ public final class MinecraftRecipeBookGameTest {
                 persisted.join();
                 command("wormholes reload");
             })
-            .thenWaitUntil(() -> helper.assertTrue(server.getRecipeManager().byKey(MinecraftDoorRecipes.key(DoorCraftProduct.PAIR_KIT)).isEmpty(),
-                "Disabled pair kit recipe stayed registered"))
+            .thenWaitUntil(() -> helper.assertTrue(!player.getRecipeBook().contains(key(DoorCraftProduct.PAIR_KIT)),
+                "Disabled pair kit recipe stayed in the recipe book"))
             .thenIdle(20)
             .thenExecute(this::assertDisabled)
             .thenExecute(() -> {
@@ -181,31 +204,53 @@ public final class MinecraftRecipeBookGameTest {
                 persisted.join();
                 command("wormholes reload");
             })
-            .thenWaitUntil(() -> helper.assertTrue(server.getRecipeManager().byKey(MinecraftDoorRecipes.key(DoorCraftProduct.PAIR_KIT)).isPresent(),
-                "Re-enabled pair kit recipe was not registered"))
+            .thenWaitUntil(() -> helper.assertTrue(player.getRecipeBook().contains(key(DoorCraftProduct.PAIR_KIT)),
+                "Re-enabled pair kit recipe was not granted"))
             .thenIdle(20)
             .thenExecute(() -> {
-                assertBook(MinecraftRecipeBook.keys(), List.of());
-                helper.assertTrue(addedDisplays(connection.drainPackets()).containsAll(displays(MinecraftDoorRecipes.key(DoorCraftProduct.PAIR_KIT))),
+                assertBook(ALL_KEYS, List.of());
+                helper.assertTrue(addedDisplays(connection.drainPackets()).containsAll(displays(key(DoorCraftProduct.PAIR_KIT))),
                     "Re-enabled pair kit recipe was not sent to the client book");
                 loadedRecipes = server.getRecipeManager();
                 command("reload");
             })
             .thenWaitUntil(() -> helper.assertTrue(server.getRecipeManager() != loadedRecipes, "Datapack reload did not finish"))
             .thenExecute(() -> {
-                for (ResourceKey<Recipe<?>> key : MinecraftDoorRecipes.keys()) {
+                for (ResourceKey<Recipe<?>> key : DOOR_KEYS) {
                     helper.assertTrue(registered(key).value() instanceof MinecraftDoorRecipes.DoorRecipe && displays(key).size() == 1,
                         "Datapack reload dropped the door recipe: " + key);
                 }
-                helper.assertTrue(displays(MinecraftPortalTools.WAND_RECIPE).size() == 1, "Datapack reload dropped the Portal Wand recipe");
-                assertBook(MinecraftRecipeBook.keys(), List.of());
+                helper.assertTrue(displays(WAND_RECIPE).size() == 1, "Datapack reload dropped the Portal Wand recipe");
+                assertBook(ALL_KEYS, List.of());
                 Set<RecipeDisplayId> resent = addedDisplays(connection.drainPackets());
-                for (ResourceKey<Recipe<?>> key : MinecraftRecipeBook.keys()) {
+                for (ResourceKey<Recipe<?>> key : ALL_KEYS) {
                     helper.assertTrue(resent.containsAll(displays(key)), "Datapack reload did not resend the recipe: " + key);
                 }
                 autofillProduct(DoorCraftProduct.PERSONAL_TRAPDOOR);
                 autofillWand(openTable());
-                LoggerFactory.getLogger("WormholesGameTest").info("WORMHOLES_GAME_TEST_PASS recipe_book_runtime permission_resync disabled_absent reenabled_unlocked datapack_reload");
+                LoggerFactory.getLogger("WormholesGameTest").info("WORMHOLES_GAME_TEST_PASS recipe_book_runtime permission_resync disabled_unmatched reenabled_unlocked datapack_reload");
+                loadedRecipes = server.getRecipeManager();
+                reloading = enableOverridePack();
+            })
+            .thenWaitUntil(() -> helper.assertTrue(reloading.isDone() && server.getRecipeManager() != loadedRecipes, "Override datapack did not load"))
+            .thenIdle(5)
+            .thenExecute(() -> {
+                reloading.join();
+                assertOverridden();
+                loadedRecipes = server.getRecipeManager();
+                reloading = disableOverridePack();
+            })
+            .thenWaitUntil(() -> helper.assertTrue(reloading.isDone() && server.getRecipeManager() != loadedRecipes, "Override datapack did not unload"))
+            .thenIdle(5)
+            .thenExecute(() -> {
+                reloading.join();
+                removeOverridePack();
+                for (ResourceKey<Recipe<?>> key : ALL_KEYS) {
+                    registered(key);
+                }
+                assertBook(ALL_KEYS, List.of());
+                autofillProduct(DoorCraftProduct.PERSONAL_DOOR);
+                LoggerFactory.getLogger("WormholesGameTest").info("WORMHOLES_GAME_TEST_PASS recipe_book_runtime datapack_override_replace datapack_override_remove datapack_override_restored");
                 originalLanguage = runtime.configuration().settings().getLanguage();
                 installTestLanguage();
                 persisted = runtime.configuration().setLanguage(TEST_LOCALE);
@@ -258,7 +303,7 @@ public final class MinecraftRecipeBookGameTest {
         give(ingredients(spec, 1));
         give(List.of(new ItemStack(Items.DARK_PRISMARINE, 4), MinecraftDoorItems.door(DoorItemIdentity.newPersonal(product.form()))));
         CraftingMenu menu = openTable();
-        place(menu, MinecraftDoorRecipes.key(product), false);
+        place(menu, key(product), false);
         helper.assertTrue(gridCount(menu, MinecraftDoorItems::isWormholeRune) == symbolCount(spec, "#wormhole-rune"),
             "Autofill did not move the exact Wormhole Runes for " + product);
         helper.assertTrue(gridCount(menu, item -> item.is(Items.DARK_PRISMARINE) && !MinecraftDoorItems.isWormholeRune(item)) == 0,
@@ -284,7 +329,7 @@ public final class MinecraftRecipeBookGameTest {
         assertBukkitTool(only(MinecraftDoorItems::isWormholeRune), Items.DARK_PRISMARINE, WormholesMessages.ITEM_WORMHOLE_RUNE);
         clearInventory();
         give(List.of(new ItemStack(Items.GLOWSTONE_DUST, 3), new ItemStack(Items.BLAZE_ROD), commanded));
-        place(menu, MinecraftPortalTools.WAND_RECIPE, false);
+        place(menu, WAND_RECIPE, false);
         helper.assertTrue(gridCount(menu, item -> item.is(Items.GLOWSTONE_DUST)) == 3
             && gridCount(menu, item -> item.is(Items.BLAZE_ROD) && !MinecraftPortalTools.isWand(item)) == 1
             && gridCount(menu, MinecraftPortalTools::isWand) == 0, "Autofill did not place the Portal Wand ingredients");
@@ -325,7 +370,7 @@ public final class MinecraftRecipeBookGameTest {
 
     private ItemStack wandResult() {
         List<ItemStack> results = new ArrayList<>(1);
-        server.getRecipeManager().listDisplaysForRecipe(MinecraftPortalTools.WAND_RECIPE, entry -> {
+        server.getRecipeManager().listDisplaysForRecipe(WAND_RECIPE, entry -> {
             if (entry.display().result() instanceof SlotDisplay.ItemStackSlotDisplay result) {
                 results.add(result.stack().create());
             }
@@ -377,17 +422,22 @@ public final class MinecraftRecipeBookGameTest {
         runtime.configuration().settings().getMain().dimensionalDoorsEnabled = false;
         try {
             runtime.recipeBook().refresh();
-            helper.assertTrue(runtime.recipeBook().doorRecipes().isEmpty() && displays(MinecraftPortalTools.WAND_RECIPE).size() == 1,
+            helper.assertTrue(runtime.recipeBook().doorRecipes().isEmpty() && displays(WAND_RECIPE).size() == 1,
                 "Disabling Dimensional Doors did not leave only the Portal Wand recipe");
-            for (ResourceKey<Recipe<?>> key : MinecraftDoorRecipes.keys()) {
-                helper.assertTrue(server.getRecipeManager().byKey(key).isEmpty(), "Disabled Dimensional Doors kept the recipe " + key);
+            for (ResourceKey<Recipe<?>> key : DOOR_KEYS) {
+                registered(key);
             }
-            assertBook(List.of(MinecraftPortalTools.WAND_RECIPE), MinecraftDoorRecipes.keys());
+            assertBook(List.of(WAND_RECIPE), DOOR_KEYS);
+            CraftingMenu menu = openTable();
+            fill(menu, DoorCraftProduct.PERSONAL_DOOR.defaultSpec());
+            helper.assertTrue(menu.getResultSlot().getItem().isEmpty(), "Disabled Dimensional Doors still crafted a door");
+            clearGrid(menu);
+            player.closeContainer();
         } finally {
             runtime.configuration().settings().getMain().dimensionalDoorsEnabled = true;
             runtime.recipeBook().refresh();
         }
-        assertBook(MinecraftRecipeBook.keys(), List.of());
+        assertBook(ALL_KEYS, List.of());
         connection.drainPackets();
     }
 
@@ -396,7 +446,7 @@ public final class MinecraftRecipeBookGameTest {
         DoorRecipeSpec spec = DoorCraftProduct.PAIR_KIT.defaultSpec();
         give(ingredients(spec, 2));
         CraftingMenu menu = openTable();
-        place(menu, MinecraftDoorRecipes.key(DoorCraftProduct.PAIR_KIT), true);
+        place(menu, key(DoorCraftProduct.PAIR_KIT), true);
         for (Slot slot : menu.getInputGridSlots()) {
             helper.assertTrue(slot.getItem().isEmpty() || slot.getItem().getCount() == 2, "Maximum autofill did not place two crafts per slot");
         }
@@ -412,7 +462,7 @@ public final class MinecraftRecipeBookGameTest {
         ItemStack source = MinecraftDoorItems.door(identity);
         Item target = form == DoorForm.DOOR ? Items.BIRCH_DOOR : Items.BIRCH_TRAPDOOR;
         give(List.of(new ItemStack(source.getItem()), source.copy(), new ItemStack(target)));
-        place(menu, MinecraftDoorRecipes.skinKey(form), false);
+        place(menu, skinKey(form), false);
         helper.assertTrue(gridCount(menu, item -> MinecraftDoorItems.identity(item).filter(identity::equals).isPresent()) == 1
             && gridCount(menu, item -> item.is(target)) == 1, "Skin autofill did not place the dimensional door and its new skin for " + form);
         ItemStack autofilled = take(menu);
@@ -438,7 +488,7 @@ public final class MinecraftRecipeBookGameTest {
         give(ingredients);
         CraftingMenu menu = openTable();
         connection.drainPackets();
-        place(menu, MinecraftDoorRecipes.key(DoorCraftProduct.PAIR_KIT), false);
+        place(menu, key(DoorCraftProduct.PAIR_KIT), false);
         helper.assertTrue(gridCount(menu, item -> !item.isEmpty()) == 0 && menu.getResultSlot().getItem().isEmpty(),
             "Autofill accepted ordinary dark prismarine as a Wormhole Rune");
         boolean ghost = false;
@@ -452,14 +502,14 @@ public final class MinecraftRecipeBookGameTest {
     private void rejectOversizedInventoryPlacement() {
         clearInventory();
         give(ingredients(DoorCraftProduct.PUBLIC_DOOR.defaultSpec(), 1));
-        place(player.inventoryMenu, MinecraftDoorRecipes.key(DoorCraftProduct.PUBLIC_DOOR), false);
+        place(player.inventoryMenu, key(DoorCraftProduct.PUBLIC_DOOR), false);
         helper.assertTrue(gridCount(player.inventoryMenu, item -> !item.isEmpty()) == 0,
             "A three-row door recipe was placed into the two-by-two inventory grid");
         clearInventory();
     }
 
     private void assertRevoked() {
-        helper.assertTrue(runtime.recipeBook().doorRecipes().size() == MinecraftDoorRecipes.keys().size(),
+        helper.assertTrue(runtime.recipeBook().doorRecipes().size() == DOOR_KEYS.size(),
             "Revoking one player's permission removed server recipes");
         List<Object> packets = connection.drainPackets();
         Set<RecipeDisplayId> removed = new HashSet<>();
@@ -468,10 +518,10 @@ public final class MinecraftRecipeBookGameTest {
                 removed.addAll(remove.recipes());
             }
         }
-        for (ResourceKey<Recipe<?>> key : MinecraftDoorRecipes.keys()) {
+        for (ResourceKey<Recipe<?>> key : DOOR_KEYS) {
             helper.assertTrue(removed.containsAll(displays(key)), "Revoked door recipe was not removed from the client book: " + key);
         }
-        List<RecipeDisplayId> wand = displays(MinecraftPortalTools.WAND_RECIPE);
+        List<RecipeDisplayId> wand = displays(WAND_RECIPE);
         helper.assertTrue(addedDisplays(packets).containsAll(wand) && !removed.containsAll(wand),
             "Revoking door crafting removed the Portal Wand recipe from the client book");
         CraftingMenu menu = openTable();
@@ -483,12 +533,12 @@ public final class MinecraftRecipeBookGameTest {
     }
 
     private void assertDisabled() {
-        ResourceKey<Recipe<?>> pair = MinecraftDoorRecipes.key(DoorCraftProduct.PAIR_KIT);
-        List<ResourceKey<Recipe<?>>> remaining = new ArrayList<>(MinecraftDoorRecipes.keys());
+        ResourceKey<Recipe<?>> pair = key(DoorCraftProduct.PAIR_KIT);
+        List<ResourceKey<Recipe<?>>> remaining = new ArrayList<>(DOOR_KEYS);
         remaining.remove(pair);
         assertBook(remaining, List.of(pair));
-        helper.assertTrue(runtime.recipeBook().doorRecipes().size() == remaining.size(), "Disabled pair kit recipe is still registered");
-        helper.assertTrue(displays(pair).isEmpty(), "Disabled pair kit recipe still has a recipe-book display");
+        helper.assertTrue(runtime.recipeBook().doorRecipes().size() == remaining.size(), "Disabled pair kit recipe is still enabled");
+        registered(pair);
         Set<RecipeDisplayId> added = addedDisplays(connection.drainPackets());
         for (ResourceKey<Recipe<?>> key : remaining) {
             helper.assertTrue(added.containsAll(displays(key)), "Restored permission did not resend the door recipe: " + key);
@@ -680,12 +730,158 @@ public final class MinecraftRecipeBookGameTest {
         }
     }
 
+    private static ResourceKey<Recipe<?>> recipeKey(String name) {
+        return ResourceKey.create(Registries.RECIPE, Identifier.fromNamespaceAndPath("wormholes", name));
+    }
+
+    private static ResourceKey<Recipe<?>> key(DoorCraftProduct product) {
+        return recipeKey(product.recipeName());
+    }
+
+    private static ResourceKey<Recipe<?>> skinKey(DoorForm form) {
+        return recipeKey(form == DoorForm.DOOR ? "dimensional_door_skin" : "dimensional_trapdoor_skin");
+    }
+
+    private static List<ResourceKey<Recipe<?>>> doorKeys() {
+        List<ResourceKey<Recipe<?>>> keys = new ArrayList<>();
+        for (DoorCraftProduct product : DoorCraftProduct.values()) {
+            keys.add(key(product));
+        }
+        for (DoorForm form : DoorForm.values()) {
+            keys.add(skinKey(form));
+        }
+        return List.copyOf(keys);
+    }
+
+    private static List<ResourceKey<Recipe<?>>> allKeys() {
+        List<ResourceKey<Recipe<?>>> keys = new ArrayList<>(doorKeys());
+        keys.addFirst(WAND_RECIPE);
+        return List.copyOf(keys);
+    }
+
+    private void assertSerializer(RecipeHolder<?> holder, String name) {
+        helper.assertTrue(Identifier.fromNamespaceAndPath("wormholes", name).equals(BuiltInRegistries.RECIPE_SERIALIZER.getKey(holder.value().getSerializer())),
+            "Recipe " + holder.id() + " was not loaded through the wormholes:" + name + " serializer");
+    }
+
+    private void wandIsNotABlazeRod() {
+        ItemStack wand = MinecraftPortalItems.of(runtime).wand();
+        helper.assertTrue(Ingredient.of(Items.BLAZE_ROD).test(new ItemStack(Items.BLAZE_ROD)) && !Ingredient.of(Items.BLAZE_ROD).test(wand),
+            "A blaze rod ingredient accepted the Portal Wand");
+        ResourceKey<Recipe<?>> powder = ResourceKey.create(Registries.RECIPE, Identifier.withDefaultNamespace("blaze_powder"));
+        helper.assertTrue(server.getRecipeManager().getRecipeFor(RecipeType.CRAFTING, CraftingInput.of(1, 1, List.of(new ItemStack(Items.BLAZE_ROD))), level)
+            .filter(holder -> holder.id().equals(powder)).isPresent(), "A plain blaze rod no longer crafts blaze powder");
+        helper.assertTrue(server.getRecipeManager().getRecipeFor(RecipeType.CRAFTING, CraftingInput.of(1, 1, List.of(wand)), level).isEmpty(),
+            "The Portal Wand was accepted as a blaze rod by another recipe");
+        List<Ingredient> pair = List.of(Ingredient.of(Items.BLAZE_ROD), Ingredient.of(Items.GLOWSTONE_DUST));
+        helper.assertTrue(CraftingInput.of(2, 1, List.of(new ItemStack(Items.BLAZE_ROD), new ItemStack(Items.GLOWSTONE_DUST)))
+                .stackedContents().canCraft(pair, null)
+                && !CraftingInput.of(2, 1, List.of(wand, new ItemStack(Items.GLOWSTONE_DUST))).stackedContents().canCraft(pair, null),
+            "Shapeless matching counted the Portal Wand as a blaze rod");
+        CraftingMenu menu = openTable();
+        menu.getInputGridSlots().get(4).set(new ItemStack(Items.BLAZE_ROD));
+        helper.assertTrue(menu.getResultSlot().getItem().is(Items.BLAZE_POWDER), "A blaze rod in the crafting grid did not offer blaze powder");
+        menu.getInputGridSlots().get(4).set(wand.copy());
+        helper.assertTrue(menu.getResultSlot().getItem().isEmpty(), "The Portal Wand in the crafting grid offered a result");
+        clearGrid(menu);
+        player.closeContainer();
+    }
+
+    // Replaces the personal door grid and removes the door skin recipe with every loader's false condition.
+    private CompletableFuture<Void> enableOverridePack() {
+        overridePack = server.getWorldPath(LevelResource.DATAPACK_DIR).resolve(PACK_NAME);
+        Path recipes = overridePack.resolve("data/wormholes/recipe");
+        try {
+            Files.createDirectories(recipes);
+            Files.writeString(overridePack.resolve("pack.mcmeta"), """
+                {"pack": {"description": "Wormholes recipe override test", "min_format": [97, 1], "max_format": [121, 0]}}
+                """);
+            Files.writeString(recipes.resolve("personal_dimensional_door.json"), """
+                {"type": "wormholes:door", "product": "personal_door", "pattern": ["RD"], "key": {"D": "#minecraft:doors"}, "rune": "R"}
+                """);
+            Files.writeString(recipes.resolve("dimensional_door_skin.json"), """
+                {
+                  "neoforge:conditions": [{"type": "neoforge:never"}],
+                  "forge:condition": {"type": "forge:false"},
+                  "fabric:load_conditions": [{"condition": "fabric:all_mods_loaded", "values": ["wormholes_absent_mod"]}],
+                  "type": "wormholes:door_skin",
+                  "form": "door"
+                }
+                """);
+        } catch (IOException failure) {
+            throw new UncheckedIOException("Could not write the override datapack", failure);
+        }
+        PackRepository packs = server.getPackRepository();
+        packs.reload();
+        helper.assertTrue(packs.getAvailableIds().contains(PACK_ID), "Override datapack was not discovered");
+        List<String> selected = new ArrayList<>(packs.getSelectedIds());
+        selected.add(PACK_ID);
+        return server.reloadResources(selected);
+    }
+
+    private CompletableFuture<Void> disableOverridePack() {
+        List<String> selected = new ArrayList<>(server.getPackRepository().getSelectedIds());
+        selected.remove(PACK_ID);
+        return server.reloadResources(selected);
+    }
+
+    private void removeOverridePack() {
+        if (overridePack == null) {
+            return;
+        }
+        try (Stream<Path> files = Files.walk(overridePack)) {
+            for (Path file : files.sorted(Comparator.reverseOrder()).toList()) {
+                Files.delete(file);
+            }
+        } catch (IOException failure) {
+            throw new UncheckedIOException("Could not delete the override datapack", failure);
+        }
+        overridePack = null;
+        server.getPackRepository().reload();
+    }
+
+    private void assertOverridden() {
+        RecipeHolder<?> personal = registered(key(DoorCraftProduct.PERSONAL_DOOR));
+        helper.assertTrue(personal.value() instanceof MinecraftDoorRecipes.ProductRecipe recipe && recipe.getWidth() == 2 && recipe.getHeight() == 1,
+            "Override datapack did not replace the personal door grid");
+        CraftingMenu menu = openTable();
+        menu.getInputGridSlots().get(0).set(MinecraftPortalItems.of(runtime).wormholeRune());
+        menu.getInputGridSlots().get(1).set(new ItemStack(Items.OAK_DOOR));
+        ItemStack crafted = menu.getResultSlot().getItem().copy();
+        clearGrid(menu);
+        player.closeContainer();
+        helper.assertTrue(MinecraftDoorItems.identity(crafted).filter(identity -> identity.kind() == DoorCraftProduct.PERSONAL_DOOR.kind()).isPresent(),
+            "Override personal door grid did not craft a personal door");
+        if (loaderConditionsAvailable()) {
+            helper.assertTrue(server.getRecipeManager().byKey(skinKey(DoorForm.DOOR)).isEmpty(), "Override datapack did not remove the door skin recipe");
+        }
+        registered(skinKey(DoorForm.TRAPDOOR));
+        registered(WAND_RECIPE);
+    }
+
+    // Recipe removal by condition belongs to the loader; Fabric only has it when the resource conditions module is installed.
+    private static boolean loaderConditionsAvailable() {
+        for (String type : List.of("net.neoforged.neoforge.common.conditions.ICondition", "net.minecraftforge.common.crafting.conditions.ICondition",
+            "net.fabricmc.fabric.api.resource.conditions.v1.ResourceCondition")) {
+            try {
+                Class.forName(type, false, MinecraftRecipeBookGameTest.class.getClassLoader());
+                return true;
+            } catch (ClassNotFoundException absent) {
+                LoggerFactory.getLogger("WormholesGameTest").debug("No recipe conditions in {}", type);
+            }
+        }
+        return false;
+    }
+
     private void cleanup() {
         if (cleaned) {
             return;
         }
         cleaned = true;
         runtime.configuration().settings().getRecipes().pairKit.enabled = true;
+        if (overridePack != null) {
+            disableOverridePack().whenComplete((ignored, failure) -> removeOverridePack());
+        }
         if (languageFile != null) {
             restoreTestLanguage();
             runtime.configuration().setLanguage(originalLanguage);

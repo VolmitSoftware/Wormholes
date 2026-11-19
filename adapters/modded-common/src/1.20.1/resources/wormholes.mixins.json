@@ -14,6 +14,8 @@
     "DoorCraftingMenuMixin",
     "DoorRecipePlacementMixin",
     "WandIngredientMixin",
+    "RecipeSyncMixin",
+    "WandStackedContentsMixin",
     "RecipeBookJoinMixin",
     "PocketSpawnMixin",
     "PocketPlayerMixin",

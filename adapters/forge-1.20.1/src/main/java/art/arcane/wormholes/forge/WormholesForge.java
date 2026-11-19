@@ -1,5 +1,6 @@
 package art.arcane.wormholes.forge;
 
+import art.arcane.wormholes.modded.MinecraftRecipeSerializers;
 import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.clientview.ClientViewPayload;
 import art.arcane.wormholes.modded.menu.MenuPayload;
@@ -17,10 +18,13 @@ import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.fml.loading.FMLEnvironment;
 import net.minecraftforge.network.NetworkEvent;
 import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.event.EventNetworkChannel;
+import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.registries.RegisterEvent;
 
 import java.util.random.RandomGenerator;
 
@@ -39,6 +43,8 @@ public final class WormholesForge {
         runtime.seamlessEvents(new ForgeSeamlessEvents());
         clientView.addListener(this::clientViewPayload);
         menus.addListener(this::menuPayload);
+        FMLJavaModLoadingContext.get().getModEventBus().addListener((RegisterEvent event) ->
+            event.register(ForgeRegistries.Keys.RECIPE_SERIALIZERS, helper -> MinecraftRecipeSerializers.register(helper::register)));
         IEventBus bus = MinecraftForge.EVENT_BUS;
         bus.addListener((RegisterCommandsEvent event) -> runtime.registerCommands(event.getDispatcher()));
         bus.addListener((ServerStartedEvent event) -> runtime.start(event.getServer()));

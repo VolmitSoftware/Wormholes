@@ -1,5 +1,8 @@
 package art.arcane.wormholes.neoforge;
 
+import net.neoforged.neoforge.registries.RegisterEvent;
+import net.minecraft.core.registries.Registries;
+import art.arcane.wormholes.modded.MinecraftRecipeSerializers;
 import art.arcane.wormholes.modded.MinecraftProxyPayload;
 import art.arcane.wormholes.modded.clientview.ClientViewPayload;
 import art.arcane.wormholes.modded.menu.MenuPayload;
@@ -28,6 +31,8 @@ public final class WormholesNeoForge {
 
     public WormholesNeoForge(IEventBus bus) {
         runtime.seamlessEvents(new NeoForgeSeamlessEvents());
+        bus.addListener((RegisterEvent event) -> event.register(Registries.RECIPE_SERIALIZER,
+            helper -> MinecraftRecipeSerializers.register(helper::register)));
         bus.addListener(this::registerPayloads);
         bus.addListener(this::configurationTasks);
         NeoForge.EVENT_BUS.addListener(this::registerCommands);

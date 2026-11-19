@@ -19,4 +19,12 @@ public abstract class RecipeBookJoinMixin {
             book.synchronize(player);
         }
     }
+
+    @Inject(method = "reloadResources", at = @At("TAIL"))
+    private void wormholesRecipeReload(CallbackInfo callback) {
+        MinecraftRecipeBook book = MinecraftRecipeBook.forServer(((PlayerList) (Object) this).getServer());
+        if (book != null) {
+            book.synchronizeAll();
+        }
+    }
 }

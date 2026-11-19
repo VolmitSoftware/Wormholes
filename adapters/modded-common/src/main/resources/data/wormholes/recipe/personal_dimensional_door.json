@@ -1,0 +1,14 @@
+{
+  "type": "wormholes:door",
+  "product": "personal_door",
+  "pattern": [
+    " R ",
+    "CDE"
+  ],
+  "key": {
+    "C": "minecraft:recovery_compass",
+    "D": "#minecraft:doors",
+    "E": "minecraft:ender_chest"
+  },
+  "rune": "R"
+}

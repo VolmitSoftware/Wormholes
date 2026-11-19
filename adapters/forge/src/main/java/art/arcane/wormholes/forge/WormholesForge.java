@@ -1,5 +1,8 @@
 package art.arcane.wormholes.forge;
 
+import net.minecraftforge.registries.RegisterEvent;
+import net.minecraft.core.registries.Registries;
+import art.arcane.wormholes.modded.MinecraftRecipeSerializers;
 import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.clientview.ClientViewPayload;
 import art.arcane.wormholes.modded.menu.MenuPayload;
@@ -37,6 +40,8 @@ public final class WormholesForge {
 
     public WormholesForge(FMLJavaModLoadingContext context) {
         runtime.seamlessEvents(new ForgeSeamlessEvents());
+        RegisterEvent.getBus(context.getModBusGroup()).addListener(event -> event.register(Registries.RECIPE_SERIALIZER,
+            helper -> MinecraftRecipeSerializers.register(helper::register)));
         RegisterCommandsEvent.BUS.addListener(event -> runtime.registerCommands(event.getDispatcher()));
         ServerStartedEvent.BUS.addListener(event -> runtime.start(event.getServer()));
         TickEvent.ServerTickEvent.Post.BUS.addListener(event -> runtime.tick());

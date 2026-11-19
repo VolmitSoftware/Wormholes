@@ -1,0 +1,15 @@
+{
+  "type": "wormholes:door",
+  "product": "public_trapdoor",
+  "pattern": [
+    "RDR",
+    " E ",
+    " L "
+  ],
+  "key": {
+    "D": "#minecraft:wooden_trapdoors",
+    "E": "minecraft:ender_chest",
+    "L": "minecraft:lodestone"
+  },
+  "rune": "R"
+}

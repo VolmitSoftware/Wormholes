@@ -26,11 +26,9 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.UuidArgument;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.NonNullList;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -38,9 +36,6 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.crafting.CraftingBookCategory;
-import net.minecraft.world.item.crafting.Ingredient;
-import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -60,7 +55,6 @@ public final class MinecraftPortalTools implements AutoCloseable {
     private static final Logger LOGGER = LoggerFactory.getLogger("Wormholes");
     private static final TravellerScale<Entity> TRAVELLER_SCALE = new TravellerScale<>(MinecraftScaleAccess.scaleAttribute());
     static final CompoundTag WAND_IDENTITY = wandIdentity();
-    public static final ResourceLocation WAND_RECIPE = new ResourceLocation("wormholes", "portal_wand");
     private static final long SWING_GRACE_TICKS = 2L;
 
     private final WormholesModRuntime runtime;
@@ -244,15 +238,6 @@ public final class MinecraftPortalTools implements AutoCloseable {
         }
         selections.clear();
         blockInputs.clear();
-    }
-
-    static ShapedRecipe wandRecipe(MinecraftPortalItems items) {
-        Ingredient dust = Ingredient.of(Items.GLOWSTONE_DUST);
-        NonNullList<Ingredient> pattern = NonNullList.of(Ingredient.EMPTY,
-            dust, Ingredient.EMPTY, dust,
-            Ingredient.EMPTY, Ingredient.of(Items.BLAZE_ROD), Ingredient.EMPTY,
-            Ingredient.EMPTY, dust, Ingredient.EMPTY);
-        return new ShapedRecipe(WAND_RECIPE, "", CraftingBookCategory.MISC, 3, 3, pattern, items.wand(), true);
     }
 
     public static boolean isWand(ItemStack item) {

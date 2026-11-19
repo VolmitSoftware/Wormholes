@@ -1,5 +1,6 @@
 package art.arcane.wormholes.gametest;
 
+import art.arcane.wormholes.modded.MinecraftRecipeSerializers;
 import art.arcane.wormholes.modded.MinecraftGameTestPlayer;
 import art.arcane.wormholes.modded.RuntimeBaselineEnvironment;
 import art.arcane.wormholes.modded.WormholesGameTests;
@@ -27,6 +28,8 @@ import net.minecraftforge.registries.RegisterEvent;
 @Mod("wormholes")
 public final class ForgeGameTests {
     public ForgeGameTests(FMLJavaModLoadingContext context) {
+        RegisterEvent.getBus(context.getModBusGroup()).addListener(event -> event.register(Registries.RECIPE_SERIALIZER,
+            helper -> MinecraftRecipeSerializers.register(helper::register)));
         RegisterEvent.getBus(context.getModBusGroup()).addListener(event ->
             event.register(Registries.TEST_ENVIRONMENT_DEFINITION_TYPE, RuntimeBaselineEnvironment.ID, () -> RuntimeBaselineEnvironment.CODEC));
         RegisterEvent.getBus(context.getModBusGroup()).addListener(event ->

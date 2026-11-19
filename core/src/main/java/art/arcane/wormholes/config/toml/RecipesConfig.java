@@ -4,10 +4,13 @@ import art.arcane.wormholes.door.DoorCraftProduct;
 import art.arcane.wormholes.util.project.config.ConfigDoc;
 
 @ConfigDoc({
-    "Dimensional Door crafting. Changes hot-reload; recipes are re-registered and",
-    "re-sent to every online player's recipe book.",
-    "A recipe that fails to parse is logged and falls back to its shipped shape,",
-    "so a typo never leaves a product uncraftable by accident."
+    "Dimensional Door crafting. Changes hot-reload and are re-sent to every online",
+    "player's recipe book.",
+    "On Paper and Spigot the shape and ingredients below define each recipe; a recipe",
+    "that fails to parse is logged and falls back to its shipped shape.",
+    "On Forge, NeoForge and Fabric the recipes are data files under",
+    "data/wormholes/recipes (1.20.1) or data/wormholes/recipe (26.x) that a datapack can",
+    "replace or remove; there only the enabled switches below apply."
 })
 public class RecipesConfig {
     public RecipeConfig pairKit = RecipeConfig.of(DoorCraftProduct.PAIR_KIT);
