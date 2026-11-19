@@ -1,0 +1,35 @@
+# Pocket door view under a shader pack: close up from outside, then through the door and back out
+world qa_world 240
+wait_world 120
+wait_terrain 60
+gui off
+command gamemode creative
+command forceload add -48 -16 80 16
+wait_ticks 100
+commands setup-world.txt
+wait_ticks 40
+command tp @s 0.5 100 5.5 180 0
+command clear @s
+wait_ticks 10
+command wormholes door personal
+wait_ticks 10
+use 0 99 2
+wait_ticks 20
+command clear @s
+wait_ticks 5
+command setblock 0 100 -1 minecraft:chest
+use 0 100 2
+wait_ticks 40
+wait_views 1 20
+screenshot door_far
+command tp @s 0.5 100 3.6 180 10
+wait_ticks 40
+screenshot door_near
+walk 30
+wait_ticks 60
+screenshot pocket_inside
+turn 180
+wait_ticks 60
+screenshot pocket_back
+expect_no_errors
+quit

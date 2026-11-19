@@ -1,5 +1,7 @@
 package art.arcane.wormholes.modded.client.render.dh;
 
+import art.arcane.wormholes.modded.client.render.PortalShaderScope;
+import art.arcane.wormholes.modded.client.render.iris.IrisDhOverrides;
 import art.arcane.wormholes.modded.client.render.stencil.PortalFrameHooks;
 import org.lwjgl.opengl.GL11C;
 
@@ -35,6 +37,9 @@ public final class DhLodPasses {
             return true;
         }
         layerDrawn = false;
+        if (PortalShaderScope.irisPresent()) {
+            IrisDhOverrides.release();
+        }
         return false;
     }
 

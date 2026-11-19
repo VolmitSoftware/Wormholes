@@ -59,7 +59,7 @@ public final class PortalShaderScope implements AutoCloseable {
         return IRIS != null && IrisApi.getInstance().isShaderPackInUse();
     }
 
-    static boolean irisPresent() {
+    public static boolean irisPresent() {
         return IRIS != null;
     }
 

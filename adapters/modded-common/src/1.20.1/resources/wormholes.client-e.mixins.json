@@ -16,7 +16,9 @@
     "client.SodiumPortalVertexTypeAccess",
     "client.DhPortalClientApiMixin",
     "client.IrisPortalCompositeMixin",
-    "client.IrisPortalPipelineAccess"
+    "client.IrisPortalPipelineAccess",
+    "client.IrisPortalRenderingAccess",
+    "client.IrisPortalTargetsAccess"
   ],
   "injectors": {
     "defaultRequire": 1

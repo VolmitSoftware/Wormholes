@@ -12,12 +12,15 @@ import art.arcane.wormholes.modded.client.ClientMeshWorld;
 import art.arcane.wormholes.modded.client.ClientRenderAccess;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.WormholesClientConfig;
+import art.arcane.wormholes.modded.client.render.iris.IrisShadedViews;
 import art.arcane.wormholes.modded.client.render.stencil.FrameCamera;
+import art.arcane.wormholes.modded.client.render.stencil.PortalLayerMath;
 import art.arcane.wormholes.modded.client.render.stencil.PortalSurface;
 import art.arcane.wormholes.modded.client.render.stencil.PortalViewSelection;
 import art.arcane.wormholes.portal.ApertureKind;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.blaze3d.shaders.Uniform;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -112,6 +115,9 @@ public final class ClientPortalRenderer {
     private BakedModel models;
     private boolean ambientOcclusion;
     private int recursionCeiling = PortalRenderTargets.DEPTHS;
+    private boolean shadedPending;
+    private boolean shadedFrame;
+    private IrisShadedViews.Frame shadedView;
 
     private ClientPortalRenderer() {
     }
@@ -247,6 +253,9 @@ public final class ClientPortalRenderer {
             removed.active = false;
             release(removed);
         }
+        if (PortalShaderScope.irisPresent()) {
+            IrisShadedViews.forget(portalKey);
+        }
     }
 
     public void clear() {
@@ -258,6 +267,9 @@ public final class ClientPortalRenderer {
             release(portal);
         }
         portals.clear();
+        if (PortalShaderScope.irisPresent()) {
+            IrisShadedViews.clear();
+        }
         clearRetainedMeshes();
         finishBuilds();
         visible.clear();
@@ -313,6 +325,7 @@ public final class ClientPortalRenderer {
 
     /** Drops per-frame state when a frame is skipped. */
     public void discardFrame() {
+        shadedPending = false;
         visible.clear();
         buildDemand.clear();
         portalLayer = null;
@@ -383,6 +396,10 @@ public final class ClientPortalRenderer {
             retryUnavailable(System.nanoTime());
             if (!hasActivePortals() || !PortalShaders.streamedReady()) {
                 releaseFrameTargets();
+                return;
+            }
+            if (shadedViewsAvailable()) {
+                shadedPending = true;
                 return;
             }
             try (PortalGlScope scope = new PortalGlScope()) {
@@ -548,7 +565,12 @@ public final class ClientPortalRenderer {
         }
     }
 
-    /** Whether any view must be drawn by the shader pipeline. Never on 1.20.1; see {@link #compositeAfterShaders()}. */
+    /** Whether a shader pack can shade streamed views this frame; they are then drawn after its final pass. */
+    private static boolean shadedViewsAvailable() {
+        return StreamedViewHost.shaderPack() && PortalShaderScope.irisPresent() && IrisShadedViews.available();
+    }
+
+    /** Whether any view must be drawn by the stencil renderer's deferred layers. Never on 1.20.1; see {@link #compositeAfterShaders()}. */
     public boolean shadedViews() {
         return false;
     }
@@ -568,10 +590,32 @@ public final class ClientPortalRenderer {
         compositeLayer();
     }
 
-    /** Composites the views into the main target once a shader pack's final pass has written it. */
+    /**
+     * Once a shader pack's final pass has written the main image, renders the views deferred by {@link #prepare} through
+     * their own shader pipelines and composites every view into the main target.
+     */
     public void compositeAfterShaders() {
         if (StreamedViewHost.nested() || !StreamedViewHost.shaderPack()) {
+            shadedPending = false;
             return;
+        }
+        if (shadedPending) {
+            shadedPending = false;
+            if (!frameCurrent()) {
+                return;
+            }
+            try (PortalGlScope scope = new PortalGlScope()) {
+                // The pack's final pass leaves depth writes off, which would skip the depth clears of the view targets.
+                IrisShadedViews.forceDepthWrites();
+                RenderSystem.enableDepthTest();
+                shadedFrame = true;
+                prepareFrame(scope);
+            } catch (RuntimeException failure) {
+                failFrame(failure);
+            } finally {
+                shadedFrame = false;
+                camera = rootCamera;
+            }
         }
         if (!frameCurrent() || layerMesh == null || visible.isEmpty() || portalLayer == null) {
             return;
@@ -1077,6 +1121,10 @@ public final class ClientPortalRenderer {
         maintain(portal);
         Matrix4f clippedProjection = clippedProjection(portal);
         PortalGlScope.inner();
+        if (shadedFrame && dimensions.depth() == 0 && renderShadedPortal(portal, dimensions, clippedProjection)) {
+            camera = portal.camera;
+            return;
+        }
         bindDestination(portal);
         clearDestinationSky(portal);
         RenderSystem.setProjectionMatrix(clippedProjection, VertexSorting.DISTANCE_TO_ORIGIN);
@@ -1101,6 +1149,58 @@ public final class ClientPortalRenderer {
         }
         RenderSystem.disableScissor();
         camera = portal.camera;
+    }
+
+    /**
+     * Draws a root view through its own shader pipeline: the pack lights the destination terrain and features, and its
+     * final pass writes the view's target. Views nested inside it are drawn unshaded and composited over the result.
+     * Returns false, having drawn nothing, when the view must be drawn unshaded.
+     */
+    private boolean renderShadedPortal(Portal portal, RenderDimensions dimensions, Matrix4f clippedProjection) {
+        PortalEnvironment.Fog fog = portal.environment.fog();
+        EnvironmentState.World world = portal.scene.environment().world();
+        String dimension = world == null || world.dimensionKey() == null ? frameLevel.dimension().location().toString() : world.dimensionKey();
+        WormholesClient client = WormholesClient.instance();
+        ClientLevel destination = client == null || dimension.equals(frameLevel.dimension().location().toString()) ? null
+            : client.seamlessTravel().residents().level(dimension);
+        // The streamed shaders discard where the camera plane is positive; gl_ClipDistance keeps the positive side.
+        Vector4f clipPlane = portal.scene.fullWorld() ? null : PortalLayerMath.clipPlane(PortalLayerMath.viewPlane(
+            new Vector4d(cameraPlane(portal)).negate(), new Vec3d(0.0D, 0.0D, 0.0D), camera.viewRotation()), frameProjection);
+        IrisShadedViews.Frame frame = IrisShadedViews.open(portal.key, dimension, destination, portal.target, camera.viewRotation(),
+            frameProjection, clippedProjection, clipPlane, fog.color().x, fog.color().y, fog.color().z, rootFrame.partialTicks());
+        if (frame == null) {
+            return false;
+        }
+        shadedView = frame;
+        try (frame) {
+            RenderSystem.setProjectionMatrix(frame.projection(), VertexSorting.DISTANCE_TO_ORIGIN);
+            portal.environment.applyFog();
+            boolean reflected = portal.contentToRoot.determinant3x3() < 0;
+            for (RenderType layer : OPAQUE_LAYERS) {
+                drawTerrain(portal, layer, reflected);
+            }
+            frame.features();
+            try (PortalLightmapScope lightmap = new PortalLightmapScope(portal.environment.lightmap())) {
+                targets.features(0).render(portal.scene, camera, portal.cullFrustum);
+                recovered(portal, Failure.FEATURES);
+            } catch (RuntimeException failure) {
+                LOGGER.debug("Shaded portal {} features failed", portal.key, failure);
+                portal.failure = portal.failure == null ? Failure.FEATURES : portal.failure;
+            } finally {
+                frame.endPhase();
+            }
+            frame.translucents();
+            RenderSystem.setProjectionMatrix(frame.projection(), VertexSorting.DISTANCE_TO_ORIGIN);
+            portal.environment.applyFog();
+            for (RenderType layer : TRANSLUCENT_LAYERS) {
+                drawTerrain(portal, layer, reflected);
+            }
+        } finally {
+            shadedView = null;
+        }
+        drawNestedDestinations(portal, dimensions, clippedProjection);
+        RenderSystem.disableScissor();
+        return true;
     }
 
     private void bindDestination(Portal portal) {
@@ -1234,8 +1334,13 @@ public final class ClientPortalRenderer {
 
     private void drawTerrain(Portal portal, RenderType layer, boolean reflected) {
         boolean translucent = TRANSLUCENT_LAYERS.contains(layer);
-        ShaderInstance shader = PortalShaders.get(translucent ? PortalShaders.BLOCK_TRANSLUCENT : PortalShaders.BLOCK);
+        IrisShadedViews.Frame shaded = shadedView;
+        ShaderInstance shader = shaded != null ? shaded.terrain(layer)
+            : PortalShaders.get(translucent ? PortalShaders.BLOCK_TRANSLUCENT : PortalShaders.BLOCK);
         if (shader == null || portal.drawSections.isEmpty()) {
+            if (shaded != null) {
+                shaded.endPhase();
+            }
             return;
         }
         layer.setupRenderState();
@@ -1244,22 +1349,39 @@ public final class ClientPortalRenderer {
         }
         try {
             Vector4f plane = cameraPlane(portal);
+            if (shaded != null) {
+                // Iris programs read their samplers from the shader texture slots rather than the sampler map.
+                RenderSystem.setShaderTexture(2, portal.environment.lightmap());
+            }
             shader.setSampler("Sampler0", RenderSystem.getShaderTexture(0));
             shader.setSampler("Sampler2", portal.environment.lightmap());
-            shader.MODEL_VIEW_MATRIX.set(camera.viewRotation());
-            shader.PROJECTION_MATRIX.set(RenderSystem.getProjectionMatrix());
-            shader.COLOR_MODULATOR.set(1.0F, 1.0F, 1.0F, 1.0F);
-            shader.FOG_START.set(RenderSystem.getShaderFogStart());
-            shader.FOG_END.set(RenderSystem.getShaderFogEnd());
-            shader.FOG_COLOR.set(RenderSystem.getShaderFogColor());
-            shader.FOG_SHAPE.set(RenderSystem.getShaderFogShape().getIndex());
+            set(shader.MODEL_VIEW_MATRIX, camera.viewRotation());
+            set(shader.PROJECTION_MATRIX, RenderSystem.getProjectionMatrix());
+            if (shader.COLOR_MODULATOR != null) {
+                shader.COLOR_MODULATOR.set(1.0F, 1.0F, 1.0F, 1.0F);
+            }
+            if (shader.FOG_START != null) {
+                shader.FOG_START.set(RenderSystem.getShaderFogStart());
+            }
+            if (shader.FOG_END != null) {
+                shader.FOG_END.set(RenderSystem.getShaderFogEnd());
+            }
+            if (shader.FOG_COLOR != null) {
+                shader.FOG_COLOR.set(RenderSystem.getShaderFogColor());
+            }
+            if (shader.FOG_SHAPE != null) {
+                shader.FOG_SHAPE.set(RenderSystem.getShaderFogShape().getIndex());
+            }
             shader.safeGetUniform("ClipPlane").set(plane.x, plane.y, plane.z, plane.w);
             shader.safeGetUniform("AlphaCutout").set(layer == RenderType.cutoutMipped() ? 0.5F
                 : layer == RenderType.cutout() || layer == RenderType.tripwire() ? 0.1F : 0.0F);
             shader.apply();
+            if (shaded != null) {
+                shaded.clip(shader);
+            }
             for (Section section : portal.drawSections) {
                 PortalGpuMesh mesh = section.layers.get(layer);
-                if (mesh == null) {
+                if (mesh == null || shader.CHUNK_OFFSET == null) {
                     continue;
                 }
                 shader.CHUNK_OFFSET.set((float) ((SectionPos.x(section.key) << 4) - camera.pos().x),
@@ -1276,6 +1398,15 @@ public final class ClientPortalRenderer {
                 GL11C.glFrontFace(GL11C.GL_CCW);
             }
             layer.clearRenderState();
+            if (shaded != null) {
+                shaded.endPhase();
+            }
+        }
+    }
+
+    private static void set(Uniform uniform, Matrix4f value) {
+        if (uniform != null) {
+            uniform.set(value);
         }
     }
 

@@ -1,0 +1,481 @@
+package art.arcane.wormholes.modded.client.render.iris;
+
+import art.arcane.wormholes.modded.client.render.stencil.ClipShaderTransformation;
+import art.arcane.wormholes.modded.client.render.stencil.PortalClipShaders;
+import art.arcane.wormholes.modded.client.render.stencil.PortalClipState;
+import art.arcane.wormholes.modded.client.render.stencil.PortalStencil;
+import art.arcane.wormholes.modded.mixin.client.ClientWorldMinecraftAccess;
+import art.arcane.wormholes.modded.mixin.client.IrisPortalPipelineAccess;
+import art.arcane.wormholes.modded.mixin.client.IrisPortalRenderingAccess;
+import art.arcane.wormholes.modded.mixin.client.IrisPortalTargetsAccess;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.logging.LogUtils;
+import net.irisshaders.iris.Iris;
+import net.irisshaders.iris.gl.IrisRenderSystem;
+import net.irisshaders.iris.gl.program.ProgramSamplers;
+import net.irisshaders.iris.gl.program.ProgramUniforms;
+import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
+import net.irisshaders.iris.pipeline.WorldRenderingPhase;
+import net.irisshaders.iris.pipeline.WorldRenderingPipeline;
+import net.irisshaders.iris.pipeline.programs.ShaderKey;
+import net.irisshaders.iris.shaderpack.ShaderPack;
+import net.irisshaders.iris.shaderpack.materialmap.NamespacedId;
+import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
+import net.irisshaders.iris.targets.RenderTargets;
+import net.irisshaders.iris.uniforms.CapturedRenderingState;
+import net.irisshaders.iris.vertices.ImmediateState;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.ShaderInstance;
+import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
+import org.joml.Vector3d;
+import org.joml.Vector4fc;
+import org.lwjgl.opengl.GL11C;
+import org.lwjgl.opengl.GL20C;
+import org.slf4j.Logger;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
+
+/**
+ * Shades streamed portal views with the active Iris or Oculus shader pack on 1.20.1. Iris 1.7 keeps one pipeline per
+ * dimension and cannot re-enter it mid-frame, so every view gets a pipeline of its own, built from the pack's program
+ * set for the destination dimension. After the main pipeline's final pass, a view runs a whole frame on its pipeline
+ * (clear, prepare passes, gbuffers, deferred, composite and final) with Minecraft's main target pointed at the view's
+ * target, so the final pass writes the shaded destination image where the streamed composite expects it.
+ *
+ * <p>The view's shadow map is never drawn, which would need a shadow pass over the destination world; it is cleared
+ * to full occlusion, so views show no direct sunlight. Render thread only.
+ */
+public final class IrisShadedViews {
+    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final int MAX_PIPELINES = 4;
+    /** A pipeline unused for this long may be replaced; one in use is never evicted to make room for another view. */
+    private static final long IDLE_NANOS = 2_000_000_000L;
+
+    private static final Map<Integer, View> VIEWS = new LinkedHashMap<>(8, 0.75F, true);
+    private static final Set<Integer> FAILED = new HashSet<>();
+    private static final Set<IrisRenderingPipeline> REPORTED = Collections.newSetFromMap(new WeakHashMap<>());
+    private static ShaderPack owner;
+    private static boolean rendering;
+
+    private IrisShadedViews() {
+    }
+
+    /**
+     * Whether a shader pack is active and its main pipeline is an Iris pipeline that views can be built from. A pack
+     * reload replaces the pack, which releases the view pipelines built from the previous one.
+     */
+    public static boolean available() {
+        ShaderPack pack = Iris.getCurrentPack().orElse(null);
+        if (!(Iris.getPipelineManager().getPipelineNullable() instanceof IrisRenderingPipeline) || pack == null) {
+            return false;
+        }
+        if (pack != owner) {
+            clear();
+            owner = pack;
+        }
+        return true;
+    }
+
+    /** Whether a view frame is running; the pipeline's own final pass must not composite streamed views again. */
+    public static boolean rendering() {
+        return rendering;
+    }
+
+    /**
+     * Opens a shaded frame for {@code key} into {@code target}, or returns {@code null} when the view cannot be shaded
+     * (no pack, or its pipeline failed to build) and must be drawn unshaded. {@code level} is the destination's client
+     * level when the client holds one, or {@code null} to keep the camera's.
+     */
+    public static Frame open(int key, String dimension, ClientLevel level, RenderTarget target, Matrix4fc view, Matrix4fc projection,
+                             Matrix4fc obliqueProjection, Vector4fc clipPlane, float fogRed, float fogGreen, float fogBlue, float partialTicks) {
+        if (rendering || !available() || FAILED.contains(key)) {
+            return null;
+        }
+        View entry = VIEWS.get(key);
+        if (entry == null && !room()) {
+            return null;
+        }
+        if (entry != null && !entry.dimension.equals(dimension)) {
+            VIEWS.remove(key);
+            entry.pipeline.destroy();
+            entry = null;
+        }
+        Frame frame = new Frame(target, level);
+        try {
+            // The pipeline is built and run against the view's target as Minecraft's main target, so its depth
+            // attachments, final pass and buffer sizes all follow the view's target rather than the screen's.
+            frame.swap();
+            if (entry == null) {
+                entry = create(key, dimension, level != null);
+                if (entry == null) {
+                    frame.restore();
+                    return null;
+                }
+            }
+            entry.used = System.nanoTime();
+            frame.begin(entry.pipeline, view, projection, obliqueProjection, clipPlane, fogRed, fogGreen, fogBlue, partialTicks);
+        } catch (RuntimeException | Error failure) {
+            try {
+                frame.restore();
+            } catch (RuntimeException | Error cleanup) {
+                failure.addSuppressed(cleanup);
+            }
+            forget(key);
+            FAILED.add(key);
+            LOGGER.error("Unable to shade portal view {} into {}; it is drawn unshaded", key, dimension, failure);
+            return null;
+        }
+        return frame;
+    }
+
+    /** Releases the pipeline of a view that closed. */
+    public static void forget(int key) {
+        View entry = VIEWS.remove(key);
+        FAILED.remove(key);
+        if (entry != null) {
+            entry.pipeline.destroy();
+        }
+    }
+
+    /** Releases every view pipeline, after a pack reload or when the streamed renderer resets. */
+    public static void clear() {
+        List<View> entries = new ArrayList<>(VIEWS.values());
+        VIEWS.clear();
+        FAILED.clear();
+        owner = null;
+        for (View entry : entries) {
+            try {
+                entry.pipeline.destroy();
+            } catch (RuntimeException failure) {
+                LOGGER.warn("Unable to release a portal view pipeline", failure);
+            }
+        }
+    }
+
+    private static View create(int key, String dimension, boolean destinationLevel) {
+        ShaderPack pack = Iris.getCurrentPack().orElse(null);
+        if (pack == null) {
+            return null;
+        }
+        SettingsSnapshot settings = SettingsSnapshot.capture();
+        try {
+            IrisRenderingPipeline pipeline = new IrisRenderingPipeline(pack.getProgramSet(new NamespacedId(dimension)));
+            View entry = new View(dimension, pipeline);
+            VIEWS.put(key, entry);
+            LOGGER.info("Portal view {} into {} is shaded by its own shader pipeline, lit by {} level", key, dimension,
+                destinationLevel ? "the destination's" : "the camera's");
+            return entry;
+        } catch (RuntimeException | Error failure) {
+            FAILED.add(key);
+            LOGGER.error("Unable to build a shader pipeline for portal view {} into {}; it is drawn unshaded", key, dimension, failure);
+            return null;
+        } finally {
+            settings.restore();
+        }
+    }
+
+    /** Whether another pipeline fits, evicting the least recently used idle one when the cache is full. */
+    private static boolean room() {
+        if (VIEWS.size() < MAX_PIPELINES) {
+            return true;
+        }
+        Iterator<Map.Entry<Integer, View>> eldest = VIEWS.entrySet().iterator();
+        View evicted = eldest.next().getValue();
+        if (System.nanoTime() - evicted.used < IDLE_NANOS) {
+            return false;
+        }
+        eldest.remove();
+        evicted.pipeline.destroy();
+        return true;
+    }
+
+    private static final class View {
+        private final String dimension;
+        private final IrisRenderingPipeline pipeline;
+        private long used;
+
+        private View(String dimension, IrisRenderingPipeline pipeline) {
+            this.dimension = dimension;
+            this.pipeline = pipeline;
+        }
+    }
+
+    private static boolean clipPatched(IrisRenderingPipeline pipeline) {
+        for (ShaderKey key : new ShaderKey[] {ShaderKey.TERRAIN_SOLID, ShaderKey.TERRAIN_CUTOUT, ShaderKey.TERRAIN_TRANSLUCENT}) {
+            ShaderInstance shader = pipeline.getShaderMap().getShader(key);
+            if (shader == null || GL20C.glGetUniformLocation(shader.getId(), ClipShaderTransformation.CLIP_PLANE) < 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Turns depth writes on in GL and in the game's cached state. The pack's passes can leave GL's depth mask off while
+     * the cache says on, and a cached {@code depthMask(true)} is then skipped.
+     */
+    public static void forceDepthWrites() {
+        GlStateManager._depthMask(false);
+        GlStateManager._depthMask(true);
+    }
+
+    /**
+     * One shaded view frame. Draw opaque terrain and features, call {@link #translucents()}, draw translucent terrain,
+     * then close.
+     */
+    public static final class Frame implements AutoCloseable {
+        private IrisRenderingPipeline pipeline;
+        private final RenderTarget target;
+        private final ClientLevel level;
+        private final Minecraft minecraft = Minecraft.getInstance();
+        private final ClientLevel camera;
+        private final RenderTarget main;
+        private final WorldRenderingPipeline selected;
+        private final Matrix4f modelView;
+        private final Matrix4f projection;
+        private final Vector3d fogColor;
+        private final float tickDelta;
+        private final boolean renderingLevel;
+        private final boolean extendedFormat;
+        private final Vector4fc previousPlane = PortalClipState.current();
+        private final boolean previousClipping = PortalStencil.clipping();
+        private Matrix4f viewProjection;
+        private boolean swapped;
+        private boolean begun;
+        private boolean closed;
+
+        private Frame(RenderTarget target, ClientLevel level) {
+            this.target = target;
+            this.level = level;
+            camera = minecraft.level;
+            main = minecraft.getMainRenderTarget();
+            selected = ((IrisPortalPipelineAccess) Iris.getPipelineManager()).wormholes$pipeline();
+            CapturedRenderingState state = CapturedRenderingState.INSTANCE;
+            modelView = state.getGbufferModelView() == null ? null : new Matrix4f(state.getGbufferModelView());
+            projection = state.getGbufferProjection() == null ? null : new Matrix4f(state.getGbufferProjection());
+            fogColor = state.getFogColor() == null ? null : new Vector3d(state.getFogColor());
+            tickDelta = state.getTickDelta();
+            renderingLevel = ImmediateState.isRenderingLevel;
+            extendedFormat = ImmediateState.renderWithExtendedVertexFormat;
+        }
+
+        private void swap() {
+            rendering = true;
+            ((ClientWorldMinecraftAccess) minecraft).wormholes$mainRenderTarget(target);
+            swapped = true;
+            if (level != null) {
+                // The pack's uniforms (time of day, sky and fog colours, weather, dimension effects) read the client
+                // level; the destination's own level makes the view lit as it is when standing in it.
+                minecraft.level = level;
+            }
+        }
+
+        private void begin(IrisRenderingPipeline pipeline, Matrix4fc view, Matrix4fc projection, Matrix4fc obliqueProjection, Vector4fc clipPlane,
+                           float fogRed, float fogGreen, float fogBlue, float partialTicks) {
+            this.pipeline = pipeline;
+            // The pack reconstructs distances from depth assuming an ordinary projection, so an oblique near plane
+            // reads as distant fog. The portal plane clips through gl_ClipDistance when the terrain programs carry
+            // the clip patch, and only falls back to the oblique projection when they do not.
+            boolean planeClip = clipPlane != null && clipPatched(pipeline);
+            if (clipPlane != null && !planeClip && REPORTED.add(pipeline)) {
+                LOGGER.warn("The shader pack's terrain programs carry no portal clip plane; portal views clip by an oblique projection,"
+                    + " which can fog them");
+            }
+            viewProjection = new Matrix4f(planeClip || clipPlane == null ? projection : obliqueProjection);
+            PortalClipState.set(planeClip ? clipPlane : null);
+            PortalStencil.clipping(planeClip);
+            ((IrisPortalPipelineAccess) Iris.getPipelineManager()).wormholes$pipeline(pipeline);
+            RenderTargets targets = ((IrisPortalRenderingAccess) pipeline).wormholes$renderTargets();
+            if (targets.getDepthTexture() != target.getDepthTextureId()) {
+                // Iris rebinds its depth attachments only when the main target's depth version changes, and that
+                // counter is per target, so a different target can carry the same version.
+                ((IrisPortalTargetsAccess) targets).wormholes$depthBufferVersion(Integer.MIN_VALUE);
+            }
+            CapturedRenderingState state = CapturedRenderingState.INSTANCE;
+            state.setGbufferModelView(new Matrix4f(view));
+            state.setGbufferProjection(new Matrix4f(viewProjection));
+            state.setFogColor(fogRed, fogGreen, fogBlue);
+            state.setTickDelta(partialTicks);
+            ImmediateState.isRenderingLevel = true;
+            ImmediateState.renderWithExtendedVertexFormat = true;
+            RenderSystem.disableScissor();
+            // LevelRenderer.renderLevel clears the main target's depth before Iris begins a frame; a view does it here.
+            target.bindWrite(true);
+            forceDepthWrites();
+            RenderSystem.clearColor(fogRed, fogGreen, fogBlue, 0.0F);
+            RenderSystem.clearDepth(1.0D);
+            RenderSystem.clear(GL11C.GL_COLOR_BUFFER_BIT | GL11C.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+            begun = true;
+            // Iris clears the shadow map with the current clear depth and the view never draws one. At the far plane
+            // it would put every surface, roofed rooms included, in direct sunlight; at the near plane every surface
+            // is shadowed and lit by the sky and block light alone.
+            RenderSystem.clearDepth(0.0D);
+            try {
+                pipeline.beginLevelRendering();
+            } finally {
+                RenderSystem.clearDepth(1.0D);
+            }
+            pipeline.setPhase(WorldRenderingPhase.NONE);
+            ((IrisPortalRenderingAccess) pipeline).wormholes$prepareRenderer().renderAll();
+            target.bindWrite(true);
+        }
+
+        /** The projection the view's geometry is drawn with. */
+        public Matrix4f projection() {
+            return new Matrix4f(viewProjection);
+        }
+
+        /** Uploads the portal clip plane into a pack program just applied; Iris's apply skips the game's upload hook. */
+        public void clip(ShaderInstance shader) {
+            PortalClipShaders.apply(shader);
+        }
+
+        /** The pack's terrain program for a chunk layer, or {@code null} when the pack has none. */
+        public ShaderInstance terrain(RenderType layer) {
+            boolean translucent = layer == RenderType.translucent() || layer == RenderType.tripwire();
+            pipeline.setPhase(translucent ? WorldRenderingPhase.TERRAIN_TRANSLUCENT
+                : layer == RenderType.solid() ? WorldRenderingPhase.TERRAIN_SOLID
+                : layer == RenderType.cutoutMipped() ? WorldRenderingPhase.TERRAIN_CUTOUT_MIPPED : WorldRenderingPhase.TERRAIN_CUTOUT);
+            return pipeline.getShaderMap().getShader(translucent ? ShaderKey.TERRAIN_TRANSLUCENT
+                : layer == RenderType.solid() ? ShaderKey.TERRAIN_SOLID : ShaderKey.TERRAIN_CUTOUT);
+        }
+
+        /** Selects the pack's entity programs for the entities and block entities drawn next. */
+        public void features() {
+            pipeline.setPhase(WorldRenderingPhase.ENTITIES);
+        }
+
+        public void endPhase() {
+            pipeline.setPhase(WorldRenderingPhase.NONE);
+        }
+
+        /** Runs the pack's deferred passes; translucent geometry drawn after this is lit over the deferred image. */
+        public void translucents() {
+            pipeline.beginHand();
+            pipeline.beginTranslucents();
+        }
+
+        @Override
+        public void close() {
+            if (closed) {
+                return;
+            }
+            closed = true;
+            try {
+                if (begun) {
+                    pipeline.setPhase(WorldRenderingPhase.NONE);
+                    pipeline.finalizeLevelRendering();
+                }
+            } finally {
+                restore();
+            }
+        }
+
+        private void restore() {
+            closed = true;
+            try {
+                ProgramUniforms.clearActiveUniforms();
+                ProgramSamplers.clearActiveSamplers();
+                // The pack's composite passes leave sampler objects (shadow comparison among them) bound to low
+                // texture units, which the streamed composite samples next.
+                IrisRenderSystem.unbindAllSamplers();
+            } finally {
+                PortalClipState.set(previousPlane == PortalClipState.NONE ? null : previousPlane);
+                PortalStencil.clipping(previousClipping);
+                ImmediateState.isRenderingLevel = renderingLevel;
+                ImmediateState.renderWithExtendedVertexFormat = extendedFormat;
+                CapturedRenderingState state = CapturedRenderingState.INSTANCE;
+                if (modelView != null) {
+                    state.setGbufferModelView(modelView);
+                }
+                if (projection != null) {
+                    state.setGbufferProjection(projection);
+                }
+                if (fogColor != null) {
+                    state.setFogColor((float) fogColor.x, (float) fogColor.y, (float) fogColor.z);
+                }
+                state.setTickDelta(tickDelta);
+                if (swapped) {
+                    ((ClientWorldMinecraftAccess) minecraft).wormholes$mainRenderTarget(main);
+                    if (level != null && minecraft.level == level) {
+                        minecraft.level = camera;
+                    }
+                }
+                ((IrisPortalPipelineAccess) Iris.getPipelineManager()).wormholes$pipeline(selected);
+                rendering = false;
+                if (begun) {
+                    main.bindWrite(true);
+                    // The pack's final pass turns depth writes off; the streamed targets cleared next need them.
+                    forceDepthWrites();
+                }
+            }
+        }
+    }
+
+    /**
+     * Building a pipeline writes the pack's block, entity and lighting settings into Iris's shared settings, which flags
+     * a world reload whenever a dimension's directives differ from the main view's. The snapshot puts them back.
+     */
+    private static final class SettingsSnapshot {
+        private final Field[] fields;
+        private final Object[] values;
+
+        private SettingsSnapshot(Field[] fields, Object[] values) {
+            this.fields = fields;
+            this.values = values;
+        }
+
+        static SettingsSnapshot capture() {
+            List<Field> fields = new ArrayList<>();
+            for (Field field : WorldRenderingSettings.class.getDeclaredFields()) {
+                if (!Modifier.isStatic(field.getModifiers())) {
+                    try {
+                        field.setAccessible(true);
+                        fields.add(field);
+                    } catch (RuntimeException failure) {
+                        LOGGER.debug("Iris setting {} is not restored after a portal pipeline build", field.getName(), failure);
+                    }
+                }
+            }
+            Field[] captured = fields.toArray(Field[]::new);
+            Object[] values = new Object[captured.length];
+            for (int index = 0; index < captured.length; index++) {
+                try {
+                    values[index] = captured[index].get(WorldRenderingSettings.INSTANCE);
+                } catch (IllegalAccessException failure) {
+                    captured[index] = null;
+                }
+            }
+            return new SettingsSnapshot(captured, values);
+        }
+
+        void restore() {
+            for (int index = 0; index < fields.length; index++) {
+                Field field = fields[index];
+                if (field == null) {
+                    continue;
+                }
+                try {
+                    field.set(WorldRenderingSettings.INSTANCE, values[index]);
+                } catch (IllegalAccessException failure) {
+                    LOGGER.debug("Unable to restore Iris setting {}", field.getName(), failure);
+                }
+            }
+        }
+    }
+}

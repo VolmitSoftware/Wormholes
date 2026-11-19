@@ -192,6 +192,17 @@ public final class ResidentLevels {
         return resident == null ? null : resident.level();
     }
 
+    /** The resident level of dimension {@code dimension} (a key such as {@code minecraft:the_nether}), or {@code null}. */
+    public ClientLevel level(String dimension) {
+        for (ResidentLevel resident : levels) {
+            ClientLevel level = resident.level();
+            if (level != null && level.dimension().location().toString().equals(dimension)) {
+                return level;
+            }
+        }
+        return null;
+    }
+
     public int handle(ClientLevel level) {
         ResidentLevel resident = find(level);
         return resident == null ? 0 : resident.handle();
