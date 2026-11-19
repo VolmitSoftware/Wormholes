@@ -35,6 +35,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingBookCategory;
@@ -60,6 +61,7 @@ public final class MinecraftPortalTools implements AutoCloseable {
     private static final TravellerScale<Entity> TRAVELLER_SCALE = new TravellerScale<>(MinecraftScaleAccess.scaleAttribute());
     static final CompoundTag WAND_IDENTITY = wandIdentity();
     public static final ResourceLocation WAND_RECIPE = new ResourceLocation("wormholes", "portal_wand");
+    private static final long SWING_GRACE_TICKS = 2L;
 
     private final WormholesModRuntime runtime;
     private final Map<UUID, Selection> selections = new HashMap<>();
@@ -146,12 +148,11 @@ public final class MinecraftPortalTools implements AutoCloseable {
     }
 
     public void suppressSwing(ServerPlayer player) {
-        blockInputs.put(player.getUUID(), player.level().getGameTime() + 2L);
+        blockInputs.put(player.getUUID(), player.level().getGameTime() + SWING_GRACE_TICKS);
     }
 
     public boolean attackAir(ServerPlayer player) {
-        Long until = blockInputs.remove(player.getUUID());
-        if (until != null && player.level().getGameTime() <= until) {
+        if (swallowSwing(player)) {
             return true;
         }
         if (!isWand(player.getMainHandItem())) {
@@ -173,7 +174,7 @@ public final class MinecraftPortalTools implements AutoCloseable {
         if (!isWand(player.getMainHandItem())) {
             return false;
         }
-        if (!canUse(player)) {
+        if (!canUse(player) || swallowSwing(player)) {
             return true;
         }
         Selection selection = selections.get(player.getUUID());
@@ -193,6 +194,20 @@ public final class MinecraftPortalTools implements AutoCloseable {
         if (canUse(player)) {
             select(player, hit.getBlockPos(), false);
         }
+        return true;
+    }
+
+    // 1.20.1 has no dedicated punch packet: every swing arrives as a ServerboundSwingPacket, and a held button keeps sending
+    // swings (and creative START_DESTROY_BLOCK repeats) every tick. Each one extends the grace window, so the click that
+    // finished a selection cannot also open it; the player has to release and click the outline again.
+    private boolean swallowSwing(ServerPlayer player) {
+        long now = player.level().getGameTime();
+        Long until = blockInputs.get(player.getUUID());
+        if (until == null || now > until) {
+            blockInputs.remove(player.getUUID());
+            return false;
+        }
+        blockInputs.put(player.getUUID(), now + SWING_GRACE_TICKS);
         return true;
     }
 
@@ -240,7 +255,7 @@ public final class MinecraftPortalTools implements AutoCloseable {
         return new ShapedRecipe(WAND_RECIPE, "", CraftingBookCategory.MISC, 3, 3, pattern, items.wand(), true);
     }
 
-    static boolean isWand(ItemStack item) {
+    public static boolean isWand(ItemStack item) {
         return item.is(Items.BLAZE_ROD)
             && NbtUtils.compareNbt(WAND_IDENTITY, item.getTag(), true);
     }
@@ -271,18 +286,40 @@ public final class MinecraftPortalTools implements AutoCloseable {
     private int giveWand(CommandSourceStack source, boolean rune) throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
         MinecraftPortalItems items = MinecraftPortalItems.of(runtime);
-        if (!player.getInventory().add(items.wand())) {
+        String wand = deliver(player, items.wand());
+        if (wand == null) {
             source.sendFailure(Component.literal("Your inventory is full."));
             return 0;
         }
+        String message = "Wormholes wand " + wand;
         if (rune) {
             ItemStack item = items.wormholeRune();
-            if (!player.getInventory().add(item)) {
+            String placed = deliver(player, item);
+            if (placed == null) {
                 MinecraftItemDelivery.drop(player, item);
+                placed = "dropped at your feet (inventory full)";
             }
+            message += ", wormhole rune " + placed;
         }
-        source.sendSuccess(() -> Component.literal(rune ? "Wormholes wand and rune added to your inventory." : "Wormholes wand added to your inventory."), false);
+        String reply = message + ".";
+        source.sendSuccess(() -> Component.literal(reply), false);
         return 1;
+    }
+
+    // Says where the item landed: with a full hotbar it goes to the main inventory, which the creative hotbar view hides.
+    private static String deliver(ServerPlayer player, ItemStack item) {
+        Inventory inventory = player.getInventory();
+        int slot = inventory.getSlotWithRemainingSpace(item);
+        if (slot < 0) {
+            slot = inventory.getFreeSlot();
+        }
+        if (slot < 0 || !inventory.add(item)) {
+            return null;
+        }
+        if (slot == Inventory.SLOT_OFFHAND) {
+            return "added to your offhand";
+        }
+        return Inventory.isHotbarSlot(slot) ? "added to your hotbar" : "added to your main inventory (hotbar full)";
     }
 
     private void select(ServerPlayer player, BlockPos position, boolean primary) {

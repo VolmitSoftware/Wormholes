@@ -1,0 +1,25 @@
+# Look label over a linked portal with a live view: holding the wand at portal A must keep its label up without flashing.
+include portals.txt
+command wormholes portals retarget ${B} ${A}
+command tp @s 0.5 100 3.5 180 0
+command item replace entity @s weapon.mainhand with minecraft:blaze_rod{"wormholes:wand":1b}
+wait_ticks 40
+wait_terrain 30
+wait_views 1 20
+gui on
+look 180 2.3
+wait_ticks 20
+title_trace 100
+title_trace 100 400
+screenshot label-1
+wait_ticks 1
+screenshot label-2
+wait_ticks 1
+screenshot label-3
+wait_ticks 1
+screenshot label-4
+# Looking away must fade the label within the hide delay plus the fade-out, not after the long stay.
+look 0 0
+wait_ticks 16
+expect_no_title
+quit

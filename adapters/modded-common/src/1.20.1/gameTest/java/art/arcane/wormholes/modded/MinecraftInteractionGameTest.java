@@ -2,6 +2,7 @@ package art.arcane.wormholes.modded;
 
 import art.arcane.wormholes.door.DoorForm;
 import art.arcane.wormholes.door.DoorItemIdentity;
+import art.arcane.wormholes.portal.PortalType;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -16,7 +17,11 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -25,6 +30,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.LoggerFactory;
 
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
@@ -62,7 +68,12 @@ public final class MinecraftInteractionGameTest {
             }
             aim(player, first);
             helper.startSequence()
+                .thenExecute(() -> give(player))
                 .thenExecute(() -> select(player))
+                .thenIdle(1)
+                .thenExecute(() -> heldSwing(player))
+                .thenIdle(1)
+                .thenExecute(() -> heldSwing(player))
                 .thenIdle(4)
                 .thenExecute(() -> airBuild(player))
                 .thenIdle(4)
@@ -108,7 +119,7 @@ public final class MinecraftInteractionGameTest {
                         .filter(entity -> MinecraftDoorItems.identity(entity.getItem()).filter(boundDoor::equals).isPresent()).count();
                     helper.assertTrue(drops == 1, "Creative break did not return exactly one identity-preserving door");
                     helper.assertTrue(player.level().getBlockState(door).isAir() && player.level().getBlockState(door.above()).isAir(), "Creative door break retained a physical half");
-                    LoggerFactory.getLogger("WormholesGameTest").info("WORMHOLES_GAME_TEST_PASS interaction_runtime production_callbacks packet_selection creative_cancel punch_dedup air_build air_menu entity_menu frame_menu offhand_guard permission_guard obstruction_guard creative_bound_item");
+                    LoggerFactory.getLogger("WormholesGameTest").info("WORMHOLES_GAME_TEST_PASS interaction_runtime production_callbacks packet_selection creative_cancel punch_dedup held_swing wand_command air_build air_menu entity_menu frame_menu offhand_guard permission_guard obstruction_guard creative_bound_item");
                     result.complete(true);
                 });
             runtime.schedule(() -> result.completeExceptionally(new IllegalStateException("Packet interaction test timed out")), 1150);
@@ -130,11 +141,44 @@ public final class MinecraftInteractionGameTest {
         useBlock(player, last, Direction.NORTH);
         MinecraftGameTestAccess.punch(player);
         helper.assertTrue(runtime.portals().at(player.serverLevel(), first) == null, "Second-corner punch prematurely built selection");
+        MinecraftGameTestAccess.punch(player);
+        helper.assertTrue(runtime.portals().at(player.serverLevel(), first) == null, "Repeated swing from the selecting click built selection");
         helper.assertTrue(connection.messages().stream().anyMatch(message -> message.getString().startsWith("Selected 6 blocks.")),
             "Packet selection did not complete: " + connection.messages().stream().map(message -> message.getString()).toList()
                 + "; outbound=" + connection.channel().outboundMessages().stream().map(packet -> packet.getClass().getSimpleName()).distinct().toList());
         player.level().setBlock(first, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
         player.level().setBlock(last, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+    }
+
+    private void give(ServerPlayer player) {
+        player.getInventory().clearContent();
+        for (int slot = 1; slot < Inventory.getSelectionSize(); slot++) {
+            player.getInventory().setItem(slot, new ItemStack(Items.STONE));
+        }
+        runtime.server().getCommands().performPrefixedCommand(player.createCommandSourceStack(), "wormholes wand");
+        int wand = -1;
+        int rune = -1;
+        for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+            ItemStack item = player.getInventory().getItem(slot);
+            wand = MinecraftPortalTools.isWand(item) ? slot : wand;
+            rune = MinecraftPortalConstruction.runeType(item).filter(type -> type == PortalType.WORMHOLE).isPresent() ? slot : rune;
+        }
+        List<String> messages = connection.messages().stream().map(message -> message.getString()).toList();
+        helper.assertTrue(wand == 0 && rune >= Inventory.getSelectionSize() && messages.contains(
+                "Wormholes wand added to your hotbar, wormhole rune added to your main inventory (hotbar full)."),
+            "Wand command did not report where the wand and rune went: wand=" + wand + " rune=" + rune + " messages=" + messages);
+        player.getInventory().clearContent();
+        ItemStack wandItem = MinecraftPortalItems.of(runtime).wand();
+        Ingredient powder = runtime.server().getRecipeManager().byKey(new ResourceLocation("minecraft", "blaze_powder"))
+            .orElseThrow().getIngredients().get(0);
+        helper.assertTrue(powder.test(new ItemStack(Items.BLAZE_ROD)) && !powder.test(wandItem),
+            "Portal Wand still matches blaze rod recipe ingredients");
+    }
+
+    private void heldSwing(ServerPlayer player) {
+        aim(player, first);
+        MinecraftGameTestAccess.punch(player);
+        helper.assertTrue(runtime.portals().at(player.serverLevel(), first) == null, "Held swing after selecting built the selection");
     }
 
     private void airBuild(ServerPlayer player) {

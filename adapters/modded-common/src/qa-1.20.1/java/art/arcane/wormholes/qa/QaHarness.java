@@ -4,9 +4,11 @@ import art.arcane.wormholes.modded.MinecraftPortal;
 import art.arcane.wormholes.modded.WormholesModRuntime;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.logging.LogUtils;
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -25,6 +27,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import net.minecraft.client.GraphicsStatus;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.MouseHandler;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.world.level.storage.LevelStorageSource;
 import net.minecraft.client.gui.screens.ReceivingLevelScreen;
 import net.minecraft.client.gui.screens.LevelLoadingScreen;
@@ -90,6 +94,8 @@ public final class QaHarness {
     private final List<Long> frameTimes = new ArrayList<>();
     private boolean recordingFrames;
     private int frameCursor;
+    private final List<String> titleSamples = new ArrayList<>();
+    private int titleTicker;
 
     private QaHarness(Path script, List<QaStep> steps) {
         this.script = script;
@@ -221,6 +227,12 @@ public final class QaHarness {
             case "sample" -> sample(minecraft, args);
             case "attack" -> attack(minecraft, args);
             case "use" -> use(minecraft, args);
+            case "press" -> press(minecraft, args);
+            case "key" -> key(minecraft, args);
+            case "expect_no_portal" -> expectNoPortal(minecraft, args);
+            case "title_trace" -> titleTrace(minecraft, args);
+            case "expect_no_title" -> titleState(minecraft).startsWith("+") ? Outcome.fail("title still up: " + titleState(minecraft))
+                : Outcome.ok(titleState(minecraft));
             case "capture_portal" -> capturePortal(minecraft, args);
             case "mirror" -> mirror(minecraft, args);
             case "gui" -> {
@@ -720,6 +732,121 @@ public final class QaHarness {
         minecraft.gameMode.useItemOn(minecraft.player, InteractionHand.MAIN_HAND,
             new BlockHitResult(Vec3.atCenterOf(position), Direction.UP, position, false));
         return Outcome.ok(null);
+    }
+
+    /**
+     * press &lt;attack|use&gt; [ticks]: holds the real key binding, so the click runs the client's own startAttack or
+     * startUseItem and, while held, continueAttack, sending every swing and action packet a player's click sends.
+     */
+    private Outcome press(Minecraft minecraft, String[] args) throws IOException {
+        if (minecraft.player == null || args.length == 0) {
+            return Outcome.fail("press <attack|use> [ticks]");
+        }
+        KeyMapping key = args[0].equalsIgnoreCase("use") ? minecraft.options.keyUse : minecraft.options.keyAttack;
+        if (!issued) {
+            issued = true;
+            markMouseGrabbed(minecraft);
+            KeyMapping.click(InputConstants.getKey(key.saveString()));
+            key.setDown(true);
+            return null;
+        }
+        if (elapsedMillis() >= integer(args, 1, 1) * 50L) {
+            key.setDown(false);
+            return Outcome.ok(null);
+        }
+        return null;
+    }
+
+    /** key &lt;attack|use&gt; &lt;down|up&gt;: presses or releases a binding and moves on, so other steps run while it is held. */
+    private Outcome key(Minecraft minecraft, String[] args) throws IOException {
+        if (minecraft.player == null || args.length < 2) {
+            return Outcome.fail("key <attack|use> <down|up>");
+        }
+        KeyMapping key = args[0].equalsIgnoreCase("use") ? minecraft.options.keyUse : minecraft.options.keyAttack;
+        boolean down = args[1].equalsIgnoreCase("down");
+        if (down) {
+            markMouseGrabbed(minecraft);
+            KeyMapping.click(InputConstants.getKey(key.saveString()));
+        }
+        key.setDown(down);
+        return Outcome.ok(null);
+    }
+
+    // continueAttack only runs with the mouse grabbed; the hidden QA window never grabs it, so only the flag is set.
+    private static void markMouseGrabbed(Minecraft minecraft) throws IOException {
+        try {
+            Field field = MouseHandler.class.getDeclaredField("mouseGrabbed");
+            field.setAccessible(true);
+            field.setBoolean(minecraft.mouseHandler, true);
+        } catch (ReflectiveOperationException error) {
+            throw new IOException("Cannot mark the mouse grabbed", error);
+        }
+    }
+
+    /** expect_no_portal x y z: fails when a portal aperture holds that block in the player's dimension. */
+    private Outcome expectNoPortal(Minecraft minecraft, String[] args) {
+        if (args.length < 3) {
+            return Outcome.fail("expect_no_portal <x> <y> <z>");
+        }
+        BlockPos position = new BlockPos(Integer.parseInt(args[0]), Integer.parseInt(args[1]), Integer.parseInt(args[2]));
+        return onServer(minecraft, (server, player) -> {
+            WormholesModRuntime runtime = WormholesModRuntime.forServer(server);
+            if (runtime == null) {
+                return "!Wormholes runtime is not running";
+            }
+            MinecraftPortal portal = runtime.portals().at(player.serverLevel(), position);
+            return portal == null ? "no portal" : "!Portal " + portal.getId() + " opened at " + position.toShortString();
+        });
+    }
+
+    /**
+     * title_trace &lt;ticks&gt; [stallMs] [everyPolls]: watches the title overlay every client tick and fails if the subtitle
+     * disappears or starts fading out while it is being refreshed, which is what a flashing look label looks like. stallMs
+     * blocks the integrated server that long once every everyPolls polls (default 10), standing in for the tick spikes
+     * of a heavy modpack.
+     */
+    private Outcome titleTrace(Minecraft minecraft, String[] args) {
+        if (!issued) {
+            issued = true;
+            titleSamples.clear();
+            titleTicker = minecraft.gui.getGuiTicks();
+            return null;
+        }
+        MinecraftServer server = minecraft.getSingleplayerServer();
+        long stall = integer(args, 1, 0);
+        if (stall > 0 && server != null && ++streak % integer(args, 2, 10) == 0) {
+            server.execute(() -> sleep(stall));
+        }
+        int ticks = minecraft.gui.getGuiTicks();
+        if (ticks != titleTicker) {
+            titleTicker = ticks;
+            titleSamples.add(titleState(minecraft));
+        }
+        if (elapsedMillis() < integer(args, 0, 60) * 50L) {
+            return null;
+        }
+        long shown = titleSamples.stream().filter(sample -> sample.startsWith("+")).count();
+        String detail = shown + "/" + titleSamples.size() + " ticks steady: " + String.join(" ", titleSamples);
+        return shown == titleSamples.size() && shown > 0 ? Outcome.ok(detail) : Outcome.fail(detail);
+    }
+
+    private static String titleState(Minecraft minecraft) {
+        try {
+            int time = guiInt(minecraft, "titleTime");
+            int fadeOut = guiInt(minecraft, "titleFadeOutTime");
+            Field subtitle = Gui.class.getDeclaredField("subtitle");
+            subtitle.setAccessible(true);
+            boolean steady = subtitle.get(minecraft.gui) != null && time > fadeOut;
+            return (steady ? "+" : "-") + time;
+        } catch (ReflectiveOperationException error) {
+            return "?" + error.getMessage();
+        }
+    }
+
+    private static int guiInt(Minecraft minecraft, String name) throws ReflectiveOperationException {
+        Field field = Gui.class.getDeclaredField(name);
+        field.setAccessible(true);
+        return field.getInt(minecraft.gui);
     }
 
     /** capture_portal &lt;var&gt; x y z: stores the id of the portal whose aperture holds that block in the player's dimension. */

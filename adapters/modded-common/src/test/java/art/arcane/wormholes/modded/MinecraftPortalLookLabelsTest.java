@@ -147,6 +147,28 @@ public class MinecraftPortalLookLabelsTest extends MinecraftTestBase {
         assertEquals(MinecraftShortTitles.FADE_OUT_TICKS, animation.getFadeOut());
     }
 
+    @Test
+    public void shortTitlesFadeOutOnlyOnceRefreshesStop() {
+        AtomicLong ticks = new AtomicLong(100L);
+        MinecraftShortTitles titles = new MinecraftShortTitles(ticks::get);
+        ServerPlayer player = mock(ServerPlayer.class);
+        when(player.getUUID()).thenReturn(UUID.randomUUID());
+        player.connection = mock(ServerGamePacketListenerImpl.class);
+
+        titles.send(player, UUID.randomUUID(), "§6§lGate");
+        ticks.addAndGet(8L);
+        titles.hide();
+        packets(player, 3);
+        ticks.addAndGet(1L);
+        titles.hide();
+        titles.hide();
+
+        ArgumentCaptor<Packet<?>> packets = packets(player, 4);
+        ClientboundSetTitlesAnimationPacket hide = (ClientboundSetTitlesAnimationPacket) packets.getAllValues().get(3);
+        assertEquals(0, hide.getStay());
+        assertEquals(MinecraftShortTitles.FADE_OUT_TICKS, hide.getFadeOut());
+    }
+
     private static int fade(ServerPlayer player, int sends) {
         ArgumentCaptor<Packet<?>> packets = packets(player, sends * 3);
         ClientboundSetTitlesAnimationPacket animation = (ClientboundSetTitlesAnimationPacket) packets.getAllValues().get((sends - 1) * 3);

@@ -90,6 +90,7 @@ public final class MinecraftPortalMenuHost implements PortalMenuHost, AutoClosea
         runtime.requireServerThread();
         ticks++;
         showDirectionTitles();
+        shortTitles.hide();
         if (ticks % SHORT_TITLE_EXPIRY_INTERVAL_TICKS == 0L) {
             shortTitles.expire();
         }

@@ -274,7 +274,11 @@ public final class MinecraftDoorGameTest {
             }
         }
         helper.assertTrue(displays == 2 && metadata == 2, "Wand selection did not send both private displays and metadata");
-        helper.assertTrue(runtime.attackBlock(player, first), "Wand build interaction was not consumed");
+        // The click that finished the selection swallows further clicks for a couple of ticks, and this probe player is
+        // not ticked, so the selection is opened with the build command instead of a later click.
+        helper.assertTrue(runtime.attackBlock(player, first), "Wand click right after selecting was not consumed");
+        helper.assertTrue(runtime.portals().at(level, first) == null, "Wand click in the selecting tick opened the portal");
+        runtime.server().getCommands().performPrefixedCommand(player.createCommandSourceStack(), "wormholes build");
         MinecraftPortal portal = runtime.portals().at(level, first);
         helper.assertTrue(portal != null, "Wand selection did not build an actual portal");
         helper.assertTrue(runtime.portals().remove(player, portal.getId()), "Wand portal cleanup failed");
