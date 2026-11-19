@@ -1,0 +1,59 @@
+# Distant Horizons LODs in portal views on terrain: a vanilla nether portal into the nether and a pocket door seen
+# from inside the pocket, both over a glass platform above a savanna. The long waits let Distant Horizons build LODs.
+
+world qa_world 300 normal 20251119
+wait_world 120
+wait_terrain 60
+gui off
+command gamemode creative
+command time set 6000
+command gamerule doDaylightCycle false
+command gamerule doWeatherCycle false
+command weather clear
+command forceload add -116 42 -84 74
+command fill -108 119 50 -92 119 70 minecraft:glass
+command fill -108 120 50 -92 130 70 minecraft:air
+
+# Vanilla nether portal on the plane z=58, interior x -101..-100, y 120..122.
+command fill -102 119 58 -99 123 58 minecraft:obsidian
+command fill -101 120 58 -100 122 58 minecraft:air
+command tp @s -99.5 120 62.5 180 0
+wait_ticks 40
+command item replace entity @s weapon.mainhand with minecraft:flint_and_steel
+use -101 119 58
+wait_ticks 600
+wait_views 1 60
+command tp @s -100 120 61.5 180 0
+wait_ticks 200
+screenshot nether_near
+command tp @s -100 120 66.5 180 0
+wait_ticks 100
+screenshot nether_far
+
+# Pocket door on the platform, entered and looked back out of. The reference is the view south from the door.
+command tp @s -95.5 120 63.5 0 0
+wait_ticks 60
+screenshot door_reference
+command tp @s -95.5 120 68.5 180 0
+command clear @s
+wait_ticks 10
+command wormholes door personal
+wait_ticks 10
+use -96 119 65
+wait_ticks 20
+command clear @s
+use -96 120 65
+wait_ticks 40
+wait_views 1 20
+screenshot door_outside
+walk 12
+wait_ticks 60
+# The return door sits on the pocket's south wall at x 7, z 15, open or closed with the outer door; it is toggled once.
+command execute in wormholes:pockets run tp @s 7.5 128 12.5 0 10
+wait_ticks 200
+screenshot pocket_back
+use 7 128 15
+wait_ticks 200
+screenshot pocket_back_used
+dump_views
+quit

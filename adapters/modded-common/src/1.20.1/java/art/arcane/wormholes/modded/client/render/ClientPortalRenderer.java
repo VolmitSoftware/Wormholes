@@ -1129,7 +1129,7 @@ public final class ClientPortalRenderer {
         bindDestination(portal);
         clearDestinationSky(portal);
         if (dimensions.depth() == 0 && !StreamedViewHost.shaderPack()) {
-            drawLods(portal, lodLevel(portal), false);
+            drawLods(portal, lodLevel(portal), false, false);
             // Distant Horizons turns the scissor test off behind the game's state cache.
             RenderSystem.disableScissor();
             bindDestination(portal);
@@ -1188,7 +1188,7 @@ public final class ClientPortalRenderer {
                 RenderSystem.setProjectionMatrix(new Matrix4f(frameProjection), VertexSorting.DISTANCE_TO_ORIGIN);
                 portal.environment.renderSky(new Matrix4f(frameProjection), frame);
             }
-            drawLods(portal, lodLevel(portal), false);
+            drawLods(portal, lodLevel(portal), false, true);
             RenderSystem.setProjectionMatrix(frame.projection(), VertexSorting.DISTANCE_TO_ORIGIN);
             portal.environment.applyFog();
             boolean reflected = portal.contentToRoot.determinant3x3() < 0;
@@ -1206,7 +1206,7 @@ public final class ClientPortalRenderer {
                 frame.endPhase();
             }
             frame.translucents();
-            drawLods(portal, lodLevel(portal), true);
+            drawLods(portal, lodLevel(portal), true, true);
             RenderSystem.setProjectionMatrix(frame.projection(), VertexSorting.DISTANCE_TO_ORIGIN);
             portal.environment.applyFog();
             for (RenderType layer : TRANSLUCENT_LAYERS) {
@@ -1235,9 +1235,11 @@ public final class ClientPortalRenderer {
     /**
      * Draws the destination's Distant Horizons LODs into the view's target, under the streamed sections drawn next.
      * Mirrored, scaled and moving (affine) views show none: DH culls faces by its own winding and knows no content
-     * scale.
+     * scale. LODs are clipped at the portal plane. When {@code depthMerged}, a shader pack merges LODs and terrain by
+     * depth, so coarse LODs that rise above the streamed terrain would cover it; there LODs start beyond the streamed
+     * sections' reach, as the main view's start beyond the render distance.
      */
-    private void drawLods(Portal portal, ClientLevel level, boolean translucent) {
+    private void drawLods(Portal portal, ClientLevel level, boolean translucent, boolean depthMerged) {
         if (portal.affine != null || portal.scene.environment().scale() != 1.0F) {
             return;
         }
@@ -1248,7 +1250,23 @@ public final class ClientPortalRenderer {
             return;
         }
         PortalViewCamera eye = rootCamera.transformed(destinationToRoot, frameProjection);
-        DhPortalRendering.drawLods(level, portal.target, eye.pos(), eye.viewRotation(), frameProjection, translucent);
+        // The streamed shaders discard where the camera plane is positive; DH keeps the positive side of its plane.
+        Vector4f plane = portal.scene.fullWorld() ? null : PortalLayerMath.viewPlane(new Vector4d(cameraPlane(portal)).negate(),
+            new Vec3d(0.0D, 0.0D, 0.0D), camera.viewRotation());
+        DhPortalRendering.drawLods(level, portal.target, eye.pos(), eye.viewRotation(), frameProjection, plane,
+            depthMerged ? streamedReach(portal) : 0.0F, translucent);
+    }
+
+    /** How far the streamed sections reach horizontally from the view's camera, less one section, in blocks. */
+    private float streamedReach(Portal portal) {
+        double reach = 0.0D;
+        for (LongIterator keys = portal.scene.sectionKeys().iterator(); keys.hasNext();) {
+            long key = keys.nextLong();
+            double x = (SectionPos.x(key) << 4) + 8.0D - camera.pos().x;
+            double z = (SectionPos.z(key) << 4) + 8.0D - camera.pos().z;
+            reach = Math.max(reach, x * x + z * z);
+        }
+        return (float) Math.max(0.0D, Math.sqrt(reach) - 16.0D);
     }
 
     private void bindDestination(Portal portal) {

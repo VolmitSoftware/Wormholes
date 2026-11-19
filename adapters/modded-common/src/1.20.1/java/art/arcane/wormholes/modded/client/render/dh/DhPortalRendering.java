@@ -2,6 +2,7 @@ package art.arcane.wormholes.modded.client.render.dh;
 
 import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.modded.client.render.WormholesRenderers;
+import art.arcane.wormholes.modded.client.render.stencil.PortalLayerMath;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.logging.LogUtils;
@@ -9,6 +10,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4fc;
 import org.joml.Vector4dc;
+import org.joml.Vector4fc;
 import org.slf4j.Logger;
 
 /**
@@ -31,17 +33,18 @@ public final class DhPortalRendering {
     }
 
     /**
-     * Draws {@code destination}'s LODs into {@code target}, as seen from {@code eye} with the view rotation {@code view}.
-     * With a shader pack the opaque pass draws solid LODs and the {@code translucent} pass, after the pack's deferred
+     * Draws {@code destination}'s LODs into {@code target}, as seen from {@code eye} with the view rotation {@code view},
+     * keeping the positive side of the view-space portal {@code plane}, or everything when it is {@code null}, and only
+     * LODs more than {@code nearDepth} blocks along the view axis, when positive. With a shader pack the opaque pass draws solid LODs and the {@code translucent} pass, after the pack's deferred
      * passes, draws the water; without one the opaque pass draws both and the translucent pass does nothing.
      */
     public static void drawLods(ClientLevel destination, RenderTarget target, Vec3 eye, Matrix4fc view, Matrix4fc projection,
-                                boolean translucent) {
+                                Vector4fc plane, float nearDepth, boolean translucent) {
         if (!PRESENT || failed || destination == null) {
             return;
         }
         try {
-            DhPortalLods.draw(destination, target, eye, view, projection, translucent);
+            DhPortalLods.draw(destination, target, eye, view, projection, plane, nearDepth, translucent);
         } catch (RuntimeException | LinkageError failure) {
             fail(failure);
         }
@@ -62,7 +65,8 @@ public final class DhPortalRendering {
             return NONE;
         }
         try {
-            return DhPortalLods.openLayer(destination, new Vec3(camera.x(), camera.y(), camera.z()));
+            return DhPortalLods.openLayer(destination, new Vec3(camera.x(), camera.y(), camera.z()),
+                PortalLayerMath.viewPlane(worldPlane, camera, modelView));
         } catch (RuntimeException | LinkageError failure) {
             fail(failure);
             return NONE;
@@ -79,6 +83,25 @@ public final class DhPortalRendering {
         } catch (RuntimeException | LinkageError failure) {
             fail(failure);
             return false;
+        }
+    }
+
+    /** Adds the portal clip plane to a Distant Horizons vertex shader source as DH loads it. */
+    public static void patchShader(String path, StringBuilder source) {
+        if (PRESENT) {
+            DhClipPlanes.patch(path, source);
+        }
+    }
+
+    /** Adds the portal clip plane to the vertex source of a shader pack's Distant Horizons program. */
+    public static String patchPackShader(String source) {
+        return PRESENT ? DhClipPlanes.vertex(source) : source;
+    }
+
+    /** A shader pack's Distant Horizons program was just bound. */
+    public static void packProgramBound() {
+        if (PRESENT) {
+            DhClipPlanes.packProgramBound();
         }
     }
 

@@ -20,8 +20,8 @@ import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
+import org.joml.Vector4fc;
 import org.lwjgl.opengl.GL11C;
-import org.lwjgl.opengl.GL30C;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -36,9 +36,8 @@ import java.lang.reflect.Method;
  * streamed view runs the pass itself through {@link #draw}, with Minecraft's main target pointed at the view's target;
  * inside a shaded view's frame the view's own shader pipeline is current, so the pack's DH programs write the LODs into
  * that pipeline's buffers and its deferred and composite passes light and fog them.
- * The level only has LODs when DH has loaded it on the client. LODs are not clipped at the portal plane, so terrain
- * between the view's eye and the destination opening can show in the view. Render thread only; Distant Horizons must
- * be present.
+ * Both clip the LODs at the view's portal plane through {@link DhClipPlanes}. The level only has LODs when DH has
+ * loaded it on the client. Render thread only; Distant Horizons must be present.
  */
 final class DhPortalLods {
     private static final Field MODEL_VIEW = matrixField("mcModelViewMatrix");
@@ -51,15 +50,19 @@ final class DhPortalLods {
     private DhPortalLods() {
     }
 
-    /** Draws {@code destination}'s LODs into {@code target} from {@code eye}, with the view rotation {@code view}. */
-    static void draw(ClientLevel destination, RenderTarget target, Vec3 eye, Matrix4fc view, Matrix4fc projection, boolean translucent) {
+    /**
+     * Draws {@code destination}'s LODs into {@code target} from {@code eye}, with the view rotation {@code view}, keeping
+     * the positive side of the view-space {@code plane}, or everything when it is {@code null}, and only LODs more than
+     * {@code nearDepth} blocks along the view axis when it is positive.
+     */
+    static void draw(ClientLevel destination, RenderTarget target, Vec3 eye, Matrix4fc view, Matrix4fc projection, Vector4fc plane,
+                     float nearDepth, boolean translucent) {
         Minecraft minecraft = Minecraft.getInstance();
         RenderTarget main = minecraft.getMainRenderTarget();
         DhRenderState state = ClientApi.RENDER_STATE;
         Object modelView = read(MODEL_VIEW, state);
         Object lens = read(PROJECTION, state);
-        boolean clip = GL11C.glIsEnabled(GL30C.GL_CLIP_DISTANCE0);
-        GL11C.glDisable(GL30C.GL_CLIP_DISTANCE0);
+        DhClipPlanes.State clip = DhClipPlanes.open(plane, nearDepth);
         Loan lent = lend(destination, eye);
         try {
             write(MODEL_VIEW, state, view);
@@ -75,25 +78,27 @@ final class DhPortalLods {
             DhLodPasses.endView();
             ((ClientWorldMinecraftAccess) minecraft).wormholes$mainRenderTarget(main);
             lent.close();
-            enable(GL30C.GL_CLIP_DISTANCE0, clip);
+            DhClipPlanes.restore(clip);
             restore(MODEL_VIEW, state, modelView);
             restore(PROJECTION, state, lens);
         }
     }
 
-    /** Marks a stencil layer into {@code destination} seen from {@code eye} until the scope closes. */
-    static DhPortalRendering.Scope openLayer(ClientLevel destination, Vec3 eye) {
+    /**
+     * Marks a stencil layer into {@code destination} seen from {@code eye}, clipped at the view-space {@code plane}, until
+     * the scope closes.
+     */
+    static DhPortalRendering.Scope openLayer(ClientLevel destination, Vec3 eye, Vector4fc plane) {
         Layer previous = layer;
-        layer = new Layer(destination, eye);
+        layer = new Layer(destination, eye, plane);
         return () -> layer = previous;
     }
 
     /**
      * Runs the DH pass for the open stencil layer, in place of the one its level render was about to run, and
-     * returns false when no layer is open. The layer leaves the portal clip distance on, which DH's shaders never write,
-     * and DH's own passes reset the stencil reference, so DH draws into a cleared scratch target with both off, and the
-     * scratch target is then blended into the bound target under the layer's stencil test, which keeps the LODs inside
-     * the opening.
+     * returns false when no layer is open. DH's own passes reset the stencil reference, so DH draws into a cleared
+     * scratch target with the stencil test off and its own portal clip plane, and the scratch target is then blended
+     * into the bound target under the layer's stencil test, which keeps the LODs inside the opening.
      */
     static boolean drawLayer() {
         if (layer == null) {
@@ -109,14 +114,13 @@ final class DhPortalLods {
             scratch.setClearColor(0.0F, 0.0F, 0.0F, 0.0F);
         }
         boolean stencil = GL11C.glIsEnabled(GL11C.GL_STENCIL_TEST);
-        boolean clip = GL11C.glIsEnabled(GL30C.GL_CLIP_DISTANCE0);
         boolean scissor = GL11C.glIsEnabled(GL11C.GL_SCISSOR_TEST);
         int stencilFunc = GL11C.glGetInteger(GL11C.GL_STENCIL_FUNC);
         int stencilRef = GL11C.glGetInteger(GL11C.GL_STENCIL_REF);
         int stencilMask = GL11C.glGetInteger(GL11C.GL_STENCIL_VALUE_MASK);
         GL11C.glDisable(GL11C.GL_STENCIL_TEST);
-        GL11C.glDisable(GL30C.GL_CLIP_DISTANCE0);
         scratch.clear(Minecraft.ON_OSX);
+        DhClipPlanes.State clipped = DhClipPlanes.open(layer.plane(), 0.0F);
         Loan lent = lend(layer.destination(), layer.eye());
         try {
             ((ClientWorldMinecraftAccess) minecraft).wormholes$mainRenderTarget(scratch);
@@ -126,13 +130,15 @@ final class DhPortalLods {
             DhLodPasses.endView();
             ((ClientWorldMinecraftAccess) minecraft).wormholes$mainRenderTarget(main);
             lent.close();
+            // The blend below runs a program that writes no clip distance.
+            DhClipPlanes.release();
             enable(GL11C.GL_SCISSOR_TEST, scissor);
             GL11C.glStencilFunc(stencilFunc, stencilRef, stencilMask);
             enable(GL11C.GL_STENCIL_TEST, stencil);
         }
         main.bindWrite(true);
         blend(scratch, main.width, main.height);
-        enable(GL30C.GL_CLIP_DISTANCE0, clip);
+        DhClipPlanes.restore(clipped);
         return true;
     }
 
@@ -188,7 +194,7 @@ final class DhPortalLods {
         return lent;
     }
 
-    private record Layer(ClientLevel destination, Vec3 eye) {
+    private record Layer(ClientLevel destination, Vec3 eye, Vector4fc plane) {
     }
 
     private record Loan(Camera camera, Vec3 position, IClientLevelWrapper level) implements AutoCloseable {
