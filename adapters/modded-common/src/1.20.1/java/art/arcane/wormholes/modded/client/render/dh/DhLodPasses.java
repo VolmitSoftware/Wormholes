@@ -38,6 +38,9 @@ public final class DhLodPasses {
     /** Before {@code renderLods}; returns whether to cancel it. */
     public static boolean beginLods() {
         if (viewDrawing) {
+            if (PortalShaderScope.irisPresent()) {
+                IrisDhOverrides.release();
+            }
             return false;
         }
         if (PortalFrameHooks.inLayer()) {
@@ -67,6 +70,9 @@ public final class DhLodPasses {
     /** Before any later pass; returns whether to cancel it. */
     public static boolean beginPass() {
         if (viewDrawing) {
+            if (PortalShaderScope.irisPresent()) {
+                IrisDhOverrides.release();
+            }
             return false;
         }
         if (PortalFrameHooks.inLayer()) {

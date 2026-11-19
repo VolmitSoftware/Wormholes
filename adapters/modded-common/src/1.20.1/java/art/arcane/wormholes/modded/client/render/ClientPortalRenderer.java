@@ -1129,7 +1129,7 @@ public final class ClientPortalRenderer {
         bindDestination(portal);
         clearDestinationSky(portal);
         if (dimensions.depth() == 0 && !StreamedViewHost.shaderPack()) {
-            drawLods(portal, lodLevel(portal));
+            drawLods(portal, lodLevel(portal), false);
             // Distant Horizons turns the scissor test off behind the game's state cache.
             RenderSystem.disableScissor();
             bindDestination(portal);
@@ -1188,6 +1188,7 @@ public final class ClientPortalRenderer {
                 RenderSystem.setProjectionMatrix(new Matrix4f(frameProjection), VertexSorting.DISTANCE_TO_ORIGIN);
                 portal.environment.renderSky(new Matrix4f(frameProjection), frame);
             }
+            drawLods(portal, lodLevel(portal), false);
             RenderSystem.setProjectionMatrix(frame.projection(), VertexSorting.DISTANCE_TO_ORIGIN);
             portal.environment.applyFog();
             boolean reflected = portal.contentToRoot.determinant3x3() < 0;
@@ -1205,6 +1206,7 @@ public final class ClientPortalRenderer {
                 frame.endPhase();
             }
             frame.translucents();
+            drawLods(portal, lodLevel(portal), true);
             RenderSystem.setProjectionMatrix(frame.projection(), VertexSorting.DISTANCE_TO_ORIGIN);
             portal.environment.applyFog();
             for (RenderType layer : TRANSLUCENT_LAYERS) {
@@ -1235,7 +1237,7 @@ public final class ClientPortalRenderer {
      * Mirrored, scaled and moving (affine) views show none: DH culls faces by its own winding and knows no content
      * scale.
      */
-    private void drawLods(Portal portal, ClientLevel level) {
+    private void drawLods(Portal portal, ClientLevel level, boolean translucent) {
         if (portal.affine != null || portal.scene.environment().scale() != 1.0F) {
             return;
         }
@@ -1246,7 +1248,7 @@ public final class ClientPortalRenderer {
             return;
         }
         PortalViewCamera eye = rootCamera.transformed(destinationToRoot, frameProjection);
-        DhPortalRendering.drawLods(level, portal.target, eye.pos(), eye.viewRotation(), frameProjection);
+        DhPortalRendering.drawLods(level, portal.target, eye.pos(), eye.viewRotation(), frameProjection, translucent);
     }
 
     private void bindDestination(Portal portal) {

@@ -14,9 +14,10 @@ import org.slf4j.Logger;
 /**
  * Distant Horizons on 1.20.1 draws LODs with raw OpenGL into one level at a time and has no per-view LOD buffers, so
  * portal views borrow its main-view pass through {@link DhPortalLods}: a top-level stencil layer swaps the pass its
- * level render starts for one from the layer's eye, and a streamed view runs the pass into its own target. Views show
- * no LODs under a shader pack, whose DH programs draw into the main pipeline's buffers, and a failure turns view LODs
- * off for the session rather than every frame.
+ * level render starts for one from the layer's eye, and a streamed view runs the pass into its own target or, when
+ * shaded, into its own shader pipeline. Stencil layers and unshaded streamed views show no LODs under a shader pack,
+ * whose DH programs would draw into the main pipeline's buffers mid-frame, and a failure turns view LODs off for the
+ * session rather than every frame.
  */
 public final class DhPortalRendering {
     private static final Logger LOGGER = LogUtils.getLogger();
@@ -29,13 +30,18 @@ public final class DhPortalRendering {
     private DhPortalRendering() {
     }
 
-    /** Draws {@code destination}'s LODs into {@code target}, as seen from {@code eye} with the view rotation {@code view}. */
-    public static void drawLods(ClientLevel destination, RenderTarget target, Vec3 eye, Matrix4fc view, Matrix4fc projection) {
+    /**
+     * Draws {@code destination}'s LODs into {@code target}, as seen from {@code eye} with the view rotation {@code view}.
+     * With a shader pack the opaque pass draws solid LODs and the {@code translucent} pass, after the pack's deferred
+     * passes, draws the water; without one the opaque pass draws both and the translucent pass does nothing.
+     */
+    public static void drawLods(ClientLevel destination, RenderTarget target, Vec3 eye, Matrix4fc view, Matrix4fc projection,
+                                boolean translucent) {
         if (!PRESENT || failed || destination == null) {
             return;
         }
         try {
-            DhPortalLods.draw(destination, target, eye, view, projection);
+            DhPortalLods.draw(destination, target, eye, view, projection, translucent);
         } catch (RuntimeException | LinkageError failure) {
             fail(failure);
         }

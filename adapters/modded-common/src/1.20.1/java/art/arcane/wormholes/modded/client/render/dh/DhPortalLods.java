@@ -33,7 +33,9 @@ import java.lang.reflect.Method;
  * main target, so a view lends it the destination's level and the main camera moved to the view's eye, from which DH
  * builds its camera-relative offsets and frustum. A stencil layer re-enters the level renderer, whose chunk layer hook
  * starts the DH pass with the layer's own matrices; {@link DhLodPasses} replaces it with {@link #drawLayer()}. A
- * streamed view runs the pass itself through {@link #draw}, with Minecraft's main target pointed at the view's target.
+ * streamed view runs the pass itself through {@link #draw}, with Minecraft's main target pointed at the view's target;
+ * inside a shaded view's frame the view's own shader pipeline is current, so the pack's DH programs write the LODs into
+ * that pipeline's buffers and its deferred and composite passes light and fog them.
  * The level only has LODs when DH has loaded it on the client. LODs are not clipped at the portal plane, so terrain
  * between the view's eye and the destination opening can show in the view. Render thread only; Distant Horizons must
  * be present.
@@ -50,7 +52,7 @@ final class DhPortalLods {
     }
 
     /** Draws {@code destination}'s LODs into {@code target} from {@code eye}, with the view rotation {@code view}. */
-    static void draw(ClientLevel destination, RenderTarget target, Vec3 eye, Matrix4fc view, Matrix4fc projection) {
+    static void draw(ClientLevel destination, RenderTarget target, Vec3 eye, Matrix4fc view, Matrix4fc projection, boolean translucent) {
         Minecraft minecraft = Minecraft.getInstance();
         RenderTarget main = minecraft.getMainRenderTarget();
         DhRenderState state = ClientApi.RENDER_STATE;
@@ -64,7 +66,11 @@ final class DhPortalLods {
             write(PROJECTION, state, projection);
             ((ClientWorldMinecraftAccess) minecraft).wormholes$mainRenderTarget(target);
             DhLodPasses.beginView();
-            ClientApi.INSTANCE.renderLods();
+            if (translucent) {
+                ClientApi.INSTANCE.renderDeferredLodsForShaders();
+            } else {
+                ClientApi.INSTANCE.renderLods();
+            }
         } finally {
             DhLodPasses.endView();
             ((ClientWorldMinecraftAccess) minecraft).wormholes$mainRenderTarget(main);
