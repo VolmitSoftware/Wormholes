@@ -25,6 +25,8 @@ public interface ClientSceneWorld {
 
     void particle(String key, double x, double y, double z, double spread, double speed, int count);
 
+    void weatherParticle(String key, double x, double y, double z, double spread);
+
     void burst(String key, double x, double y, double z, double spreadHorizontal, double spreadVertical, double speed, int count);
 
     void emission(PortalAnimation.ParticleEmission emission);

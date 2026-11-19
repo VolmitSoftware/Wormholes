@@ -1,0 +1,24 @@
+# Wormholes particle QA: ambient portal particles must reach the particle engine and show around portal A (overworld,
+# cross-dimension) and C (same dimension). Step: particles <min> fails when fewer live particles exist.
+
+include portals.txt
+
+command tp @s 0.5 100 2.5 180 0
+wait_ticks 40
+wait_terrain 30
+wait_views 1 20
+wait_ticks 100
+particles 1
+screenshot particles_a
+wait_ticks 60
+particles 1
+screenshot particles_a_later
+
+command tp @s 30.5 100 2.5 180 0
+wait_ticks 40
+wait_terrain 30
+wait_ticks 100
+particles 1
+screenshot particles_c
+expect_no_errors
+quit

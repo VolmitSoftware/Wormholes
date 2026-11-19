@@ -239,6 +239,7 @@ public final class QaHarness {
                 + " logged errors, first: " + watch.errors().getFirst());
             case "graphics" -> graphics(minecraft, args);
             case "dump_views" -> dumpViews();
+            case "particles" -> particles(minecraft, integer(args, 0, 1));
             case "quit" -> new Outcome("ok", null, true);
             default -> Outcome.fail("Unknown step " + step.op());
         };
@@ -594,6 +595,21 @@ public final class QaHarness {
     }
 
     /** dump_views: logs the session's streamed portals and the stencil view tree, for diagnosing missing views. */
+    /** particles min: at least min live particles are in the engine; reports the count per particle class. */
+    private Outcome particles(Minecraft minecraft, int minimum) {
+        Map<String, Integer> classes = new java.util.TreeMap<>();
+        int total = 0;
+        for (java.util.Queue<net.minecraft.client.particle.Particle> queue
+            : ((art.arcane.wormholes.modded.mixin.client.ParticleEngineAccess) minecraft.particleEngine).wormholes$particles().values()) {
+            for (net.minecraft.client.particle.Particle particle : queue) {
+                classes.merge(particle.getClass().getSimpleName(), 1, Integer::sum);
+                total++;
+            }
+        }
+        String detail = total + " live " + classes;
+        return total >= minimum ? Outcome.ok(detail) : Outcome.fail(detail);
+    }
+
     private Outcome dumpViews() {
         art.arcane.wormholes.modded.client.WormholesClient client = art.arcane.wormholes.modded.client.WormholesClient.instance();
         if (client == null) {

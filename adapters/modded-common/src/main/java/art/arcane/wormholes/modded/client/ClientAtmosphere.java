@@ -202,7 +202,7 @@ public final class ClientAtmosphere {
             if (!sweep.applied(x, y, z) || content.paletteIdAt(x, y, z) != ViewStreamLimits.PALETTE_AIR) {
                 continue;
             }
-            world.particle(RAIN_PARTICLE, x + 0.5D, y + 0.5D, z + 0.5D, 0.4D, 0.0D, 1);
+            world.weatherParticle(RAIN_PARTICLE, x + 0.5D, y + 0.5D, z + 0.5D, 0.4D);
             weatherParticles++;
             particles--;
         }
@@ -241,7 +241,7 @@ public final class ClientAtmosphere {
             int row = (int) Math.floor(Math.abs(frame.getUp().x()) * hitX + Math.abs(frame.getUp().y()) * hitY
                 + Math.abs(frame.getUp().z()) * hitZ);
             if (geometry.apertureOpen(column, row)) {
-                world.particle(RAIN_PARTICLE, x, y, z, 0.4D, 0.0D, 1);
+                world.weatherParticle(RAIN_PARTICLE, x, y, z, 0.4D);
                 weatherParticles++;
                 particles--;
             }

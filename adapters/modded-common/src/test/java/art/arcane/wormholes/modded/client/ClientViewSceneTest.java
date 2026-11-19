@@ -411,7 +411,7 @@ public class ClientViewSceneTest extends MinecraftTestBase {
             harness.tick(ClientViewHarness.EYE_X, ClientViewHarness.EYE_Y, 11.0D);
         }
         assertTrue(harness.tick.atmosphere().weatherParticles() > 0L);
-        assertTrue(harness.scene.particles.contains(ClientAtmosphere.RAIN_PARTICLE + " x1"));
+        assertTrue(harness.scene.particles.contains("weather " + ClientAtmosphere.RAIN_PARTICLE));
         harness.tick(ClientViewHarness.EYE_X, ClientViewHarness.EYE_Y, 30.0D);
         assertEquals(0, harness.tick.atmosphere().dominant());
         assertEquals(0.0F, harness.scene.rain, 0.0F);

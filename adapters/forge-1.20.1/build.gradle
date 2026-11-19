@@ -74,6 +74,7 @@ Map<String, String> qaModCoordinates = [
     embeddium: 'maven.modrinth:embeddium:UTbfe5d1',
     oculus: 'maven.modrinth:oculus:iQ1SwGc3',
     distanthorizons: 'maven.modrinth:distanthorizons:2.4.5-b-1.20.1',
+    asyncparticles: 'maven.modrinth:asyncparticles:bw4JNVwQ',
 ]
 List<String> qaMods = ((String) project.findProperty('qaMods') ?: '').split(',').collect { String mod -> mod.trim() }.findAll { String mod -> !mod.isEmpty() }
 qaMods.each { String mod ->

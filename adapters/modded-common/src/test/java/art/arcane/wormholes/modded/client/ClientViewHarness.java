@@ -354,6 +354,11 @@ final class ClientViewHarness {
         }
 
         @Override
+        public void weatherParticle(String key, double x, double y, double z, double spread) {
+            particles.add("weather " + key);
+        }
+
+        @Override
         public void burst(String key, double x, double y, double z, double spreadHorizontal, double spreadVertical, double speed, int count) {
             particles.add("burst " + key + " x" + count);
         }

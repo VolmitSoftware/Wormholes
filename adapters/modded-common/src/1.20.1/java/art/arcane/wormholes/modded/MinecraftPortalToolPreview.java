@@ -144,8 +144,10 @@ final class MinecraftPortalToolPreview {
         return count;
     }
 
+    // The preview is the wand's only view of the portal shape, so it overrides the client's Particles option.
+    // PREVIEW_RANGE already bounds it, which is the cut-off the override skips on the client.
     private static void particle(ServerPlayer viewer, ParticleOptions particle, double x, double y, double z) {
-        viewer.connection.send(new ClientboundLevelParticlesPacket(particle, false, x, y, z, 0.0F, 0.0F, 0.0F, 0.0F, 1));
+        viewer.connection.send(new ClientboundLevelParticlesPacket(particle, true, x, y, z, 0.0F, 0.0F, 0.0F, 0.0F, 1));
     }
 
     private record CachedGeometry(long revision, Axis normalAxis, Geometry geometry) {

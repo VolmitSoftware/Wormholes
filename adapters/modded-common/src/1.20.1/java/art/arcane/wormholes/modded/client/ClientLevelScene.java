@@ -17,6 +17,7 @@ import art.arcane.optics.fidelity.AcousticsProfile;
 import art.arcane.wormholes.render.ProjectedEntityIdentity;
 import com.mojang.datafixers.util.Pair;
 import io.netty.buffer.Unpooled;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.core.Direction;
@@ -54,6 +55,7 @@ import java.util.function.Supplier;
 
 public final class ClientLevelScene implements ClientSceneWorld {
     private static final int HEAD_LERP_STEPS = 3;
+    private static final double PORTAL_PARTICLE_RANGE_SQUARED = 1024.0D;
     private static final int POSITION_LERP_STEPS = 3;
 
     private final ClientLevel level;
@@ -266,8 +268,17 @@ public final class ClientLevelScene implements ClientSceneWorld {
             return;
         }
         for (int i = 0; i < Math.max(1, count); i++) {
-            level.addParticle(options, x + random.nextGaussian() * spread, y + random.nextGaussian() * spread, z + random.nextGaussian() * spread,
+            portalParticle(options, x + random.nextGaussian() * spread, y + random.nextGaussian() * spread, z + random.nextGaussian() * spread,
                 random.nextGaussian() * speed, random.nextGaussian() * speed, random.nextGaussian() * speed);
+        }
+    }
+
+    @Override
+    public void weatherParticle(String key, double x, double y, double z, double spread) {
+        ParticleOptions options = particle(key);
+        if (options != null) {
+            level.addParticle(options, x + random.nextGaussian() * spread, y + random.nextGaussian() * spread, z + random.nextGaussian() * spread,
+                0.0D, 0.0D, 0.0D);
         }
     }
 
@@ -289,7 +300,7 @@ public final class ClientLevelScene implements ClientSceneWorld {
 
     @Override
     public void dust(double x, double y, double z, int rgb, float scale) {
-        level.addParticle(new DustParticleOptions(new Vector3f(((rgb >> 16) & 0xFF) / 255.0F, ((rgb >> 8) & 0xFF) / 255.0F, (rgb & 0xFF) / 255.0F), scale <= 0.0F ? 1.0F : scale), x, y, z, 0.0D, 0.0D, 0.0D);
+        portalParticle(new DustParticleOptions(new Vector3f(((rgb >> 16) & 0xFF) / 255.0F, ((rgb >> 8) & 0xFF) / 255.0F, (rgb & 0xFF) / 255.0F), scale <= 0.0F ? 1.0F : scale), x, y, z, 0.0D, 0.0D, 0.0D);
     }
 
     @Override
@@ -404,7 +415,7 @@ public final class ClientLevelScene implements ClientSceneWorld {
     private void spawn(ParticleOptions options, double x, double y, double z, int count, double spreadX, double spreadY, double spreadZ,
                        double speed) {
         if (count == 0) {
-            level.addParticle(options, x, y, z, speed * spreadX, speed * spreadY, speed * spreadZ);
+            portalParticle(options, x, y, z, speed * spreadX, speed * spreadY, speed * spreadZ);
             return;
         }
         for (int i = 0; i < count; i++) {
@@ -414,7 +425,15 @@ public final class ClientLevelScene implements ClientSceneWorld {
             double velocityX = random.nextGaussian() * speed;
             double velocityY = random.nextGaussian() * speed;
             double velocityZ = random.nextGaussian() * speed;
-            level.addParticle(options, x + offsetX, y + offsetY, z + offsetZ, velocityX, velocityY, velocityZ);
+            portalParticle(options, x + offsetX, y + offsetY, z + offsetZ, velocityX, velocityY, velocityZ);
+        }
+    }
+
+    // Portal effects mark the portal itself, so they are forced past the vanilla Particles option, whose Minimal level
+    // drops every unforced particle. Forcing also skips the vanilla 32 block range, so that cut-off is applied here.
+    private void portalParticle(ParticleOptions options, double x, double y, double z, double velocityX, double velocityY, double velocityZ) {
+        if (ClientRenderAccess.mainCamera(Minecraft.getInstance()).getPosition().distanceToSqr(x, y, z) <= PORTAL_PARTICLE_RANGE_SQUARED) {
+            level.addParticle(options, true, x, y, z, velocityX, velocityY, velocityZ);
         }
     }
 
