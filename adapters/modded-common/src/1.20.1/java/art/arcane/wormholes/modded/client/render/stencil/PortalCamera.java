@@ -5,6 +5,7 @@
  */
 package art.arcane.wormholes.modded.client.render.stencil;
 
+import art.arcane.wormholes.modded.mixin.client.CameraPoseAccess;
 import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -51,6 +52,8 @@ final class PortalCamera extends Camera {
         yaw = (float) Math.atan2(-forwards.x, forwards.z) * DEGREES;
         setPosition(position);
         setRotation(yaw, pitch);
+        // Mods hooking the level render (Hexerei's fog colour) read the level Camera.setup would have stored.
+        ((CameraPoseAccess) (Object) this).wormholes$level(level);
     }
 
     Matrix4f view() {

@@ -39,6 +39,17 @@ class BiomeVisualsTest {
     }
 
     @Test
+    void modColorsCarryingAlphaKeepTheirRgb() {
+        BiomeVisual result = BiomeVisuals.read(JsonParser.parseString("""
+            {"temperature":0.7,"downfall":0.8,"has_precipitation":true,
+             "effects":{"water_color":-12618012,"foliage_color":4294967295,"grass_color":"#ff123456"}}
+            """).getAsJsonObject());
+        assertEquals(0x3F76E4, result.waterColor());
+        assertEquals(0xFFFFFF, result.foliageColor());
+        assertEquals(0x123456, result.grassColor());
+    }
+
+    @Test
     void invalidOrMissingAuthoritativeEffectsAreRejected() {
         assertThrows(RuntimeException.class, () -> BiomeVisuals.read(JsonParser.parseString("""
             {"temperature":0.7,"downfall":0.8,"has_precipitation":true,"effects":{}}

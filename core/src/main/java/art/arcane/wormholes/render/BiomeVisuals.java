@@ -6,6 +6,8 @@ import com.google.gson.JsonPrimitive;
 import java.util.Locale;
 
 public final class BiomeVisuals {
+    private static final long RGB = 0xFFFFFFL;
+
     private BiomeVisuals() {
     }
 
@@ -23,14 +25,15 @@ public final class BiomeVisuals {
         return effects.has(key) ? rgb(effects.getAsJsonPrimitive(key)) : -1;
     }
 
+    /** Mods may write ARGB tints; the game ignores the alpha byte, so only the RGB is kept. */
     private static int rgb(JsonPrimitive value) {
         if (value.isNumber()) {
-            return value.getAsInt();
+            return (int) (value.getAsLong() & RGB);
         }
         String encoded = value.getAsString();
-        if (encoded.length() != 7 || encoded.charAt(0) != '#') {
+        if ((encoded.length() != 7 && encoded.length() != 9) || encoded.charAt(0) != '#') {
             throw new IllegalArgumentException("Invalid biome color " + encoded);
         }
-        return Integer.parseInt(encoded.substring(1), 16);
+        return (int) (Long.parseLong(encoded.substring(1), 16) & RGB);
     }
 }
