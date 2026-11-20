@@ -35,7 +35,8 @@ import java.lang.reflect.Method;
  * starts the DH pass with the layer's own matrices; {@link DhLodPasses} replaces it with {@link #drawLayer()}. A
  * streamed view runs the pass itself through {@link #draw}, with Minecraft's main target pointed at the view's target;
  * inside a shaded view's frame the view's own shader pipeline is current, so the pack's DH programs write the LODs into
- * that pipeline's buffers and its deferred and composite passes light and fog them.
+ * that pipeline's buffers and its deferred and composite passes light and fog them. Its translucent pass first gets the
+ * view's terrain depth through {@link DhTerrainOccluder}.
  * Both clip the LODs at the view's portal plane through {@link DhClipPlanes}. The level only has LODs when DH has
  * loaded it on the client. Render thread only; Distant Horizons must be present.
  */
@@ -62,6 +63,9 @@ final class DhPortalLods {
         DhRenderState state = ClientApi.RENDER_STATE;
         Object modelView = read(MODEL_VIEW, state);
         Object lens = read(PROJECTION, state);
+        if (translucent) {
+            DhTerrainOccluder.occlude(target);
+        }
         DhClipPlanes.State clip = DhClipPlanes.open(plane, nearDepth);
         Loan lent = lend(destination, eye);
         try {

@@ -1,0 +1,77 @@
+# Distant Horizons LODs behind near terrain in a shaded portal view at sea level: a same-dimension portal between two
+# cobblestone platforms on the ocean, with low walls six blocks either side of the destination, so the LOD water on the
+# horizon sits behind the walls and must stay hidden. Keep the long waits: Distant Horizons needs them to build LODs.
+# The player is moved back onto each floor before the wand clicks; standing in the water first puts the corners out of reach.
+
+world qa_world 300 normal 20251119
+wait_world 120
+wait_terrain 60
+gui off
+command gamemode creative
+command time set 6000
+command gamerule doDaylightCycle false
+command gamerule doWeatherCycle false
+command weather clear
+command wormholes admin deleteallportals
+command forceload add -788 746 -756 778
+command forceload add -788 586 -756 618
+command item replace entity @s weapon.mainhand with minecraft:blaze_rod{"wormholes:wand":1b}
+
+# D: destination on the ocean.
+command tp @s -771.5 64 764.5 180 0
+wait_ticks 60
+wait_terrain 60
+command fill -780 64 754 -764 80 770 minecraft:air
+command fill -780 63 754 -764 63 770 minecraft:cobblestone
+command fill -780 64 756 -764 65 756 minecraft:cobblestone
+command fill -780 64 768 -764 65 768 minecraft:cobblestone
+command tp @s -771.5 64 764.5 180 0
+wait_ticks 20
+command setblock -774 64 762 minecraft:stone
+command setblock -770 67 762 minecraft:stone
+wait_ticks 10
+attack -774 64 762
+wait_ticks 5
+use -770 67 762
+wait_ticks 20
+command wormholes build
+wait_ticks 10
+command setblock -774 64 762 minecraft:air
+command setblock -770 67 762 minecraft:air
+capture_portal D -772 65 762
+command tp @s -771.5 64 766.5 180 0
+wait_ticks 1200
+screenshot dest_reference
+
+# S: source on the ocean 160 blocks north, viewed from its north side, linked to D.
+command tp @s -771.5 64 599.5 0 0
+wait_ticks 60
+wait_terrain 60
+command fill -780 64 590 -764 80 610 minecraft:air
+command fill -780 63 590 -764 63 610 minecraft:cobblestone
+command tp @s -771.5 64 599.5 0 0
+wait_ticks 20
+command setblock -774 64 602 minecraft:stone
+command setblock -770 67 602 minecraft:stone
+wait_ticks 10
+attack -774 64 602
+wait_ticks 20
+use -770 67 602
+wait_ticks 20
+command wormholes build
+wait_ticks 10
+command setblock -774 64 602 minecraft:air
+command setblock -770 67 602 minecraft:air
+capture_portal S -772 65 602
+command wormholes portals retarget ${S} ${D}
+
+command tp @s -771.5 64 596.5 0 0
+wait_ticks 1200
+wait_views 1 30
+wait_ticks 100
+screenshot portal_view
+command time set 18000
+wait_ticks 100
+screenshot portal_night
+dump_views
+quit

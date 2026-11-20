@@ -1,0 +1,10 @@
+{
+    "vertex": "wormholes:portal_lod_occluder",
+    "fragment": "wormholes:portal_lod_occluder",
+    "attributes": [ "Position" ],
+    "samplers": [ { "name": "DepthSampler" } ],
+    "uniforms": [
+        { "name": "ViewProjInverse", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+        { "name": "LodProjMat", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] }
+    ]
+}

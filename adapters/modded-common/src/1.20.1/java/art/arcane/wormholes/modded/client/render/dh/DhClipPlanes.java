@@ -120,14 +120,24 @@ final class DhClipPlanes {
         }
     }
 
-    /** A shader pack's DH program was just bound; Iris draws it with this projection. */
+    /** A shader pack's DH program was just bound. */
     static void packProgramBound() {
-        if (viewPlane == null && nearPlane == null) {
-            return;
+        Matrix4f projection = viewPlane == null && nearPlane == null ? null : packProjection();
+        if (projection != null) {
+            upload(GL11C.glGetInteger(GL20C.GL_CURRENT_PROGRAM), projection);
+        }
+    }
+
+    /**
+     * The projection Iris draws a shader pack's DH programs with: the current one's lens over DH's clip range, as of the
+     * last DH pass. {@code null} before any pass has run.
+     */
+    static Matrix4f packProjection() {
+        if (farClip <= nearClip) {
+            return null;
         }
         Matrix4fc projection = CapturedRenderingState.INSTANCE.getGbufferProjection();
-        upload(GL11C.glGetInteger(GL20C.GL_CURRENT_PROGRAM), new Matrix4f().setPerspective(projection.perspectiveFov(),
-            projection.m11() / projection.m00(), nearClip, farClip));
+        return new Matrix4f().setPerspective(projection.perspectiveFov(), projection.m11() / projection.m00(), nearClip, farClip);
     }
 
     private static void upload(int program, Matrix4fc projection) {

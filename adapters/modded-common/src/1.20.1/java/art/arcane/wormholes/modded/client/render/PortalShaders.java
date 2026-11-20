@@ -27,13 +27,15 @@ public final class PortalShaders {
     public static final ResourceLocation COMPOSITE_SHAPE = id("portal_composite_shape");
     public static final ResourceLocation FEATHER = id("portal_feather");
     public static final ResourceLocation LAYER = id("portal_layer");
+    public static final ResourceLocation LOD_OCCLUDER = id("portal_lod_occluder");
     private static final List<Definition> DEFINITIONS = List.of(
         new Definition(BLOCK, DefaultVertexFormat.BLOCK),
         new Definition(BLOCK_TRANSLUCENT, DefaultVertexFormat.BLOCK),
         new Definition(COMPOSITE, DefaultVertexFormat.POSITION_COLOR),
         new Definition(COMPOSITE_SHAPE, DefaultVertexFormat.POSITION_COLOR_TEX),
         new Definition(FEATHER, DefaultVertexFormat.POSITION_COLOR_TEX),
-        new Definition(LAYER, DefaultVertexFormat.POSITION));
+        new Definition(LAYER, DefaultVertexFormat.POSITION),
+        new Definition(LOD_OCCLUDER, DefaultVertexFormat.POSITION));
     private static final Map<ResourceLocation, ShaderInstance> LOADED = new HashMap<>();
 
     private PortalShaders() {
