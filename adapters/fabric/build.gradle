@@ -241,3 +241,4 @@ tasks.named('check').configure {
 }
 
 apply from: '../../gradle/modded-sources.gradle'
+apply from: '../../gradle/recipe-viewers.gradle'

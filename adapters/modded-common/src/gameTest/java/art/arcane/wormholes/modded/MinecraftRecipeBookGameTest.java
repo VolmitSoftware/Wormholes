@@ -808,6 +808,7 @@ public final class MinecraftRecipeBookGameTest {
             ItemStack wand = ((ShapedRecipe) received.get(WAND_RECIPE)).assemble(CraftingInput.EMPTY);
             helper.assertTrue(MinecraftPortalTools.isWand(wand) && ItemStack.isSameItemSameComponents(wand, wandResult()),
                 "Recipe sync does not show the Portal Wand as its result: " + wand);
+            assertItemKey(wand, "portal_wand");
         }
         for (DoorCraftProduct product : DoorCraftProduct.values()) {
             if (present.contains(key(product))) {
@@ -815,8 +816,33 @@ public final class MinecraftRecipeBookGameTest {
                 ItemStack expected = MinecraftDoorRecipes.mint(product);
                 helper.assertTrue(result.is(expected.getItem()) && result.getHoverName().getString().equals(expected.getHoverName().getString()),
                     "Recipe sync does not show the " + product + " as its result: " + result);
+                assertItemKey(result, itemKey(product));
+                assertItemKey(expected, itemKey(product));
             }
         }
+        for (DoorForm form : DoorForm.values()) {
+            if (present.contains(skinKey(form))) {
+                ItemStack result = ((ShapelessRecipe) received.get(skinKey(form))).assemble(CraftingInput.EMPTY);
+                assertItemKey(result, form == DoorForm.DOOR ? "door_skin" : "trapdoor_skin");
+            }
+        }
+    }
+
+    private void assertItemKey(ItemStack item, String expected) {
+        String actual = MinecraftItemKeys.key(item);
+        helper.assertTrue(expected.equals(actual), "Recipe viewers would list " + item + " as " + actual + " instead of " + expected);
+    }
+
+    // Recipe viewers list one entry per Wormholes item key; previews and live stacks of an item must share it.
+    private static String itemKey(DoorCraftProduct product) {
+        return switch (product) {
+            case PAIR_KIT -> "door_pair_kit";
+            case PERSONAL_DOOR -> "personal_door";
+            case PUBLIC_DOOR -> "public_door";
+            case TRAPDOOR_PAIR_KIT -> "trapdoor_pair_kit";
+            case PERSONAL_TRAPDOOR -> "personal_trapdoor";
+            case PUBLIC_TRAPDOOR -> "public_trapdoor";
+        };
     }
 
     private void wandIsNotABlazeRod() {

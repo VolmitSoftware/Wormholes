@@ -102,8 +102,12 @@ public final class MinecraftDoorItems {
     }
 
     public static Item material(DoorItemIdentity identity) {
-        boolean trapdoor = identity.form() == DoorForm.TRAPDOOR;
-        return switch (identity.kind()) {
+        return material(identity.kind(), identity.form());
+    }
+
+    public static Item material(DoorKind kind, DoorForm form) {
+        boolean trapdoor = form == DoorForm.TRAPDOOR;
+        return switch (kind) {
             case PAIR -> trapdoor ? Items.OAK_TRAPDOOR : Items.OAK_DOOR;
             case PERSONAL -> trapdoor ? Items.DARK_OAK_TRAPDOOR : Items.DARK_OAK_DOOR;
             case PUBLIC -> trapdoor ? Items.PALE_OAK_TRAPDOOR : Items.PALE_OAK_DOOR;

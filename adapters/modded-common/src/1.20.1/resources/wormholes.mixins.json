@@ -71,7 +71,9 @@
     "GravityServerMovementMixin",
     "GravityEntityTrackingMixin"
   ],
-  "client": [],
+  "client": [
+    "client.ViewerRecipesMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
   }

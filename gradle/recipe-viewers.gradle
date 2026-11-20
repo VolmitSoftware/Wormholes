@@ -1,0 +1,34 @@
+// Recipe viewer APIs for the optional client plugins under art.arcane.wormholes.modded.client.viewer. Nothing is bundled;
+// a plugin loads only when its viewer is installed. A viewer the target does not list drops its plugin package.
+// ext.recipeViewers maps jei/emi/rei to compile coordinates; viewers named in ext.remappedRecipeViewers ship
+// intermediary-named jars that Loom remaps.
+Map<String, List<String>> recipeViewers = (Map<String, List<String>>) project.ext.recipeViewers
+List<String> remapped = (List<String>) (project.ext.has('remappedRecipeViewers') ? project.ext.remappedRecipeViewers : [])
+
+// Only the hosts a listed coordinate needs are added; Forge's build refuses repositories added once it has resolved.
+Map<String, List<String>> viewerRepositories = [
+    'https://maven.blamejared.com/': ['mezz.jei'],
+    'https://repo.sleeping.town/': ['dev.emi'],
+    'https://maven.shedaniel.me/': ['me.shedaniel', 'dev.architectury']
+]
+Set<String> viewerGroups = recipeViewers.values().flatten().collect { String coordinate -> coordinate.split(':')[0] }.toSet()
+viewerRepositories.each { String host, List<String> groups ->
+    if (groups.any { String group -> viewerGroups.contains(group) }) {
+        repositories.exclusiveContent {
+            forRepository { repositories.maven { MavenArtifactRepository repository -> repository.url = uri(host) } }
+            filter { groups.each { String group -> includeGroup(group) } }
+        }
+    }
+}
+
+for (String viewer : ['jei', 'emi', 'rei']) {
+    List<String> coordinates = recipeViewers[viewer]
+    if (coordinates == null) {
+        sourceSets.main.java.exclude("art/arcane/wormholes/modded/client/viewer/${viewer}/**")
+        continue
+    }
+    String configuration = remapped.contains(viewer) ? 'modCompileOnly' : 'compileOnly'
+    for (String coordinate : coordinates) {
+        dependencies.add(configuration, coordinate) { transitive = false }
+    }
+}

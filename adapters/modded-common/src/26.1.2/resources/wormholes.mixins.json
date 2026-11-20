@@ -252,7 +252,8 @@
     "client.GravityEntityRendererMixin",
     "client.GravityLivingRendererMixin",
     "client.GravityAvatarRendererMixin",
-    "client.GravityLocalPlayerMixin"
+    "client.GravityLocalPlayerMixin",
+    "client.ViewerRecipesMixin"
   ],
   "injectors": {
     "defaultRequire": 1

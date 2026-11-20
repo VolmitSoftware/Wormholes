@@ -42,5 +42,36 @@
     "neoforge"
   ],
   "neoForgeSodiumJar": "META-INF/jarjar/net.caffeinemc.sodium-neoforge-0.9.2+mc26.2-mod.jar",
-  "neoForgeRenderValidationProperty": "neoforge.disableGlValidation"
+  "neoForgeRenderValidationProperty": "neoforge.disableGlValidation",
+  "recipeViewers": {
+    "fabric": {
+      "jei": [
+        "mezz.jei:jei-26.2-common-api:30.48.0.244"
+      ],
+      "emi": [
+        "maven.modrinth:pf-emi:2.0.0+26.2+fabric"
+      ],
+      "rei": [
+        "me.shedaniel:RoughlyEnoughItems-api-fabric:26.2.821",
+        "dev.architectury:architectury-fabric:21.0.2"
+      ]
+    },
+    "forge": {
+      "emi": [
+        "maven.modrinth:pf-emi:2.0.0+26.2+forge"
+      ]
+    },
+    "neoforge": {
+      "jei": [
+        "mezz.jei:jei-26.2-common-api:30.48.0.244"
+      ],
+      "emi": [
+        "maven.modrinth:pf-emi:2.0.0+26.2+neoforge"
+      ],
+      "rei": [
+        "me.shedaniel:RoughlyEnoughItems-api-neoforge:26.2.821",
+        "dev.architectury:architectury-neoforge:21.0.2"
+      ]
+    }
+  }
 }

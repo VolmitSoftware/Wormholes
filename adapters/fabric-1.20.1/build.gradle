@@ -24,6 +24,12 @@ group = 'art.arcane'
 version = rootProperties.getProperty('wormholesVersion')
 ext.minecraftTargetVersion = minecraftVersion
 ext.minecraftTarget = [overlays: [minecraftVersion]]
+ext.recipeViewers = [
+    jei: ['mezz.jei:jei-1.20.1-common-api:15.20.0.129'],
+    emi: ['dev.emi:emi-fabric:1.1.24+1.20.1'],
+    rei: ['me.shedaniel:RoughlyEnoughItems-api-fabric:12.1.785', 'dev.architectury:architectury-fabric:9.0.7']
+]
+ext.remappedRecipeViewers = ['emi', 'rei']
 
 java {
     toolchain {
@@ -89,7 +95,8 @@ dependencies {
             iris  : 'maven.modrinth:iris:s5eFLITc',
             dh    : 'maven.modrinth:distanthorizons:6UnEfsRQ',
             indium: 'maven.modrinth:indium:nQHYSjxO',
-            jei   : 'mezz.jei:jei-1.20.1-fabric:15.20.0.129'
+            jei   : 'mezz.jei:jei-1.20.1-fabric:15.20.0.129',
+            emi   : 'dev.emi:emi-fabric:1.1.24+1.20.1'
     ]
     runtimeMods.each { String mod ->
         String coordinate = runtimeModCoordinates[mod]
@@ -236,3 +243,4 @@ tasks.named('runGametest').configure {
 }
 
 apply from: '../../gradle/modded-sources.gradle'
+apply from: '../../gradle/recipe-viewers.gradle'

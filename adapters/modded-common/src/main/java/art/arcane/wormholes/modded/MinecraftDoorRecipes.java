@@ -142,7 +142,7 @@ public final class MinecraftDoorRecipes {
 
     private static ItemStackTemplate preview(DoorCraftProduct product) {
         ItemStack item = mint(product);
-        item.remove(DataComponents.CUSTOM_DATA);
+        MinecraftItemKeys.mark(item, MinecraftItemKeys.key(item));
         return ItemStackTemplate.fromNonEmptyStack(item);
     }
 
@@ -155,6 +155,7 @@ public final class MinecraftDoorRecipes {
     private static ItemStackTemplate skinPreview(DoorForm form) {
         ItemStack item = new ItemStack(form == DoorForm.DOOR ? Items.OAK_DOOR : Items.OAK_TRAPDOOR);
         item.set(DataComponents.CUSTOM_NAME, Component.literal(form == DoorForm.DOOR ? "Dimensional Door Skin" : "Dimensional Trapdoor Skin"));
+        MinecraftItemKeys.mark(item, MinecraftItemKeys.skin(form));
         return ItemStackTemplate.fromNonEmptyStack(item);
     }
 

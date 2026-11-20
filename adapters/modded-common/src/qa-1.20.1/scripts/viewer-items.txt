@@ -1,0 +1,37 @@
+# Wormholes items as their own JEI entries (run with -PqaMods=jei): each crafted item is listed apart from its base
+# item and looking it up shows the recipe that makes it, before and after a datapack reload.
+
+world qa_world 240
+wait_world 120
+wait_terrain 60
+wait_ticks 40
+jei_item portal_wand made wormholes:portal_wand
+wait_ticks 20
+screenshot jei-wand-lookup
+jei_item personal_door made wormholes:personal_dimensional_door
+jei_item public_door made wormholes:public_dimensional_door
+jei_item door_pair_kit made wormholes:dimensional_door_pair_kit
+jei_item personal_trapdoor made wormholes:personal_dimensional_trapdoor
+jei_item public_trapdoor made wormholes:public_dimensional_trapdoor
+jei_item trapdoor_pair_kit made wormholes:dimensional_trapdoor_pair_kit
+jei_item door_skin made wormholes:dimensional_door_skin
+jei_item trapdoor_skin made wormholes:dimensional_trapdoor_skin
+wait_ticks 20
+screenshot jei-trapdoor-skin-lookup
+jei_item wormhole_rune used wormholes:personal_dimensional_door
+wait_ticks 20
+screenshot jei-rune-uses
+jei_list dimension
+wait_ticks 20
+screenshot jei-list-dimension
+jei_list wand
+wait_ticks 20
+screenshot jei-list-wand
+command reload
+wait_ticks 100
+jei_item portal_wand made wormholes:portal_wand
+jei_item door_pair_kit made wormholes:dimensional_door_pair_kit
+wait_ticks 20
+screenshot jei-pair-kit-reloaded
+expect_no_errors
+quit

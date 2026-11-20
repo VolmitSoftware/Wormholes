@@ -15,6 +15,15 @@
     ],
     "client": [
       "art.arcane.wormholes.fabric.WormholesFabricClient"
+    ],
+    "jei_mod_plugin": [
+      "art.arcane.wormholes.modded.client.viewer.jei.WormholesJeiPlugin"
+    ],
+    "emi": [
+      "art.arcane.wormholes.modded.client.viewer.emi.WormholesEmiPlugin"
+    ],
+    "rei_client": [
+      "art.arcane.wormholes.modded.client.viewer.rei.WormholesReiPlugin"
     ]
   },
   "depends": {

@@ -439,6 +439,32 @@ public final class MinecraftRecipeBookGameTest {
             }
         }
         helper.assertTrue(rune, "Client copy of the pair kit recipe does not show the Wormhole Rune");
+        assertItemKey(received.get(WAND).getResultItem(server.registryAccess()), "portal_wand");
+        assertItemKey(MinecraftPortalItems.of(runtime).wormholeRune(), "wormhole_rune");
+        for (DoorCraftProduct product : DoorCraftProduct.values()) {
+            assertItemKey(received.get(key(product)).getResultItem(server.registryAccess()), itemKey(product));
+            assertItemKey(MinecraftDoorRecipes.mint(product), itemKey(product));
+        }
+        for (DoorForm form : DoorForm.values()) {
+            assertItemKey(received.get(skinKey(form)).getResultItem(server.registryAccess()), form == DoorForm.DOOR ? "door_skin" : "trapdoor_skin");
+        }
+    }
+
+    private void assertItemKey(ItemStack item, String expected) {
+        String actual = MinecraftItemKeys.key(item);
+        helper.assertTrue(expected.equals(actual), "Recipe viewers would list " + item + " as " + actual + " instead of " + expected);
+    }
+
+    // Recipe viewers list one entry per Wormholes item key; previews and live stacks of an item must share it.
+    private static String itemKey(DoorCraftProduct product) {
+        return switch (product) {
+            case PAIR_KIT -> "door_pair_kit";
+            case PERSONAL_DOOR -> "personal_door";
+            case PUBLIC_DOOR -> "public_door";
+            case TRAPDOOR_PAIR_KIT -> "trapdoor_pair_kit";
+            case PERSONAL_TRAPDOOR -> "personal_trapdoor";
+            case PUBLIC_TRAPDOOR -> "public_trapdoor";
+        };
     }
 
     private void assertWandIsNoBlazeRod() {

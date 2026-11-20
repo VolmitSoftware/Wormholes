@@ -1,0 +1,31 @@
+# Wormholes items as their own EMI entries (run with -PqaMods=emi on Fabric): each crafted item is listed apart from
+# its base item and looking it up shows the recipe that makes it, before and after a datapack reload.
+
+world qa_world 240
+wait_world 120
+wait_terrain 60
+wait_ticks 40
+emi_item portal_wand made wormholes:portal_wand
+wait_ticks 20
+screenshot emi-wand-lookup
+emi_item personal_door made wormholes:personal_dimensional_door
+emi_item public_door made wormholes:public_dimensional_door
+emi_item door_pair_kit made wormholes:dimensional_door_pair_kit
+emi_item personal_trapdoor made wormholes:personal_dimensional_trapdoor
+emi_item public_trapdoor made wormholes:public_dimensional_trapdoor
+emi_item trapdoor_pair_kit made wormholes:dimensional_trapdoor_pair_kit
+emi_item door_skin made wormholes:dimensional_door_skin
+emi_item trapdoor_skin made wormholes:dimensional_trapdoor_skin
+wait_ticks 20
+screenshot emi-trapdoor-skin-lookup
+emi_item wormhole_rune used wormholes:personal_dimensional_door
+wait_ticks 20
+screenshot emi-rune-uses
+command reload
+wait_ticks 100
+emi_item portal_wand made wormholes:portal_wand
+emi_item door_pair_kit made wormholes:dimensional_door_pair_kit
+wait_ticks 20
+screenshot emi-pair-kit-reloaded
+expect_no_errors
+quit

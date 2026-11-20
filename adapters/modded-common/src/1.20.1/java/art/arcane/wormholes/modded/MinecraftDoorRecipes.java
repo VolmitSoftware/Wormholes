@@ -221,20 +221,21 @@ public final class MinecraftDoorRecipes {
 
     private static ItemStack preview(DoorCraftProduct product) {
         ItemStack item = mint(product);
-        CompoundTag tag = item.getTag();
-        if (tag != null) {
-            for (String key : List.copyOf(tag.getAllKeys())) {
-                if (!ItemStack.TAG_DISPLAY.equals(key)) {
-                    tag.remove(key);
-                }
+        String key = MinecraftItemKeys.key(item);
+        CompoundTag tag = item.getOrCreateTag();
+        for (String name : List.copyOf(tag.getAllKeys())) {
+            if (!ItemStack.TAG_DISPLAY.equals(name)) {
+                tag.remove(name);
             }
         }
+        MinecraftItemKeys.mark(item, key);
         return item;
     }
 
     private static ItemStack skinPreview(DoorForm form) {
         ItemStack item = new ItemStack(form == DoorForm.DOOR ? Items.OAK_DOOR : Items.OAK_TRAPDOOR);
         item.setHoverName(Component.literal(form == DoorForm.DOOR ? "Dimensional Door Skin" : "Dimensional Trapdoor Skin"));
+        MinecraftItemKeys.mark(item, MinecraftItemKeys.skin(form));
         return item;
     }
 

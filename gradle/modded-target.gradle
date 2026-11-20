@@ -21,6 +21,7 @@ if (loader != 'fabric' && !loaderVersion.startsWith(targetVersion + (loader == '
 }
 ext.minecraftTargetVersion = targetVersion
 ext.minecraftTarget = target
+ext.recipeViewers = (Map<String, List<String>>) (((Map<String, Object>) target['recipeViewers'])?.get(loader) ?: [:])
 ext.minecraftMetadata = [
     version: providers.gradleProperty('wormholesVersion').getOrElse(rootProperties.getProperty('wormholesVersion')),
     minecraftVersion: targetVersion,

@@ -2,6 +2,7 @@ package art.arcane.wormholes.qa;
 
 import art.arcane.wormholes.modded.MinecraftPortal;
 import art.arcane.wormholes.modded.WormholesModRuntime;
+import art.arcane.wormholes.modded.client.viewer.ViewerItems;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -10,12 +11,14 @@ import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -40,6 +43,7 @@ import net.minecraft.client.gui.screens.DisconnectedScreen;
 import net.minecraft.client.gui.screens.GenericDirtMessageScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -52,6 +56,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.FrameTimer;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.GameRules;
@@ -254,6 +259,9 @@ public final class QaHarness {
             case "expect_position" -> expectPosition(minecraft, args);
             case "expect_client_recipe" -> expectClientRecipe(minecraft, args);
             case "jei_recipe" -> jeiRecipe(args);
+            case "jei_item" -> jeiItem(args);
+            case "jei_list" -> jeiList(minecraft, args);
+            case "emi_item" -> emiItem(args);
             case "mark" -> {
                 watch.mark();
                 yield Outcome.ok(null);
@@ -650,6 +658,134 @@ public final class QaHarness {
             return expired(seconds(args, 1, 60)) ? Outcome.fail("JEI runtime unavailable: " + starting.getCause()) : null;
         } catch (ReflectiveOperationException missing) {
             return Outcome.fail("JEI is not installed: " + missing);
+        }
+    }
+
+    /**
+     * jei_item &lt;itemKey&gt; [made|used] [recipeId] [timeoutSeconds]: JEI's ingredient list holds the Wormholes item with
+     * that item key as an entry of its own, apart from its plain base item; with a recipe id, looking up the recipes that
+     * make (default) or use that entry finds it. The recipe screen then opens on the lookup for a screenshot.
+     */
+    private Outcome jeiItem(String[] args) {
+        if (args.length == 0) {
+            return Outcome.fail("jei_item <itemKey> [made|used] [recipeId] [timeoutSeconds]");
+        }
+        boolean used = args.length > 1 && args[1].equals("used");
+        try {
+            Object runtime = Class.forName("mezz.jei.common.Internal").getMethod("getJeiRuntime").invoke(null);
+            Class<?> runtimeType = Class.forName("mezz.jei.api.runtime.IJeiRuntime");
+            Class<?> ingredientType = Class.forName("mezz.jei.api.ingredients.IIngredientType");
+            Class<?> managerType = Class.forName("mezz.jei.api.runtime.IIngredientManager");
+            Class<?> contextType = Class.forName("mezz.jei.api.ingredients.subtypes.UidContext");
+            Object itemType = Class.forName("mezz.jei.api.constants.VanillaTypes").getField("ITEM_STACK").get(null);
+            Object ingredients = runtimeType.getMethod("getIngredientManager").invoke(runtime);
+            Collection<?> listed = (Collection<?>) managerType.getMethod("getAllIngredients", ingredientType).invoke(ingredients, itemType);
+            ItemStack entry = listed.stream().map(stack -> (ItemStack) stack).filter(stack -> args[0].equals(ViewerItems.key(stack)))
+                .findFirst().orElse(null);
+            if (entry == null) {
+                return expired(seconds(args, 3, 60)) ? Outcome.fail("JEI lists no Wormholes item " + args[0]) : null;
+            }
+            Object helper = managerType.getMethod("getIngredientHelper", ingredientType).invoke(ingredients, itemType);
+            Object context = contextType.getField("Ingredient").get(null);
+            Method uid = Class.forName("mezz.jei.api.ingredients.IIngredientHelper").getMethod("getUniqueId", Object.class, contextType);
+            Object entryUid = uid.invoke(helper, entry, context);
+            if (entryUid.equals(uid.invoke(helper, new ItemStack(entry.getItem()), context))) {
+                return Outcome.fail(args[0] + " shares its JEI entry with " + entry.getItem());
+            }
+            Object focusFactory = Class.forName("mezz.jei.api.helpers.IJeiHelpers").getMethod("getFocusFactory")
+                .invoke(runtimeType.getMethod("getJeiHelpers").invoke(runtime));
+            Class<?> roleType = Class.forName("mezz.jei.api.recipe.RecipeIngredientRole");
+            Object focus = Class.forName("mezz.jei.api.recipe.IFocusFactory").getMethod("createFocus", roleType, ingredientType, Object.class)
+                .invoke(focusFactory, roleType.getField(used ? "INPUT" : "OUTPUT").get(null), itemType, entry);
+            String detail = args[0] + " -> " + entry.getHoverName().getString() + " " + entryUid;
+            if (args.length > 2) {
+                ResourceLocation id = new ResourceLocation(args[2]);
+                Class<?> recipeManagerType = Class.forName("mezz.jei.api.recipe.IRecipeManager");
+                Object recipes = runtimeType.getMethod("getRecipeManager").invoke(runtime);
+                Object lookup = recipeManagerType.getMethod("createRecipeLookup", Class.forName("mezz.jei.api.recipe.RecipeType"))
+                    .invoke(recipes, Class.forName("mezz.jei.api.constants.RecipeTypes").getField("CRAFTING").get(null));
+                Class<?> lookupType = Class.forName("mezz.jei.api.recipe.IRecipeLookup");
+                lookup = lookupType.getMethod("limitFocus", Collection.class).invoke(lookup, List.of(focus));
+                List<ResourceLocation> found = ((Stream<?>) lookupType.getMethod("get").invoke(lookup))
+                    .filter(recipe -> recipe instanceof Recipe<?>).map(recipe -> ((Recipe<?>) recipe).getId()).toList();
+                if (!found.contains(id)) {
+                    return Outcome.fail("JEI recipes that " + (used ? "use " : "make ") + args[0] + " are " + found + ", not " + id);
+                }
+                detail += (used ? " used by " : " made by ") + found;
+            }
+            Class.forName("mezz.jei.api.runtime.IRecipesGui").getMethod("show", List.class)
+                .invoke(runtimeType.getMethod("getRecipesGui").invoke(runtime), List.of(focus));
+            return Outcome.ok(detail);
+        } catch (InvocationTargetException starting) {
+            return expired(seconds(args, 3, 60)) ? Outcome.fail("JEI runtime unavailable: " + starting.getCause()) : null;
+        } catch (ReflectiveOperationException missing) {
+            return Outcome.fail("JEI is not installed: " + missing);
+        }
+    }
+
+    /**
+     * emi_item &lt;itemKey&gt; [made|used] [recipeId] [timeoutSeconds]: EMI's index holds the Wormholes item with that item
+     * key; with a recipe id, the recipes that make (default) or use it include that recipe. EMI's recipe screen then
+     * opens on the lookup for a screenshot. EMI is optional at compile time of this source set, so it is reached by name.
+     */
+    private Outcome emiItem(String[] args) {
+        if (args.length == 0) {
+            return Outcome.fail("emi_item <itemKey> [made|used] [recipeId] [timeoutSeconds]");
+        }
+        boolean used = args.length > 1 && args[1].equals("used");
+        try {
+            Class<?> api = Class.forName("dev.emi.emi.api.EmiApi");
+            Class<?> stackType = Class.forName("dev.emi.emi.api.stack.EmiStack");
+            Method itemStack = stackType.getMethod("getItemStack");
+            Object entry = null;
+            for (Object stack : (List<?>) api.getMethod("getIndexStacks").invoke(null)) {
+                if (args[0].equals(ViewerItems.key((ItemStack) itemStack.invoke(stack)))) {
+                    entry = stack;
+                    break;
+                }
+            }
+            if (entry == null) {
+                return expired(seconds(args, 3, 90)) ? Outcome.fail("EMI lists no Wormholes item " + args[0]) : null;
+            }
+            String detail = args[0] + " -> " + ((ItemStack) itemStack.invoke(entry)).getHoverName().getString();
+            if (args.length > 2) {
+                Object manager = api.getMethod("getRecipeManager").invoke(null);
+                List<?> recipes = (List<?>) Class.forName("dev.emi.emi.api.recipe.EmiRecipeManager")
+                    .getMethod(used ? "getRecipesByInput" : "getRecipesByOutput", stackType).invoke(manager, entry);
+                Method id = Class.forName("dev.emi.emi.api.recipe.EmiRecipe").getMethod("getId");
+                List<String> found = new ArrayList<>();
+                for (Object recipe : recipes) {
+                    found.add(String.valueOf(id.invoke(recipe)));
+                }
+                if (!found.contains(args[2])) {
+                    return expired(seconds(args, 3, 90)) ? Outcome.fail("EMI recipes that " + (used ? "use " : "make ") + args[0]
+                        + " are " + found + ", not " + args[2]) : null;
+                }
+                detail += (used ? " used by " : " made by ") + found;
+            }
+            api.getMethod(used ? "displayUses" : "displayRecipes", Class.forName("dev.emi.emi.api.stack.EmiIngredient")).invoke(null, entry);
+            return Outcome.ok(detail);
+        } catch (InvocationTargetException loading) {
+            return expired(seconds(args, 3, 90)) ? Outcome.fail("EMI is unavailable: " + loading.getCause()) : null;
+        } catch (ReflectiveOperationException missing) {
+            return Outcome.fail("EMI is not installed: " + missing);
+        }
+    }
+
+    /** jei_list &lt;filter&gt;: opens the inventory with JEI's ingredient list filtered to the text, for a screenshot. */
+    private Outcome jeiList(Minecraft minecraft, String[] args) {
+        if (!inWorld(minecraft)) {
+            return Outcome.fail("jei_list needs a level");
+        }
+        try {
+            Object runtime = Class.forName("mezz.jei.common.Internal").getMethod("getJeiRuntime").invoke(null);
+            Object filter = Class.forName("mezz.jei.api.runtime.IJeiRuntime").getMethod("getIngredientFilter").invoke(runtime);
+            Class.forName("mezz.jei.api.runtime.IIngredientFilter").getMethod("setFilterText", String.class)
+                .invoke(filter, String.join(" ", args));
+            minecraft.setScreen(new InventoryScreen(minecraft.player));
+            return Outcome.ok(String.join(" ", args));
+        } catch (ReflectiveOperationException missing) {
+            return Outcome.fail("JEI is not available: " + missing);
         }
     }
 
