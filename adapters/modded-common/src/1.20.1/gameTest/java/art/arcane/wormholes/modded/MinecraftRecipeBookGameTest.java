@@ -409,7 +409,7 @@ public final class MinecraftRecipeBookGameTest {
         languageFile = null;
     }
 
-    private void assertVanillaClientRecipes() {
+    private Map<ResourceLocation, Recipe<?>> clientRecipes() {
         FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
         try {
             new ClientboundUpdateRecipesPacket(server.getRecipeManager().getRecipes()).write(buffer);
@@ -417,23 +417,28 @@ public final class MinecraftRecipeBookGameTest {
             for (Recipe<?> recipe : new ClientboundUpdateRecipesPacket(buffer).getRecipes()) {
                 received.put(recipe.getId(), recipe);
             }
-            for (ResourceLocation key : allKeys()) {
-                Recipe<?> recipe = received.get(key);
-                helper.assertTrue(recipe != null && "minecraft".equals(serializer(recipe).getNamespace()),
-                    "Recipe did not reach clients as a vanilla crafting recipe: " + key);
-            }
-            helper.assertTrue(MinecraftPortalTools.isWand(received.get(WAND).getResultItem(server.registryAccess())),
-                "Client copy of the Portal Wand recipe does not show the wand");
-            boolean rune = false;
-            for (Ingredient ingredient : received.get(key(DoorCraftProduct.PAIR_KIT)).getIngredients()) {
-                for (ItemStack item : ingredient.getItems()) {
-                    rune |= MinecraftDoorItems.isWormholeRune(item);
-                }
-            }
-            helper.assertTrue(rune, "Client copy of the pair kit recipe does not show the Wormhole Rune");
+            return received;
         } finally {
             buffer.release();
         }
+    }
+
+    private void assertVanillaClientRecipes() {
+        Map<ResourceLocation, Recipe<?>> received = clientRecipes();
+        for (ResourceLocation key : allKeys()) {
+            Recipe<?> recipe = received.get(key);
+            helper.assertTrue(recipe != null && "minecraft".equals(serializer(recipe).getNamespace()),
+                "Recipe did not reach clients as a vanilla crafting recipe: " + key);
+        }
+        helper.assertTrue(MinecraftPortalTools.isWand(received.get(WAND).getResultItem(server.registryAccess())),
+            "Client copy of the Portal Wand recipe does not show the wand");
+        boolean rune = false;
+        for (Ingredient ingredient : received.get(key(DoorCraftProduct.PAIR_KIT)).getIngredients()) {
+            for (ItemStack item : ingredient.getItems()) {
+                rune |= MinecraftDoorItems.isWormholeRune(item);
+            }
+        }
+        helper.assertTrue(rune, "Client copy of the pair kit recipe does not show the Wormhole Rune");
     }
 
     private void assertWandIsNoBlazeRod() {
@@ -497,6 +502,9 @@ public final class MinecraftRecipeBookGameTest {
         helper.assertTrue(server.getRecipeManager().byKey(key(DoorCraftProduct.PUBLIC_DOOR)).isEmpty(),
             "The datapack load condition did not remove the public door recipe");
         helper.assertTrue(runtime.recipeBook().doorRecipes().size() == doorKeys().size() - 1, "The removed public door recipe is still offered");
+        Map<ResourceLocation, Recipe<?>> sent = clientRecipes();
+        helper.assertTrue(sent.get(key(DoorCraftProduct.PERSONAL_DOOR)) instanceof ShapedRecipe client && client.getWidth() == 2
+            && !sent.containsKey(key(DoorCraftProduct.PUBLIC_DOOR)), "Clients did not receive the overriding door recipes");
         CraftingMenu menu = openTable();
         inputs(menu).get(0).set(MinecraftPortalItems.of(runtime).wormholeRune());
         inputs(menu).get(1).set(new ItemStack(Items.OAK_DOOR));

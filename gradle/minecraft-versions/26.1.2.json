@@ -12,6 +12,7 @@
     "fabric-events-interaction-v0": "5.2.3+07b380be4c",
     "fabric-lifecycle-events-v1": "4.1.1+df84eb3d4c",
     "fabric-networking-api-v1": "6.3.2+a217cccf4c",
+    "fabric-recipe-api-v1": "9.0.17+be4b75ae4c",
     "fabric-registry-sync-v0": "7.1.1+2fa62b4e4c",
     "fabric-resource-loader-v1": "2.0.10+7c44c7324c"
   },

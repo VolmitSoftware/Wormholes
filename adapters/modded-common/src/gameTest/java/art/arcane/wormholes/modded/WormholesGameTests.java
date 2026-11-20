@@ -18,6 +18,7 @@ import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.decoration.ArmorStand;
@@ -32,6 +33,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -39,9 +41,12 @@ import java.util.Set;
 import java.util.HashSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.function.Function;
 
 public final class WormholesGameTests {
     public static WormholesModRuntime RUNTIME = new WormholesModRuntime();
+    /** What the loader's recipe sync would send to a client; null on loaders without one. */
+    public static Function<MinecraftServer, Collection<RecipeHolder<?>>> loaderRecipes;
     public static final Identifier PORTAL_RUNTIME = Identifier.fromNamespaceAndPath("wormholes", "portal_runtime");
     public static final Identifier INTERACTION_RUNTIME = Identifier.fromNamespaceAndPath("wormholes", "interaction_runtime");
     public static final Identifier ENTITY_PROJECTION_RUNTIME = Identifier.fromNamespaceAndPath("wormholes", "entity_projection_runtime");

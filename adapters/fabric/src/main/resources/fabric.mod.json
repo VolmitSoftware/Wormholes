@@ -41,6 +41,9 @@
     },
     {
       "file": "META-INF/jars/fabric-registry-sync-v0.jar"
+    },
+    {
+      "file": "META-INF/jars/fabric-recipe-api-v1.jar"
     }
   ],
   "depends": {

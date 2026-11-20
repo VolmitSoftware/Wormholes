@@ -1,0 +1,31 @@
+# Wormholes recipes as a client sees them: vanilla crafting recipes, unlocked in the recipe book, listed by JEI
+# (run with -PqaMods=jei), and still there after a datapack reload.
+
+world qa_world 240
+wait_world 120
+wait_terrain 60
+wait_ticks 40
+expect_client_recipe wormholes:portal_wand
+expect_client_recipe wormholes:personal_dimensional_door
+expect_client_recipe wormholes:public_dimensional_door
+expect_client_recipe wormholes:dimensional_door_pair_kit
+expect_client_recipe wormholes:personal_dimensional_trapdoor
+expect_client_recipe wormholes:public_dimensional_trapdoor
+expect_client_recipe wormholes:dimensional_trapdoor_pair_kit
+expect_client_recipe wormholes:dimensional_door_skin
+expect_client_recipe wormholes:dimensional_trapdoor_skin
+jei_recipe wormholes:portal_wand
+wait_ticks 20
+screenshot jei-wand
+jei_recipe wormholes:public_dimensional_door
+wait_ticks 20
+screenshot jei-public-door
+command reload
+wait_ticks 100
+expect_client_recipe wormholes:portal_wand
+expect_client_recipe wormholes:dimensional_door_pair_kit
+jei_recipe wormholes:dimensional_door_pair_kit
+wait_ticks 20
+screenshot jei-pair-kit-reloaded
+expect_no_errors
+quit

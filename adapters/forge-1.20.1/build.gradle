@@ -64,6 +64,7 @@ sourceSets {
 repositories {
     mavenCentral()
     maven { url = uri('https://api.modrinth.com/maven') }
+    maven { url = uri('https://maven.blamejared.com/') }
 }
 
 String qaWorld = (String) project.findProperty('qaWorld')
@@ -75,6 +76,7 @@ Map<String, String> qaModCoordinates = [
     oculus: 'maven.modrinth:oculus:iQ1SwGc3',
     distanthorizons: 'maven.modrinth:distanthorizons:2.4.5-b-1.20.1',
     asyncparticles: 'maven.modrinth:asyncparticles:bw4JNVwQ',
+    jei: 'mezz.jei:jei-1.20.1-forge:15.20.0.129',
 ]
 List<String> qaMods = ((String) project.findProperty('qaMods') ?: '').split(',').collect { String mod -> mod.trim() }.findAll { String mod -> !mod.isEmpty() }
 qaMods.each { String mod ->

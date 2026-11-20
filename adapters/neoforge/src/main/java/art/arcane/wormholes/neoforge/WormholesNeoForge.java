@@ -33,6 +33,9 @@ public final class WormholesNeoForge {
         runtime.seamlessEvents(new NeoForgeSeamlessEvents());
         bus.addListener((RegisterEvent event) -> event.register(Registries.RECIPE_SERIALIZER,
             helper -> MinecraftRecipeSerializers.register(helper::register)));
+        NeoForgeRecipeSync recipeSync = new NeoForgeRecipeSync();
+        recipeSync.install();
+        runtime.recipeBook().clientSync(recipeSync);
         bus.addListener(this::registerPayloads);
         bus.addListener(this::configurationTasks);
         NeoForge.EVENT_BUS.addListener(this::registerCommands);

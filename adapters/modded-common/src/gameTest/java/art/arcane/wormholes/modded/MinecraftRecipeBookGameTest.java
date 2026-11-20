@@ -10,12 +10,14 @@ import art.arcane.wormholes.door.DoorRecipeSpec;
 import art.arcane.wormholes.localization.WormholesMessageRenderer;
 import art.arcane.wormholes.localization.WormholesMessages;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundPlaceGhostRecipePacket;
 import net.minecraft.network.protocol.game.ClientboundRecipeBookAddPacket;
@@ -44,6 +46,8 @@ import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeManager;
+import net.minecraft.world.item.crafting.ShapedRecipe;
+import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.item.crafting.display.RecipeDisplayId;
 import net.minecraft.world.item.crafting.display.SlotDisplay;
 import net.minecraft.world.level.block.Blocks;
@@ -54,6 +58,8 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -131,13 +137,11 @@ public final class MinecraftRecipeBookGameTest {
             RecipeHolder<?> holder = registered(key(product));
             helper.assertTrue(holder.value() instanceof MinecraftDoorRecipes.ProductRecipe recipe && recipe.product() == product,
                 "Door recipe has the wrong type: " + holder.id());
-            assertSerializer(holder, "door");
         }
         for (DoorForm form : DoorForm.values()) {
             RecipeHolder<?> holder = registered(skinKey(form));
             helper.assertTrue(holder.value() instanceof MinecraftDoorRecipes.SkinRecipe skin && skin.form() == form,
                 "Door skin recipe has the wrong type: " + holder.id());
-            assertSerializer(holder, "door_skin");
         }
         for (ResourceKey<Recipe<?>> key : DOOR_KEYS) {
             RecipeHolder<?> holder = registered(key);
@@ -148,10 +152,10 @@ public final class MinecraftRecipeBookGameTest {
         helper.assertTrue(runtime.recipeBook().doorRecipes().size() == DOOR_KEYS.size(),
             "Enabled door recipes were not all registered");
         RecipeHolder<?> wand = registered(WAND_RECIPE);
-        assertSerializer(wand, "wand");
         helper.assertTrue(wand.value() instanceof MinecraftWandRecipe
             && !wand.value().isSpecial() && displays(WAND_RECIPE).size() == 1, "Portal Wand recipe is not a recipe-book recipe");
         helper.assertTrue(runtime.recipeBook().sharedRecipes().contains(wand), "Portal Wand recipe is not shared with every player");
+        assertClientRecipes(ALL_KEYS, List.of());
         level.setBlockAndUpdate(table, Blocks.CRAFTING_TABLE.defaultBlockState());
         connection = MinecraftGameTestPlayer.connect(runtime, level, NAME);
         player = connection.player();
@@ -226,6 +230,7 @@ public final class MinecraftRecipeBookGameTest {
                 for (ResourceKey<Recipe<?>> key : ALL_KEYS) {
                     helper.assertTrue(resent.containsAll(displays(key)), "Datapack reload did not resend the recipe: " + key);
                 }
+                assertClientRecipes(ALL_KEYS, List.of());
                 autofillProduct(DoorCraftProduct.PERSONAL_TRAPDOOR);
                 autofillWand(openTable());
                 LoggerFactory.getLogger("WormholesGameTest").info("WORMHOLES_GAME_TEST_PASS recipe_book_runtime permission_resync disabled_unmatched reenabled_unlocked datapack_reload");
@@ -249,8 +254,11 @@ public final class MinecraftRecipeBookGameTest {
                     registered(key);
                 }
                 assertBook(ALL_KEYS, List.of());
+                assertClientRecipes(ALL_KEYS, List.of());
+                helper.assertTrue(((ShapedRecipe) clientRecipes().get(key(DoorCraftProduct.PERSONAL_DOOR))).getWidth() == 3,
+                    "Recipe sync kept the override personal door grid after the datapack was removed");
                 autofillProduct(DoorCraftProduct.PERSONAL_DOOR);
-                LoggerFactory.getLogger("WormholesGameTest").info("WORMHOLES_GAME_TEST_PASS recipe_book_runtime datapack_override_replace datapack_override_remove datapack_override_restored");
+                LoggerFactory.getLogger("WormholesGameTest").info("WORMHOLES_GAME_TEST_PASS recipe_book_runtime datapack_override_replace datapack_override_remove datapack_override_restored client_recipes_follow_data");
                 originalLanguage = runtime.configuration().settings().getLanguage();
                 installTestLanguage();
                 persisted = runtime.configuration().setLanguage(TEST_LOCALE);
@@ -277,6 +285,8 @@ public final class MinecraftRecipeBookGameTest {
                 }
                 helper.assertTrue(TEST_WAND_NAME.equals(resent.getHoverName().getString()),
                     "Language reload did not resend the localized Portal Wand to the client recipe book");
+                helper.assertTrue(TEST_WAND_NAME.equals(((ShapedRecipe) clientRecipes().get(WAND_RECIPE)).assemble(CraftingInput.EMPTY).getHoverName().getString()),
+                    "Language reload did not localize the Portal Wand in the recipe sync");
                 ItemStack localized = autofillWand(openTable());
                 helper.assertTrue(TEST_WAND_NAME.equals(localized.getHoverName().getString()), "The /wormholes wand item ignored the server language");
                 persisted = runtime.configuration().setLanguage(originalLanguage);
@@ -759,9 +769,54 @@ public final class MinecraftRecipeBookGameTest {
         return List.copyOf(keys);
     }
 
-    private void assertSerializer(RecipeHolder<?> holder, String name) {
-        helper.assertTrue(Identifier.fromNamespaceAndPath("wormholes", name).equals(BuiltInRegistries.RECIPE_SERIALIZER.getKey(holder.value().getSerializer())),
-            "Recipe " + holder.id() + " was not loaded through the wormholes:" + name + " serializer");
+    /**
+     * The Wormholes recipes the loader's recipe sync sends, through the network codec a client without Wormholes uses.
+     * Without a loader sync (Forge) these are the server's own recipes, which a singleplayer recipe viewer reads.
+     */
+    private Map<ResourceKey<Recipe<?>>, Recipe<?>> clientRecipes() {
+        Collection<RecipeHolder<?>> sent = WormholesGameTests.loaderRecipes == null ? server.getRecipeManager().getRecipes()
+            : WormholesGameTests.loaderRecipes.apply(server);
+        Set<ResourceKey<Recipe<?>>> wormholes = new HashSet<>(ALL_KEYS);
+        Map<ResourceKey<Recipe<?>>, Recipe<?>> received = new HashMap<>();
+        RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), server.registryAccess());
+        try {
+            for (RecipeHolder<?> holder : sent) {
+                if (wormholes.contains(holder.id())) {
+                    RecipeHolder.STREAM_CODEC.encode(buffer, holder);
+                    RecipeHolder<?> decoded = RecipeHolder.STREAM_CODEC.decode(buffer);
+                    received.put(decoded.id(), decoded.value());
+                }
+            }
+        } finally {
+            buffer.release();
+        }
+        return received;
+    }
+
+    private void assertClientRecipes(List<ResourceKey<Recipe<?>>> present, List<ResourceKey<Recipe<?>>> absent) {
+        Map<ResourceKey<Recipe<?>>, Recipe<?>> received = clientRecipes();
+        for (ResourceKey<Recipe<?>> key : present) {
+            Recipe<?> recipe = received.get(key);
+            helper.assertTrue(recipe != null && (recipe.getClass() == ShapedRecipe.class || recipe.getClass() == ShapelessRecipe.class)
+                    && Identifier.DEFAULT_NAMESPACE.equals(BuiltInRegistries.RECIPE_SERIALIZER.getKey(recipe.getSerializer()).getNamespace()),
+                "Recipe sync does not send a vanilla crafting recipe for " + key + ": " + recipe);
+        }
+        for (ResourceKey<Recipe<?>> key : absent) {
+            helper.assertTrue(!received.containsKey(key), "Recipe sync still sends the removed recipe " + key);
+        }
+        if (present.contains(WAND_RECIPE)) {
+            ItemStack wand = ((ShapedRecipe) received.get(WAND_RECIPE)).assemble(CraftingInput.EMPTY);
+            helper.assertTrue(MinecraftPortalTools.isWand(wand) && ItemStack.isSameItemSameComponents(wand, wandResult()),
+                "Recipe sync does not show the Portal Wand as its result: " + wand);
+        }
+        for (DoorCraftProduct product : DoorCraftProduct.values()) {
+            if (present.contains(key(product))) {
+                ItemStack result = ((ShapedRecipe) received.get(key(product))).assemble(CraftingInput.EMPTY);
+                ItemStack expected = MinecraftDoorRecipes.mint(product);
+                helper.assertTrue(result.is(expected.getItem()) && result.getHoverName().getString().equals(expected.getHoverName().getString()),
+                    "Recipe sync does not show the " + product + " as its result: " + result);
+            }
+        }
     }
 
     private void wandIsNotABlazeRod() {
@@ -852,11 +907,18 @@ public final class MinecraftRecipeBookGameTest {
         player.closeContainer();
         helper.assertTrue(MinecraftDoorItems.identity(crafted).filter(identity -> identity.kind() == DoorCraftProduct.PERSONAL_DOOR.kind()).isPresent(),
             "Override personal door grid did not craft a personal door");
+        List<ResourceKey<Recipe<?>>> removed = List.of();
         if (loaderConditionsAvailable()) {
             helper.assertTrue(server.getRecipeManager().byKey(skinKey(DoorForm.DOOR)).isEmpty(), "Override datapack did not remove the door skin recipe");
+            removed = List.of(skinKey(DoorForm.DOOR));
         }
         registered(skinKey(DoorForm.TRAPDOOR));
         registered(WAND_RECIPE);
+        List<ResourceKey<Recipe<?>>> kept = new ArrayList<>(ALL_KEYS);
+        kept.removeAll(removed);
+        assertClientRecipes(kept, removed);
+        helper.assertTrue(((ShapedRecipe) clientRecipes().get(key(DoorCraftProduct.PERSONAL_DOOR))).getWidth() == 2,
+            "Recipe sync does not send the override personal door grid");
     }
 
     // Recipe removal by condition belongs to the loader; Fabric only has it when the resource conditions module is installed.

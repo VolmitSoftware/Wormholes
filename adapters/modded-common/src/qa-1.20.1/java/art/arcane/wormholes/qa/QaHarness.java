@@ -9,6 +9,7 @@ import com.mojang.logging.LogUtils;
 import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -24,6 +25,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import net.minecraft.client.GraphicsStatus;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -41,13 +43,17 @@ import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.FrameTimer;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
@@ -246,6 +252,8 @@ public final class QaHarness {
                 Float.toString(minecraft.player.getXRot())});
             case "expect_dimension" -> expectDimension(minecraft, args);
             case "expect_position" -> expectPosition(minecraft, args);
+            case "expect_client_recipe" -> expectClientRecipe(minecraft, args);
+            case "jei_recipe" -> jeiRecipe(args);
             case "mark" -> {
                 watch.mark();
                 yield Outcome.ok(null);
@@ -588,6 +596,61 @@ public final class QaHarness {
         boolean match = actual.equals(args[0]) && playerLevel.equals(args[0]);
         String detail = "level " + actual + " player " + playerLevel + " at " + position(minecraft);
         return match ? Outcome.ok(detail) : Outcome.fail(detail);
+    }
+
+    /**
+     * expect_client_recipe &lt;id&gt;: the client recipe manager holds the recipe as a vanilla crafting recipe and the
+     * client recipe book has it unlocked, which is what recipe viewers and the crafting table book read.
+     */
+    private Outcome expectClientRecipe(Minecraft minecraft, String[] args) {
+        if (!inWorld(minecraft) || args.length == 0) {
+            return Outcome.fail("expect_client_recipe <id> needs a level");
+        }
+        ResourceLocation id = new ResourceLocation(args[0]);
+        Recipe<?> recipe = minecraft.level.getRecipeManager().byKey(id).orElse(null);
+        if (recipe == null) {
+            return Outcome.fail("client has no recipe " + id);
+        }
+        ResourceLocation serializer = BuiltInRegistries.RECIPE_SERIALIZER.getKey(recipe.getSerializer());
+        String detail = serializer + " -> " + recipe.getResultItem(minecraft.level.registryAccess()).getHoverName().getString()
+            + (minecraft.player.getRecipeBook().contains(id) ? " unlocked" : " locked");
+        return recipe.getType() == RecipeType.CRAFTING && "minecraft".equals(serializer.getNamespace())
+            && minecraft.player.getRecipeBook().contains(id) ? Outcome.ok(detail) : Outcome.fail(detail);
+    }
+
+    /**
+     * jei_recipe &lt;id&gt; [timeoutSeconds]: JEI lists the recipe in its crafting category; the recipe screen then opens on
+     * it for a screenshot. JEI is optional at compile time, so its API is reached by name.
+     */
+    private Outcome jeiRecipe(String[] args) {
+        if (args.length == 0) {
+            return Outcome.fail("jei_recipe <id> [timeoutSeconds]");
+        }
+        ResourceLocation id = new ResourceLocation(args[0]);
+        try {
+            Object runtime = Class.forName("mezz.jei.common.Internal").getMethod("getJeiRuntime").invoke(null);
+            Class<?> runtimeType = Class.forName("mezz.jei.api.runtime.IJeiRuntime");
+            Class<?> managerType = Class.forName("mezz.jei.api.recipe.IRecipeManager");
+            Class<?> recipeType = Class.forName("mezz.jei.api.recipe.RecipeType");
+            Object crafting = Class.forName("mezz.jei.api.constants.RecipeTypes").getField("CRAFTING").get(null);
+            Object manager = runtimeType.getMethod("getRecipeManager").invoke(runtime);
+            Object lookup = managerType.getMethod("createRecipeLookup", recipeType).invoke(manager, crafting);
+            Stream<?> recipes = (Stream<?>) Class.forName("mezz.jei.api.recipe.IRecipeLookup").getMethod("get").invoke(lookup);
+            Recipe<?> found = recipes.filter(entry -> entry instanceof Recipe<?> recipe && recipe.getId().equals(id))
+                .map(entry -> (Recipe<?>) entry).findFirst().orElse(null);
+            if (found == null) {
+                return expired(seconds(args, 1, 60)) ? Outcome.fail("JEI crafting recipes do not include " + id) : null;
+            }
+            Object category = managerType.getMethod("getRecipeCategory", recipeType).invoke(manager, crafting);
+            Object gui = runtimeType.getMethod("getRecipesGui").invoke(runtime);
+            Class.forName("mezz.jei.api.runtime.IRecipesGui").getMethod("showRecipes",
+                Class.forName("mezz.jei.api.recipe.category.IRecipeCategory"), List.class, List.class).invoke(gui, category, List.of(found), List.of());
+            return Outcome.ok(id + " -> " + found.getResultItem(Minecraft.getInstance().level.registryAccess()).getHoverName().getString());
+        } catch (InvocationTargetException starting) {
+            return expired(seconds(args, 1, 60)) ? Outcome.fail("JEI runtime unavailable: " + starting.getCause()) : null;
+        } catch (ReflectiveOperationException missing) {
+            return Outcome.fail("JEI is not installed: " + missing);
+        }
     }
 
     /** expect_position x y z radius: the player's feet are within radius blocks of the point. */

@@ -49,6 +49,7 @@ repositories {
     mavenCentral()
     maven { url = uri('https://api.modrinth.com/maven') }
     maven { url = uri('https://maven.fabricmc.net/') }
+    maven { url = uri('https://maven.blamejared.com/') }
 }
 
 configurations {
@@ -87,7 +88,8 @@ dependencies {
             sodium: 'maven.modrinth:sodium:OihdIimA',
             iris  : 'maven.modrinth:iris:s5eFLITc',
             dh    : 'maven.modrinth:distanthorizons:6UnEfsRQ',
-            indium: 'maven.modrinth:indium:nQHYSjxO'
+            indium: 'maven.modrinth:indium:nQHYSjxO',
+            jei   : 'mezz.jei:jei-1.20.1-fabric:15.20.0.129'
     ]
     runtimeMods.each { String mod ->
         String coordinate = runtimeModCoordinates[mod]

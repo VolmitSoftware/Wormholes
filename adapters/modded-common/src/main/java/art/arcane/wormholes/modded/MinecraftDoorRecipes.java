@@ -7,6 +7,8 @@ import art.arcane.wormholes.door.DoorCraftProduct;
 import art.arcane.wormholes.door.DoorForm;
 import art.arcane.wormholes.door.DoorItemIdentity;
 import art.arcane.wormholes.door.DoorKind;
+import art.arcane.wormholes.modded.mixin.ShapedResultAccess;
+import art.arcane.wormholes.modded.mixin.ShapelessResultAccess;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.MapCodec;
@@ -29,7 +31,6 @@ import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
-import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.item.crafting.ShapedRecipePattern;
 import net.minecraft.world.item.crafting.ShapelessRecipe;
@@ -145,8 +146,8 @@ public final class MinecraftDoorRecipes {
         return ItemStackTemplate.fromNonEmptyStack(item);
     }
 
-    // Recipes decode before item components are bound, so the vanilla result is a bare item; assemble() and display()
-    // build the real stacks once the server runs.
+    // Recipes decode before item components are bound, so the vanilla result starts as a bare item; showResult() puts
+    // the real stack in once the recipes are finalized.
     private static ItemStackTemplate placeholder(DoorForm form) {
         return new ItemStackTemplate(form == DoorForm.DOOR ? Items.OAK_DOOR : Items.OAK_TRAPDOOR);
     }
@@ -244,7 +245,7 @@ public final class MinecraftDoorRecipes {
         }
     }
 
-    public static final class ProductRecipe extends ShapedRecipe implements DoorRecipe {
+    public static final class ProductRecipe extends ShapedRecipe implements DoorRecipe, MinecraftRecipeBook.Synced {
         static final MapCodec<ProductRecipe> CODEC = Definition.CODEC.flatXmap(ProductRecipe::create, recipe -> DataResult.success(recipe.definition));
 
         private final Definition definition;
@@ -275,8 +276,8 @@ public final class MinecraftDoorRecipes {
         }
 
         @Override
-        public RecipeSerializer<ShapedRecipe> getSerializer() {
-            return MinecraftRecipeSerializers.DOOR;
+        public void showResult() {
+            ((ShapedResultAccess) (Object) this).wormholesResult(preview(definition.product()));
         }
 
         @Override
@@ -308,7 +309,7 @@ public final class MinecraftDoorRecipes {
         }
     }
 
-    public static final class SkinRecipe extends ShapelessRecipe implements DoorRecipe {
+    public static final class SkinRecipe extends ShapelessRecipe implements DoorRecipe, MinecraftRecipeBook.Synced {
         static final MapCodec<SkinRecipe> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             FORM.fieldOf("form").forGetter(SkinRecipe::form),
             RegistryOps.<Item, SkinRecipe>retrieveGetter(Registries.ITEM)
@@ -338,8 +339,8 @@ public final class MinecraftDoorRecipes {
         }
 
         @Override
-        public RecipeSerializer<ShapelessRecipe> getSerializer() {
-            return MinecraftRecipeSerializers.DOOR_SKIN;
+        public void showResult() {
+            ((ShapelessResultAccess) (Object) this).wormholesResult(skinPreview(form));
         }
 
         @Override

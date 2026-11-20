@@ -40,6 +40,9 @@ public final class WormholesFabric implements ModInitializer {
     public void onInitialize() {
         runtime.seamlessEvents(new FabricSeamlessEvents());
         MinecraftRecipeSerializers.register((id, serializer) -> Registry.register(BuiltInRegistries.RECIPE_SERIALIZER, id, serializer));
+        FabricRecipeSync recipeSync = new FabricRecipeSync();
+        recipeSync.install();
+        runtime.recipeBook().clientSync(recipeSync);
         PayloadTypeRegistry.clientboundConfiguration().register(ClientViewPayload.TYPE, ClientViewPayload.CODEC);
         PayloadTypeRegistry.serverboundConfiguration().register(ClientViewPayload.TYPE, ClientViewPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ClientViewPayload.TYPE, ClientViewPayload.CODEC);

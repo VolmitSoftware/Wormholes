@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded;
 
+import art.arcane.wormholes.modded.mixin.ShapedResultAccess;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.component.DataComponents;
@@ -11,18 +12,12 @@ import net.minecraft.world.item.crafting.CraftingBookCategory;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Recipe;
-import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.item.crafting.ShapedRecipePattern;
-import net.minecraft.world.item.crafting.display.RecipeDisplay;
-import net.minecraft.world.item.crafting.display.ShapedCraftingRecipeDisplay;
-import net.minecraft.world.item.crafting.display.SlotDisplay;
 import net.minecraft.world.level.Level;
 
-import java.util.List;
-
 /** The Portal Wand recipe. Its grid comes from data; the result is the wand in the current server language. */
-public final class MinecraftWandRecipe extends ShapedRecipe {
+public final class MinecraftWandRecipe extends ShapedRecipe implements MinecraftRecipeBook.Synced {
     static final MapCodec<MinecraftWandRecipe> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
         ShapedRecipePattern.MAP_CODEC.forGetter(MinecraftWandRecipe::pattern)
     ).apply(instance, MinecraftWandRecipe::new));
@@ -50,11 +45,6 @@ public final class MinecraftWandRecipe extends ShapedRecipe {
     }
 
     @Override
-    public RecipeSerializer<ShapedRecipe> getSerializer() {
-        return MinecraftRecipeSerializers.WAND;
-    }
-
-    @Override
     public boolean matches(CraftingInput input, Level level) {
         return MinecraftRecipeBook.permits(level, this) && super.matches(input, level);
     }
@@ -65,9 +55,7 @@ public final class MinecraftWandRecipe extends ShapedRecipe {
     }
 
     @Override
-    public List<RecipeDisplay> display() {
-        ShapedCraftingRecipeDisplay shaped = (ShapedCraftingRecipeDisplay) super.display().getFirst();
-        return List.of(new ShapedCraftingRecipeDisplay(shaped.width(), shaped.height(), shaped.ingredients(),
-            new SlotDisplay.ItemStackSlotDisplay(ItemStackTemplate.fromNonEmptyStack(wand())), shaped.craftingStation()));
+    public void showResult() {
+        ((ShapedResultAccess) (Object) this).wormholesResult(ItemStackTemplate.fromNonEmptyStack(wand()));
     }
 }
