@@ -22,7 +22,8 @@
     "client.IrisPortalPipelineAccess",
     "client.IrisPortalFinalPassAccess",
     "client.IrisPortalRenderingAccess",
-    "client.IrisPortalTargetsAccess"
+    "client.IrisPortalTargetsAccess",
+    "client.IrisPortalDhInternalAccess"
   ],
   "injectors": {
     "defaultRequire": 1

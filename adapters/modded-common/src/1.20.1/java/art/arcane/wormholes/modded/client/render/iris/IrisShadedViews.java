@@ -1,6 +1,7 @@
 package art.arcane.wormholes.modded.client.render.iris;
 
 import art.arcane.wormholes.modded.client.render.PortalSkyPass;
+import art.arcane.wormholes.modded.client.render.dh.DhPortalRendering;
 import art.arcane.wormholes.modded.client.render.stencil.ClipShaderTransformation;
 import art.arcane.wormholes.modded.client.render.stencil.PortalClipShaders;
 import art.arcane.wormholes.modded.client.render.stencil.PortalClipState;
@@ -28,6 +29,7 @@ import net.irisshaders.iris.pipeline.programs.ShaderKey;
 import net.irisshaders.iris.shaderpack.ShaderPack;
 import net.irisshaders.iris.shaderpack.materialmap.NamespacedId;
 import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
+import net.irisshaders.iris.shadows.ShadowRenderTargets;
 import net.irisshaders.iris.targets.DepthTexture;
 import net.irisshaders.iris.targets.RenderTargets;
 import net.irisshaders.iris.uniforms.CapturedRenderingState;
@@ -74,8 +76,9 @@ import java.util.WeakHashMap;
  * two-sided portal's other side replaces the view's scene, and leaving and re-entering a portal's range opens a new
  * view; neither builds again.
  *
- * <p>The view's shadow map is never drawn, which would need a shadow pass over the destination world; it is cleared
- * to full occlusion, so views show no direct sunlight. Render thread only.
+ * <p>The view's shadow maps are never drawn, which would need a shadow pass over the destination world; they are
+ * cleared to the far plane, so views are evenly lit by the sun, dimmed only where the pack applies sky light. Render
+ * thread only.
  */
 public final class IrisShadedViews {
     private static final Logger LOGGER = LogUtils.getLogger();
@@ -281,6 +284,8 @@ public final class IrisShadedViews {
         private long used;
         /** The target the pipeline last drew into. */
         private RenderTarget target;
+        /** Whether shadowtex1 holds the cleared shadowtex0; nothing else writes it while the view owns the pipeline. */
+        private boolean shadowsCleared;
         /** Whether the pipeline's terrain programs carry the portal clip plane; their programs never change. */
         private final boolean clipPatched;
 
@@ -382,7 +387,8 @@ public final class IrisShadedViews {
             PortalStencil.clipping(planeClip);
             ((IrisPortalPipelineAccess) Iris.getPipelineManager()).wormholes$pipeline(pipeline);
             RenderTargets targets = ((IrisPortalRenderingAccess) pipeline).wormholes$renderTargets();
-            if (entry.target != target || targets.getDepthTexture() != target.getDepthTextureId()) {
+            boolean retargeted = entry.target != target || targets.getDepthTexture() != target.getDepthTextureId();
+            if (retargeted) {
                 // Iris rebinds its depth attachments, and its final pass its colour attachment, only when the main
                 // target's buffer versions or texture ids change. The versions count per target, and a recreated
                 // target can get the freed texture names back, so another target can match both and the pipeline
@@ -407,14 +413,18 @@ public final class IrisShadedViews {
             RenderSystem.clearDepth(1.0D);
             RenderSystem.clear(GL11C.GL_COLOR_BUFFER_BIT | GL11C.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
             begun = true;
-            // Iris clears the shadow map with the current clear depth and the view never draws one. At the far plane
-            // it would put every surface, roofed rooms included, in direct sunlight; at the near plane every surface
-            // is shadowed and lit by the sky and block light alone.
-            RenderSystem.clearDepth(0.0D);
-            try {
-                pipeline.beginLevelRendering();
-            } finally {
-                RenderSystem.clearDepth(1.0D);
+            pipeline.beginLevelRendering();
+            if (retargeted) {
+                DhPortalRendering.reattachPackDepth(pipeline.getDHCompat().getInstance());
+            }
+            if (!entry.shadowsCleared) {
+                // Iris clears shadowtex0 each frame with the current clear depth, 1 here, but only the shadow pass
+                // writes shadowtex1 and the view runs none, so it would keep whatever the driver allocated it with.
+                ShadowRenderTargets shadows = ((IrisPortalRenderingAccess) pipeline).wormholes$shadowRenderTargets();
+                if (shadows != null) {
+                    shadows.copyPreTranslucentDepth();
+                }
+                entry.shadowsCleared = true;
             }
             pipeline.setPhase(WorldRenderingPhase.NONE);
             ((IrisPortalRenderingAccess) pipeline).wormholes$prepareRenderer().renderAll();

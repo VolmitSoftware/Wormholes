@@ -108,6 +108,16 @@ public final class DhPortalRendering {
         }
     }
 
+    /**
+     * Puts Distant Horizons' depth texture back on a shader pipeline's DH framebuffers after the pipeline moved to
+     * another main target. {@code dhCompat} is the pipeline's {@code DHCompat} instance, or {@code null} without one.
+     */
+    public static void reattachPackDepth(Object dhCompat) {
+        if (PRESENT && dhCompat != null) {
+            DhPackFramebuffers.reattach(dhCompat);
+        }
+    }
+
     private static void fail(Throwable failure) {
         failed = true;
         LOGGER.error("Unable to draw Distant Horizons LODs in portal views; views show their terrain only", failure);

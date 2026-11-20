@@ -255,6 +255,7 @@ public final class QaHarness {
             case "expect_no_errors" -> watch.errors().isEmpty() ? Outcome.ok(null) : Outcome.fail(watch.errors().size()
                 + " logged errors, first: " + watch.errors().getFirst());
             case "graphics" -> graphics(minecraft, args);
+            case "reload_shaders" -> reloadShaders();
             case "dump_views" -> dumpViews();
             case "particles" -> particles(minecraft, integer(args, 0, 1));
             case "frames" -> frames(args);
@@ -598,6 +599,19 @@ public final class QaHarness {
         double distance = minecraft.player.position().distanceTo(target);
         String detail = String.format(Locale.ROOT, "%s distance %.2f", position(minecraft), distance);
         return distance <= Double.parseDouble(args[3]) ? Outcome.ok(detail) : Outcome.fail(detail);
+    }
+
+    /**
+     * reload_shaders: reloads the shader pack the way Iris's reload key does, which destroys and rebuilds every shader
+     * pipeline. Fails when Iris or Oculus is not loaded.
+     */
+    private Outcome reloadShaders() {
+        try {
+            Class.forName("net.irisshaders.iris.Iris").getMethod("reload").invoke(null);
+            return Outcome.ok(null);
+        } catch (ReflectiveOperationException error) {
+            return Outcome.fail("shader reload failed: " + error);
+        }
     }
 
     /** graphics fast|fancy|fabulous: sets the graphics mode the way the video settings screen does. */

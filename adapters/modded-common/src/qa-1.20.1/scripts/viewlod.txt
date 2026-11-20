@@ -1,0 +1,166 @@
+# A shaded same-dimension portal view into a raised cobblestone yard with trees, a roofed stall and low walls over a
+# savanna, held across times of day, view reopens, dimension changes and shader pack reloads. Each of those moves the
+# view pipeline to another target; Distant Horizons LODs must never cover the floor or walls afterwards. Run with
+# Oculus and Distant Horizons; keep the long waits, DH needs them to build LODs.
+
+world qa_world 300 normal 20251119
+wait_world 120
+wait_terrain 60
+gui off
+command gamemode creative
+command time set 3000
+command gamerule doDaylightCycle false
+command gamerule doWeatherCycle false
+command weather clear
+command wormholes admin deleteallportals
+command forceload add -129 26 -73 90
+command forceload add -117 -114 -85 -82
+command item replace entity @s weapon.mainhand with minecraft:blaze_rod{"wormholes:wand":1b}
+
+# D: destination yard with trees, a roofed stall and walls.
+command tp @s -100.5 101 60.5 180 0
+wait_ticks 60
+wait_terrain 60
+command fill -119 101 40 -83 127 80 minecraft:air
+command fill -119 100 40 -83 100 80 minecraft:cobblestone
+command fill -119 101 40 -83 103 40 minecraft:cobblestone
+command fill -119 101 80 -83 103 80 minecraft:cobblestone
+command fill -89 101 46 -85 101 74 minecraft:oak_planks
+command fill -90 105 46 -84 105 74 minecraft:spruce_planks
+command fill -90 101 46 -90 104 46 minecraft:spruce_log
+command fill -90 101 74 -90 104 74 minecraft:spruce_log
+command setblock -111 100 48 minecraft:grass_block
+command setblock -93 100 48 minecraft:grass_block
+command setblock -111 100 72 minecraft:grass_block
+command setblock -95 100 73 minecraft:grass_block
+command setblock -107 100 62 minecraft:grass_block
+command setblock -115 100 60 minecraft:grass_block
+command place feature minecraft:fancy_oak -111 101 48
+command place feature minecraft:oak -93 101 48
+command place feature minecraft:fancy_oak -111 101 72
+command place feature minecraft:birch -95 101 73
+command place feature minecraft:dark_oak -107 101 62
+command place feature minecraft:fancy_oak -115 101 60
+command tp @s -100.5 101 60.5 180 0
+wait_ticks 20
+command setblock -103 101 58 minecraft:stone
+command setblock -99 104 58 minecraft:stone
+wait_ticks 10
+attack -103 101 58
+wait_ticks 5
+use -99 104 58
+wait_ticks 20
+command wormholes build
+wait_ticks 10
+command setblock -103 101 58 minecraft:air
+command setblock -99 104 58 minecraft:air
+capture_portal D -101 102 58
+command tp @s -100.5 101 62.5 180 0
+wait_ticks 200
+screenshot dest_reference_back
+command tp @s -100.5 101 53.5 0 0
+wait_ticks 100
+screenshot dest_reference_front
+
+# S: source 160 blocks north, viewed from its north side, linked to D.
+command tp @s -100.5 101 -100.5 0 0
+wait_ticks 60
+wait_terrain 60
+command fill -109 101 -110 -93 117 -90 minecraft:air
+command fill -109 100 -110 -93 100 -90 minecraft:cobblestone
+command setblock -107 100 -106 minecraft:grass_block
+command setblock -94 100 -107 minecraft:grass_block
+command place feature minecraft:fancy_oak -107 101 -106
+command place feature minecraft:dark_oak -94 101 -107
+command tp @s -100.5 101 -100.5 0 0
+wait_ticks 20
+command setblock -103 101 -98 minecraft:stone
+command setblock -99 104 -98 minecraft:stone
+wait_ticks 10
+attack -103 101 -98
+wait_ticks 20
+use -99 104 -98
+wait_ticks 20
+command wormholes build
+wait_ticks 10
+command setblock -103 101 -98 minecraft:air
+command setblock -99 104 -98 minecraft:air
+capture_portal S -101 102 -98
+command wormholes portals retarget ${S} ${D}
+
+command tp @s -100.5 101 -102.5 0 10
+wait_ticks 1200
+wait_views 1 30
+wait_ticks 60
+screenshot view_t3000
+command time set 6000
+wait_ticks 40
+screenshot view_t6000
+command time set 9000
+wait_ticks 40
+screenshot view_t9000
+command time set 1000
+wait_ticks 40
+screenshot view_t1000
+command time set 11000
+wait_ticks 40
+screenshot view_t11000
+
+# Close and reopen the view so it is drawn into another target.
+command tp @s -100.5 101 -179.5 0 10
+wait_ticks 200
+command tp @s -100.5 101 -102.5 0 10
+wait_views 1 30
+wait_ticks 60
+screenshot view_reopen1
+command tp @s -100.5 101 -102.5 0 10
+command time set 4000
+wait_ticks 40
+screenshot view_reopen1_t4000
+command tp @s -100.5 101 56.5 180 10
+wait_ticks 100
+screenshot dest_main_t4000
+command tp @s -100.5 101 -102.5 0 10
+wait_ticks 100
+screenshot view_after_dest
+
+# A dimension change releases the streamed targets, so the view comes back in a new one.
+command execute in minecraft:the_nether run tp @s 0.5 120 0.5
+wait_ticks 200
+command execute in minecraft:overworld run tp @s -100.5 101 -102.5 0 10
+wait_ticks 100
+wait_terrain 60
+wait_views 1 30
+wait_ticks 60
+screenshot view_nether_return1
+command execute in minecraft:the_nether run tp @s 0.5 120 0.5
+wait_ticks 200
+command execute in minecraft:overworld run tp @s -100.5 101 -102.5 0 10
+wait_ticks 100
+wait_terrain 60
+wait_views 1 30
+wait_ticks 60
+screenshot view_nether_return2
+command time set 6000
+wait_ticks 40
+screenshot view_nether_return2_t6000
+
+# A pack reload rebuilds every pipeline, the view's included.
+reload_shaders
+wait_ticks 100
+wait_views 1 30
+wait_ticks 60
+screenshot view_reload1
+reload_shaders
+wait_ticks 100
+wait_views 1 30
+wait_ticks 60
+screenshot view_reload2
+command time set 9000
+reload_shaders
+wait_ticks 100
+wait_views 1 30
+wait_ticks 60
+screenshot view_reload3
+dump_views
+quit
