@@ -22,6 +22,10 @@ public abstract class ProjectionSoundMixin {
     @Inject(method = "broadcast", at = @At("HEAD"))
     private void wormholesProjectionSound(Player except, double x, double y, double z, double range,
                                           ResourceKey<Level> dimension, Packet<?> packet, CallbackInfo callback) {
+        // Worldgen features play sounds on chunk workers; they reach nearby players as usual but are not projected.
+        if (!server.isSameThread()) {
+            return;
+        }
         MinecraftProjectionService projection = MinecraftProjectionService.forServer(server);
         if (projection == null) {
             return;

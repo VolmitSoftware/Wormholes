@@ -5,6 +5,7 @@ import art.arcane.wormholes.modded.mixin.DoorDisplayDataAccess;
 import io.netty.buffer.ByteBuf;
 import io.netty.util.ReferenceCountUtil;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.HiddenByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -14,6 +15,9 @@ import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.network.protocol.game.GameProtocols;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.LoggerFactory;
@@ -23,6 +27,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 
 public final class MinecraftPortalEffectsGameTest {
     private final GameTestHelper helper;
@@ -49,9 +54,19 @@ public final class MinecraftPortalEffectsGameTest {
         destination = runtime.portals().create(connected.player().getUUID(), helper.getLevel(), List.of(cell.east(6), cell.east(6).above()), PortalType.PORTAL, new Vec3(0, 0, -1));
         previousParticles = runtime.configuration().settings().getMain().enableParticles;
         runtime.configuration().settings().getMain().enableParticles = true;
+        broadcastOffThread(cell);
         drain();
         reset();
         runtime.effects().created(source, Map.of(cell, Blocks.GLASS.defaultBlockState(), cell.above(), Blocks.GLASS.defaultBlockState()));
+    }
+
+    /** Worldgen features play sounds on chunk workers, as Mowzie's Mobs does filling an item frame. */
+    private void broadcastOffThread(BlockPos cell) {
+        ServerLevel level = helper.getLevel();
+        ClientboundSoundPacket packet = new ClientboundSoundPacket(BuiltInRegistries.SOUND_EVENT.wrapAsHolder(SoundEvents.ITEM_FRAME_ADD_ITEM),
+            SoundSource.BLOCKS, cell.getX(), cell.getY(), cell.getZ(), 1.0F, 1.0F, 0L);
+        CompletableFuture.runAsync(() -> level.getServer().getPlayerList().broadcast(null, cell.getX(), cell.getY(), cell.getZ(), 16.0D,
+            level.dimension(), packet)).join();
     }
 
     public static void run(GameTestHelper helper) {

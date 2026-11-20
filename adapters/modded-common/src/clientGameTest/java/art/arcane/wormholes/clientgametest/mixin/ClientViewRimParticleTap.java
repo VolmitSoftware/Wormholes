@@ -26,12 +26,12 @@ public abstract class ClientViewRimParticleTap {
     @Mixin(value = ClientLevelScene.class, remap = false)
     public abstract static class Dust {
         @WrapOperation(method = "dust", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/multiplayer/ClientLevel;addParticle(Lnet/minecraft/core/particles/ParticleOptions;DDDDDD)V"))
-        private void wormholesTest$rimDust(ClientLevel level, ParticleOptions options, double x, double y, double z,
+            target = "Lart/arcane/wormholes/modded/client/ClientLevelScene;portalParticle(Lnet/minecraft/core/particles/ParticleOptions;DDDDDD)V"))
+        private void wormholesTest$rimDust(ClientLevelScene scene, ParticleOptions options, double x, double y, double z,
                                            double velocityX, double velocityY, double velocityZ, Operation<Void> original) {
             boolean previous = ClientViewRimParticles.beginDust(options, x, y, z);
             try {
-                original.call(level, options, x, y, z, velocityX, velocityY, velocityZ);
+                original.call(scene, options, x, y, z, velocityX, velocityY, velocityZ);
             } finally {
                 ClientViewRimParticles.endDust(previous);
             }
