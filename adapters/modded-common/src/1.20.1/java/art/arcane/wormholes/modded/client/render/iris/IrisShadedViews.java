@@ -15,9 +15,12 @@ import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.logging.LogUtils;
 import net.irisshaders.iris.Iris;
+import net.irisshaders.iris.compat.dh.DHCompat;
+import net.irisshaders.iris.compat.dh.DHCompatInternal;
 import net.irisshaders.iris.gl.IrisRenderSystem;
 import net.irisshaders.iris.gl.program.ProgramSamplers;
 import net.irisshaders.iris.gl.program.ProgramUniforms;
+import net.irisshaders.iris.gl.texture.DepthBufferFormat;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.pipeline.WorldRenderingPhase;
 import net.irisshaders.iris.pipeline.WorldRenderingPipeline;
@@ -25,6 +28,7 @@ import net.irisshaders.iris.pipeline.programs.ShaderKey;
 import net.irisshaders.iris.shaderpack.ShaderPack;
 import net.irisshaders.iris.shaderpack.materialmap.NamespacedId;
 import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
+import net.irisshaders.iris.targets.DepthTexture;
 import net.irisshaders.iris.targets.RenderTargets;
 import net.irisshaders.iris.uniforms.CapturedRenderingState;
 import net.irisshaders.iris.vertices.ImmediateState;
@@ -43,6 +47,7 @@ import org.joml.Vector3d;
 import org.joml.Vector4fc;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL20C;
+import org.lwjgl.opengl.GL30C;
 import org.slf4j.Logger;
 
 import java.lang.reflect.Field;
@@ -89,6 +94,9 @@ public final class IrisShadedViews {
     private static ShaderPack owner;
     private static boolean rendering;
     private static Holder<Biome> biome;
+    /** A far-plane Distant Horizons depth for views that draw no LODs, and the framebuffer that clears DH depths. */
+    private static DepthTexture emptyLodDepth;
+    private static int lodDepthFramebuffer;
 
     private IrisShadedViews() {
     }
@@ -471,6 +479,45 @@ public final class IrisShadedViews {
 
         public void endPhase() {
             pipeline.setPhase(WorldRenderingPhase.NONE);
+        }
+
+        /**
+         * Shows the pack no Distant Horizons LODs, for a view that draws none (mirrored, scaled or moving views, or no
+         * destination level). The pack reads LOD depth from DH's own depth texture, which holds whatever DH drew last,
+         * the main view's LODs among it, or from no texture at all when this pipeline never drew LODs; either way it
+         * lights and fogs phantom LOD terrain across the view, which washes it out to the fog colour. Both of the
+         * pipeline's DH depth textures read as the far plane instead. DH points the pipeline back at its own texture
+         * before it next draws into it.
+         */
+        public void withoutLods() {
+            DHCompat compat = pipeline.getDHCompat();
+            if (compat == null || !(compat.getInstance() instanceof DHCompatInternal internal)) {
+                return;
+            }
+            if (emptyLodDepth == null) {
+                emptyLodDepth = new DepthTexture("Wormholes empty LOD depth", 1, 1, DepthBufferFormat.DEPTH32F);
+                clearDepth(emptyLodDepth.getTextureId());
+            }
+            internal.reconnectDHTextures(emptyLodDepth.getTextureId());
+            clearDepth(internal.getDepthTexNoTranslucent());
+            target.bindWrite(true);
+        }
+
+        private static void clearDepth(int texture) {
+            if (texture <= 0) {
+                return;
+            }
+            if (lodDepthFramebuffer == 0) {
+                lodDepthFramebuffer = GlStateManager.glGenFramebuffers();
+            }
+            GlStateManager._glBindFramebuffer(GL30C.GL_FRAMEBUFFER, lodDepthFramebuffer);
+            GlStateManager._glFramebufferTexture2D(GL30C.GL_FRAMEBUFFER, GL30C.GL_DEPTH_ATTACHMENT, GL11C.GL_TEXTURE_2D, texture, 0);
+            GL11C.glDrawBuffer(GL11C.GL_NONE);
+            GL11C.glReadBuffer(GL11C.GL_NONE);
+            forceDepthWrites();
+            RenderSystem.clearDepth(1.0D);
+            GlStateManager._clear(GL11C.GL_DEPTH_BUFFER_BIT, false);
+            GlStateManager._glFramebufferTexture2D(GL30C.GL_FRAMEBUFFER, GL30C.GL_DEPTH_ATTACHMENT, GL11C.GL_TEXTURE_2D, 0, 0);
         }
 
         /** Runs the pack's deferred passes; translucent geometry drawn after this is lit over the deferred image. */

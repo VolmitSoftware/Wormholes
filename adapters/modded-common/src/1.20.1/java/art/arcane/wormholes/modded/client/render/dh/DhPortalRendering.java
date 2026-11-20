@@ -36,17 +36,20 @@ public final class DhPortalRendering {
      * Draws {@code destination}'s LODs into {@code target}, as seen from {@code eye} with the view rotation {@code view},
      * keeping the positive side of the view-space portal {@code plane}, or everything when it is {@code null}, and only
      * LODs more than {@code nearDepth} blocks along the view axis, when positive. With a shader pack the opaque pass draws solid LODs and the {@code translucent} pass, after the pack's deferred
-     * passes, draws the water; without one the opaque pass draws both and the translucent pass does nothing.
+     * passes, draws the water; without one the opaque pass draws both and the translucent pass does nothing. Returns
+     * whether the DH pass ran.
      */
-    public static void drawLods(ClientLevel destination, RenderTarget target, Vec3 eye, Matrix4fc view, Matrix4fc projection,
-                                Vector4fc plane, float nearDepth, boolean translucent) {
+    public static boolean drawLods(ClientLevel destination, RenderTarget target, Vec3 eye, Matrix4fc view, Matrix4fc projection,
+                                   Vector4fc plane, float nearDepth, boolean translucent) {
         if (!PRESENT || failed || destination == null) {
-            return;
+            return false;
         }
         try {
             DhPortalLods.draw(destination, target, eye, view, projection, plane, nearDepth, translucent);
+            return true;
         } catch (RuntimeException | LinkageError failure) {
             fail(failure);
+            return false;
         }
     }
 

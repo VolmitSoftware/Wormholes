@@ -1,0 +1,53 @@
+# Mirror on terrain at noon: a mirror over a glass platform above a savanna, then the reflected direction seen directly.
+# The reflection should match the direct view in exposure, sky, fog and distant terrain (left and right swapped).
+
+world qa_world 300 normal 20251119
+wait_world 120
+wait_terrain 60
+gui off
+command gamemode creative
+command time set 6000
+command gamerule doDaylightCycle false
+command gamerule doWeatherCycle false
+command weather clear
+command forceload add -116 42 -84 74
+command fill -108 119 50 -92 119 70 minecraft:glass
+command fill -108 120 50 -92 130 70 minecraft:air
+command fill -96 120 66 -96 122 66 minecraft:red_wool
+command item replace entity @s weapon.mainhand with minecraft:blaze_rod{"wormholes:wand":1b}
+
+# Mirror on the plane z=58, facing south.
+command tp @s -99.5 120 62.5 180 0
+wait_ticks 40
+command setblock -102 120 58 minecraft:stone
+command setblock -98 123 58 minecraft:stone
+wait_ticks 10
+attack -102 120 58
+wait_ticks 5
+use -98 123 58
+wait_ticks 5
+command wormholes build
+wait_ticks 10
+command setblock -102 120 58 minecraft:air
+command setblock -98 123 58 minecraft:air
+capture_portal M -100 121 58
+mirror ${M} true
+wait_ticks 600
+
+command tp @s -99.5 120 64.5 180 0
+wait_ticks 60
+wait_views 1 30
+wait_ticks 100
+screenshot mirror_level
+command tp @s -99.5 120 62.5 180 -15
+wait_ticks 100
+screenshot mirror_up
+command tp @s -99.5 120 64.5 0 0
+wait_ticks 100
+screenshot direct_level
+command tp @s -99.5 120 62.5 0 -15
+wait_ticks 100
+screenshot direct_up
+dump_views
+expect_no_errors
+quit

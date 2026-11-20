@@ -1204,7 +1204,9 @@ public final class ClientPortalRenderer {
                 RenderSystem.setProjectionMatrix(new Matrix4f(frameProjection), VertexSorting.DISTANCE_TO_ORIGIN);
                 portal.environment.renderSky(new Matrix4f(frameProjection), frame);
             }
-            drawLods(portal, lodLevel(portal), false, true);
+            if (!drawLods(portal, lodLevel(portal), false, true)) {
+                frame.withoutLods();
+            }
             RenderSystem.setProjectionMatrix(frame.projection(), VertexSorting.DISTANCE_TO_ORIGIN);
             portal.environment.applyFog();
             boolean reflected = portal.contentToRoot.determinant3x3() < 0;
@@ -1253,23 +1255,23 @@ public final class ClientPortalRenderer {
      * Mirrored, scaled and moving (affine) views show none: DH culls faces by its own winding and knows no content
      * scale. LODs are clipped at the portal plane. When {@code depthMerged}, a shader pack merges LODs and terrain by
      * depth, so coarse LODs that rise above the streamed terrain would cover it; there LODs start beyond the streamed
-     * sections' reach, as the main view's start beyond the render distance.
+     * sections' reach, as the main view's start beyond the render distance. Returns whether Distant Horizons drew.
      */
-    private void drawLods(Portal portal, ClientLevel level, boolean translucent, boolean depthMerged) {
+    private boolean drawLods(Portal portal, ClientLevel level, boolean translucent, boolean depthMerged) {
         if (portal.affine != null || portal.scene.environment().scale() != 1.0F) {
-            return;
+            return false;
         }
         // Streamed sections arrive in the source's frame; DH draws the destination level in its own coordinates.
         Matrix4d destinationToRoot = new Matrix4d(portal.contentToRoot)
             .mul(PortalProjection.destinationToSource(portal.scene.environment().transform()));
         if (destinationToRoot.determinant3x3() < 0) {
-            return;
+            return false;
         }
         PortalViewCamera eye = rootCamera.transformed(destinationToRoot, frameProjection);
         // The streamed shaders discard where the camera plane is positive; DH keeps the positive side of its plane.
         Vector4f plane = portal.scene.fullWorld() ? null : PortalLayerMath.viewPlane(new Vector4d(cameraPlane(portal)).negate(),
             new Vec3d(0.0D, 0.0D, 0.0D), camera.viewRotation());
-        DhPortalRendering.drawLods(level, portal.target, eye.pos(), eye.viewRotation(), frameProjection, plane,
+        return DhPortalRendering.drawLods(level, portal.target, eye.pos(), eye.viewRotation(), frameProjection, plane,
             depthMerged ? streamedReach(portal) : 0.0F, translucent);
     }
 
