@@ -42,6 +42,14 @@ record PortalViewport(int x, int y, int width, int height) {
         return right > left && top > bottom ? new PortalViewport(left, bottom, right - left, top - bottom) : null;
     }
 
+    PortalViewport union(PortalViewport other) {
+        int left = Math.min(x, other.x);
+        int bottom = Math.min(y, other.y);
+        int right = Math.max(x + width, other.x + other.width);
+        int top = Math.max(y + height, other.y + other.height);
+        return new PortalViewport(left, bottom, right - left, top - bottom);
+    }
+
     PortalViewport intersect(PortalViewport other) {
         int left = Math.max(x, other.x);
         int bottom = Math.max(y, other.y);

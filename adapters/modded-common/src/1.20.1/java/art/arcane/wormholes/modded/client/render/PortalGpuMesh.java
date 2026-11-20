@@ -125,12 +125,27 @@ public final class PortalGpuMesh implements AutoCloseable {
 
     /** Draws the mesh with a shader the caller has already applied. Render thread only. */
     void drawApplied() {
-        if (closed || indexCount == 0) {
-            return;
+        if (drawBound()) {
+            unbind();
         }
-        BufferUploader.invalidate();
+    }
+
+    /**
+     * Draws the mesh with a shader the caller has already applied and leaves its vertex array bound, for a run of draws
+     * that ends with {@link #unbind()}. Returns whether anything was drawn. Render thread only.
+     */
+    boolean drawBound() {
+        if (closed || indexCount == 0) {
+            return false;
+        }
         GlStateManager._glBindVertexArray(vertexArray);
         RenderSystem.drawElements(GL11C.GL_TRIANGLES, indexCount, GL11C.GL_UNSIGNED_INT);
+        return true;
+    }
+
+    /** Ends a run of {@link #drawBound()} draws. */
+    static void unbind() {
+        BufferUploader.invalidate();
         GlStateManager._glBindVertexArray(0);
     }
 

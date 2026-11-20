@@ -1,0 +1,48 @@
+# Frame cost of streamed portal views. Builds portals A-D (A -> B cross dimension, C -> D same dimension) and holds
+# the camera still in four phases: no portal in range, a view open but behind the camera, one view in sight, and
+# two views in sight. Each phase reports frame times; compare the phases, and runs with and without a shader pack.
+
+include portals.txt
+
+command time set 6000
+command gamerule doDaylightCycle false
+command weather clear
+command fill -8 99 11 38 99 24 minecraft:smooth_stone
+
+command tp @s 0.5 100 400.5 180 0
+wait_ticks 200
+wait_terrain 30
+wait_ticks 100
+frames start
+wait_ticks 300
+frames report
+screenshot no_portal
+
+command tp @s 0.5 100 6.5 0 0
+wait_ticks 100
+wait_terrain 30
+wait_views 1 30
+wait_ticks 100
+frames start
+wait_ticks 300
+frames report
+screenshot view_behind
+
+command tp @s 0.5 100 6.5 180 0
+wait_ticks 100
+frames start
+wait_ticks 300
+frames report
+screenshot one_view
+
+command tp @s 15.5 100 20.5 180 0
+wait_ticks 100
+wait_views 2 30
+wait_ticks 60
+frames start
+wait_ticks 300
+frames report
+screenshot two_views
+dump_views
+expect_no_errors
+quit

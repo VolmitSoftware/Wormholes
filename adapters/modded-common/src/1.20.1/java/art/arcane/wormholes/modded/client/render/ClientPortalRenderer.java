@@ -21,6 +21,7 @@ import art.arcane.wormholes.modded.client.render.stencil.PortalViewSelection;
 import art.arcane.wormholes.portal.ApertureKind;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.shaders.Uniform;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
@@ -95,6 +96,8 @@ public final class ClientPortalRenderer {
     private ClientLevel frameLevel;
     private final PortalRenderTargets targets = new PortalRenderTargets();
     private TextureTarget portalLayer;
+    /** The screen area the root views cover this frame; the layer composite draws nothing outside it. */
+    private PortalViewport layerBounds;
     private PortalGpuMesh layerMesh;
     private final Matrix4f frameProjection = new Matrix4f();
     private int pendingBuilds;
@@ -454,6 +457,7 @@ public final class ClientPortalRenderer {
         frameHeight = main.height;
         RenderDimensions dimensions = new RenderDimensions(main.width, main.height, 0);
         portalLayer = null;
+        layerBounds = null;
         if (layerMesh == null) {
             layerMesh = fullscreenMesh();
         }
@@ -471,6 +475,7 @@ public final class ClientPortalRenderer {
                     portalLayer.clear(Minecraft.ON_OSX);
                 }
                 visible.add(portal);
+                layerBounds = layerBounds == null ? portal.viewport : layerBounds.union(portal.viewport);
                 portalLayer.bindWrite(true);
                 composite(portal, null, frameProjection);
             }
@@ -646,7 +651,18 @@ public final class ClientPortalRenderer {
                 shader.SCREEN_SIZE.set((float) portalLayer.width, (float) portalLayer.height);
             }
             shader.apply();
-            layerMesh.drawApplied();
+            int viewportX = GlStateManager.Viewport.x();
+            int viewportY = GlStateManager.Viewport.y();
+            int viewportWidth = GlStateManager.Viewport.width();
+            int viewportHeight = GlStateManager.Viewport.height();
+            PortalViewport covered = layerBounds == null ? null
+                : layerBounds.intersect(new PortalViewport(viewportX, viewportY, viewportWidth, viewportHeight));
+            if (covered != null) {
+                // The layer shader reads by window position, so a smaller viewport only skips pixels no view covers.
+                RenderSystem.viewport(covered.x(), covered.y(), covered.width(), covered.height());
+                layerMesh.drawApplied();
+                RenderSystem.viewport(viewportX, viewportY, viewportWidth, viewportHeight);
+            }
             shader.clear();
             RenderSystem.depthFunc(GL11C.GL_LEQUAL);
             RenderSystem.enableCull();
@@ -1445,19 +1461,27 @@ public final class ClientPortalRenderer {
             if (shaded != null) {
                 shaded.clip(shader);
             }
-            for (Section section : portal.drawSections) {
+            Uniform chunkOffset = shader.CHUNK_OFFSET;
+            List<Section> sections = portal.drawSections;
+            int count = sections.size();
+            // Sections are kept farthest first for translucent blending; opaque layers draw nearest first so the depth
+            // test rejects hidden fragments before their fragment program runs.
+            boolean nearestFirst = !translucent;
+            for (int index = 0; chunkOffset != null && index < count; index++) {
+                Section section = sections.get(nearestFirst ? count - 1 - index : index);
                 PortalGpuMesh mesh = section.layers.get(layer);
-                if (mesh == null || shader.CHUNK_OFFSET == null) {
+                if (mesh == null) {
                     continue;
                 }
-                shader.CHUNK_OFFSET.set((float) ((SectionPos.x(section.key) << 4) - camera.pos().x),
+                chunkOffset.set((float) ((SectionPos.x(section.key) << 4) - camera.pos().x),
                     (float) ((SectionPos.y(section.key) << 4) - camera.pos().y), (float) ((SectionPos.z(section.key) << 4) - camera.pos().z));
-                shader.CHUNK_OFFSET.upload();
-                mesh.drawApplied();
+                chunkOffset.upload();
+                mesh.drawBound();
                 terrainDraws++;
                 frameTerrainDraws++;
                 portal.lastDrawFrame = preparedFrame;
             }
+            PortalGpuMesh.unbind();
             shader.clear();
         } finally {
             if (reflected) {

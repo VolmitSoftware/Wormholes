@@ -273,10 +273,13 @@ public final class IrisShadedViews {
         private long used;
         /** The target the pipeline last drew into. */
         private RenderTarget target;
+        /** Whether the pipeline's terrain programs carry the portal clip plane; their programs never change. */
+        private final boolean clipPatched;
 
         private View(String dimension, IrisRenderingPipeline pipeline) {
             this.dimension = dimension;
             this.pipeline = pipeline;
+            clipPatched = clipPatched(pipeline);
         }
     }
 
@@ -361,7 +364,7 @@ public final class IrisShadedViews {
             // The pack reconstructs distances from depth assuming an ordinary projection, so an oblique near plane
             // reads as distant fog. The portal plane clips through gl_ClipDistance when the terrain programs carry
             // the clip patch, and only falls back to the oblique projection when they do not.
-            boolean planeClip = clipPlane != null && clipPatched(pipeline);
+            boolean planeClip = clipPlane != null && entry.clipPatched;
             if (clipPlane != null && !planeClip && REPORTED.add(pipeline)) {
                 LOGGER.warn("The shader pack's terrain programs carry no portal clip plane; portal views clip by an oblique projection,"
                     + " which can fog them");

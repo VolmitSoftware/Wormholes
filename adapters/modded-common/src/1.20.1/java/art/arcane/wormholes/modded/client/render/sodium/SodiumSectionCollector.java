@@ -18,52 +18,67 @@ import org.joml.Vector4dc;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 
 final class SodiumSectionCollector {
     private static final int SECTION_SIZE = 16;
+    private static final Comparator<Candidate> NEAREST_FIRST = (left, right) -> Float.compare(left.distance(), right.distance());
 
     private SodiumSectionCollector() {
     }
 
     /**
-     * Collects the sections within {@code distance} of the viewport, nearest first. A section is drawn when it passes the
-     * frustum (if {@code cullFrustum}) and reaches the kept side of {@code plane}; every in-range section with a pending
-     * update is queued for building.
+     * Collects the sections within {@code distance} of the viewport, nearest first. A section is drawn when it reaches the
+     * kept side of {@code plane} and passes the frustum (if {@code cullFrustum}); every in-range section with a pending
+     * update is queued for building, nearest first.
      */
     static Result collect(SodiumPortalSections sections, Viewport viewport, boolean cullFrustum, @Nullable Vector4dc plane, float distance,
                           int frame, boolean unlimitedQueues) {
         CameraTransform camera = viewport.getTransform();
-        List<Candidate> candidates = new ArrayList<>();
+        // Only drawn and pending sections need ordering; a portal's frustum keeps few of the loaded sections, and
+        // sorting every loaded section each frame cost more than the rest of the layer's terrain setup.
+        List<Candidate> drawn = new ArrayList<>();
+        List<Candidate> pending = new ArrayList<>();
+        Columns columns = cullFrustum ? new Columns(viewport, distance) : null;
+        boolean complete = true;
         for (RenderSection section : sections.wormholes$storage().values()) {
             if (section.isDisposed() || !withinDistance(camera, section, distance)) {
                 continue;
             }
-            candidates.add(new Candidate(section, section.getSquaredDistance((float) camera.x, (float) camera.y, (float) camera.z)));
+            boolean visible = (plane == null || reaches(plane, section)) && (columns == null || columns.visible(section)
+                && OcclusionCuller.isWithinFrustum(viewport, section));
+            boolean queued = section.getPendingUpdate() != null && section.getBuildCancellationToken() == null;
+            if (visible || queued) {
+                Candidate candidate = new Candidate(section, section.getSquaredDistance((float) camera.x, (float) camera.y, (float) camera.z));
+                if (visible) {
+                    drawn.add(candidate);
+                }
+                if (queued) {
+                    pending.add(candidate);
+                }
+            }
+            complete &= complete(section);
         }
-        candidates.sort((left, right) -> Float.compare(left.distance(), right.distance()));
+        drawn.sort(NEAREST_FIRST);
+        pending.sort(NEAREST_FIRST);
         SortedRenderLists.Builder lists = new SortedRenderLists.Builder(frame);
+        for (Candidate candidate : drawn) {
+            candidate.section().setLastVisibleFrame(frame);
+            lists.add(candidate.section());
+        }
         Map<ChunkUpdateType, ArrayDeque<RenderSection>> rebuilds = new EnumMap<>(ChunkUpdateType.class);
         for (ChunkUpdateType type : ChunkUpdateType.values()) {
             rebuilds.put(type, new ArrayDeque<>());
         }
-        boolean complete = true;
-        for (Candidate candidate : candidates) {
-            RenderSection section = candidate.section();
-            if ((!cullFrustum || OcclusionCuller.isWithinFrustum(viewport, section)) && (plane == null || reaches(plane, section))) {
-                section.setLastVisibleFrame(frame);
-                lists.add(section);
+        for (Candidate candidate : pending) {
+            ChunkUpdateType type = candidate.section().getPendingUpdate();
+            ArrayDeque<RenderSection> queue = rebuilds.get(type);
+            if (unlimitedQueues || queue.size() < type.getMaximumQueueSize()) {
+                queue.add(candidate.section());
             }
-            ChunkUpdateType pending = section.getPendingUpdate();
-            if (pending != null && section.getBuildCancellationToken() == null) {
-                ArrayDeque<RenderSection> queue = rebuilds.get(pending);
-                if (unlimitedQueues || queue.size() < pending.getMaximumQueueSize()) {
-                    queue.add(section);
-                }
-            }
-            complete &= complete(section);
         }
         return new Result(lists.build(), rebuilds, complete);
     }
@@ -102,6 +117,52 @@ final class SodiumSectionCollector {
 
     private static int nearestToZero(int min, int max) {
         return min > 0 ? min : Math.min(max, 0);
+    }
+
+    /**
+     * Frustum visibility of whole section columns around the camera, tested once per column on first use. A column's
+     * box holds every in-range section box of the column, so a hidden column hides all of them and their own tests are
+     * skipped.
+     */
+    private static final class Columns {
+        private static final byte UNKNOWN = 0;
+        private static final byte VISIBLE = 1;
+        private static final byte HIDDEN = 2;
+        private final Viewport viewport;
+        private final int cameraX;
+        private final int cameraY;
+        private final int cameraZ;
+        private final int radius;
+        private final int span;
+        private final float halfHeight;
+        private final byte[] states;
+
+        private Columns(Viewport viewport, float distance) {
+            this.viewport = viewport;
+            CameraTransform camera = viewport.getTransform();
+            cameraX = camera.intX >> 4;
+            cameraY = camera.intY;
+            cameraZ = camera.intZ >> 4;
+            radius = (int) Math.ceil(distance / SECTION_SIZE) + 2;
+            span = radius * 2 + 1;
+            halfHeight = distance + SECTION_SIZE * 2;
+            states = new byte[span * span];
+        }
+
+        boolean visible(RenderSection section) {
+            int x = section.getChunkX() - cameraX + radius;
+            int z = section.getChunkZ() - cameraZ + radius;
+            if (x < 0 || z < 0 || x >= span || z >= span) {
+                return true;
+            }
+            int index = x * span + z;
+            byte state = states[index];
+            if (state == UNKNOWN) {
+                state = viewport.isBoxVisible(section.getCenterX(), cameraY, section.getCenterZ(), 9.125F, halfHeight, 9.125F) ? VISIBLE : HIDDEN;
+                states[index] = state;
+            }
+            return state == VISIBLE;
+        }
     }
 
     record Result(SortedRenderLists lists, Map<ChunkUpdateType, ArrayDeque<RenderSection>> rebuilds, boolean complete) {
