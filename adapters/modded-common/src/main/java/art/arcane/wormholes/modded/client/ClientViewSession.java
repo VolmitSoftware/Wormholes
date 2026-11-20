@@ -40,6 +40,7 @@ public final class ClientViewSession {
     private final Int2ObjectOpenHashMap<ClientPortal> portals;
     private final Int2ObjectOpenHashMap<ApertureDescriptor> meshGeometry = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<EnvironmentState> environments = new Int2ObjectOpenHashMap<>();
+    private final Int2ObjectOpenHashMap<SideEnvironment> otherSides = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<ViewStreamMessage.PortalAffine> affinePortals = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<RootSource> rootSources = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<LocalDestination> localDestinations = new Int2ObjectOpenHashMap<>();
@@ -200,18 +201,7 @@ public final class ClientViewSession {
                 case ViewStreamMessage.MeshDrop drop -> meshes.drop(drop.portalKey(), drop.generation(), drop.sectionX(), drop.sectionY(), drop.sectionZ());
                 case ViewStreamMessage.Environment environment -> {
                     if (portals.containsKey(environment.portalKey())) {
-                        environments.put(environment.portalKey(), environment.environment());
-                        if (has(ViewStreamCapability.MESH_REUSE)) {
-                            long target = portals.get(environment.portalKey()).geometry().targetIdentity();
-                            ClientMeshSections.Identity binding = new ClientMeshSections.Identity(environment.environment(), accept.hashSalt(), target);
-                            ClientMeshSections.View view = meshes.view(environment.portalKey());
-                            ClientMeshSections.Identity previous = view == null ? null : view.identity();
-                            if (previous != null && !previous.equals(binding)) {
-                                pendingClaims.remove(environment.portalKey());
-                            }
-                            List<ViewStreamMessage.MeshClaim> claims = meshes.bind(environment.portalKey(), binding);
-                            cacheClaims(environment.portalKey(), claims);
-                        }
+                        environment(environment.portalKey(), environment.environment());
                     } else {
                         ignoredSceneMessages++;
                     }
@@ -293,6 +283,7 @@ public final class ClientViewSession {
         pendingClaims.clear();
         meshGeometry.clear();
         environments.clear();
+        otherSides.clear();
         affinePortals.clear();
         portals.clear();
         plates.clear();
@@ -556,6 +547,7 @@ public final class ClientViewSession {
         meshFailures.remove(portalKey);
         meshGeometry.remove(portalKey);
         environments.remove(portalKey);
+        otherSides.remove(portalKey);
         affinePortals.remove(portalKey);
         ClientPortal portal = portals.remove(portalKey);
         plates.drop(portalKey);
@@ -612,8 +604,10 @@ public final class ClientViewSession {
             return;
         }
         ApertureDescriptor previous = meshGeometry.get(message.portalKey());
-        boolean retain = previous != null && previous.sameContentSurface(portal.geometry()) && portal.geometry().mirror()
+        boolean sameContent = previous != null && previous.sameContentSurface(portal.geometry());
+        boolean retain = sameContent && portal.geometry().mirror()
             && has(ViewStreamCapability.LOCAL_MESH) && environments.containsKey(message.portalKey());
+        boolean sideFlip = sameContent && !retain && previous.frontSide() != portal.geometry().frontSide();
         boolean begun = retain
             ? meshes.retainLocal(message.portalKey(), message.generation(), message.bounds(), message.maxResidentSections())
             : meshes.begin(message.portalKey(), message.generation(), message.bounds(), message.maxResidentSections());
@@ -623,11 +617,45 @@ public final class ClientViewSession {
             meshGeometry.put(message.portalKey(), portal.geometry());
             meshFailures.remove(message.portalKey());
             if (!retain) {
-                environments.remove(message.portalKey());
+                EnvironmentState leaving = environments.remove(message.portalKey());
+                SideEnvironment returning = otherSides.remove(message.portalKey());
+                if (sideFlip) {
+                    if (leaving != null) {
+                        otherSides.put(message.portalKey(), new SideEnvironment(previous.frontSide(), leaving));
+                    }
+                    if (returning != null && returning.frontSide() == portal.geometry().frontSide()) {
+                        environment(message.portalKey(), returning.environment());
+                    }
+                }
             }
             sink.meshStarted(portal);
             plates.drop(message.portalKey());
         }
+    }
+
+    /**
+     * Binds a portal's destination environment, which keys the section history with the viewed side. A side flip rebinds
+     * the side's last environment at once, so its sections, claims and retained meshes come back before the server's
+     * capture of it does.
+     */
+    private void environment(int portalKey, EnvironmentState environment) {
+        environments.put(portalKey, environment);
+        if (!has(ViewStreamCapability.MESH_REUSE)) {
+            return;
+        }
+        ApertureDescriptor geometry = portals.get(portalKey).geometry();
+        // Sections at the plane hold different content for each viewed side, so each side keeps its own history.
+        long target = geometry.mirror() || geometry.frontSide() ? geometry.targetIdentity() : ~geometry.targetIdentity();
+        ClientMeshSections.Identity binding = new ClientMeshSections.Identity(environment, accept.hashSalt(), target);
+        ClientMeshSections.View view = meshes.view(portalKey);
+        ClientMeshSections.Identity previous = view == null ? null : view.identity();
+        if (previous != null && !previous.equals(binding)) {
+            pendingClaims.remove(portalKey);
+        }
+        cacheClaims(portalKey, meshes.bind(portalKey, binding));
+    }
+
+    private record SideEnvironment(boolean frontSide, EnvironmentState environment) {
     }
 
     private void meshSection(ViewStreamMessage.MeshSection message, Sink sink) throws ViewStreamProtocolException {

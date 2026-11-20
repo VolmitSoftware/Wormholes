@@ -1,6 +1,10 @@
 package art.arcane.wormholes.modded.client;
 
 import art.arcane.wormholes.modded.MinecraftTestBase;
+import art.arcane.wormholes.modded.client.render.PortalEnvironmentTest;
+import art.arcane.optics.client.MeshPlan;
+import art.arcane.optics.frame.OpticTransform;
+import art.arcane.optics.stream.EnvironmentState;
 import art.arcane.optics.stream.SectionBiomes;
 import art.arcane.optics.stream.ViewStreamCapability;
 import art.arcane.optics.stream.ViewStreamLimits;
@@ -16,7 +20,9 @@ import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 public class ClientViewMeshTest extends MinecraftTestBase {
@@ -228,6 +234,56 @@ public class ClientViewMeshTest extends MinecraftTestBase {
         int writes = harness.surface.writes.size();
         harness.tick(1.5, 65.5, 15.5);
         assertEquals(writes, harness.surface.writes.size());
+    }
+
+    @Test
+    public void sideFlipRestoresTheReturningSidesOwnSectionsAndClaimsBeforeItsEnvironmentArrives() throws Exception {
+        ClientViewHarness harness = new ClientViewHarness(ViewStreamCapability.ALL);
+        ApertureDescriptor front = ClientViewHarness.geometry();
+        ApertureDescriptor rear = side(front, false);
+        EnvironmentState environment = PortalEnvironmentTest.environment(OpticTransform.IDENTITY);
+        harness.receive(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:stone"))), 0);
+        harness.receive(new ViewStreamMessage.Portal(1, 1, front), 0);
+        harness.receive(new ViewStreamMessage.MeshBegin(1, 1, MeshPlan.bounds(front), MeshPlan.capacity(front)), 0);
+        harness.receive(new ViewStreamMessage.Environment(1, environment), 0);
+        long frontSection = SectionPos.asLong(0, 4, 0);
+        harness.receive(section(1, frontSection, 3), 0);
+        harness.tick(ClientViewHarness.EYE_X, ClientViewHarness.EYE_Y, ClientViewHarness.EYE_Z);
+        ClientMeshSections.Section frontContent = harness.session.meshes().view(1).section(frontSection);
+
+        harness.receive(new ViewStreamMessage.Portal(1, 2, rear), 0);
+        harness.receive(new ViewStreamMessage.MeshBegin(1, 2, MeshPlan.bounds(rear), MeshPlan.capacity(rear)), 0);
+        harness.receive(new ViewStreamMessage.Environment(1, environment), 0);
+        harness.receive(section(2, frontSection, 0), 0);
+        harness.tick(ClientViewHarness.EYE_X, ClientViewHarness.EYE_Y, 4.5D);
+        assertNotSame(frontContent, harness.session.meshes().view(1).section(frontSection));
+
+        harness.receive(new ViewStreamMessage.Portal(1, 3, front), 0);
+        harness.receive(new ViewStreamMessage.MeshBegin(1, 3, MeshPlan.bounds(front), MeshPlan.capacity(front)), 0);
+        harness.tick(ClientViewHarness.EYE_X, ClientViewHarness.EYE_Y, ClientViewHarness.EYE_Z);
+        harness.session.flushCached(harness.sent::add);
+
+        ClientMeshSections.View view = harness.session.meshes().view(1);
+        assertEquals(3, view.generation());
+        assertSame(frontContent, view.section(frontSection));
+        assertEquals(environment, harness.session.environment(1));
+        assertTrue(harness.sent.stream().anyMatch(message -> message instanceof ViewStreamMessage.MeshCached cached
+            && cached.generation() == 3 && cached.claims().stream().anyMatch(claim -> claim.x() == SectionPos.x(frontSection)
+            && claim.y() == SectionPos.y(frontSection) && claim.z() == SectionPos.z(frontSection))));
+        assertEquals(0, harness.tick.protocolFailures());
+    }
+
+    private static ApertureDescriptor side(ApertureDescriptor source, boolean frontSide) {
+        return new ApertureDescriptor(source.originX(), source.originY(), source.originZ(), source.facing(), frontSide,
+            source.quarterTurns(), source.mirror(), source.apertureWidth(), source.apertureHeight(), source.apertureMask(), source.shape(),
+            source.nearPlanePadding(), source.aperturePadding(), source.frustumCullingRatio(), source.depthBlocks(), source.recursionDepth(),
+            source.blackoutPolicy(), source.blackoutState(), source.maskAirPolicy(), source.lightingPolicy(), source.fidelityFlags(),
+            source.kind(), source.planeOffset(), source.parentPortalKey(), source.targetIdentity(), source.nested());
+    }
+
+    private static ViewStreamMessage.MeshSection section(int generation, long key, int state) {
+        return new ViewStreamMessage.MeshSection(1, generation, SectionPos.x(key), SectionPos.y(key), SectionPos.z(key), 1, 3,
+            Brick.single(0, state), SectionBiomes.NONE);
     }
 
     private static ApertureDescriptor mirror(List<ApertureDescriptor> nested) {

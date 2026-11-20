@@ -1,0 +1,71 @@
+# Side-flip retention QA. Builds portals A-D (portals.txt), then strafes past the edge of portal C (same dimension,
+# plane z=0) while facing it, so the visible face alternates between its south and north side. Teleports reset the
+# view stream, so every flip is made on foot. After the first visit to both sides, the dump taken a tick after each
+# crossing must already show the side's sections and GPU meshes, and the crossing must cost few received bytes.
+
+include portals.txt
+
+command tp @s 34.5 100 4.5 90 0
+wait_ticks 60
+wait_terrain 30
+look 90 0
+wait_views 1 20
+wait_ticks 100
+dump_views
+screenshot flip_south_0
+
+walk 26 right
+dump_views
+wait_ticks 4
+dump_views
+screenshot flip_north_1_early
+wait_ticks 40
+dump_views
+screenshot flip_north_1
+
+walk 26 left
+dump_views
+wait_ticks 4
+dump_views
+screenshot flip_south_1_early
+wait_ticks 40
+dump_views
+screenshot flip_south_1
+
+walk 26 right
+dump_views
+wait_ticks 4
+dump_views
+screenshot flip_north_2_early
+wait_ticks 40
+dump_views
+screenshot flip_north_2
+
+walk 26 left
+dump_views
+wait_ticks 4
+dump_views
+screenshot flip_south_2_early
+wait_ticks 40
+dump_views
+screenshot flip_south_2
+
+walk 26 right
+dump_views
+wait_ticks 4
+dump_views
+screenshot flip_north_3_early
+wait_ticks 40
+dump_views
+screenshot flip_north_3
+
+walk 26 left
+dump_views
+wait_ticks 4
+dump_views
+screenshot flip_south_3_early
+wait_ticks 40
+dump_views
+screenshot flip_south_3
+expect_no_errors
+quit

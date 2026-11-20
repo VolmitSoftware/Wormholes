@@ -691,8 +691,16 @@ public final class QaHarness {
                 .append(" origin=").append(geometry.originX()).append(',').append(geometry.originY()).append(',').append(geometry.originZ())
                 .append(" source=").append(session.rootSourceWorld(portal.portalKey()))
                 .append(" env=").append(environment == null ? null : environment.world().dimensionKey())
-                .append(" local=").append(session.localDestinationWorld(portal.portalKey()));
+                .append(" local=").append(session.localDestinationWorld(portal.portalKey()))
+                .append(" front=").append(geometry.frontSide());
+            art.arcane.wormholes.modded.client.ClientMeshSections.View mesh = session.meshes().view(portal.portalKey());
+            if (mesh != null) {
+                text.append(" meshGen=").append(mesh.generation()).append(" meshSections=").append(mesh.sectionKeys().size());
+            }
         }
+        art.arcane.wormholes.modded.client.ClientViewStats stats = client.stats();
+        text.append("\n  received frames=").append(stats.framesReceived()).append(" bytes=").append(stats.bytesReceived())
+            .append(" gpuSections=").append(art.arcane.wormholes.modded.client.render.ClientPortalRenderer.instance().nativeProof().meshSections());
         art.arcane.wormholes.modded.client.render.stencil.PortalViews views = client.portalViews();
         for (art.arcane.wormholes.modded.client.render.stencil.PortalView view : views.current()) {
             dumpView(text, views, view, 1);
