@@ -17,6 +17,7 @@ import java.util.Arrays;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
@@ -277,6 +278,35 @@ public class ClientMeshSectionsTest extends MinecraftTestBase {
         store.begin(7, 2, BOUNDS, 1);
         assertEquals(0, store.view(7).contentRevision());
         assertEquals(3, view.contentRevision());
+    }
+
+    @Test
+    public void contentRevisionChangesWheneverTheSectionKeysDo() throws Exception {
+        ClientMeshSections store = store(1024 * 1024);
+        store.begin(7, 1, BOUNDS, 64);
+        ClientMeshSections.View view = store.view(7);
+        long localKey = SectionPos.asLong(1, 0, 0);
+
+        long revision = view.contentRevision();
+        store.put(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 1, 3, Brick.single(0, 3), SectionBiomes.NONE));
+        assertEquals(1, view.sectionKeys().size());
+        assertNotEquals(revision, view.contentRevision());
+
+        revision = view.contentRevision();
+        assertTrue(store.local(7, localKey, store.localSection(new ViewStreamMessage.MeshSection(7, 1, 1, 0, 0, 1, 3,
+            Brick.single(0, 3), SectionBiomes.NONE))));
+        assertEquals(2, view.sectionKeys().size());
+        assertNotEquals(revision, view.contentRevision());
+
+        revision = view.contentRevision();
+        assertTrue(store.local(7, localKey, null));
+        assertEquals(1, view.sectionKeys().size());
+        assertNotEquals(revision, view.contentRevision());
+
+        revision = view.contentRevision();
+        assertTrue(store.drop(7, 1, 0, 0, 0));
+        assertEquals(0, view.sectionKeys().size());
+        assertNotEquals(revision, view.contentRevision());
     }
 
     private static ClientMeshSections store(long bytes) throws ViewStreamProtocolException {

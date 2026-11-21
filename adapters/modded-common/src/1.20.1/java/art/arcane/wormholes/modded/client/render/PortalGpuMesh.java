@@ -15,7 +15,8 @@ import java.nio.IntBuffer;
 /**
  * A static GPU mesh (aperture or streamed section): its own vertex array, vertex buffer and 32-bit triangle index
  * buffer, the same objects {@code VertexBuffer} owns, built from CPU data that a worker thread may have produced.
- * Translucent sections keep their quad centres so the index buffer can be re-sorted back to front.
+ * Translucent sections keep their quad centres so the index buffer can be re-sorted back to front. Opaque section
+ * layers instead share a {@link PortalMeshPool} and draw many at a time through a {@link PortalMeshPool.Batch}.
  */
 public final class PortalGpuMesh implements AutoCloseable {
     private final int vertexArray;
@@ -24,6 +25,7 @@ public final class PortalGpuMesh implements AutoCloseable {
     private final int indexCount;
     private final long bytes;
     private final float[] quadCenters;
+    private final PortalMeshPool.Range pooled;
     private float sortX = Float.NaN;
     private float sortY;
     private float sortZ;
@@ -36,6 +38,27 @@ public final class PortalGpuMesh implements AutoCloseable {
         indexCount = 0;
         bytes = 0L;
         quadCenters = null;
+        pooled = null;
+    }
+
+    private PortalGpuMesh(PortalMeshPool.Range pooled, int indexCount, long bytes) {
+        vertexArray = 0;
+        vertexBuffer = 0;
+        indexBuffer = 0;
+        quadCenters = null;
+        this.pooled = pooled;
+        this.indexCount = indexCount;
+        this.bytes = bytes;
+    }
+
+    /** Stores an opaque quad mesh of {@code vertexCount} vertices in the shared pool of its vertex format. */
+    static PortalGpuMesh pooledQuads(ByteBuffer vertices, VertexFormat format, int vertexCount) {
+        int quads = vertexCount / 4;
+        if (quads == 0) {
+            return new PortalGpuMesh();
+        }
+        long bytes = vertices.remaining();
+        return new PortalGpuMesh(PortalMeshPool.store(vertices, format, vertexCount), quads * 6, bytes);
     }
 
     /**
@@ -47,11 +70,13 @@ public final class PortalGpuMesh implements AutoCloseable {
         RenderSystem.assertOnRenderThread();
         this.indexCount = indexCount;
         this.quadCenters = quadCenters;
+        pooled = null;
         bytes = (long) vertices.remaining() + indices.remaining();
         vertexArray = GlStateManager._glGenVertexArrays();
         vertexBuffer = GlStateManager._glGenBuffers();
         indexBuffer = GlStateManager._glGenBuffers();
         BufferUploader.invalidate();
+        PortalMeshPool.unbound();
         GlStateManager._glBindVertexArray(vertexArray);
         try {
             GlStateManager._glBindBuffer(GL15C.GL_ARRAY_BUFFER, vertexBuffer);
@@ -132,19 +157,31 @@ public final class PortalGpuMesh implements AutoCloseable {
 
     /**
      * Draws the mesh with a shader the caller has already applied and leaves its vertex array bound, for a run of draws
-     * that ends with {@link #unbind()}. Returns whether anything was drawn. Render thread only.
+     * that ends with {@link #unbind()}. Returns whether anything was drawn; a pooled mesh draws only through
+     * {@link #collect}. Render thread only.
      */
     boolean drawBound() {
-        if (closed || indexCount == 0) {
+        if (closed || indexCount == 0 || pooled != null) {
             return false;
         }
+        PortalMeshPool.unbound();
         GlStateManager._glBindVertexArray(vertexArray);
         RenderSystem.drawElements(GL11C.GL_TRIANGLES, indexCount, GL11C.GL_UNSIGNED_INT);
         return true;
     }
 
-    /** Ends a run of {@link #drawBound()} draws. */
+    /** Adds a pooled mesh to {@code batch}. Returns whether it will draw. */
+    boolean collect(PortalMeshPool.Batch batch) {
+        if (closed || indexCount == 0 || pooled == null) {
+            return false;
+        }
+        batch.add(pooled, indexCount);
+        return true;
+    }
+
+    /** Ends a run of {@link #drawBound()} or batch draws. */
     static void unbind() {
+        PortalMeshPool.unbound();
         BufferUploader.invalidate();
         GlStateManager._glBindVertexArray(0);
     }
@@ -171,6 +208,7 @@ public final class PortalGpuMesh implements AutoCloseable {
                 putQuad(view, (int) order[index]);
             }
             BufferUploader.invalidate();
+            PortalMeshPool.unbound();
             GlStateManager._glBindVertexArray(vertexArray);
             GlStateManager._glBindBuffer(GL15C.GL_ELEMENT_ARRAY_BUFFER, indexBuffer);
             GL15C.glBufferSubData(GL15C.GL_ELEMENT_ARRAY_BUFFER, 0L, indices);
@@ -194,6 +232,10 @@ public final class PortalGpuMesh implements AutoCloseable {
             return;
         }
         closed = true;
+        if (pooled != null) {
+            pooled.pool().release(pooled.start(), pooled.count());
+            return;
+        }
         if (vertexArray == 0) {
             return;
         }

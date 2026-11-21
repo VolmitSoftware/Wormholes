@@ -47,6 +47,7 @@ public final class WormholesClient {
     private static volatile WormholesClient instance;
 
     private final WormholesClientConfig config;
+    private final Path configDirectory;
     private final ClientViewStats stats;
     private final ClientSeamlessTravel seamlessTravel;
     private final ClientArrivalPreparation arrivals;
@@ -68,8 +69,9 @@ public final class WormholesClient {
     private boolean debugRegistered;
     private boolean debugEnabled;
 
-    private WormholesClient(WormholesClientConfig config, Consumer<byte[]> sender) {
+    private WormholesClient(WormholesClientConfig config, Path configDirectory, Consumer<byte[]> sender) {
         this.config = Objects.requireNonNull(config, "config");
+        this.configDirectory = Objects.requireNonNull(configDirectory, "configDirectory");
         this.sender = Objects.requireNonNull(sender, "sender");
         this.outbound = new ClientViewOutbound(this::sendNow, System::nanoTime);
         this.stats = new ClientViewStats();
@@ -87,7 +89,7 @@ public final class WormholesClient {
     }
 
     public static WormholesClient initialize(Path configDirectory, Consumer<byte[]> sender) {
-        WormholesClient client = new WormholesClient(WormholesClientConfig.load(configDirectory), sender);
+        WormholesClient client = new WormholesClient(WormholesClientConfig.load(configDirectory), configDirectory, sender);
         instance = client;
         LOGGER.info("Wormholes ClientView client ready (renderer={}, plate budget {} MiB, bulk writes {})",
             client.config.renderer, client.config.maxPlateMemoryMb, client.config.bulkWrite);
@@ -283,6 +285,12 @@ public final class WormholesClient {
 
     public WormholesClientConfig config() {
         return config;
+    }
+
+    /** Normalizes the settings changed in place and writes them to the client config file. */
+    public void saveConfig() {
+        config.normalize();
+        config.save(configDirectory);
     }
 
     public ClientViewSession session() {

@@ -2,6 +2,7 @@ package art.arcane.wormholes.modded.client;
 
 import art.arcane.optics.stream.ViewStreamLimits;
 import art.arcane.optics.client.ClientSweep;
+import art.arcane.optics.render.ViewResolution;
 import art.arcane.wormholes.util.project.config.ConfigDescription;
 import art.arcane.wormholes.util.project.config.ConfigDoc;
 import art.arcane.wormholes.util.project.config.TomlCodec;
@@ -55,6 +56,10 @@ public class WormholesClientConfig {
     public double portalEdgeFeather = 0.0D;
     @ConfigDescription("Seconds over which the camera tilt left over from crossing a twisted or upside-down portal pair eases back to level, 0 to 2. 0 levels the camera at once.")
     public double cameraRollEaseSeconds = DEFAULT_CAMERA_ROLL_EASE_SECONDS;
+    @ConfigDescription("Resolution of portal views shaded by a shader pack, as a fraction of the screen's, 0.5 to 1. Below 1 the view is upscaled with a sharpening filter, which costs less per frame at some loss of detail.")
+    public double shadedViewScale = ViewResolution.DEFAULT_SHADED_SCALE;
+    @ConfigDescription("Resolution of a portal or mirror seen through another, as a fraction of the view it is seen through, 0.25 to 1. Each level of nesting scales again, so deeper views cost less.")
+    public double nestedViewScale = ViewResolution.DEFAULT_NESTED_SCALE;
 
     public static WormholesClientConfig load(Path configDirectory) {
         WormholesClientConfig loaded = TomlCodec.loadOrCreate(configDirectory.resolve(FILE_NAME).toFile(), WormholesClientConfig.class);
@@ -62,7 +67,11 @@ public class WormholesClientConfig {
         return loaded;
     }
 
-    public void normalize() {
+    public void save(Path configDirectory) {
+        TomlCodec.writeCanonical(configDirectory.resolve(FILE_NAME).toFile(), this);
+    }
+
+        public void normalize() {
         renderer = rendererMode().key();
         maxPlateMemoryMb = Math.max(MIN_PLATE_MEMORY_MB, Math.min(MAX_PLATE_MEMORY_MB, maxPlateMemoryMb));
         residentLevelMemoryMb = Math.max(MIN_RESIDENT_LEVEL_MEMORY_MB, Math.min(MAX_RESIDENT_LEVEL_MEMORY_MB, residentLevelMemoryMb));
@@ -84,6 +93,13 @@ public class WormholesClientConfig {
             cameraRollEaseSeconds = 0.0D;
         }
         cameraRollEaseSeconds = Math.min(MAX_CAMERA_ROLL_EASE_SECONDS, cameraRollEaseSeconds);
+        ViewResolution resolution = viewResolution();
+        shadedViewScale = resolution.shadedScale();
+        nestedViewScale = resolution.nestedScale();
+    }
+
+    public ViewResolution viewResolution() {
+        return new ViewResolution(shadedViewScale, nestedViewScale);
     }
 
     public Renderer rendererMode() {

@@ -31,6 +31,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import net.minecraft.client.GraphicsStatus;
 import net.minecraft.client.KeyMapping;
+import art.arcane.wormholes.modded.client.menu.WormholesSettingsScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
 import net.minecraft.client.gui.Gui;
@@ -271,6 +272,7 @@ public final class QaHarness {
             case "expect_no_errors" -> watch.errors().isEmpty() ? Outcome.ok(null) : Outcome.fail(watch.errors().size()
                 + " logged errors, first: " + watch.errors().getFirst());
             case "graphics" -> graphics(minecraft, args);
+            case "settings" -> settings(minecraft, args);
             case "reload_shaders" -> reloadShaders();
             case "dump_views" -> dumpViews();
             case "particles" -> particles(minecraft, integer(args, 0, 1));
@@ -843,6 +845,20 @@ public final class QaHarness {
         }
         String detail = total + " live " + classes;
         return total >= minimum ? Outcome.ok(detail) : Outcome.fail(detail);
+    }
+
+    /** settings open|close: opens the Wormholes settings screen, or closes it, which writes the settings file. */
+    private Outcome settings(Minecraft minecraft, String[] args) {
+        String action = args.length > 0 ? args[0] : "open";
+        if (action.equals("open")) {
+            minecraft.setScreen(new WormholesSettingsScreen(minecraft.screen));
+            return Outcome.ok("opened");
+        }
+        if (minecraft.screen instanceof WormholesSettingsScreen screen) {
+            screen.onClose();
+            return Outcome.ok("closed");
+        }
+        return Outcome.fail("settings screen is not open");
     }
 
     /**

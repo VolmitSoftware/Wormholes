@@ -15,6 +15,9 @@ final class PortalRenderTargets implements AutoCloseable {
     private final PortalFeatureRenderer[] features = new PortalFeatureRenderer[DEPTHS];
     private final Target layer = new Target();
     private final Map<Integer, Target> travel = new HashMap<>();
+    /** Scaled-down targets of shaded root views, apart from the full-size ones so a fallback to unshaded drawing never resizes them. */
+    private final Target shaded = new Target();
+    private final Map<Integer, Target> shadedTravel = new HashMap<>();
 
     PortalRenderTargets() {
         for (int depth = 0; depth < DEPTHS; depth++) {
@@ -24,6 +27,14 @@ final class PortalRenderTargets implements AutoCloseable {
 
     TextureTarget travel(int key, int width, int height) {
         return travel.computeIfAbsent(key, ignored -> new Target()).resize(width, height);
+    }
+
+    TextureTarget shaded(int width, int height) {
+        return shaded.resize(width, height);
+    }
+
+    TextureTarget shadedTravel(int key, int width, int height) {
+        return shadedTravel.computeIfAbsent(key, ignored -> new Target()).resize(width, height);
     }
 
     TextureTarget layer(int width, int height) {
@@ -42,8 +53,11 @@ final class PortalRenderTargets implements AutoCloseable {
     }
 
     long bytes() {
-        long bytes = layer.bytes();
+        long bytes = layer.bytes() + shaded.bytes();
         for (Target target : travel.values()) {
+            bytes += target.bytes();
+        }
+        for (Target target : shadedTravel.values()) {
             bytes += target.bytes();
         }
         for (Target target : scratch) {
@@ -58,6 +72,11 @@ final class PortalRenderTargets implements AutoCloseable {
             target.close();
         }
         travel.clear();
+        for (Target target : shadedTravel.values()) {
+            target.close();
+        }
+        shadedTravel.clear();
+        shaded.close();
         layer.close();
         for (int depth = 0; depth < DEPTHS; depth++) {
             scratch[depth].close();

@@ -203,6 +203,11 @@ public final class ClientMeshViews {
         }
 
         @Override
+        public long contentRevision() {
+            return view.contentRevision();
+        }
+
+        @Override
         public long revision(long sectionKey) {
             ClientMeshSections.Section section = view.section(sectionKey);
             return section == null ? -1 : section.revision();

@@ -24,6 +24,9 @@
     ],
     "rei_client": [
       "art.arcane.wormholes.modded.client.viewer.rei.WormholesReiPlugin"
+    ],
+    "modmenu": [
+      "art.arcane.wormholes.fabric.WormholesModMenu"
     ]
   },
   "depends": {

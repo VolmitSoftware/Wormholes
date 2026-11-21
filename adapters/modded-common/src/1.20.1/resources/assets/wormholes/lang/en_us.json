@@ -1,0 +1,23 @@
+{
+  "wormholes.settings.title": "Wormholes Settings",
+  "wormholes.settings.restart": "Restart to apply renderer and memory changes",
+  "wormholes.settings.shaded_view_scale": "Shaded View Resolution",
+  "wormholes.settings.nested_view_scale": "Nested View Resolution",
+  "wormholes.settings.client_mirror": "Mirrors",
+  "wormholes.settings.client_recursion": "Nested Views",
+  "wormholes.settings.self_reflection": "Self Reflection",
+  "wormholes.settings.debug_overlay": "F3 Details",
+  "wormholes.settings.portal_shape_subdivisions": "Edge Smoothness",
+  "wormholes.settings.portal_edge_feather": "Edge Feather",
+  "wormholes.settings.camera_roll_ease": "Camera Roll Ease",
+  "wormholes.settings.atmosphere_dominance": "Sky Takeover",
+  "wormholes.settings.renderer": "Renderer",
+  "wormholes.settings.renderer.native": "Native",
+  "wormholes.settings.renderer.block-packets": "Block Packets",
+  "wormholes.settings.plate_memory": "View Memory",
+  "wormholes.settings.resident_memory": "World Memory",
+  "wormholes.settings.unit.percent": "%s%%",
+  "wormholes.settings.unit.blocks": "%s blocks",
+  "wormholes.settings.unit.seconds": "%s s",
+  "wormholes.settings.unit.mib": "%s MiB"
+}

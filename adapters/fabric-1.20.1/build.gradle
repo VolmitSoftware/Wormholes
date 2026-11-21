@@ -81,6 +81,7 @@ dependencies {
     modCompileOnly('maven.modrinth:sodium:OihdIimA')
     modCompileOnly('maven.modrinth:iris:s5eFLITc')
     modCompileOnly('maven.modrinth:distanthorizons:6UnEfsRQ')
+    modCompileOnly('maven.modrinth:modmenu:7.2.2')
     String qaMods = (String) project.findProperty('qaMods')
     Set<String> runtimeMods = qaMods ? qaMods.split(',').collect { String mod -> mod.trim().toLowerCase() }.findAll { String mod -> !mod.isEmpty() }.toSet() : [] as Set<String>
     if (runtimeMods.contains('iris')) {

@@ -52,6 +52,11 @@ public interface PortalScene {
 
     LongIterable sectionKeys();
 
+    /** A number that changes whenever {@link #sectionKeys()} does, or -1 when the scene keeps none. */
+    default long contentRevision() {
+        return -1L;
+    }
+
     long revision(long sectionKey);
 
     default boolean refreshing(long sectionKey) {

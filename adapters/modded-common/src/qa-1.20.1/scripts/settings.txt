@@ -1,0 +1,12 @@
+# Opens the Wormholes settings screen from a world, captures it, and closes it, which writes wormholes-client.toml.
+
+world qa_world 240
+wait_world 120
+wait_terrain 60
+settings open
+wait_ticks 20
+screenshot settings
+settings close
+wait_ticks 10
+expect_no_errors
+quit

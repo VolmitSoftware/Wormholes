@@ -1,0 +1,41 @@
+# Frame cost of a shaded portal view by how much of the screen it covers. Builds portals A-D, then holds the camera
+# still with no view in sight, with view A small in the distance, and with view A filling the screen. Run with a
+# shader pack and compare runs at different shadedViewScale settings.
+
+include portals.txt
+
+command time set 6000
+command gamerule doDaylightCycle false
+command weather clear
+command fill -8 99 11 38 99 24 minecraft:smooth_stone
+
+command tp @s 0.5 100 400.5 180 0
+wait_ticks 200
+wait_terrain 30
+wait_ticks 100
+frames start
+wait_ticks 300
+frames report
+screenshot no_portal
+
+command tp @s 0.5 100 12.5 180 0
+wait_ticks 100
+wait_terrain 30
+wait_views 1 30
+wait_ticks 100
+frames start
+wait_ticks 300
+frames report
+screenshot small_view
+
+command tp @s 0.5 100.4 1.3 180 0
+wait_ticks 100
+wait_views 1 30
+wait_ticks 100
+frames start
+wait_ticks 300
+frames report
+screenshot full_view
+dump_views
+expect_no_errors
+quit

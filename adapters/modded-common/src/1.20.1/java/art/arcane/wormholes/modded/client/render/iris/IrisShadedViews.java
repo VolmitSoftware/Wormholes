@@ -11,6 +11,7 @@ import art.arcane.wormholes.modded.mixin.client.IrisPortalFinalPassAccess;
 import art.arcane.wormholes.modded.mixin.client.IrisPortalPipelineAccess;
 import art.arcane.wormholes.modded.mixin.client.IrisPortalRenderingAccess;
 import art.arcane.wormholes.modded.mixin.client.IrisPortalTargetsAccess;
+import com.google.common.collect.ImmutableList;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -22,6 +23,7 @@ import net.irisshaders.iris.gl.IrisRenderSystem;
 import net.irisshaders.iris.gl.program.ProgramSamplers;
 import net.irisshaders.iris.gl.program.ProgramUniforms;
 import net.irisshaders.iris.gl.texture.DepthBufferFormat;
+import net.irisshaders.iris.gl.texture.DepthCopyStrategy;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.pipeline.WorldRenderingPhase;
 import net.irisshaders.iris.pipeline.WorldRenderingPipeline;
@@ -47,6 +49,7 @@ import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3d;
 import org.joml.Vector4fc;
+import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL30C;
@@ -288,6 +291,13 @@ public final class IrisShadedViews {
         private boolean shadowsCleared;
         /** Whether the pipeline's terrain programs carry the portal clip plane; their programs never change. */
         private final boolean clipPatched;
+        /**
+         * The copy that fills the pipeline's depthtex1 and depthtex2 where glCopyImageSubData is missing (macOS), or
+         * {@code null} to keep Iris's. Iris falls back to glCopyTexSubImage2D there, or to a blit of the depth and
+         * stencil bits; at 1080p a blit of the depth bit alone takes a quarter of the render thread time of either, and
+         * less GPU time.
+         */
+        private final DepthCopyStrategy depthBlit = GL.getCapabilities().glCopyImageSubData == 0L ? new IrisDepthBlit() : null;
 
         private View(String dimension, IrisRenderingPipeline pipeline) {
             this.dimension = dimension;
@@ -414,6 +424,13 @@ public final class IrisShadedViews {
             RenderSystem.clear(GL11C.GL_COLOR_BUFFER_BIT | GL11C.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
             begun = true;
             pipeline.beginLevelRendering();
+            if (entry.depthBlit != null) {
+                // Iris picks its own depth copy again when the depth format changes.
+                ((IrisPortalTargetsAccess) targets).wormholes$copyStrategy(entry.depthBlit);
+            }
+            // Iris clears the shadow colour buffers every frame, in full when they are new and by these passes after.
+            // A view draws no shadow pass, so they stay as the full clear left them.
+            ((IrisPortalRenderingAccess) pipeline).wormholes$shadowClearPasses(ImmutableList.of());
             if (retargeted) {
                 DhPortalRendering.reattachPackDepth(pipeline.getDHCompat().getInstance());
             }

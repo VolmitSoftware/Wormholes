@@ -25,7 +25,8 @@ import java.util.Map;
 
 /**
  * One streamed section meshed on the mesher thread: per chunk render type, the block-format vertex bytes copied out of
- * the thread's reusable builders, ready for {@link #upload()} on the render thread.
+ * the thread's reusable builders, ready for {@link #upload()} on the render thread. Translucent layers are positioned
+ * from the section's origin; opaque layers from the origin of the section's {@link PortalMeshRegions region}.
  */
 final class PortalSectionMesh implements AutoCloseable {
     private static final ThreadLocal<Map<RenderType, BufferBuilder>> BUILDERS = ThreadLocal.withInitial(IdentityHashMap::new);
@@ -102,8 +103,12 @@ final class PortalSectionMesh implements AutoCloseable {
                         vertices.winding(copy, count, format.getVertexSize());
                     }
                     RenderType type = entry.getKey();
-                    result.layers.put(type, new Layer(copy, format, count, type == RenderType.translucent() || type == RenderType.tripwire()
-                        ? centers(copy, count, format.getVertexSize()) : null));
+                    boolean sorted = type == RenderType.translucent() || type == RenderType.tripwire();
+                    if (!sorted) {
+                        PortalMeshRegions.translate(copy, count, format.getVertexSize(), PortalMeshRegions.sectionOffset(SectionPos.x(sectionKey)),
+                            PortalMeshRegions.sectionOffset(SectionPos.y(sectionKey)), PortalMeshRegions.sectionOffset(SectionPos.z(sectionKey)));
+                    }
+                    result.layers.put(type, new Layer(copy, format, count, sorted ? centers(copy, count, format.getVertexSize()) : null));
                 } finally {
                     rendered.release();
                 }
@@ -154,7 +159,9 @@ final class PortalSectionMesh implements AutoCloseable {
         try {
             for (Map.Entry<RenderType, Layer> entry : layers.entrySet()) {
                 Layer layer = entry.getValue();
-                uploaded.put(entry.getKey(), PortalGpuMesh.quads(layer.vertices(), layer.format(), layer.vertexCount(), layer.centers()));
+                uploaded.put(entry.getKey(), layer.centers() == null
+                    ? PortalGpuMesh.pooledQuads(layer.vertices(), layer.format(), layer.vertexCount())
+                    : PortalGpuMesh.quads(layer.vertices(), layer.format(), layer.vertexCount(), layer.centers()));
             }
             return uploaded;
         } catch (RuntimeException | Error failure) {
