@@ -19,6 +19,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.event.network.CustomPayloadEvent;
+import net.minecraftforge.eventbus.api.bus.BusGroup;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.network.Channel;
 import net.minecraftforge.network.ChannelBuilder;
@@ -34,6 +35,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 
+import java.util.UUID;
 import java.util.function.BiConsumer;
 
 import static org.junit.Assert.assertEquals;
@@ -149,7 +151,9 @@ public class ForgePayloadRegistrationTest {
                 when(runtime.clientViews()).thenReturn(mock(MinecraftClientViewService.class));
             });
             try {
-                new WormholesForge(mock(FMLJavaModLoadingContext.class));
+                FMLJavaModLoadingContext context = mock(FMLJavaModLoadingContext.class);
+                when(context.getModBusGroup()).thenReturn(BusGroup.create("wormholes-test-" + UUID.randomUUID()));
+                new WormholesForge(context);
             } catch (RuntimeException exception) {
                 runtimes.close();
                 builders.close();

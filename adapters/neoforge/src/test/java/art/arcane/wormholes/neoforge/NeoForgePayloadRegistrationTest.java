@@ -1,5 +1,6 @@
 package art.arcane.wormholes.neoforge;
 
+import art.arcane.wormholes.modded.MinecraftRecipeBook;
 import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.menu.ClientMenus;
@@ -80,11 +81,12 @@ public class NeoForgePayloadRegistrationTest {
         when(registrar.optional()).thenReturn(registrar);
         when(registrar.playToClient(any(), any(), any())).thenReturn(registrar);
         when(registrar.commonBidirectional(any(), any(), any())).thenReturn(registrar);
-        try (MockedConstruction<WormholesModRuntime> runtimes = mockConstruction(WormholesModRuntime.class)) {
+        try (MockedConstruction<WormholesModRuntime> runtimes = mockConstruction(WormholesModRuntime.class,
+            (runtime, construction) -> when(runtime.recipeBook()).thenReturn(mock(MinecraftRecipeBook.class)))) {
             new WormholesNeoForge(bus);
             ArgumentCaptor<Consumer<RegisterPayloadHandlersEvent>> registrations = ArgumentCaptor.captor();
-            verify(bus, times(2)).addListener(registrations.capture());
-            registrations.getAllValues().getFirst().accept(event);
+            verify(bus, times(3)).addListener(registrations.capture());
+            registrations.getAllValues().get(1).accept(event);
             verify(registrar).commonBidirectional(eq(ClientViewPayload.TYPE), eq(ClientViewPayload.CODEC), any());
         }
     }
@@ -104,11 +106,14 @@ public class NeoForgePayloadRegistrationTest {
         when(registrar.commonBidirectional(any(), any(), any())).thenReturn(registrar);
         when(context.player()).thenReturn(player);
         try (MockedConstruction<WormholesModRuntime> runtimes = mockConstruction(WormholesModRuntime.class,
-            (runtime, construction) -> when(runtime.menuTransport()).thenReturn(transport))) {
+            (runtime, construction) -> {
+                when(runtime.menuTransport()).thenReturn(transport);
+                when(runtime.recipeBook()).thenReturn(mock(MinecraftRecipeBook.class));
+            })) {
             new WormholesNeoForge(bus);
             ArgumentCaptor<Consumer<RegisterPayloadHandlersEvent>> registrations = ArgumentCaptor.captor();
-            verify(bus, times(2)).addListener(registrations.capture());
-            registrations.getAllValues().getFirst().accept(event);
+            verify(bus, times(3)).addListener(registrations.capture());
+            registrations.getAllValues().get(1).accept(event);
             ArgumentCaptor<IPayloadHandler<MenuPayload>> handlers = ArgumentCaptor.captor();
             verify(registrar).playBidirectional(eq(MenuPayload.TYPE), eq(MenuPayload.CODEC), handlers.capture());
             handlers.getValue().handle(new MenuPayload(frame), context);
