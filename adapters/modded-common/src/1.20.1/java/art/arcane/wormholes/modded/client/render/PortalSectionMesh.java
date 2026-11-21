@@ -9,7 +9,10 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.renderer.ItemBlockRenderTypes;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.BlockRenderDispatcher;
+import net.minecraft.client.renderer.chunk.VisGraph;
+import net.minecraft.client.renderer.chunk.VisibilitySet;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.BlockAndTintGetter;
@@ -31,7 +34,10 @@ import java.util.Map;
 final class PortalSectionMesh implements AutoCloseable {
     private static final ThreadLocal<Map<RenderType, BufferBuilder>> BUILDERS = ThreadLocal.withInitial(IdentityHashMap::new);
     private static final VertexFormat FORMAT = DefaultVertexFormat.BLOCK;
+    private static final Direction[] DIRECTIONS = Direction.values();
     private final Map<RenderType, Layer> layers = new LinkedHashMap<>();
+    /** Which faces the section's open space links, in {@link PortalOcclusionWalk}'s mask layout. */
+    private long visibility = PortalOcclusionWalk.OPEN;
 
     private PortalSectionMesh() {
     }
@@ -48,12 +54,16 @@ final class PortalSectionMesh implements AutoCloseable {
         int baseX = SectionPos.x(sectionKey) << 4;
         int baseY = SectionPos.y(sectionKey) << 4;
         int baseZ = SectionPos.z(sectionKey) << 4;
+        VisGraph occluders = new VisGraph();
         try {
             for (int y = 0; y < 16; y++) {
                 for (int z = 0; z < 16; z++) {
                     for (int x = 0; x < 16; x++) {
                         position.set(baseX + x, baseY + y, baseZ + z);
                         BlockState state = world.getBlockState(position);
+                        if (state.isSolidRender(world, position)) {
+                            occluders.setOpaque(position);
+                        }
                         if (source != null) {
                             source.destinationBlock(baseX + x, baseY + y, baseZ + z, position);
                             vertices.destinationBlock(position, baseX, baseY, baseZ);
@@ -85,6 +95,7 @@ final class PortalSectionMesh implements AutoCloseable {
                     }
                 }
             }
+            result.visibility = mask(occluders.resolve());
             for (Map.Entry<RenderType, BufferBuilder> entry : builders.entrySet()) {
                 BufferBuilder builder = entry.getValue();
                 if (!builder.building()) {
@@ -154,6 +165,22 @@ final class PortalSectionMesh implements AutoCloseable {
     }
 
     /** Uploads every layer. Render thread only; the CPU copies stay owned by this mesh until {@link #close()}. */
+    long visibility() {
+        return visibility;
+    }
+
+    private static long mask(VisibilitySet links) {
+        long mask = 0L;
+        for (Direction from : DIRECTIONS) {
+            for (Direction to : DIRECTIONS) {
+                if (links.visibilityBetween(from, to)) {
+                    mask |= 1L << (from.ordinal() * 6 + to.ordinal());
+                }
+            }
+        }
+        return mask;
+    }
+
     Map<RenderType, PortalGpuMesh> upload() {
         Map<RenderType, PortalGpuMesh> uploaded = new LinkedHashMap<>();
         try {

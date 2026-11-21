@@ -31,7 +31,10 @@ import com.mojang.blaze3d.vertex.VertexSorting;
 import com.mojang.logging.LogUtils;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.longs.LongPredicate;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.client.Minecraft;
@@ -44,6 +47,7 @@ import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.BlockAndTintGetter;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 import org.joml.Matrix4d;
 import org.joml.Matrix4f;
@@ -83,6 +87,7 @@ public final class ClientPortalRenderer {
     private static final List<RenderType> OPAQUE_LAYERS = List.of(RenderType.solid(), RenderType.cutoutMipped(), RenderType.cutout());
     private static final List<RenderType> TRANSLUCENT_LAYERS = List.of(RenderType.translucent(), RenderType.tripwire());
     private static final Comparator<Section> FARTHER_SECTION_FIRST = Comparator.comparingDouble((Section section) -> section.sortDistance).reversed();
+    private static final double SECTION_HALF_DIAGONAL = 8.0D * Math.sqrt(3.0D) + 0.5D;
     private static final ClientPortalRenderer INSTANCE = new ClientPortalRenderer();
     private final Int2ObjectOpenHashMap<Portal> portals = new Int2ObjectOpenHashMap<>();
     private final ExecutorService compiler = Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().name("Wormholes portal mesher").factory());
@@ -895,6 +900,7 @@ public final class ClientPortalRenderer {
             if (portal.scene.revision(key) < 0 && !portal.scene.refreshing(key)) {
                 closeSection(portal.sections.get(key));
                 existing.remove();
+                occlude(portal, key, PortalOcclusionWalk.OPEN);
                 portal.orderDirty = true;
             }
         }
@@ -1050,6 +1056,7 @@ public final class ClientPortalRenderer {
             if (previous != null) {
                 closeSection(previous);
             }
+            occlude(portal, key, PortalOcclusionWalk.OPEN);
             portal.orderDirty = true;
             residentBuilds = previous == null ? 0 : Math.min(3, residentBuilds + 1);
             lastBuildPortal = portal.key;
@@ -1106,6 +1113,8 @@ public final class ClientPortalRenderer {
         }
         try (mesh) {
             Section section = new Section(key, revision);
+            section.visibility = mesh.visibility();
+            occlude(portal, key, section.visibility);
             Section previous = portal.sections.put(key, section);
             portal.orderDirty = true;
             if (previous != null) {
@@ -1278,6 +1287,94 @@ public final class ClientPortalRenderer {
         return client == null ? ViewResolution.DEFAULT : client.config().viewResolution();
     }
 
+    /**
+     * The sections of {@code portal}'s view that open space connects to its opening, or {@code null} to draw every
+     * section in the frustum. The walk starts at the sections around the opening, or at the camera for a full-world
+     * view, and skips sections wholly on the camera's side of the portal plane, which the plane clips anyway. Moving
+     * and scaled views draw everything. Sections not built yet count as open. Kept until the camera changes section or
+     * the built sections change.
+     */
+    private PortalOcclusionWalk.Result reachableSections(Portal portal) {
+        if (portal.affine != null || portal.scene.environment().scale() != 1.0F || portal.occluders.isEmpty()) {
+            return null;
+        }
+        BlockPos eye = camera.blockPos();
+        long cameraSection = SectionPos.asLong(eye.getX() >> 4, eye.getY() >> 4, eye.getZ() >> 4);
+        ApertureDescriptor geometry = portal.scene.geometry();
+        if (portal.reachable != null && portal.reachableCamera == cameraSection && portal.reachableEpoch == portal.occlusionEpoch
+            && portal.reachableGeometry == geometry) {
+            return portal.reachable;
+        }
+        LongArrayList seeds = new LongArrayList();
+        LongPredicate allowed;
+        if (portal.scene.fullWorld()) {
+            seeds.add(cameraSection);
+            allowed = section -> true;
+        } else {
+            openingSections(geometry, seeds);
+            AperturePolygon.Plane plane = portal.contentPlane();
+            double side = geometry.frontSide() ? 1.0D : -1.0D;
+            // Positive is the camera's side, which the streamed shaders clip; a section reaches at most half its
+            // diagonal from its centre.
+            allowed = section -> side * plane.signedDistance(new Vec3d((SectionPos.x(section) << 4) + 8.0D, (SectionPos.y(section) << 4) + 8.0D,
+                (SectionPos.z(section) << 4) + 8.0D)) < SECTION_HALF_DIAGONAL;
+        }
+        // Only closed sections can hide anything, so the walk covers them and the seeds; past that every section shows.
+        int minX = Integer.MAX_VALUE;
+        int minY = Integer.MAX_VALUE;
+        int minZ = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE;
+        int maxY = Integer.MIN_VALUE;
+        int maxZ = Integer.MIN_VALUE;
+        LongIterator keys = portal.occluders.keySet().iterator();
+        LongIterator seedKeys = seeds.iterator();
+        while (keys.hasNext() || seedKeys.hasNext()) {
+            long key = keys.hasNext() ? keys.nextLong() : seedKeys.nextLong();
+            minX = Math.min(minX, SectionPos.x(key));
+            minY = Math.min(minY, SectionPos.y(key));
+            minZ = Math.min(minZ, SectionPos.z(key));
+            maxX = Math.max(maxX, SectionPos.x(key));
+            maxY = Math.max(maxY, SectionPos.y(key));
+            maxZ = Math.max(maxZ, SectionPos.z(key));
+        }
+        PortalOcclusionWalk.Bounds bounds = new PortalOcclusionWalk.Bounds(minX - 1, minY - 1, minZ - 1, maxX + 1, maxY + 1, maxZ + 1);
+        portal.reachable = PortalOcclusionWalk.visible(seeds, SectionPos.x(cameraSection), SectionPos.y(cameraSection), SectionPos.z(cameraSection),
+            bounds, portal.occluders::get, allowed);
+        portal.reachableCamera = cameraSection;
+        portal.reachableEpoch = portal.occlusionEpoch;
+        portal.reachableGeometry = geometry;
+        return portal.reachable;
+    }
+
+    /** Records a section's face links, counting a change so the next frame walks again. */
+    private static void occlude(Portal portal, long key, long visibility) {
+        long previous = visibility == PortalOcclusionWalk.OPEN ? portal.occluders.remove(key) : portal.occluders.put(key, visibility);
+        if (previous != visibility) {
+            portal.occlusionEpoch++;
+        }
+    }
+
+    /** Adds the sections a block either side of {@code geometry}'s opening rectangle overlaps. */
+    private static void openingSections(ApertureDescriptor geometry, LongArrayList seeds) {
+        Frame canonical = Frame.canonical(geometry.facingDirection());
+        double[] min = {geometry.originX(), geometry.originY(), geometry.originZ()};
+        double[] max = min.clone();
+        int right = canonical.getRight().axisIndex();
+        int up = canonical.getUp().axisIndex();
+        int facing = geometry.facingDirection().axisIndex();
+        max[right] += geometry.apertureWidth();
+        max[up] += geometry.apertureHeight();
+        min[facing] = geometry.planeCoordinate() - 1.0D;
+        max[facing] = geometry.planeCoordinate() + 1.0D;
+        for (int x = Mth.floor(min[0]) >> 4; x <= Mth.floor(max[0]) >> 4; x++) {
+            for (int y = Mth.floor(min[1]) >> 4; y <= Mth.floor(max[1]) >> 4; y++) {
+                for (int z = Mth.floor(min[2]) >> 4; z <= Mth.floor(max[2]) >> 4; z++) {
+                    seeds.add(SectionPos.asLong(x, y, z));
+                }
+            }
+        }
+    }
+
     /** The client level holding the destination: the camera's own, a resident one from seamless travel, or {@code null}. */
     private ClientLevel lodLevel(Portal portal) {
         EnvironmentState.World world = portal.scene.environment().world();
@@ -1402,8 +1499,9 @@ public final class ClientPortalRenderer {
             portal.drawRegions.get(index).sections.clear();
         }
         portal.drawRegionCount = 0;
+        PortalOcclusionWalk.Result reachable = reachableSections(portal);
         for (Section section : orderedSections(portal)) {
-            if (portal.cullFrustum.isVisible(section.bounds)) {
+            if ((reachable == null || reachable.contains(section.key)) && portal.cullFrustum.isVisible(section.bounds)) {
                 portal.drawSections.add(section);
                 for (RenderType layer : TRANSLUCENT_LAYERS) {
                     PortalGpuMesh translucent = section.layers.get(layer);
@@ -1729,6 +1827,8 @@ public final class ClientPortalRenderer {
             }
         }
         portal.sections.clear();
+        portal.occluders.clear();
+        portal.occlusionEpoch++;
         portal.reconcile = true;
         portal.sortedSections.clear();
         portal.drawSections.clear();
@@ -1885,6 +1985,7 @@ public final class ClientPortalRenderer {
         if (previous != null) {
             closeSection(previous);
         }
+        occlude(portal, cached.key, cached.visibility);
         portal.dirty.remove(cached.key);
         portal.orderDirty = true;
         lastBuildPortal = portal.key;
@@ -1970,6 +2071,22 @@ public final class ClientPortalRenderer {
         private final List<Section> sortedSections = new ArrayList<>();
         private net.minecraft.world.phys.Vec3 sortPosition;
         private boolean orderDirty = true;
+        /**
+         * The face links of every section whose blocks close any of them, kept while its mesh is evicted since they
+         * describe the blocks rather than the mesh. Sections missing here are open.
+         */
+        private final Long2LongOpenHashMap occluders = new Long2LongOpenHashMap();
+        /** Counts changes to {@link #occluders}, which invalidate {@link #reachable}. */
+        private long occlusionEpoch;
+        /** The occlusion walk's result for the camera section and epoch below, or null before the first walk. */
+        private PortalOcclusionWalk.Result reachable;
+        private long reachableCamera;
+        private long reachableEpoch = -1L;
+        private ApertureDescriptor reachableGeometry;
+
+        {
+            occluders.defaultReturnValue(PortalOcclusionWalk.OPEN);
+        }
         private PortalViewCamera camera;
         private PortalViewCamera contentCamera;
         private Frustum cullFrustum;
@@ -2107,6 +2224,8 @@ public final class ClientPortalRenderer {
         private double sortDistance;
         private final AABB bounds;
         private final Map<RenderType, PortalGpuMesh> layers = new IdentityHashMap<>();
+        /** Which faces the section's open space links; see {@link PortalOcclusionWalk}. */
+        private long visibility = PortalOcclusionWalk.OPEN;
 
         private Section(long key, long revision) {
             this.key = key;
