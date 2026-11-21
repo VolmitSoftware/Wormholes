@@ -15,6 +15,8 @@ public final class PortalMixinPlugin implements IMixinConfigPlugin {
     private static final String CLIENT = "art.arcane.wormholes.modded.mixin.client.";
     // Sodium 0.5 and Embeddium 0.3 share this package; their Sodium* mixins target only members both declare.
     private static final boolean SODIUM = present("me/jellysquid/mods/sodium/client/render/SodiumWorldRenderer.class");
+    // Embeddium-only members such as the stored viewport need their own gate.
+    private static final boolean EMBEDDIUM = present("org/embeddedt/embeddium/api/ChunkDataBuiltEvent.class");
     private static final boolean IRIS = present("net/coderbot/iris/Iris.class", "net/irisshaders/iris/Iris.class");
     private static final boolean FORGE = present("net/minecraftforge/fml/loading/FMLLoader.class");
     private static final boolean DISTANT_HORIZONS = present("com/seibel/distanthorizons/core/api/internal/ClientApi.class");
@@ -51,6 +53,9 @@ public final class PortalMixinPlugin implements IMixinConfigPlugin {
             return true;
         }
         String name = mixinClassName.substring(CLIENT.length());
+        if (name.startsWith("Embeddium")) {
+            return EMBEDDIUM;
+        }
         if (name.startsWith("Sodium")) {
             return SODIUM;
         }
