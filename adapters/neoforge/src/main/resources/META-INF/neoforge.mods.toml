@@ -23,5 +23,12 @@ versionRange = "[${minecraftVersion}]"
 ordering = "NONE"
 side = "BOTH"
 
+[[dependencies.wormholes]]
+modId = "iris"
+type = "optional"
+versionRange = "[${irisMinimum},)"
+ordering = "NONE"
+side = "CLIENT"
+
 [[mixins]]
 config = "wormholes.mixins.json"

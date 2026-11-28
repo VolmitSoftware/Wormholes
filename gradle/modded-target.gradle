@@ -27,7 +27,8 @@ ext.minecraftMetadata = [
     minecraftVersion: targetVersion,
     fabricLoaderVersion: loader == 'fabric' ? loaderVersion : ((Map<String, String>) target['loaders'])['fabric'],
     forgeLoaderRange: target['forgeLoaderRange'],
-    neoForgeRange: target['neoForgeRange']
+    neoForgeRange: target['neoForgeRange'],
+    irisMinimum: target['irisMinimum'] ?: '0'
 ]
 layout.buildDirectory.set(project == rootProject
     ? layout.projectDirectory.dir(targetVersion == rootProperties.getProperty('minecraftVersion') ? 'build' : "build/${targetVersion}")

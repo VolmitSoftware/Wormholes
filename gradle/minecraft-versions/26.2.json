@@ -20,6 +20,7 @@
   },
   "forgeLoaderRange": "[65,66)",
   "neoForgeRange": "[26.2,26.3)",
+  "irisMinimum": "1.11.4",
   "renderDependencies": {
     "fabric": {
       "iris": "maven.modrinth:iris:gxZWWnKH",

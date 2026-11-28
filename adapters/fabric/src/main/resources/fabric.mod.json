@@ -63,6 +63,9 @@
     "minecraft": "${minecraftVersion}",
     "java": ">=25"
   },
+  "breaks": {
+    "iris": "<${irisMinimum}"
+  },
   "mixins": [
     "wormholes.mixins.json"
   ]
