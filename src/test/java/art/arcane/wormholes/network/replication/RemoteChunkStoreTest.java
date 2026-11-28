@@ -31,6 +31,30 @@ class RemoteChunkStoreTest {
     }
 
     @Test
+    void aFullStoreRefusesNewChunksButStillUpdatesHeldOnesAndFreesOnRemove() throws IOException {
+        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults(), 1L);
+        long heldKey = CellKeys.chunkKey(0, 0);
+        long refusedKey = CellKeys.chunkKey(1, 0);
+        store.applyBulk(new ChunkBulk(ReplicationTestStream.stream(heldKey), 1L, synthesizeBulkPayload(0, 0)));
+        long retained = store.retainedBytes();
+        assertTrue(retained > 0L);
+
+        assertThrows(IOException.class, () -> store.applyBulk(new ChunkBulk(ReplicationTestStream.stream(refusedKey), 1L, synthesizeBulkPayload(1, 0))));
+        store.applyBulk(new ChunkBulk(ReplicationTestStream.stream(heldKey), 2L, synthesizeBulkPayload(0, 0)));
+        assertEquals(retained, store.retainedBytes());
+        assertEquals(1, store.chunkCount());
+
+        store.remove(ReplicationTestStream.stream(heldKey));
+        assertEquals(0L, store.retainedBytes());
+        assertNotNull(store.applyBulk(new ChunkBulk(ReplicationTestStream.stream(refusedKey), 1L, synthesizeBulkPayload(1, 0))));
+        assertEquals(retained, store.retainedBytes());
+
+        store.clear();
+        assertEquals(0L, store.retainedBytes());
+        assertEquals(0, store.chunkCount());
+    }
+
+    @Test
     void bulkPayloadCoordinatesMustMatchTheStreamChunk() {
         RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults());
         long mismatchedChunkKey = CellKeys.chunkKey(1, 0);

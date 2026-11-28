@@ -69,6 +69,17 @@ public final class ProxyRegistry {
         return backend == null ? null : backend.proxyServer();
     }
 
+    /**
+     * The proxy server a handoff to {@code serverName} should connect to. An enrolled backend names its own,
+     * and a backend that has not enrolled yet is looked up under its Wormholes name. Enrollment rides on a
+     * player's connection, so a backend that restarted with nobody on it has none until someone joins it,
+     * while the proxy's own server list already knows where it is.
+     */
+    public String routeFor(String serverName) {
+        String enrolled = proxyServerFor(serverName);
+        return enrolled == null ? serverName : enrolled;
+    }
+
     public List<Backend> backends() {
         List<Backend> sorted = new ArrayList<>(backends.values());
         sorted.sort((a, b) -> String.CASE_INSENSITIVE_ORDER.compare(a.serverName(), b.serverName()));

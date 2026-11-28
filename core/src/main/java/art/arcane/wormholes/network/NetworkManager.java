@@ -57,6 +57,8 @@ public class NetworkManager implements PeerConnection.Listener, PeerConnection.C
                                 long sidebandDroppedBytes, long sidebandDroppedCount) {
     }
 
+    private static final int RAW_DATA_BACKLOG_FRAMES = 32;
+    private static final long SIDEBAND_BACKLOG_BYTES = 1024L * 1024L;
     private static final long KEEPALIVE_INTERVAL_MS = 5_000L;
     private static final long ANNOUNCE_TICK_MS = 1_000L;
     private static final long STATUS_BRIDGE_INTERVAL_MS = 600L;
@@ -821,6 +823,19 @@ public class NetworkManager implements PeerConnection.Listener, PeerConnection.C
                 send(name, message);
             }
         }
+    }
+
+    /**
+     * Whether bulk data already queued for this peer should drain before more is produced. The raw queue is
+     * bounded by frame count and the sideband by bytes, so a sender that keeps producing fills either with
+     * payloads the peer has not read yet.
+     */
+    public boolean dataBacklogged(String peerName) {
+        PeerConnection connection = links.ready(peerName);
+        if (connection != null) {
+            return connection.getDataQueueSize() >= RAW_DATA_BACKLOG_FRAMES;
+        }
+        return sideband.queuedBytes(peerName) >= SIDEBAND_BACKLOG_BYTES;
     }
 
     public boolean send(String peerName, WireMessage message) {

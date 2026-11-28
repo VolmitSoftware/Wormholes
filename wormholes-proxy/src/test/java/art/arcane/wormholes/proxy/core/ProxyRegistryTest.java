@@ -31,6 +31,15 @@ class ProxyRegistryTest {
     }
 
     @Test
+    void aHandoffRoutesToTheEnrolledProxyServerOrElseToTheServerOfThatName() {
+        ProxyRegistry registry = new ProxyRegistry();
+        registry.enroll("lobby-1", "survival", "WHS2.aaa", 0L, List.of(), 1_000L);
+
+        assertEquals("lobby-1", registry.routeFor("survival"));
+        assertEquals("creative", registry.routeFor("creative"), "a backend nobody has joined since it restarted is still reachable by name");
+    }
+
+    @Test
     void aNameStaysWithTheProxyServerThatClaimedItUntilThatBackendStopsAnswering() {
         ProxyRegistry registry = new ProxyRegistry();
         assertTrue(registry.enroll("lobby-1", "survival", "WHS2.aaa", 0L, List.of(), 1_000L));

@@ -110,9 +110,9 @@ class ViewBulkPipelineFailureTest {
              MockedConstruction<?> builders = mockConstruction(ChunkBulkBuilder.class, (builder, context) ->
                  when(builder.buildSlice(any(BlockBox.class), eq(0), eq(0), any(), any(ProjectionRenderMode.class), any(Map.class)))
                      .thenReturn(slice))) {
-            platform.when(() -> WormholesPlatform.loadChunk(plugin, world, 0, 0))
+            platform.when(() -> WormholesPlatform.loadChunk(plugin, world, 0, 0, false))
                 .thenReturn(CompletableFuture.completedFuture(chunk));
-            biomes.when(() -> BukkitBiomeVisuals.capture(eq(snapshot), eq(64), eq(64), any())).thenReturn(Map.of());
+            biomes.when(() -> BukkitBiomeVisuals.capture(eq(snapshot), eq(64), eq(64))).thenReturn(Map.of());
             if (stage == FailureStage.ENCODING) {
                 platform.when(() -> WormholesPlatform.chunkSnapshot(chunk, false, true, false, true)).thenReturn(snapshot);
                 entities.when(() -> BlockEntityCapturer.captureChunk(eq(chunk), any())).thenReturn(Map.of());
@@ -131,9 +131,9 @@ class ViewBulkPipelineFailureTest {
                     return true;
                 });
             if (stage == FailureStage.LOADING) {
-                platform.when(() -> WormholesPlatform.loadChunk(plugin, world, 0, 0)).thenThrow(failure);
+                platform.when(() -> WormholesPlatform.loadChunk(plugin, world, 0, 0, false)).thenThrow(failure);
             } else if (stage == FailureStage.ASYNC_LOADING) {
-                platform.when(() -> WormholesPlatform.loadChunk(plugin, world, 0, 0))
+                platform.when(() -> WormholesPlatform.loadChunk(plugin, world, 0, 0, false))
                     .thenReturn(CompletableFuture.failedFuture(failure));
             } else if (stage == FailureStage.SCHEDULING) {
                 scheduler.when(() -> FoliaScheduler.runRegion(eq(plugin), eq(world), eq(0), eq(0), any(Runnable.class)))

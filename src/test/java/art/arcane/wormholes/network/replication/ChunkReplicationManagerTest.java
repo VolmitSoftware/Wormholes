@@ -236,6 +236,32 @@ class ChunkReplicationManagerTest {
     }
 
     @Test
+    void anAbsentChunkCountsAsBulkedWithoutSendingAndStillAcceptsALaterBulk(@TempDir Path dir) {
+        TestNetworkSink sink = new TestNetworkSink(dir);
+        ChunkReplicationManager manager = sink.getReplicationManager();
+        World world = StubWorld.create(UUID.randomUUID());
+        ReplicationStreamKey present = ReplicationTestStream.stream(world.getUID(), world, CellKeys.chunkKey(20, 20));
+        ReplicationStreamKey absent = ReplicationTestStream.stream(world.getUID(), world, CellKeys.chunkKey(21, 20));
+        manager.subscribe(PEER, world.getUID(), world.getUID(), present);
+        manager.subscribe(PEER, world.getUID(), world.getUID(), absent);
+        byte[] payload = synthesizeBulkPayload(20, 20);
+        assertTrue(manager.sendBulk(PEER, world.getUID(), present, payload, contentHashOf(payload)));
+        int sentBefore = sink.sentCount(PEER);
+
+        long generation = manager.bulkGeneration(PEER, absent);
+        assertFalse(manager.markBulkAbsent(PEER, UUID.randomUUID(), absent, generation));
+        assertFalse(manager.markBulkAbsent(PEER, world.getUID(), absent, generation + 1L));
+        assertFalse(manager.sendWhenAllBulked(PEER, world.getUID(), List.of(present, absent), () -> true));
+        assertTrue(manager.markBulkAbsent(PEER, world.getUID(), absent, generation));
+
+        assertEquals(sentBefore, sink.sentCount(PEER));
+        assertTrue(manager.sendWhenAllBulked(PEER, world.getUID(), List.of(present, absent), () -> true));
+        manager.requestResync(PEER, absent);
+        byte[] later = synthesizeBulkPayload(21, 20);
+        assertTrue(manager.sendBulk(PEER, world.getUID(), absent, later, contentHashOf(later)));
+    }
+
+    @Test
     void bulkCompletionActionWaitsForEveryRecoveryBulk(@TempDir Path dir) {
         TestNetworkSink sink = new TestNetworkSink(dir);
         ChunkReplicationManager manager = sink.getReplicationManager();

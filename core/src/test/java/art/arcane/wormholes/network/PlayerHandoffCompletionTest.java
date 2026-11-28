@@ -70,6 +70,24 @@ class PlayerHandoffCompletionTest {
         assertNull(ledger.receipt("alpha", new WireMessage.HandoffStatus(attempt.transferId(), attempt.playerId()), 2_000L));
     }
 
+    @Test
+    void aRefusedTransportAbandonsOnlyTheAttemptForThatTravelerAndPeer() {
+        PlayerHandoffCompletion ledger = new PlayerHandoffCompletion();
+        PlayerHandoffCompletion.Attempt attempt = attempt();
+        PlayerHandoffCompletion.Attempt other = attempt();
+        ledger.dispatched(attempt, 0L);
+        ledger.dispatched(other, 0L);
+
+        assertNull(ledger.abandon(attempt.playerId(), "another-server"));
+        assertNull(ledger.abandon(UUID.randomUUID(), "beta"));
+        assertEquals(2, ledger.inFlight());
+        assertEquals(attempt, ledger.abandon(attempt.playerId(), "beta"));
+        assertNull(ledger.abandon(attempt.playerId(), "beta"));
+        assertEquals(1, ledger.inFlight());
+        assertNull(ledger.acknowledge("beta", result(attempt, true)));
+        assertEquals(other, ledger.maintain(60_000L).expired().getFirst());
+    }
+
     private static PlayerHandoffCompletion.Attempt attempt() {
         return new PlayerHandoffCompletion.Attempt(UUID.randomUUID(), UUID.randomUUID(), "beta", 60_000L);
     }

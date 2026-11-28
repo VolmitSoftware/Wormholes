@@ -328,6 +328,39 @@ final class InitialBulkWorkPumpTest {
         assertEquals(0, scheduler.queuedTaskCount());
     }
 
+    @Test
+    void aSinkThatRethrowsItsFailureDoesNotStrandLaterWork() {
+        RecordingScheduler scheduler = new RecordingScheduler();
+        InitialBulkWorkPump pump = new InitialBulkWorkPump(
+            scheduler,
+            MAX_WORK_PER_PASS,
+            PASS_DELAY_TICKS,
+            failure -> {
+                throw (Error) failure;
+            }
+        );
+        OutOfMemoryError exhausted = new OutOfMemoryError("Java heap space");
+        InitialBulkWorkPump.Work failing = new InitialBulkWorkPump.Work() {
+            @Override
+            public boolean runNext() {
+                throw exhausted;
+            }
+
+            @Override
+            public void reject(Throwable failure) {
+                throw exhausted;
+            }
+        };
+        assertNotNull(pump.enqueue(failing));
+
+        scheduler.runNext();
+
+        RecordingWork later = new RecordingWork(1);
+        assertNotNull(pump.enqueue(later));
+        scheduler.runNext();
+        assertEquals(1, later.runs());
+    }
+
     private static int totalRuns(List<RecordingWork> subscriptions) {
         int total = 0;
         for (RecordingWork subscription : subscriptions) {

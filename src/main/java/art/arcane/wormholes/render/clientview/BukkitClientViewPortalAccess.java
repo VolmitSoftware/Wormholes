@@ -134,7 +134,7 @@ public final class BukkitClientViewPortalAccess implements ViewStreamEndpoints<C
     @Override
     public int meshDistanceBlocks(ClientViewObserver observer) {
         Player player = observer.player();
-        return player == null ? 0 : Math.clamp(player.getClientViewDistance(), 2, 32) * 16;
+        return player == null ? 0 : Math.clamp(Math.min(player.getClientViewDistance(), player.getWorld().getViewDistance()), 2, 32) * 16;
     }
 
     @Override

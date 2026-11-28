@@ -204,6 +204,27 @@ public final class ChunkReplicationManager implements BlockChangeFeed {
         }
     }
 
+    /**
+     * Settles a stream whose chunk the source world has not generated. Nothing is sent, so the peer keeps
+     * its fallback for that column, and the stream counts as bulked so the subscription can complete. A
+     * later resync request sends the chunk once it exists.
+     */
+    public boolean markBulkAbsent(String peerName, UUID subscriptionId, ReplicationStreamKey stream, long expectedGeneration) {
+        synchronized (peerGate(peerName)) {
+            if (!hasSubscriptionLocked(peerName, new SubscriptionRef(subscriptionId), stream)) {
+                return false;
+            }
+            ChunkReplicationState state = stateFor(peerName, stream, false);
+            if (state == null || (expectedGeneration >= 0L && state.bulkGeneration() != expectedGeneration)) {
+                return false;
+            }
+            if (!state.isBulkSent()) {
+                state.markBulkSent();
+            }
+            return true;
+        }
+    }
+
     public boolean sendWhenAllBulked(String peerName, UUID subscriptionId, List<ReplicationStreamKey> streams, BooleanSupplier sender) {
         synchronized (peerGate(peerName)) {
             SubscriptionRef subscription = new SubscriptionRef(subscriptionId);

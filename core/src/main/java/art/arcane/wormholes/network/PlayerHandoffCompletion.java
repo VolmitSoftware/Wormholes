@@ -33,6 +33,18 @@ final class PlayerHandoffCompletion {
         pending.remove(transferId);
     }
 
+    /** Drops the attempt in flight for this traveler to this peer, when the transport reports it never left. */
+    synchronized Attempt abandon(UUID playerId, String peerName) {
+        for (Pending entry : pending.values()) {
+            Attempt attempt = entry.attempt();
+            if (attempt.playerId().equals(playerId) && attempt.peerName().equals(peerName)) {
+                pending.remove(attempt.transferId());
+                return attempt;
+            }
+        }
+        return null;
+    }
+
     synchronized Attempt acknowledge(String peerName, WireMessage.HandoffResult result) {
         Pending entry = pending.get(result.transferId());
         if (entry == null || !entry.attempt().peerName().equals(peerName)

@@ -2,6 +2,7 @@ package art.arcane.wormholes.network.mesh;
 
 import art.arcane.wormholes.Wormholes;
 import art.arcane.wormholes.network.ServerCode;
+import art.arcane.wormholes.network.TraversalService;
 import art.arcane.wormholes.platform.WormholesPlatform;
 import art.arcane.wormholes.proxy.protocol.EnrollmentCodec;
 
@@ -19,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
@@ -38,6 +40,9 @@ import java.util.function.Supplier;
  * server issued. Both bindings are single use.</p>
  */
 public final class ProxyBridge implements PluginMessageListener, Listener {
+    private record Traveler(UUID playerId, String targetServer) {
+    }
+
     public interface Importer {
         void importServer(ServerCode code);
     }
@@ -58,6 +63,7 @@ public final class ProxyBridge implements PluginMessageListener, Listener {
     private final LongSupplier clock;
     private final Map<UUID, Long> pendingNonces = new LinkedHashMap<>();
     private final Map<UUID, Long> pendingHandoffs = new LinkedHashMap<>();
+    private final Map<UUID, Traveler> travelers = new ConcurrentHashMap<UUID, Traveler>();
     private final AtomicInteger imported = new AtomicInteger();
     private final AtomicInteger receipts = new AtomicInteger();
     private final AtomicInteger refused = new AtomicInteger();
@@ -143,10 +149,26 @@ public final class ProxyBridge implements PluginMessageListener, Listener {
         }
     }
 
-    /** Asks the proxy to move the player to the backend enrolled as {@code targetServer}. */
+    /**
+     * Asks the proxy to move the player to the backend enrolled as {@code targetServer}. Bukkit drops a
+     * payload on a channel the player's connection has not registered without saying so, which would leave
+     * the transfer waiting on a request the proxy never saw, so an unlinked channel is refused here.
+     */
     public boolean handoff(Player player, String targetServer) {
+        if (!player.getListeningPluginChannels().contains(channel)) {
+            Wormholes.w("net: proxy channel " + channel + " is not registered on " + player.getName()
+                + "'s connection; the proxy cannot be asked to move them to " + targetServer + " through it");
+            return false;
+        }
         UUID transferId = UUID.randomUUID();
-        player.sendPluginMessage(Wormholes.instance, channel, handoffFrame(transferId, targetServer));
+        byte[] frame = handoffFrame(transferId, targetServer);
+        travelers.put(transferId, new Traveler(player.getUniqueId(), targetServer));
+        // A receipt is only accepted while its handoff is pending, so a traveler whose handoff expired or
+        // was evicted without one can never be claimed.
+        synchronized (pendingHandoffs) {
+            travelers.keySet().retainAll(pendingHandoffs.keySet());
+        }
+        player.sendPluginMessage(Wormholes.instance, channel, frame);
         Wormholes.v(() -> "[xfer] proxy handoff " + player.getName() + " -> " + targetServer + " transferId=" + transferId);
         return true;
     }
@@ -188,7 +210,16 @@ public final class ProxyBridge implements PluginMessageListener, Listener {
                 return;
             }
             receipts.incrementAndGet();
-            Wormholes.v(() -> "[xfer] proxy receipt transferId=" + receipt.transferId() + " ok=" + receipt.ok() + (receipt.ok() ? "" : " detail=" + receipt.detail()));
+            Traveler traveler = travelers.remove(receipt.transferId());
+            if (!receipt.ok()) {
+                Wormholes.w("net: the proxy could not complete transfer " + receipt.transferId() + ": " + receipt.detail());
+                TraversalService traversal = Wormholes.traversalService;
+                if (traveler != null && traversal != null) {
+                    traversal.onProxyHandoffRefused(traveler.playerId(), traveler.targetServer(), receipt.detail());
+                }
+                return;
+            }
+            Wormholes.v(() -> "[xfer] proxy receipt transferId=" + receipt.transferId() + " ok=true");
         }
     }
 

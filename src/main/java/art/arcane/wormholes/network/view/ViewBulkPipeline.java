@@ -161,15 +161,23 @@ final class ViewBulkPipeline {
             return done;
         }
         try {
-            WormholesPlatform.loadChunk(Wormholes.instance, session.world, chunkX, chunkZ).whenComplete((chunk, error) -> {
+            WormholesPlatform.loadChunk(Wormholes.instance, session.world, chunkX, chunkZ, false).whenComplete((chunk, error) -> {
                 if (error != null) {
                     done.complete(false);
                     reportBulkFailure(session, peerName, chunkX, chunkZ, error);
                     return;
                 }
-                if (chunk == null || !registry.isSessionChunkActive(session, peerName, chunkKey)) {
+                if (!registry.isSessionChunkActive(session, peerName, chunkKey)) {
                     done.complete(false);
                     return;
+                }
+                if (chunk == null) {
+                    done.complete(replication.markBulkAbsent(peerName, session.subscriptionId, stream, bulkGeneration));
+                    return;
+                }
+                ViewServer.TicketLease lease = session.ticketLease;
+                if (lease != null) {
+                    lease.hold(chunkX, chunkZ);
                 }
                 boolean snapshotScheduled = FoliaScheduler.runRegion(Wormholes.instance, session.world, chunkX, chunkZ, () -> {
                     if (!registry.isSessionChunkActive(session, peerName, chunkKey)) {
@@ -178,8 +186,6 @@ final class ViewBulkPipeline {
                     }
                     try {
                         ChunkSnapshot snapshot = WormholesPlatform.chunkSnapshot(chunk, false, true, false, true);
-                        BukkitChunkSnapshotReader.Snapshot captured = new BukkitChunkSnapshotReader.Snapshot(snapshot,
-                            BukkitBiomeVisuals.capture(snapshot, session.box.minY(), session.box.maxY(), BukkitBiomeVisuals::capture));
                         Map<Long, BlockEntitySample> blockEntities = BlockEntityCapturer.captureChunk(chunk, BlockEntityCapturer.Limits.column(PlateCaptureJob.MAX_BLOCK_ENTITIES_PER_CHUNK));
                         boolean encodeScheduled = FoliaScheduler.runAsync(Wormholes.instance, () -> {
                             try {
@@ -187,6 +193,8 @@ final class ViewBulkPipeline {
                                     done.complete(false);
                                     return;
                                 }
+                                BukkitChunkSnapshotReader.Snapshot captured = new BukkitChunkSnapshotReader.Snapshot(snapshot,
+                                    BukkitBiomeVisuals.capture(snapshot, session.box.minY(), session.box.maxY()));
                                 ViewSlice slice = chunkBulkBuilder.buildSlice(session.box, chunkX, chunkZ, captured, session.renderMode, blockEntities);
                                 if (slice == null) {
                                     done.complete(registry.isSessionChunkActive(session, peerName, chunkKey));

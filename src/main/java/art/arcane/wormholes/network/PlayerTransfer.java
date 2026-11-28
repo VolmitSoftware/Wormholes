@@ -91,8 +91,8 @@ public final class PlayerTransfer {
 
     private static boolean sendViaProxy(Player player, NetworkConfig.PeerEntry peer) {
         ProxyBridge bridge = ProxyBridge.active();
-        if (bridge != null) {
-            return bridge.handoff(player, peer.name);
+        if (bridge != null && bridge.handoff(player, peer.name)) {
+            return true;
         }
         try {
             ByteArrayOutputStream buffer = new ByteArrayOutputStream(64);

@@ -16,10 +16,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 public final class RemoteChunkStore {
     public static final int DEFAULT_DIFF_WINDOW_SIZE = 32;
     public static final long DEFAULT_RESYNC_TIMEOUT_MS = 5_000L;
+    private static final long HEAP_SHARE_DIVISOR = 4L;
+    // A slice keeps a two-byte palette index and one light byte for every cell.
+    private static final long BYTES_PER_CELL = 3L;
 
     public static final class ReplicatedChunk {
         private final ReplicationStreamKey stream;
@@ -30,6 +34,7 @@ public final class RemoteChunkStore {
         private final HashMap<String, Integer> paletteLookup = new HashMap<>(32);
         private long cachedContentHash;
         private boolean contentHashValid;
+        private boolean removed;
 
         private ReplicatedChunk(ReplicationStreamKey stream) {
             this.stream = stream;
@@ -51,10 +56,22 @@ public final class RemoteChunkStore {
     private volatile int diffWindowSize;
     private volatile long resyncTimeoutMillis;
     private final Map<ReplicationStreamKey, ReplicatedChunk> chunks = new ConcurrentHashMap<>();
+    private final AtomicLong retainedBytes = new AtomicLong();
+    private final long maxRetainedBytes;
     private final Predicate<String> blockEntityClassifier;
     private final Map<String, Boolean> blockEntityStates = new ConcurrentHashMap<>();
 
     public RemoteChunkStore(Predicate<String> blockEntityClassifier, Options options) {
+        this(blockEntityClassifier, options, Runtime.getRuntime().maxMemory() / HEAP_SHARE_DIVISOR);
+    }
+
+    /**
+     * A store that stops taking new chunks once the slices it holds reach {@code maxRetainedBytes}. A wide
+     * view of a tall world is several hundred kilobytes per column, and a peer that keeps sending would
+     * otherwise fill the heap of the server that only displays it.
+     */
+    public RemoteChunkStore(Predicate<String> blockEntityClassifier, Options options, long maxRetainedBytes) {
+        this.maxRetainedBytes = maxRetainedBytes;
         this.blockEntityClassifier = blockEntityClassifier;
         applySettings(options.diffWindowSize(), options.resyncTimeoutMillis());
     }
@@ -82,31 +99,42 @@ public final class RemoteChunkStore {
 
     /** The slice declares its own layout, so the sender's capability set does not have to be re-derived here. */
     public ReplicatedChunk applyBulk(ChunkBulk bulk) throws IOException {
+        if (retainedBytes.get() >= maxRetainedBytes && !chunks.containsKey(bulk.stream())) {
+            throw new IOException("remote view store is full at " + (retainedBytes.get() >> 20) + " MiB; chunk not stored");
+        }
         ViewSlice decoded = ViewSlice.read(new DataInputStream(new ByteArrayInputStream(bulk.bulkPayload())));
         validateSliceStream(decoded, bulk.stream());
-        ReplicatedChunk chunk = chunks.computeIfAbsent(bulk.stream(), ReplicatedChunk::new);
-        synchronized (chunk) {
-            if (chunk.slice != null && bulk.sequence() < chunk.lastAppliedSeq) {
-                // A stale re-bulk that arrived after newer diffs were already applied; ignore it so it
-                // cannot rewind the chunk to an older state.
+        while (true) {
+            ReplicatedChunk chunk = chunks.computeIfAbsent(bulk.stream(), ReplicatedChunk::new);
+            synchronized (chunk) {
+                if (chunk.removed) {
+                    // remove() took this entry out of the map after it was looked up. Bytes counted
+                    // against it would never be released, so the bulk goes to a fresh entry.
+                    continue;
+                }
+                if (chunk.slice != null && bulk.sequence() < chunk.lastAppliedSeq) {
+                    // A stale re-bulk that arrived after newer diffs were already applied; ignore it so it
+                    // cannot rewind the chunk to an older state.
+                    return chunk;
+                }
+                retainedBytes.addAndGet(sliceBytes(decoded) - sliceBytes(chunk.slice));
+                chunk.slice = decoded;
+                chunk.paletteLookup.clear();
+                List<String> palette = decoded.palette();
+                for (int i = 0; i < palette.size(); i++) {
+                    chunk.paletteLookup.putIfAbsent(palette.get(i), i);
+                }
+                chunk.contentHashValid = false;
+                chunk.lastAppliedSeq = bulk.sequence();
+                chunk.firstGapMillis = 0L;
+                // Drop diffs this bulk already supersedes, but KEEP any buffered diffs newer than the bulk
+                // and re-apply them, so an in-flight change (e.g. a block break) survives a re-bulk instead
+                // of being silently cleared.
+                chunk.pending.headMap(bulk.sequence() + 1L).clear();
+                drainBuffered(chunk);
                 return chunk;
             }
-            chunk.slice = decoded;
-            chunk.paletteLookup.clear();
-            List<String> palette = decoded.palette();
-            for (int i = 0; i < palette.size(); i++) {
-                chunk.paletteLookup.putIfAbsent(palette.get(i), i);
-            }
-            chunk.contentHashValid = false;
-            chunk.lastAppliedSeq = bulk.sequence();
-            chunk.firstGapMillis = 0L;
-            // Drop diffs this bulk already supersedes, but KEEP any buffered diffs newer than the bulk
-            // and re-apply them, so an in-flight change (e.g. a block break) survives a re-bulk instead
-            // of being silently cleared.
-            chunk.pending.headMap(bulk.sequence() + 1L).clear();
-            drainBuffered(chunk);
         }
-        return chunk;
     }
 
     public ApplyOutcome applyDiff(ChunkDiffBatch batch) {
@@ -180,11 +208,29 @@ public final class RemoteChunkStore {
     }
 
     public void remove(ReplicationStreamKey stream) {
-        chunks.remove(stream);
+        ReplicatedChunk removed = chunks.remove(stream);
+        if (removed == null) {
+            return;
+        }
+        synchronized (removed) {
+            retainedBytes.addAndGet(-sliceBytes(removed.slice));
+            removed.slice = null;
+            removed.removed = true;
+        }
     }
 
     public void clear() {
-        chunks.clear();
+        for (ReplicationStreamKey stream : streams()) {
+            remove(stream);
+        }
+    }
+
+    public long retainedBytes() {
+        return retainedBytes.get();
+    }
+
+    private static long sliceBytes(ViewSlice slice) {
+        return slice == null ? 0L : slice.cellCount() * BYTES_PER_CELL;
     }
 
     public int chunkCount() {

@@ -158,7 +158,7 @@ final class SectionCachedWorldViewProvider implements ProjectionWorldViewProvide
             return;
         }
         try {
-            WormholesPlatform.loadChunk(plugin, world, chunkX, chunkZ).whenComplete((chunk, error) -> {
+            WormholesPlatform.loadChunk(plugin, world, chunkX, chunkZ, false).whenComplete((chunk, error) -> {
                 inFlight.remove(key);
                 if (error != null) {
                     plugin.getLogger().log(Level.WARNING, "Projection chunk load failed at " + world.getName()

@@ -116,7 +116,7 @@ public final class ClientViewPortalSource {
             geometryRevision = 0L;
             return;
         }
-        outcome = destination.resolve(observer, viewWorld, rtpTarget, nativeMesh ? Math.clamp(observer.getClientViewDistance(), 2, 32) * 16 : 0);
+        outcome = destination.resolve(observer, viewWorld, rtpTarget, nativeMesh ? Math.clamp(Math.min(observer.getClientViewDistance(), viewWorld.getViewDistance()), 2, 32) * 16 : 0);
         if (nativeMesh && destination.mirrorMode) {
             destination.mirrorRotationQuarterTurns = portal.getMirrorRotation().getQuarterTurns();
         }

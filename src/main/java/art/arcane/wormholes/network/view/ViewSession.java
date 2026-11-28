@@ -12,6 +12,7 @@ import org.bukkit.entity.Pose;
 import org.bukkit.util.BoundingBox;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -36,6 +37,7 @@ final class ViewSession extends ViewEntityState<Pose> {
     final BoundingBox bounds;
     final Map<String, ViewServer.TimeDeliveryState> timeDeliveryStates = new ConcurrentHashMap<>();
     final Map<String, InitialSubscriptionProgress> initialSubscriptionProgress = new ConcurrentHashMap<>();
+    final Map<String, Integer> initialSubscriptionFailures = new ConcurrentHashMap<String, Integer>();
     final AtomicBoolean entityCaptureRunning = new AtomicBoolean(false);
     final AtomicLong entityCaptureGeneration = new AtomicLong();
     volatile ViewServer.TicketLease ticketLease;
@@ -79,7 +81,18 @@ final class ViewSession extends ViewEntityState<Pose> {
                 columns.add(new long[]{cx, cz});
             }
         }
+        long centerX = ((long) (box.minX() >> 4) + (box.maxX() >> 4)) / 2L;
+        long centerZ = ((long) (box.minZ() >> 4) + (box.maxZ() >> 4)) / 2L;
+        columns.sort(Comparator.comparingLong((long[] column) -> distanceSquared(column, centerX, centerZ))
+            .thenComparingLong((long[] column) -> column[0])
+            .thenComparingLong((long[] column) -> column[1]));
         return columns;
+    }
+
+    private static long distanceSquared(long[] column, long centerX, long centerZ) {
+        long dx = column[0] - centerX;
+        long dz = column[1] - centerZ;
+        return dx * dx + dz * dz;
     }
 
     static List<Long> chunkKeysFor(List<long[]> columns) {

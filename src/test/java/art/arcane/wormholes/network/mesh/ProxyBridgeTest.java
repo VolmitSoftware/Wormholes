@@ -22,10 +22,13 @@ import java.security.KeyPairGenerator;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -215,6 +218,23 @@ class ProxyBridgeTest {
             assertEquals(1, imported.size());
             assertEquals("creative", imported.get(0).serverName());
         }
+    }
+
+    @Test
+    void aHandoffIsRefusedWhenThePlayerHasNotRegisteredTheChannel() throws Exception {
+        ProxyBridge bridge = bridge(code("survival"), code -> { });
+        Wormholes plugin = activate(bridge);
+        when(plugin.getLogger()).thenReturn(Logger.getLogger("ProxyBridgeTest"));
+        Player unlinked = mock(Player.class);
+        when(unlinked.getListeningPluginChannels()).thenReturn(Set.of("minecraft:brand"));
+        Player linked = mock(Player.class);
+        when(linked.getListeningPluginChannels()).thenReturn(Set.of(bridge.channel()));
+
+        assertFalse(bridge.handoff(unlinked, "creative"));
+        verify(unlinked, never()).sendPluginMessage(any(), anyString(), any());
+
+        assertTrue(bridge.handoff(linked, "creative"));
+        verify(linked).sendPluginMessage(eq(plugin), eq(bridge.channel()), any());
     }
 
     @Test

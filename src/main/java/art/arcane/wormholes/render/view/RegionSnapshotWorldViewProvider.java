@@ -107,10 +107,14 @@ public final class RegionSnapshotWorldViewProvider implements ProjectionWorldVie
         World world = view.world;
         try {
             if (!world.isChunkLoaded(chunkX, chunkZ)) {
-                WormholesPlatform.loadChunk(plugin, world, chunkX, chunkZ).whenComplete((chunk, error) -> {
+                WormholesPlatform.loadChunk(plugin, world, chunkX, chunkZ, false).whenComplete((chunk, error) -> {
                     if (error != null) {
                         view.finishCapture(key);
                         plugin.getLogger().log(Level.WARNING, "Projection snapshot chunk load failed at " + chunkX + "," + chunkZ, error);
+                        return;
+                    }
+                    if (chunk == null) {
+                        view.finishCapture(key);
                         return;
                     }
                     boolean scheduled = FoliaScheduler.runRegion(plugin, world, chunkX, chunkZ,
@@ -170,7 +174,7 @@ public final class RegionSnapshotWorldViewProvider implements ProjectionWorldVie
                 SkyMath.computeSkyDarken(world.getTime(), world.hasStorm(), world.isThundering()), now, entities,
                 chunkX, chunkZ, trackerVersion, refreshBlocks ? now : current.snapshotCapturedAtMillis,
                 blockEntities, blockEntitiesCapturedAtMillis,
-                refreshBlocks ? BukkitBiomeVisuals.capture(snapshot, minHeight, maxHeight - 1, BukkitBiomeVisuals::capture) : current.biomes);
+                refreshBlocks ? BukkitBiomeVisuals.capture(snapshot, minHeight, maxHeight - 1) : current.biomes);
             view.publish(key, captured);
         } catch (Throwable ex) {
             view.finishCapture(key);

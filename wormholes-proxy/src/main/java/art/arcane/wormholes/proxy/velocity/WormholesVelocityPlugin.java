@@ -14,6 +14,7 @@ import com.velocitypowered.api.event.connection.PluginMessageEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.plugin.annotation.DataDirectory;
+import com.velocitypowered.api.proxy.ConnectionRequestBuilder;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.ServerConnection;
@@ -22,6 +23,7 @@ import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
 
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.slf4j.Logger;
 
 import java.io.IOException;
@@ -125,10 +127,10 @@ public final class WormholesVelocityPlugin {
     private void handoff(ServerConnection connection, EnrollmentCodec.Handoff handoff) {
         Player player = connection.getPlayer();
         String sourceServer = connection.getServerInfo().getName();
-        String proxyName = registry.proxyServerFor(handoff.targetServer());
-        Optional<RegisteredServer> target = proxyName == null ? Optional.empty() : proxy.getServer(proxyName);
+        Optional<RegisteredServer> target = proxy.getServer(registry.routeFor(handoff.targetServer()));
         if (target.isEmpty()) {
-            receipt(sourceServer, handoff.transferId(), false, "target " + handoff.targetServer() + " is not enrolled");
+            receipt(sourceServer, handoff.transferId(), false,
+                "target " + handoff.targetServer() + " is not enrolled and the proxy has no server by that name");
             return;
         }
         broker.reserve(handoff.transferId(), player.getUniqueId(), sourceServer, handoff.targetServer(), System.currentTimeMillis());
@@ -138,9 +140,16 @@ public final class WormholesVelocityPlugin {
                 return;
             }
             boolean ok = error == null && result != null && result.isSuccessful();
-            String detail = error != null ? error.getMessage() : result == null ? "no result" : result.getStatus().name();
+            String detail = error != null ? error.getMessage() : result == null ? "no result" : refusal(result);
             receipt(sourceServer, transferId, ok, ok ? "" : detail);
         });
+    }
+
+    private static String refusal(ConnectionRequestBuilder.Result result) {
+        String status = result.getStatus().name();
+        return result.getReasonComponent()
+            .map(reason -> status + ": " + PlainTextComponentSerializer.plainText().serialize(reason))
+            .orElse(status);
     }
 
     private void receipt(String sourceServer, UUID transferId, boolean ok, String detail) {

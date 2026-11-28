@@ -18,11 +18,13 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 final class ViewSubscriptions {
     private static final long INITIAL_RETRY_DELAY_SECONDS = 1L;
+    private static final long MAX_INITIAL_RETRY_DELAY_SECONDS = 60L;
 
     private final ViewSessionRegistry registry;
     private final ViewTicketRegistry tickets;
@@ -65,7 +67,7 @@ final class ViewSubscriptions {
         }
         ViewSession previous = registry.get(portalId);
         Map<String, Integer> demands = previous == null ? new HashMap<>() : new HashMap<>(previous.peerMeshDistances);
-        demands.put(peerName, meshDistance);
+        demands.put(peerName, Math.min(meshDistance, portal.getStructure().getWorld().getViewDistance() * 16));
         int maximum = 0;
         for (int requested : demands.values()) {
             maximum = Math.max(maximum, requested);
@@ -156,6 +158,7 @@ final class ViewSubscriptions {
         replication.unsubscribeAll(peerName, session.subscriptionId, session.streamKeys);
         session.peers.remove(peerName);
         session.peerMeshDistances.remove(peerName);
+        session.initialSubscriptionFailures.remove(peerName);
         session.sendStates.remove(peerName);
         session.lastSentPresentIds.remove(peerName);
         session.lastPeerSideband.remove(peerName);
@@ -219,6 +222,7 @@ final class ViewSubscriptions {
             return;
         }
         cancelInitialWork(progress);
+        session.initialSubscriptionFailures.remove(peerName);
         if (!registry.isSessionPeerActive(session, peerName)) {
             return;
         }
@@ -238,7 +242,9 @@ final class ViewSubscriptions {
         if (!registry.isSessionPeerActive(session, peerName)) {
             return;
         }
-        CompletableFuture.delayedExecutor(INITIAL_RETRY_DELAY_SECONDS, TimeUnit.SECONDS).execute(
+        int failures = session.initialSubscriptionFailures.merge(peerName, Integer.valueOf(1), Integer::sum).intValue();
+        long delaySeconds = Math.min(MAX_INITIAL_RETRY_DELAY_SECONDS, INITIAL_RETRY_DELAY_SECONDS << Math.min(failures - 1, 6));
+        CompletableFuture.delayedExecutor(delaySeconds, TimeUnit.SECONDS).execute(
             () -> startInitialSubscription(session, peerName));
     }
 
@@ -284,6 +290,7 @@ final class ViewSubscriptions {
         private final ViewSession session;
         private final String peerName;
         private final InitialSubscriptionProgress progress;
+        private final AtomicInteger inFlight = new AtomicInteger();
 
         private int nextColumn;
 
@@ -298,11 +305,18 @@ final class ViewSubscriptions {
             if (!isCurrent(session, peerName, progress) || nextColumn >= session.columns.size()) {
                 return false;
             }
+            if (inFlight.get() >= ViewServer.MAX_BULKS_IN_FLIGHT || registry.network().dataBacklogged(peerName)) {
+                return true;
+            }
             long[] column = session.columns.get(nextColumn++);
             int chunkX = (int) column[0];
             int chunkZ = (int) column[1];
+            inFlight.incrementAndGet();
             bulkPipeline.sendInitialBulkWithRetry(session, peerName, chunkX, chunkZ)
-                .whenComplete(progress::complete);
+                .whenComplete((accepted, error) -> {
+                    inFlight.decrementAndGet();
+                    progress.complete(accepted, error);
+                });
             return nextColumn < session.columns.size() && isCurrent(session, peerName, progress);
         }
 

@@ -112,10 +112,10 @@ public final class WormholesBungeePlugin extends Plugin implements Listener {
 
     private void handoff(Server source, ProxiedPlayer player, EnrollmentCodec.Handoff handoff) {
         String sourceServer = source.getInfo().getName();
-        String proxyName = registry.proxyServerFor(handoff.targetServer());
-        ServerInfo target = proxyName == null ? null : getProxy().getServerInfo(proxyName);
+        ServerInfo target = getProxy().getServerInfo(registry.routeFor(handoff.targetServer()));
         if (target == null) {
-            receipt(sourceServer, handoff.transferId(), false, "target " + handoff.targetServer() + " is not enrolled");
+            receipt(sourceServer, handoff.transferId(), false,
+                "target " + handoff.targetServer() + " is not enrolled and the proxy has no server by that name");
             return;
         }
         broker.reserve(handoff.transferId(), player.getUniqueId(), sourceServer, handoff.targetServer(), System.currentTimeMillis());

@@ -272,6 +272,10 @@ public final class PeerConnection {
         return writeQueue.size();
     }
 
+    int getDataQueueSize() {
+        return writeQueue.dataSize();
+    }
+
     public String describeRemote() {
         return channel.describeRemote();
     }

@@ -1,6 +1,7 @@
 package art.arcane.wormholes.network.view;
 
 import art.arcane.optics.math.BlockBox;
+import art.arcane.optics.math.CellKeys;
 
 import art.arcane.optics.stream.EnvironmentState;
 import art.arcane.volmlib.util.scheduling.FoliaScheduler;
@@ -16,6 +17,7 @@ import art.arcane.wormholes.network.WireMessage;
 import art.arcane.wormholes.network.replication.ChunkReplicationManager;
 import art.arcane.wormholes.network.replication.ChunkResyncRequest;
 import art.arcane.wormholes.network.replication.ReplicationStreamKey;
+import art.arcane.wormholes.platform.WormholesPlatform;
 import art.arcane.wormholes.portal.ILocalPortal;
 import art.arcane.wormholes.portal.ProjectionRenderMode;
 import art.arcane.wormholes.render.FidelitySettings;
@@ -36,6 +38,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -48,6 +51,8 @@ public final class ViewServer implements Listener {
 
     static final long DIRTY_DRAIN_INTERVAL_TICKS = 2L;
     static final int MAX_BULK_SNAPSHOTS_PER_TICK = 8;
+    static final int MAX_BULKS_IN_FLIGHT = 8;
+    static final int TICKET_RELEASES_PER_TICK = 16;
     static final int MAX_ENTITY_CAPTURE_ADMISSIONS_PER_TICK = 8;
     static final int MAX_ENTITY_CAPTURES_IN_FLIGHT = 8;
     static final int MAX_CAPTURED_ENTITIES = 64;
@@ -179,24 +184,63 @@ public final class ViewServer implements Listener {
         }
     }
 
+    @FunctionalInterface
+    interface ChunkPresence {
+        CompletionStage<Boolean> generated(World world, int chunkX, int chunkZ);
+    }
+
+    static CompletionStage<Boolean> generatedChunk(World world, int chunkX, int chunkZ) {
+        return WormholesPlatform.loadChunk(Wormholes.instance, world, chunkX, chunkZ, false)
+            .handle((chunk, error) -> Boolean.valueOf(error == null && chunk != null));
+    }
+
     static final class TicketLease implements AutoCloseable {
         final UUID portalId;
         private final World world;
         private final BlockBox box;
         private final List<long[]> columns;
         private final List<ChunkLease> leases;
+        private final Map<Long, Integer> indices;
         private final AtomicBoolean released = new AtomicBoolean(false);
 
-        TicketLease(UUID portalId, World world, BlockBox box) {
+        /**
+         * A lease over the generated columns of the box. A view never generates terrain, so a column is
+         * held only once it is known to exist. An eager lease asks about every column at once, which suits
+         * a gateway's small box. A lazy lease holds a column when {@link #hold(int, int)} names it, so a
+         * wide view box loads its chunks at the pace its bulks are sent.
+         */
+        TicketLease(UUID portalId, World world, BlockBox box, boolean eager, ChunkPresence presence) {
             this.portalId = portalId;
             this.world = world;
             this.box = box;
             this.columns = ViewSession.columnsFor(box);
             this.leases = new ArrayList<>(columns.size());
-            ChunkLeaseRegistry<World> registry = BukkitChunkLeaseProvider.registry();
-            for (long[] column : columns) {
-                leases.add(registry.retain(world, world.getUID(), (int) column[0], (int) column[1]));
+            this.indices = new HashMap<Long, Integer>(columns.size() * 2);
+            for (int index = 0; index < columns.size(); index++) {
+                long[] column = columns.get(index);
+                leases.add(null);
+                indices.put(Long.valueOf(CellKeys.chunkKey((int) column[0], (int) column[1])), Integer.valueOf(index));
             }
+            if (!eager) {
+                return;
+            }
+            for (long[] column : columns) {
+                int chunkX = (int) column[0];
+                int chunkZ = (int) column[1];
+                presence.generated(world, chunkX, chunkZ).thenAccept(generated -> {
+                    if (Boolean.TRUE.equals(generated)) {
+                        hold(chunkX, chunkZ);
+                    }
+                });
+            }
+        }
+
+        synchronized void hold(int chunkX, int chunkZ) {
+            Integer index = indices.get(Long.valueOf(CellKeys.chunkKey(chunkX, chunkZ)));
+            if (index == null || released.get() || leases.get(index.intValue()) != null) {
+                return;
+            }
+            leases.set(index.intValue(), BukkitChunkLeaseProvider.registry().retain(world, world.getUID(), chunkX, chunkZ));
         }
 
         boolean matches(World candidateWorld, BlockBox candidateBox) {
@@ -210,7 +254,7 @@ public final class ViewServer implements Listener {
             ChunkLeaseRegistry<World> registry = BukkitChunkLeaseProvider.registry();
             for (int index = 0; index < leases.size(); index++) {
                 ChunkLease lease = leases.get(index);
-                if (!lease.ready().isDone() || lease.ready().getNow(Boolean.FALSE).booleanValue()) {
+                if (lease == null || !lease.ready().isDone() || lease.ready().getNow(Boolean.FALSE).booleanValue()) {
                     continue;
                 }
                 long[] column = columns.get(index);
@@ -224,9 +268,36 @@ public final class ViewServer implements Listener {
             if (!released.compareAndSet(false, true)) {
                 return;
             }
+            List<ChunkLease> held = new ArrayList<ChunkLease>(leases.size());
             synchronized (this) {
                 for (ChunkLease lease : leases) {
-                    lease.close();
+                    if (lease != null) {
+                        held.add(lease);
+                    }
+                }
+            }
+            release(held, 0);
+        }
+
+        /** Releases a batch per tick, so a wide box does not unload every chunk in one server tick. */
+        private static void release(List<ChunkLease> held, int from) {
+            int to = Math.min(held.size(), from + TICKET_RELEASES_PER_TICK);
+            for (int index = from; index < to; index++) {
+                held.get(index).close();
+            }
+            if (to >= held.size()) {
+                return;
+            }
+            boolean scheduled;
+            try {
+                scheduled = Wormholes.instance != null
+                    && FoliaScheduler.runAsync(Wormholes.instance, () -> release(held, to), 1L);
+            } catch (RuntimeException schedulingFailure) {
+                scheduled = false;
+            }
+            if (!scheduled) {
+                for (int index = to; index < held.size(); index++) {
+                    held.get(index).close();
                 }
             }
         }

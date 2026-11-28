@@ -23,7 +23,7 @@ import art.arcane.optics.stream.ViewStreamWriter;
  */
 public record ViewSlice(int minX, int minY, int minZ, int sizeX, int sizeY, int sizeZ, List<String> palette, short[] indices, byte[] light, List<String> biomePalette, short[] biomes, Map<Long, BlockEntitySample> blockEntities, Map<String, BiomeVisual> biomeVisuals) {
     public static final int MAX_PALETTE_ENTRIES = 4096;
-    public static final int MAX_CELLS = 16 * 512 * 16;
+    public static final int MAX_CELLS = 16 * 4064 * 16;
     public static final int MAX_BLOCK_ENTITIES = 4096;
     private static final int LAYOUT_BASE = 2;
     private static final int LAYOUT_BLOCK_ENTITIES = 3;

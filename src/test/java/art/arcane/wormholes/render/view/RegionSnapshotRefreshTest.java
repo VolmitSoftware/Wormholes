@@ -368,7 +368,7 @@ final class RegionSnapshotRefreshTest {
         private final Method capture;
 
         private Fixture() throws ReflectiveOperationException {
-            biomeVisuals.when(() -> BukkitBiomeVisuals.capture(any(), anyInt(), anyInt(), any())).thenAnswer(call -> {
+            biomeVisuals.when(() -> BukkitBiomeVisuals.capture(any(), anyInt(), anyInt())).thenAnswer(call -> {
                 biomeCaptures.incrementAndGet();
                 return Map.of();
             });

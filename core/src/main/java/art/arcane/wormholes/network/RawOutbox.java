@@ -69,6 +69,10 @@ final class RawOutbox {
         };
     }
 
+    synchronized int dataSize() {
+        return data.size();
+    }
+
     synchronized int size() {
         return control.size() + data.size();
     }

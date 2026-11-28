@@ -1153,6 +1153,35 @@ public final class TraversalService implements Listener {
         }
     }
 
+    /**
+     * The proxy answered that it could not move the traveler, for example because the destination refused
+     * the login. The traveler is still here, so the attempt ends now instead of waiting out the arrival
+     * deadline with no word to the player.
+     */
+    public void onProxyHandoffRefused(UUID playerId, String peerName, String detail) {
+        lifecycleReadLock.lock();
+        try {
+            if (shutdownStarted.get()) {
+                return;
+            }
+            PlayerHandoffCompletion.Attempt attempt = handoffCompletions.abandon(playerId, peerName);
+            if (attempt == null) {
+                return;
+            }
+            transferLocks.unlockTransfer(playerId, attempt.transferId());
+            network.send(peerName, new WireMessage.HandoffCancel(attempt.transferId(), playerId));
+            String reason = detail == null || detail.isBlank() ? "the proxy could not connect to " + peerName : detail;
+            failures.record(Failure.HANDOFF_TRANSFER_REJECTED, playerId, "proxy could not move the traveler to " + peerName + ": " + reason);
+            Wormholes plugin = Wormholes.instance;
+            Player player = plugin == null ? null : plugin.getServer().getPlayer(playerId);
+            if (player != null) {
+                notices.unreachable(player, reason);
+            }
+        } finally {
+            lifecycleReadLock.unlock();
+        }
+    }
+
     public void onHandoffStatus(String peerName, WireMessage.HandoffStatus query) {
         if (shutdownStarted.get()) {
             return;

@@ -45,7 +45,7 @@ final class ViewTicketRegistry {
                 previous.ensure();
                 return;
             }
-            next = new ViewServer.TicketLease(portal.getId(), world, box);
+            next = new ViewServer.TicketLease(portal.getId(), world, box, true, ViewServer::generatedChunk);
             gatewayTickets.put(portal.getId(), next);
         }
         if (previous != null) {
@@ -80,7 +80,7 @@ final class ViewTicketRegistry {
                 session.ticketLease.ensure();
                 return;
             }
-            session.ticketLease = new ViewServer.TicketLease(session.portalId, session.world, session.box);
+            session.ticketLease = new ViewServer.TicketLease(session.portalId, session.world, session.box, false, ViewServer::generatedChunk);
         }
     }
 

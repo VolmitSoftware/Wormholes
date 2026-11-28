@@ -96,6 +96,14 @@ public final class InitialBulkWorkPump {
     }
 
     private void runPass() {
+        try {
+            dispatch();
+        } finally {
+            continuePasses();
+        }
+    }
+
+    private void dispatch() {
         for (int dispatched = 0; dispatched < maxWorkPerPass; dispatched++) {
             WorkHandle handle = poll();
             if (handle == null) {
@@ -113,7 +121,9 @@ public final class InitialBulkWorkPump {
                 requeue(handle);
             }
         }
+    }
 
+    private void continuePasses() {
         synchronized (lock) {
             if (closed || pending.isEmpty()) {
                 scheduled = false;
@@ -188,7 +198,9 @@ public final class InitialBulkWorkPump {
         try {
             failureSink.accept(failure);
         } catch (Throwable sinkFailure) {
-            failure.addSuppressed(sinkFailure);
+            if (sinkFailure != failure) {
+                failure.addSuppressed(sinkFailure);
+            }
             Logger.getLogger("Wormholes").log(Level.SEVERE,
                 "[Wormholes] Initial gateway view failure reporting also failed", failure);
         }

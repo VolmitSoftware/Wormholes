@@ -43,7 +43,8 @@ class ViewServerChunkLeaseTest {
         BukkitChunkLeaseProvider.install(registry);
         ChunkLease arrival = registry.retain(WORLD, WORLD_ID, 4, -7);
         BlockBox box = BlockBox.spanning(64, 0, -112, 64, 15, -112);
-        ViewServer.TicketLease view = new ViewServer.TicketLease(UUID.randomUUID(), WORLD, box);
+        ViewServer.TicketLease view = new ViewServer.TicketLease(UUID.randomUUID(), WORLD, box, true,
+            (world, chunkX, chunkZ) -> CompletableFuture.completedFuture(Boolean.valueOf(true)));
 
         view.close();
 
@@ -54,6 +55,72 @@ class ViewServerChunkLeaseTest {
         arrival.close();
         platform.runAllScheduled();
         assertEquals(1, platform.removeCalls);
+    }
+
+    @Test
+    void aLazyLeaseRetainsOnlyTheColumnsItIsAskedFor() {
+        ManualPlatform platform = new ManualPlatform();
+        ChunkLeaseRegistry<World> registry = new ChunkLeaseRegistry<>(
+            platform,
+            platform,
+            new ChunkLeaseRegistry.Options(0L, 0L, 3)
+        );
+        BukkitChunkLeaseProvider.install(registry);
+        BlockBox box = BlockBox.spanning(0, 0, 0, 63, 15, 63);
+        ViewServer.TicketLease view = new ViewServer.TicketLease(UUID.randomUUID(), WORLD, box, false,
+            (world, chunkX, chunkZ) -> CompletableFuture.completedFuture(Boolean.valueOf(true)));
+
+        assertEquals(0, platform.addCalls);
+        view.hold(0, 0);
+        view.hold(0, 0);
+        view.hold(3, 2);
+        view.hold(40, 40);
+        assertEquals(2, platform.addCalls);
+
+        view.close();
+        platform.runAllScheduled();
+        assertEquals(2, platform.removeCalls);
+    }
+
+    @Test
+    void anEagerLeaseSkipsColumnsThatAreNotGenerated() {
+        ManualPlatform platform = new ManualPlatform();
+        ChunkLeaseRegistry<World> registry = new ChunkLeaseRegistry<>(
+            platform,
+            platform,
+            new ChunkLeaseRegistry.Options(0L, 0L, 3)
+        );
+        BukkitChunkLeaseProvider.install(registry);
+        BlockBox box = BlockBox.spanning(0, 0, 0, 63, 15, 63);
+
+        ViewServer.TicketLease view = new ViewServer.TicketLease(UUID.randomUUID(), WORLD, box, true,
+            (world, chunkX, chunkZ) -> CompletableFuture.completedFuture(Boolean.valueOf(chunkX == 0)));
+
+        assertEquals(4, platform.addCalls);
+        view.close();
+        platform.runAllScheduled();
+        assertEquals(4, platform.removeCalls);
+    }
+
+    @Test
+    void aClosedLeaseIgnoresAColumnReportedGeneratedAfterwards() {
+        ManualPlatform platform = new ManualPlatform();
+        ChunkLeaseRegistry<World> registry = new ChunkLeaseRegistry<>(
+            platform,
+            platform,
+            new ChunkLeaseRegistry.Options(0L, 0L, 3)
+        );
+        BukkitChunkLeaseProvider.install(registry);
+        BlockBox box = BlockBox.spanning(0, 0, 0, 15, 15, 15);
+        CompletableFuture<Boolean> presence = new CompletableFuture<Boolean>();
+        ViewServer.TicketLease view = new ViewServer.TicketLease(UUID.randomUUID(), WORLD, box, true,
+            (world, chunkX, chunkZ) -> presence);
+
+        view.close();
+        presence.complete(Boolean.TRUE);
+        view.hold(0, 0);
+
+        assertEquals(0, platform.addCalls);
     }
 
     private static World world() {
