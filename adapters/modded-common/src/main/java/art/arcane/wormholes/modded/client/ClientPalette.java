@@ -56,6 +56,10 @@ public final class ClientPalette {
                 throw new ViewStreamProtocolException("palette id " + id + " is reserved or out of range");
             }
             BlockState resolved = parse(blocks, entry.state());
+            int properties = entry.state().indexOf('[');
+            if (resolved == null && properties > 0) {
+                resolved = parse(blocks, entry.state().substring(0, properties));
+            }
             if (resolved == null) {
                 unknownStates++;
                 resolved = air;

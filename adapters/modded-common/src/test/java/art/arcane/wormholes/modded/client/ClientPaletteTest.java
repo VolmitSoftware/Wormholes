@@ -42,13 +42,15 @@ public class ClientPaletteTest extends MinecraftTestBase {
     }
 
     @Test
-    public void unknownStatesResolveToAirAndAreCounted() throws ViewStreamProtocolException {
+    public void unknownBlocksResolveToAirAndUnknownPropertiesToTheDefaultState() throws ViewStreamProtocolException {
         ClientPalette palette = new ClientPalette(BuiltInRegistries.BLOCK);
         palette.apply(new ViewStreamMessage.Palette(List.of(
             new ViewStreamMessage.PaletteEntry(3, "wormholes:not_a_block"),
-            new ViewStreamMessage.PaletteEntry(4, "minecraft:stone[missing=true]"))));
+            new ViewStreamMessage.PaletteEntry(4, "minecraft:stone[missing=true]"),
+            new ViewStreamMessage.PaletteEntry(5, "wormholes:not_a_block[missing=true]"))));
         assertSame(palette.air(), palette.state(3));
-        assertSame(palette.air(), palette.state(4));
+        assertSame(Blocks.STONE.defaultBlockState(), palette.state(4));
+        assertSame(palette.air(), palette.state(5));
         assertEquals(2, palette.unknownStates());
         assertNull(ClientPalette.parse(BuiltInRegistries.BLOCK, "minecraft:stone[missing=true]"));
     }

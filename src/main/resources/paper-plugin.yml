@@ -34,6 +34,10 @@ dependencies:
       load: BEFORE
       required: false
       join-classpath: true
+    ViaVersion:
+      load: BEFORE
+      required: false
+      join-classpath: true
 permissions:
   wormholes.update:
     description: Receive shared Volmit update notifications and check this plugin for updates

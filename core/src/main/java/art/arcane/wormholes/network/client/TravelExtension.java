@@ -86,6 +86,11 @@ public final class TravelExtension implements ViewStreamExtension<TravelMessage>
     }
 
     @Override
+    public long versionBound() {
+        return capabilities();
+    }
+
+    @Override
     public long requires(long capability) {
         return capability == ClientViewExtensions.SEAMLESS_TRAVEL
             ? ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.ROOT_SOURCE | ViewStreamCapability.MESH_RENDER.mask()

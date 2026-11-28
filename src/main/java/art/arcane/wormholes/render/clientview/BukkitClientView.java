@@ -539,6 +539,11 @@ public final class BukkitClientView implements ClientViewRouting {
         public void onClose(ClientViewObserver peer) {
             BukkitArrivalPreparation.disconnected(peer.id());
         }
+
+        @Override
+        public String clientState(ClientViewObserver peer, String state, int clientDataVersion) {
+            return ClientStateTranslator.translate(peer.id(), state);
+        }
     }
 
     private static final class ShutdownAwareLanes implements Executor {

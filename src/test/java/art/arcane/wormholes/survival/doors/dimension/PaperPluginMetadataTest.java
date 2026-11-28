@@ -66,7 +66,7 @@ public final class PaperPluginMetadataTest {
         assertEquals(Wormholes.class.getName(), metadata.getMain());
         assertEquals("26.1", metadata.getAPIVersion());
         assertEquals(PluginLoadOrder.POSTWORLD, metadata.getLoad());
-        assertEquals(List.of("PlaceholderAPI", "Iris", "Vault", "Citizens", "WorldGuard", "FastAsyncWorldEdit"), metadata.getSoftDepend());
+        assertEquals(List.of("PlaceholderAPI", "Iris", "Vault", "Citizens", "WorldGuard", "FastAsyncWorldEdit", "ViaVersion"), metadata.getSoftDepend());
         Map<String, Map<String, Object>> commands = metadata.getCommands();
         assertTrue(commands.containsKey("wormholes"));
         assertEquals(List.of("wh", "wormhole"), commands.get("wormholes").get("aliases"));

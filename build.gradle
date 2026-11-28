@@ -321,6 +321,9 @@ repositories {
         url = uri('https://maven.citizensnpcs.co/repo')
     }
     maven {
+        url = uri('https://repo.viaversion.com')
+    }
+    maven {
         url = uri('https://jitpack.io')
         if (jitpackAuthToken != null) {
             credentials {
@@ -344,6 +347,7 @@ dependencies {
     compileOnly('me.clip:placeholderapi:2.11.6') { transitive = false }
     compileOnly('com.github.MilkBowl:VaultAPI:1.7') { transitive = false }
     compileOnly('net.citizensnpcs:citizensapi:2.0.43-SNAPSHOT') { transitive = false }
+    compileOnly('com.viaversion:viaversion-api:5.12.3') { transitive = false }
     compileOnly(libs.paper)
     compileOnly(libs.fastutil)
     spigotCompatibility("org.spigotmc:spigot-api:${spigotApiVersion}")

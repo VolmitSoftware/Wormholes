@@ -1,6 +1,7 @@
 package art.arcane.wormholes.modded.client;
 
 import art.arcane.wormholes.modded.clientview.LocalPlateHandles;
+import art.arcane.optics.entity.EntitySnapshot;
 import art.arcane.optics.stream.ViewStreamCapability;
 import art.arcane.optics.stream.EnvironmentState;
 import art.arcane.optics.stream.ViewStreamHandshake;
@@ -221,7 +222,7 @@ public final class ClientViewSession {
                 }
                 case ViewStreamMessage.EntityFrame frame -> {
                     if (portals.containsKey(frame.portalKey())) {
-                        sink.entities(frame);
+                        sink.entities(crossVersion() ? hostless(frame) : frame);
                     } else {
                         ignoredSceneMessages++;
                     }
@@ -318,6 +319,19 @@ public final class ClientViewSession {
         return current == null ? 0 : current.wire();
     }
 
+    public boolean crossVersion() {
+        ViewStreamMessage.Offer current = offer;
+        return current != null && current.mcDataVersion() != dataVersion;
+    }
+
+    private static ViewStreamMessage.EntityFrame hostless(ViewStreamMessage.EntityFrame frame) {
+        List<EntitySnapshot> entities = new ArrayList<>(frame.entities().size());
+        for (EntitySnapshot entity : frame.entities()) {
+            entities.add(entity.withoutHostData());
+        }
+        return new ViewStreamMessage.EntityFrame(frame.portalKey(), frame.entitySeq(), entities, frame.presentIds(), frame.presence());
+    }
+
     public ConnectionStatus connectionStatus() {
         if (active()) {
             return ConnectionStatus.CONNECTED;
@@ -325,7 +339,7 @@ public final class ClientViewSession {
         ViewStreamMessage.Offer current = offer;
         if (declineReason == ViewStreamMessage.DeclineReason.WIRE_MISMATCH
             || declineReason == ViewStreamMessage.DeclineReason.DATA_VERSION_MISMATCH
-            || current != null && (current.wire() != ViewStreamLimits.WIRE_VERSION || current.mcDataVersion() != dataVersion)) {
+            || current != null && current.wire() != ViewStreamLimits.WIRE_VERSION) {
             return ConnectionStatus.MISMATCH;
         }
         return ConnectionStatus.DISCONNECTED;

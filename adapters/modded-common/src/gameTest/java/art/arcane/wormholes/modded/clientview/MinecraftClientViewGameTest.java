@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.clientview;
 
+import art.arcane.wormholes.network.client.ClientViewExtensions;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.modded.MinecraftClientProfiles;
 import art.arcane.wormholes.modded.MinecraftGameTestPlayer;
@@ -132,11 +133,12 @@ public final class MinecraftClientViewGameTest {
         mismatchedTask.start(packet -> {
         });
         ViewStreamMessage.Offer mismatchedOffer = (ViewStreamMessage.Offer) single(mismatched, ViewStreamMessageType.OFFER);
-        helper.assertTrue(negotiator.receive(mismatched, hello(mismatchedOffer, dataVersion() + 1, STREAM_CAPS)) == ViewStreamInbound.HELLO_DECLINED,
-            "Mismatched data version was not declined");
-        ViewStreamMessage.Decline decline = (ViewStreamMessage.Decline) single(mismatched, ViewStreamMessageType.DECLINE);
-        helper.assertTrue(decline.reason() == ViewStreamMessage.DeclineReason.DATA_VERSION_MISMATCH, "DECLINE reason was " + decline.reason());
-        helper.assertTrue(mismatchedTask.tick(), "Declined task stayed open");
+        helper.assertTrue(negotiator.receive(mismatched, hello(mismatchedOffer, dataVersion() + 1, STREAM_CAPS)) == ViewStreamInbound.HELLO_ACCEPTED,
+            "Mismatched data version was not accepted");
+        ViewStreamMessage.Accept crossVersion = (ViewStreamMessage.Accept) single(mismatched, ViewStreamMessageType.ACCEPT);
+        helper.assertTrue((crossVersion.caps() & (ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL)) == 0L,
+            "Cross-version session kept version-bound capabilities");
+        helper.assertTrue(mismatchedTask.tick(), "Cross-version task stayed open");
 
         Connection absent = mockConnection();
         ConfigurationTask absentTask = negotiator.configurationTask(UUID.randomUUID(), "cv-absent", absent, () -> false);

@@ -12,6 +12,7 @@ import org.junit.Test;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
@@ -29,12 +30,13 @@ public class ClientViewConnectionStatusTest extends MinecraftTestBase {
     }
 
     @Test
-    public void wireAndMinecraftVersionIncompatibilityShowMismatchFromTheOffer() {
+    public void wireIncompatibilityShowsMismatchFromTheOfferWhileAnotherMinecraftVersionDoesNot() {
         ClientViewSession session = session(new WormholesClientConfig());
         session.offer(offer(ViewStreamLimits.WIRE_VERSION + 1, 1));
         assertEquals(ClientViewSession.ConnectionStatus.MISMATCH, session.connectionStatus());
         session.offer(offer(ViewStreamLimits.WIRE_VERSION, 2));
-        assertEquals(ClientViewSession.ConnectionStatus.MISMATCH, session.connectionStatus());
+        assertEquals(ClientViewSession.ConnectionStatus.DISCONNECTED, session.connectionStatus());
+        assertTrue(session.crossVersion());
     }
 
     @Test
