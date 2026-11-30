@@ -9,6 +9,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.data.BlockData;
@@ -16,6 +17,7 @@ import org.bukkit.entity.Player;
 
 import art.arcane.wormholes.Wormholes;
 import art.arcane.wormholes.network.view.RemoteViewCache;
+import art.arcane.wormholes.network.view.ViewSide;
 import art.arcane.wormholes.network.view.ViewSubscriptionManager;
 import art.arcane.wormholes.portal.ILocalPortal;
 import art.arcane.wormholes.portal.IPortal;
@@ -28,6 +30,7 @@ import art.arcane.wormholes.render.view.RemoteWorldView;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.scan.PassRevision;
 import art.arcane.optics.scan.ScanDestination;
+import art.arcane.optics.volume.ApertureSlab;
 
 final class ProjectorDestination implements ScanDestination<ILocalPortal, ProjectionWorldView> {
     private static final long IDENTITY_SEED = 0x3C6EF372FE94F82BL;
@@ -152,8 +155,9 @@ final class ProjectorDestination implements ScanDestination<ILocalPortal, Projec
             } else if (destPortal instanceof RemotePortal remotePortal && activeTunnel instanceof UniversalTunnel universal) {
                 dest = null;
                 destWorld = null;
+                ViewSide side = observedSide(observer);
                 ViewSubscriptionManager.PersonalView<BlockData, EntityData<?>, Equipment> personal =
-                    personalView(observer, universal.getServerName(), remotePortal.getId(), meshDistance);
+                    personalView(observer, universal.getServerName(), remotePortal.getId(), meshDistance, side);
                 if (personal != null && personal.pending()) {
                     destAnchor = remotePortal;
                     return Outcome.WAIT;
@@ -161,7 +165,7 @@ final class ProjectorDestination implements ScanDestination<ILocalPortal, Projec
                 if (personal == null) {
                     personalAnchor = null;
                     destAnchor = remotePortal;
-                    remoteView = remoteWorldView(universal.getServerName(), remotePortal.getId(), meshDistance);
+                    remoteView = remoteWorldView(universal.getServerName(), remotePortal.getId(), meshDistance, side);
                 } else {
                     if (personalAnchor == null || !personalAnchor.matches(remotePortal, personal.viewId(),
                         personal.originX(), personal.originY(), personal.originZ())) {
@@ -229,25 +233,37 @@ final class ProjectorDestination implements ScanDestination<ILocalPortal, Projec
         return remoteView == null ? hash : PassRevision.mix(hash, Objects.hashCode(remoteFallbackState));
     }
 
+    /** The exit half-space this observer sees, from the same eye test the cell scan uses to pick its frames. */
+    private ViewSide observedSide(Player observer) {
+        if (observer == null || portal.getFrame() == null || portal.getOrigin() == null) {
+            return ViewSide.BOTH;
+        }
+        Location eye = observer.getEyeLocation();
+        Vec3d origin = portal.getOrigin();
+        return ViewSide.seenFrom(ApertureSlab.side(portal.getFrame(), origin.x(), origin.y(), origin.z(),
+            eye.getX(), eye.getY(), eye.getZ()));
+    }
+
     /** The observer's own view of the peer, when this portal shows last locations and the peer has one for them. */
     private ViewSubscriptionManager.PersonalView<BlockData, EntityData<?>, Equipment> personalView(Player observer, String peerName,
-                                                                                                    UUID portalId, int meshDistance) {
+                                                                                                    UUID portalId, int meshDistance,
+                                                                                                    ViewSide side) {
         ViewSubscriptionManager<BlockData, EntityData<?>, Equipment> subscriptions = Wormholes.viewSubscriptions;
         if (subscriptions == null || observer == null || peerName == null || portalId == null
             || !portal.getArrivalMode().showsLastLocation()) {
             return null;
         }
         return subscriptions.touchPersonal(peerName, portalId, observer.getUniqueId(),
-            new ViewSubscriptionManager.Request(portal.getNetworkViewUnsubscribeGraceSeconds(), meshDistance));
+            new ViewSubscriptionManager.Request(portal.getNetworkViewUnsubscribeGraceSeconds(), meshDistance, side));
     }
 
-    private ProjectionWorldView remoteWorldView(String peerName, UUID portalId, int meshDistance) {
+    private ProjectionWorldView remoteWorldView(String peerName, UUID portalId, int meshDistance, ViewSide side) {
         ViewSubscriptionManager<BlockData, EntityData<?>, Equipment> subscriptions = Wormholes.viewSubscriptions;
         if (subscriptions == null || peerName == null || portalId == null) {
             return null;
         }
         return remoteWorldView(subscriptions.touch(peerName, portalId,
-            new ViewSubscriptionManager.Request(portal.getNetworkViewUnsubscribeGraceSeconds(), meshDistance)));
+            new ViewSubscriptionManager.Request(portal.getNetworkViewUnsubscribeGraceSeconds(), meshDistance, side)));
     }
 
     private ProjectionWorldView remoteWorldView(RemoteViewCache.RemoteView<BlockData, EntityData<?>, Equipment> view) {

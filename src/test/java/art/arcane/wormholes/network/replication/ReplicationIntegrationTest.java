@@ -36,7 +36,7 @@ class ReplicationIntegrationTest {
         byte[] bulkPayload = synthesizeBulkPayload(0, 0, 17L);
         manager.sendBulk(PEER, world.getUID(), ReplicationTestStream.stream(world.getUID(), world, chunkKey), bulkPayload, contentHashOf(bulkPayload));
 
-        RemoteChunkStore sink = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults());
+        RemoteChunkStore sink = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults(), new ViewMemoryBudget(ViewMemoryBudget.heapShare()));
         WireMessage bulkMessage = source.sentTo(PEER).get(0);
         assertTrue(bulkMessage instanceof WireMessage.ChunkBulkBatch);
         WireMessage.ChunkBulkBatch chunkBulkBatch = (WireMessage.ChunkBulkBatch) bulkMessage;
@@ -60,7 +60,7 @@ class ReplicationIntegrationTest {
         assertTrue(diffMessage instanceof WireMessage.ChunkDiff);
         WireMessage.ChunkDiff diff = (WireMessage.ChunkDiff) diffMessage;
         for (ChunkDiffBatch batch : diff.batches()) {
-            RemoteChunkStore.ApplyOutcome outcome = sink.applyDiff(batch);
+            RemoteChunkStore.ApplyOutcome outcome = sink.applyDiff(batch, new SliceChanges());
             assertTrue(outcome.applied());
         }
     }
@@ -75,7 +75,7 @@ class ReplicationIntegrationTest {
         byte[] bulkPayload = synthesizeBulkPayload(0, 0, 17L);
         manager.sendBulk(PEER, world.getUID(), ReplicationTestStream.stream(world.getUID(), world, chunkKey), bulkPayload, contentHashOf(bulkPayload));
 
-        RemoteChunkStore sink = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults());
+        RemoteChunkStore sink = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults(), new ViewMemoryBudget(ViewMemoryBudget.heapShare()));
         byte[] tamperedPayload = synthesizeBulkPayload(0, 0, 99L);
         sink.applyBulk(new ChunkBulk(ReplicationTestStream.stream(world.getUID(), world, chunkKey), 1L, tamperedPayload));
         assertNotEquals(manager.canonicalHash(PEER, ReplicationTestStream.stream(world.getUID(), world, chunkKey)), sink.hashAt(ReplicationTestStream.stream(world.getUID(), world, chunkKey)));
@@ -89,7 +89,7 @@ class ReplicationIntegrationTest {
 
     @Test
     void sequenceGapTriggersResyncRequest(@TempDir Path dir) throws IOException {
-        RemoteChunkStore sink = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, new RemoteChunkStore.Options(4, 50L));
+        RemoteChunkStore sink = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, new RemoteChunkStore.Options(4, 50L), new ViewMemoryBudget(ViewMemoryBudget.heapShare()));
         long chunkKey = CellKeys.chunkKey(0, 0);
         ReplicationStreamKey stream = ReplicationTestStream.stream(chunkKey);
         sink.applyBulk(new ChunkBulk(stream, 1L, synthesizeBulkPayload(0, 0, 1L)));
@@ -98,7 +98,7 @@ class ReplicationIntegrationTest {
             List.of(new BlockChange(BlockChange.pack(0, 60, 0), "minecraft:dirt", BlockChange.FLAG_NONE)),
             List.<LightDiff>of(),
             List.<BlockEntityDiff>of());
-        sink.applyDiff(leap);
+        sink.applyDiff(leap, new SliceChanges());
         try {
             Thread.sleep(100L);
         } catch (InterruptedException ex) {

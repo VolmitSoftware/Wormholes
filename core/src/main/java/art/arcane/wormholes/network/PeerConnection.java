@@ -50,6 +50,7 @@ public final class PeerConnection {
     private static final int READ_TIMEOUT_MS = 30_000;
     private static final int WRITE_QUEUE_CAPACITY = 1024;
     private static final int WRITE_CONTROL_RESERVE = 64;
+    private static final long TERRAIN_QUIESCE_MILLIS = 2_000L;
 
     private final PeerTransport.PeerChannel channel;
     private final boolean dialer;
@@ -59,6 +60,8 @@ public final class PeerConnection {
     private final CompressionProvider compressionProvider;
     private final WireCompression compression;
     private final WireCodec.PayloadSampler sampler;
+    private final InboundLanes lanes;
+    private final AtomicLong terrainCredit = new AtomicLong();
     private final RawOutbox writeQueue = new RawOutbox(WRITE_QUEUE_CAPACITY, WRITE_CONTROL_RESERVE);
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private final AtomicBoolean started = new AtomicBoolean(false);
@@ -85,8 +88,11 @@ public final class PeerConnection {
     private volatile String pendingCloseReason;
     private volatile Thread readerThread;
     private volatile Thread writerThread;
+    private volatile TerrainInbound terrainInbound;
+    private volatile boolean terrainCreditFlow;
 
-    public PeerConnection(PeerTransport.PeerChannel channel, boolean dialer, LocalIdentity identity, String expectedPeerName, byte[] expectedPeerPublicKey, Listener listener, CompressionProvider compressionProvider) {
+    /** A null {@code lanes} handles terrain inline on the reader, in arrival order. */
+    public PeerConnection(PeerTransport.PeerChannel channel, boolean dialer, LocalIdentity identity, String expectedPeerName, byte[] expectedPeerPublicKey, Listener listener, CompressionProvider compressionProvider, InboundLanes lanes) {
         this.channel = channel;
         this.dialer = dialer;
         this.identity = identity;
@@ -97,6 +103,7 @@ public final class PeerConnection {
         this.compressionProvider = compressionProvider;
         this.compression = compressionProvider == null ? null : compressionProvider.compression();
         this.sampler = compressionProvider == null ? null : compressionProvider::recordDictionarySample;
+        this.lanes = lanes;
     }
 
     public void start() {
@@ -124,11 +131,27 @@ public final class PeerConnection {
         if (state.get() == State.CLOSED) {
             return false;
         }
+        boolean control = RawOutbox.isControl(frame);
         if (!writeQueue.offer(frame)) {
-            close("write queue overflow");
+            if (control) {
+                close("write queue overflow");
+            }
             return false;
         }
+        if (!control) {
+            NetworkWorkers.tryExecute(() -> preEncode(frame));
+        }
         return true;
+    }
+
+    private void preEncode(OutboundFrame frame) {
+        if (state.get() == State.CLOSED) {
+            return;
+        }
+        try {
+            frame.encodedFrame(compression, negotiatedDictVersion, sampler);
+        } catch (IOException | RuntimeException ignored) {
+        }
     }
 
     public void close(String reason) {
@@ -142,6 +165,13 @@ public final class PeerConnection {
             channel.close();
         } catch (IOException e) {
             LOG.log(Level.FINE, "net: failed to close channel for " + describeRemote(), e);
+        }
+        TerrainInbound terrain = terrainInbound;
+        if (terrain != null) {
+            terrain.close();
+            if (!terrain.awaitQuiescent(TERRAIN_QUIESCE_MILLIS)) {
+                LOG.warning("net: terrain handlers for " + describeRemote() + " still running " + TERRAIN_QUIESCE_MILLIS + "ms after close");
+            }
         }
         try {
             listener.onClosed(this, reason);
@@ -162,7 +192,9 @@ public final class PeerConnection {
         long deadline = System.currentTimeMillis() + Math.max(0L, millis);
         boolean reader = joinWorker(readerThread, deadline);
         boolean writer = joinWorker(writerThread, deadline);
-        return reader && writer;
+        TerrainInbound terrain = terrainInbound;
+        boolean router = terrain == null || joinWorker(terrain.routerThread(), deadline);
+        return reader && writer && router;
     }
 
     private static boolean joinWorker(Thread worker, long deadline) {
@@ -276,6 +308,19 @@ public final class PeerConnection {
         return writeQueue.dataSize();
     }
 
+    long getTerrainCredit() {
+        return terrainCredit.get();
+    }
+
+    boolean isTerrainCreditFlow() {
+        return terrainCreditFlow;
+    }
+
+    long getInboundTerrainBytes() {
+        TerrainInbound terrain = terrainInbound;
+        return terrain == null ? 0L : terrain.outstandingBytes();
+    }
+
     public String describeRemote() {
         return channel.describeRemote();
     }
@@ -299,18 +344,30 @@ public final class PeerConnection {
             }
 
             channel.setReadTimeout(READ_TIMEOUT_MS);
+            terrainCreditFlow = supports(WireCapability.TERRAIN_CREDIT);
             if (!state.compareAndSet(State.HANDSHAKING, State.READY)) {
                 return;
             }
             if (closed.get()) {
                 return;
             }
+            TerrainInbound terrain = startTerrainInbound();
             lastInboundMillis.set(System.currentTimeMillis());
+            if (terrainCreditFlow) {
+                send(new WireMessage.TerrainCredit(TerrainInbound.WINDOW_BYTES));
+            }
             listener.onReady(this);
 
             while (!closed.get()) {
-                WireMessage message = WireCodec.readFrame(in, compression, sampler);
+                WireCodec.RawFrame frame = WireCodec.readRawFrame(in);
                 lastInboundMillis.set(System.currentTimeMillis());
+                if (terrain != null && TerrainTraffic.isTerrain(frame.type())) {
+                    if (!terrain.submit(frame)) {
+                        break;
+                    }
+                    continue;
+                }
+                WireMessage message = WireCodec.decodeBody(frame.type(), frame.body(), compression, sampler);
                 if (message instanceof WireMessage.Ping ping) {
                     send(new WireMessage.Pong(ping.sentAtMillis()));
                     continue;
@@ -319,10 +376,18 @@ public final class PeerConnection {
                     rttMillis.set(Math.max(0L, System.currentTimeMillis() - pong.echoMillis()));
                     continue;
                 }
+                if (message instanceof WireMessage.TerrainCredit credit) {
+                    terrainCredit.addAndGet(credit.bytes());
+                    writeQueue.wake();
+                    continue;
+                }
                 listener.onMessage(this, message);
             }
         } catch (IOException e) {
             failure = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            failure = "reader interrupted";
         } catch (HandshakeException e) {
             failure = e.getMessage();
         } catch (RuntimeException e) {
@@ -337,6 +402,40 @@ public final class PeerConnection {
         if (terminalError != null) {
             throw terminalError;
         }
+    }
+
+    private TerrainInbound startTerrainInbound() {
+        if (lanes == null) {
+            return null;
+        }
+        TerrainInbound terrain = new TerrainInbound(peerName, lanes, compression, sampler, new TerrainInbound.Sink() {
+            @Override
+            public void deliver(WireMessage message) {
+                listener.onMessage(PeerConnection.this, message);
+            }
+
+            @Override
+            public void fail(String reason) {
+                close(reason);
+            }
+        }, this::grantTerrainCredit);
+        terrainInbound = terrain;
+        if (closed.get()) {
+            terrain.close();
+            return terrain;
+        }
+        terrain.start(describeRemote());
+        return terrain;
+    }
+
+    private void grantTerrainCredit(long bytes) {
+        if (terrainCreditFlow) {
+            send(new WireMessage.TerrainCredit(bytes));
+        }
+    }
+
+    private boolean terrainAllowed() {
+        return !terrainCreditFlow || terrainCredit.get() > 0L;
     }
 
     private void handshakeAsDialer(DataInputStream in) throws IOException, HandshakeException {
@@ -505,7 +604,7 @@ public final class PeerConnection {
             OutputStream rawOut = channel.getOutputStream();
             DataOutputStream out = new DataOutputStream(new BufferedOutputStream(rawOut, 65536));
             while (!closed.get()) {
-                OutboundFrame frame = writeQueue.poll(500, TimeUnit.MILLISECONDS);
+                OutboundFrame frame = writeQueue.poll(500, TimeUnit.MILLISECONDS, this::terrainAllowed);
                 if (frame == null) {
                     continue;
                 }
@@ -525,7 +624,10 @@ public final class PeerConnection {
                     continue;
                 }
                 out.write(bytes);
-                if (RawOutbox.isControl(frame) || writeQueue.isEmpty()) {
+                if (terrainCreditFlow && TerrainTraffic.isTerrain(frame.message().type())) {
+                    terrainCredit.addAndGet(-bytes.length);
+                }
+                if (RawOutbox.isControl(frame) || !writeQueue.hasSendable(this::terrainAllowed)) {
                     out.flush();
                 }
             }

@@ -67,6 +67,7 @@ public final class ViewServer implements Listener {
     static final long MAX_BULK_RETRY_DELAY_TICKS = 40L;
     static final long BULK_COMPLETE_RETRY_DELAY_TICKS = 5L;
     static final long VIEW_TIME_RETRY_DELAY_TICKS = 5L;
+    static final int SIDE_MARGIN_BLOCKS = 4;
 
     private final ViewSessionRegistry registry;
     private final ViewTicketRegistry tickets;
@@ -333,17 +334,35 @@ public final class ViewServer implements Listener {
     }
 
     static BlockBox computeBox(ILocalPortal portal, World world, Box area, int radius) {
+        return computeBox(portal, world, area, radius, portal.getNetworkViewLateralPad());
+    }
+
+    private static BlockBox computeBox(ILocalPortal portal, World world, Box area, int radius, int lateralPad) {
         return ViewCaptureBounds.compute(area, portal.getFrame().getNormal(),
-            new ViewCaptureBounds.Options(radius, portal.getNetworkViewLateralPad(),
+            new ViewCaptureBounds.Options(radius, lateralPad,
                 Settings.PROJECTION_APERTURE_PADDING_BLOCKS, world.getMinHeight(), world.getMaxHeight()));
+    }
+
+    /**
+     * The box a session streams: the mesh cube or the aperture box at the requested reach, cut to the
+     * exit half-space its subscribers see.
+     */
+    static BlockBox computeBox(ILocalPortal portal, ViewAnchorSource source, SessionDemand demand) {
+        World world = source.world();
+        BlockBox box = demand.meshDistance() > 0 && !source.personal()
+            ? ViewCaptureBounds.computeMesh(source.area(), demand.meshDistance(), world.getMinHeight(), world.getMaxHeight())
+            : computeBox(portal, world, source.area(),
+                ViewCaptureBounds.scaledReach(portal.getNetworkViewDepth(), demand.reach()),
+                ViewCaptureBounds.scaledReach(portal.getNetworkViewLateralPad(), demand.reach()));
+        return ViewCaptureBounds.clip(box, source.area(), portal.getFrame().getNormal(), demand.side(), SIDE_MARGIN_BLOCKS);
     }
 
     static int currentCaptureApertureGuard() {
         return (int) Math.ceil(Math.max(0.0D, Settings.PROJECTION_APERTURE_PADDING_BLOCKS));
     }
 
-    public void onSubscribe(String peerName, UUID portalId, int meshDistance) {
-        subscriptions.onSubscribe(peerName, portalId, meshDistance);
+    public void onSubscribe(String peerName, WireMessage.ViewSubscribe request) {
+        subscriptions.onSubscribe(peerName, request.portalId(), SessionDemand.of(request.meshDistance(), request.demand()));
     }
 
     public void onSubscribePersonal(String peerName, WireMessage.ViewSubscribePersonal request) {

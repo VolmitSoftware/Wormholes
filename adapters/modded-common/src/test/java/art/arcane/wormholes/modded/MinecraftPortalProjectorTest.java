@@ -16,6 +16,7 @@ import art.arcane.optics.plate.ViewPlateCache;
 import art.arcane.wormholes.portal.RemotePortal;
 import art.arcane.wormholes.network.view.RemoteViewCache;
 import art.arcane.optics.math.BlockBox;
+import art.arcane.wormholes.network.view.ViewSide;
 import art.arcane.wormholes.network.view.ViewSubscriptionManager;
 import art.arcane.optics.claim.BlockClaim;
 import art.arcane.optics.view.ContentView;
@@ -173,7 +174,7 @@ public class MinecraftPortalProjectorTest extends MinecraftTestBase {
         RemoteViewCache.RemoteView<BlockState, SynchedEntityData.DataValue<?>, MinecraftPacketBlobs.Equipment> remote = mock(RemoteViewCache.RemoteView.class);
         RemoteViewCache.DecodedSlice<BlockState> slice = mock(RemoteViewCache.DecodedSlice.class);
         when(network.subscriptions()).thenReturn(subscriptions);
-        when(subscriptions.touch("example-peer", targetId, new ViewSubscriptionManager.Request(30, 0))).thenReturn(remote);
+        when(subscriptions.touch("example-peer", targetId, new ViewSubscriptionManager.Request(30, 0, ViewSide.BOTH))).thenReturn(remote);
         when(remote.getBox()).thenReturn(BlockBox.spanning(-128, -64, -128, 128, 319, 128));
         when(remote.getRevision()).thenReturn(1L);
         when(remote.sliceAt(anyInt(), anyInt())).thenReturn(slice);
@@ -190,7 +191,7 @@ public class MinecraftPortalProjectorTest extends MinecraftTestBase {
                 }
             }
             assertTrue(remoteClaim);
-            verify(subscriptions).touch("example-peer", targetId, new ViewSubscriptionManager.Request(30, 0));
+            verify(subscriptions).touch("example-peer", targetId, new ViewSubscriptionManager.Request(30, 0, ViewSide.BOTH));
             projector.commit();
             assertEquals(MinecraftPortalProjector.Result.IDLE, projector.update(1L, Long.MAX_VALUE));
         }

@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.UUID;
 
 import art.arcane.optics.entity.EntitySnapshot;
+import art.arcane.optics.math.BlockBox;
+import art.arcane.wormholes.network.view.ViewSide;
 import art.arcane.volmlib.util.crypto.Ed25519;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -210,12 +212,41 @@ class WireCodecTest {
             transferId, playerId, "steve", portalId, true, true, false, traversive, groupId, true);
         assertEquals(returningGroup, roundTrip(returningGroup));
         assertFalse(decodedGrouped.lastLocation());
-        WireMessage.ViewSubscribePersonal personal = new WireMessage.ViewSubscribePersonal(transferId, portalId, playerId, 96);
+        WireMessage.ViewSubscribePersonal personal = new WireMessage.ViewSubscribePersonal(transferId, portalId, playerId, 96, null);
         assertEquals(personal, roundTrip(personal));
-        WireMessage.ViewAnchor anchor = new WireMessage.ViewAnchor(transferId, true, 10.5D, 70.0D, -4.5D);
+        WireMessage.ViewAnchor anchor = new WireMessage.ViewAnchor(transferId, true, 10.5D, 70.0D, -4.5D, null);
         assertEquals(anchor, roundTrip(anchor));
         assertEquals(WireCapability.VIEW_PERSONAL, WireGuard.of(personal.type()));
         assertEquals(WireCapability.VIEW_PERSONAL, WireGuard.of(anchor.type()));
+    }
+
+    @Test
+    void viewDemandIsATrailingFieldThatOnlyAppearsWhenSet() throws IOException {
+        UUID portalId = UUID.randomUUID();
+        UUID playerId = UUID.randomUUID();
+        UUID viewId = UUID.randomUUID();
+        WireMessage.ViewSubscribe plain = new WireMessage.ViewSubscribe(portalId, 96, null);
+        WireMessage.ViewSubscribe sided = new WireMessage.ViewSubscribe(portalId, 96, new WireMessage.ViewDemand(ViewSide.BACK, 204));
+        assertEquals(plain, roundTrip(plain));
+        assertEquals(sided, roundTrip(sided));
+        assertEquals(WireCodec.encodePayload(plain).length + 2, WireCodec.encodePayload(sided).length);
+        assertNull(WireGuard.of(plain.type()), "the trailing bytes ride on an ungated type, so the sender checks VIEW_DEMAND");
+
+        WireMessage.ViewSubscribePersonal personal = new WireMessage.ViewSubscribePersonal(viewId, portalId, playerId, 64,
+            new WireMessage.ViewDemand(ViewSide.FRONT, WireMessage.ViewDemand.FULL_REACH));
+        assertEquals(personal, roundTrip(personal));
+        assertNull(((WireMessage.ViewSubscribePersonal) roundTrip(
+            new WireMessage.ViewSubscribePersonal(viewId, portalId, playerId, 64, null))).demand());
+
+        BlockBox box = BlockBox.spanning(-40, -64, 8, 71, 319, 90);
+        WireMessage.ViewAnchor boxed = new WireMessage.ViewAnchor(portalId, true, 1.5D, 64.0D, 2.5D, box);
+        assertEquals(boxed, roundTrip(boxed));
+        assertTrue(boxed.sameOrigin(new WireMessage.ViewAnchor(portalId, true, 1.5D, 64.0D, 2.5D, null)));
+        assertEquals(28, WireCapability.VIEW_DEMAND.bit());
+        assertTrue(WireCapability.VIEW_DEMAND.in(WireCapability.localSet()));
+        for (WireCapability capability : WireCapability.values()) {
+            assertTrue(capability == WireCapability.VIEW_DEMAND || capability.bit() != 28);
+        }
     }
 
     @Test

@@ -39,7 +39,14 @@ public enum WireCapability {
     /** The peer accepts VIEW_WEATHER frames beside VIEW_TIME (view lane). */
     VIEW_ATMOSPHERE(26),
     /** VIEW_SUBSCRIBE_PERSONAL (46) and VIEW_ANCHOR (47): a view anchored at one player's last location (view lane). */
-    VIEW_PERSONAL(27);
+    VIEW_PERSONAL(27),
+    /**
+     * VIEW_SUBSCRIBE and VIEW_SUBSCRIBE_PERSONAL carry the trailing side and reach bytes, and VIEW_ANCHOR
+     * carries the served box so the subscriber can drop terrain outside it (view lane).
+     */
+    VIEW_DEMAND(28),
+    /** TERRAIN_CREDIT (63): the receiver grants terrain bytes so queued terrain never stalls its link reader. */
+    TERRAIN_CREDIT(29);
 
     private final int bit;
 

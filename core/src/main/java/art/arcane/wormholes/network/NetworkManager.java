@@ -80,6 +80,7 @@ public class NetworkManager implements PeerConnection.Listener, PeerConnection.C
     private final Object lifecycleGate = new Object();
     private final ThreadLocal<Integer> lifecycleAdmissionDepth = ThreadLocal.withInitial(() -> 0);
     private final PeerLinkRegistry links = new PeerLinkRegistry();
+    private final InboundLanes inboundLanes = new InboundLanes();
     private final ConcurrentHashMap<String, Long> statusPeerCapabilities = new ConcurrentHashMap<>();
     private final PeerDirectory directory;
     private final PeerTrustGate trust;
@@ -1418,7 +1419,7 @@ public class NetworkManager implements PeerConnection.Listener, PeerConnection.C
             closeRejectedChannel(channel);
             return false;
         }
-        PeerConnection connection = new PeerConnection(channel, false, identity.snapshot(), null, null, this, this);
+        PeerConnection connection = new PeerConnection(channel, false, identity.snapshot(), null, null, this, this, inboundLanes);
         if (!links.tryAddInboundPending(connection)) {
             closeRejectedChannel(channel);
             return false;
@@ -1436,7 +1437,7 @@ public class NetworkManager implements PeerConnection.Listener, PeerConnection.C
             closeRejectedChannel(channel);
             return;
         }
-        PeerConnection connection = new PeerConnection(channel, true, identity.snapshot(), peerName, trust.key(peerName), this, this);
+        PeerConnection connection = new PeerConnection(channel, true, identity.snapshot(), peerName, trust.key(peerName), this, this, inboundLanes);
         links.addPending(connection);
         if (!running.get()) {
             connection.close("network stopped during connection admission");

@@ -187,7 +187,7 @@ class PeerHandshakeAdmissionTest {
     }
 
     private static PeerConnection connection(PeerTransport.PeerChannel channel, boolean dialer, PeerConnection.Listener listener) {
-        return new PeerConnection(channel, dialer, IDENTITY, dialer ? "peer" : null, null, listener, null);
+        return new PeerConnection(channel, dialer, IDENTITY, dialer ? "peer" : null, null, listener, null, null);
     }
 
     private static void await(CountDownLatch latch) {

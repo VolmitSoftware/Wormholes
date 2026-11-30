@@ -11,6 +11,8 @@ import art.arcane.optics.fidelity.BlockEntitySample;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.Supplier;
+import art.arcane.optics.scan.RemoteFootprint;
 import java.util.function.ToIntFunction;
 import art.arcane.optics.view.ContentView;
 import art.arcane.optics.frame.OpticTransform;
@@ -25,6 +27,13 @@ public class RemoteProjectionView<B, T, M, E> implements ContentView<B, T>, Proj
     private RemoteViewCache.DecodedSlice<B> cachedSlice;
     private boolean cachedSliceValid;
     private long cachedSliceRevision;
+    private volatile Supplier<RemoteFootprint> revisionScope;
+    private volatile ScopedRevision scopedRevision;
+
+    private static final long HELD_REVISION_LIMIT_NANOS = 60_000_000_000L;
+
+    private record ScopedRevision(long content, long effective, long heldSinceNanos) {
+    }
 
     public RemoteProjectionView(RemoteViewCache.RemoteView<B, M, E> view, Options<B, T> options) {
         this.view = view;
@@ -173,8 +182,45 @@ public class RemoteProjectionView<B, T, M, E> implements ContentView<B, T>, Proj
         return view.isThundering();
     }
 
+    /**
+     * Narrows {@link #getRevision()} to changes the footprint covers: a remote change no scanned cell (or its
+     * neighbour) depends on leaves the revision as it was, so the consumer keeps its samples. An empty or nested
+     * footprint follows every change.
+     */
+    public void scopeRevision(Supplier<RemoteFootprint> footprint) {
+        this.revisionScope = footprint;
+    }
+
     @Override
     public long getRevision() {
+        long content = view.getRevision();
+        Supplier<RemoteFootprint> scope = revisionScope;
+        if (scope == null) {
+            return content;
+        }
+        ScopedRevision previous = scopedRevision;
+        long now = System.nanoTime();
+        if (previous != null && previous.content() == content
+            && (previous.effective() == content || now - previous.heldSinceNanos() < HELD_REVISION_LIMIT_NANOS)) {
+            return previous.effective();
+        }
+        long effective = content;
+        long heldSince = now;
+        if (previous != null) {
+            RemoteFootprint footprint = scope.get();
+            // A change that landed while a scan was reading outside the last footprint is caught by this limit.
+            boolean withinLimit = now - previous.heldSinceNanos() < HELD_REVISION_LIMIT_NANOS;
+            if (withinLimit && footprint != null && !footprint.isEmpty() && !footprint.nested()
+                && !view.changedSince(previous.content(), footprint)) {
+                effective = previous.effective();
+                heldSince = previous.heldSinceNanos();
+            }
+        }
+        scopedRevision = new ScopedRevision(content, effective, heldSince);
+        return effective;
+    }
+
+    public long contentRevision() {
         return view.getRevision();
     }
 

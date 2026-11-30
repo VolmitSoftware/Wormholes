@@ -2,6 +2,8 @@ package art.arcane.wormholes.network.view;
 
 import art.arcane.optics.math.CellKeys;
 import art.arcane.optics.math.Vec3d;
+import art.arcane.wormholes.network.NetworkManager;
+import art.arcane.wormholes.network.WireCapability;
 import art.arcane.wormholes.network.WireMessage;
 import org.bukkit.Location;
 import org.bukkit.Bukkit;
@@ -61,7 +63,7 @@ final class ViewSubscriptions {
         this.initialBulkWorkHandles = new ConcurrentHashMap<InitialSubscriptionProgress, InitialBulkWorkPump.WorkHandle>();
     }
 
-    void onSubscribe(String peerName, UUID portalId, int meshDistance) {
+    void onSubscribe(String peerName, UUID portalId, SessionDemand demand) {
         if (!registry.isActive()) {
             return;
         }
@@ -69,7 +71,7 @@ final class ViewSubscriptions {
         if (portal == null) {
             return;
         }
-        subscribe(peerName, ViewAnchorSource.portal(portal), meshDistance);
+        subscribe(peerName, ViewAnchorSource.portal(portal), demand);
     }
 
     /**
@@ -113,8 +115,8 @@ final class ViewSubscriptions {
             return;
         }
         registry.network().send(peerName, new WireMessage.ViewAnchor(request.viewId(), true,
-            source.origin().x(), source.origin().y(), source.origin().z()));
-        subscribe(peerName, source, request.meshDistance());
+            source.origin().x(), source.origin().y(), source.origin().z(), null));
+        subscribe(peerName, source, SessionDemand.of(request.meshDistance(), request.demand()));
     }
 
     private static ILocalPortal servingPortal(UUID portalId) {
@@ -122,31 +124,30 @@ final class ViewSubscriptions {
         return portal == null || portal.getStructure() == null || portal.getStructure().getWorld() == null ? null : portal;
     }
 
-    private void subscribe(String peerName, ViewAnchorSource source, int meshDistance) {
+    private void subscribe(String peerName, ViewAnchorSource source, SessionDemand demand) {
         UUID portalId = source.id();
         ViewSession previous = registry.get(portalId);
-        Map<String, Integer> demands = previous == null ? new HashMap<>() : new HashMap<>(previous.peerMeshDistances);
-        demands.put(peerName, Math.min(meshDistance, source.world().getViewDistance() * 16));
-        int maximum = 0;
-        for (int requested : demands.values()) {
-            maximum = Math.max(maximum, requested);
-        }
+        Map<String, SessionDemand> demands = previous == null ? new HashMap<>() : new HashMap<>(previous.peerDemands);
+        demands.put(peerName, demand.capMesh(source.world().getViewDistance() * 16));
+        SessionDemand effective = SessionDemand.union(demands.values());
         List<String> retainedPeers = List.of();
-        if (previous != null && (maximum != previous.meshDistance || !source.matches(previous))) {
+        if (previous != null && (!effective.equals(previous.demand) || !source.matches(previous))) {
             retainedPeers = List.copyOf(previous.peers);
             cancelInitialSubscriptions(previous);
             registry.unsubscribeSessionReplication(previous);
             registry.remove(portalId, previous);
             tickets.releaseSessionTickets(previous);
         }
-        ViewSession session = registry.openSession(source, maximum);
-        session.peerMeshDistances.putAll(demands);
+        ViewSession session = registry.openSession(source, effective);
+        session.peerDemands.putAll(demands);
         tickets.retainSessionTickets(session);
         for (String retained : retainedPeers) {
             session.peers.add(retained);
+            announceBox(session, retained);
             startInitialSubscription(session, retained);
         }
         boolean peerAdded = session.peers.add(peerName);
+        announceBox(session, peerName);
         if (!peerAdded && session.initialSubscriptionProgress.containsKey(peerName)) {
             startTask.run();
             return;
@@ -158,6 +159,16 @@ final class ViewSubscriptions {
         }
         startInitialSubscription(session, peerName);
         startTask.run();
+    }
+
+    /** Tells a subscriber the box its stream now covers so it can drop terrain it no longer receives. */
+    private void announceBox(ViewSession session, String peerName) {
+        NetworkManager network = registry.network();
+        if (!network.peerSupports(peerName, WireCapability.VIEW_DEMAND) || !network.peerSupports(peerName, WireCapability.VIEW_PERSONAL)) {
+            return;
+        }
+        network.send(peerName, new WireMessage.ViewAnchor(session.portalId, true,
+            session.portalCenterX, session.portalCenterY, session.portalCenterZ, session.box));
     }
 
     private void startInitialSubscription(ViewSession session, String peerName) {
@@ -216,7 +227,7 @@ final class ViewSubscriptions {
         ChunkReplicationManager replication = registry.replication();
         replication.unsubscribeAll(peerName, session.subscriptionId, session.streamKeys);
         session.peers.remove(peerName);
-        session.peerMeshDistances.remove(peerName);
+        session.peerDemands.remove(peerName);
         session.initialSubscriptionFailures.remove(peerName);
         session.sendStates.remove(peerName);
         session.lastSentPresentIds.remove(peerName);
@@ -226,7 +237,7 @@ final class ViewSubscriptions {
             registry.remove(portalId);
             tickets.releaseSessionTickets(session);
         } else if (!session.personal()) {
-            Map.Entry<String, Integer> remaining = session.peerMeshDistances.entrySet().iterator().next();
+            Map.Entry<String, SessionDemand> remaining = session.peerDemands.entrySet().iterator().next();
             onSubscribe(remaining.getKey(), portalId, remaining.getValue());
         }
     }
@@ -242,7 +253,7 @@ final class ViewSubscriptions {
             return;
         }
         ViewSession removed = registry.get(portal.getId());
-        Map<String, Integer> demands = removed == null ? Map.of() : Map.copyOf(removed.peerMeshDistances);
+        Map<String, SessionDemand> demands = removed == null ? Map.of() : Map.copyOf(removed.peerDemands);
         List<String> peers = new ArrayList<>();
         if (removed != null) {
             peers.addAll(removed.peers);
@@ -256,7 +267,7 @@ final class ViewSubscriptions {
             tickets.retainGatewayTickets(portal);
         }
         for (String peer : peers) {
-            onSubscribe(peer, portal.getId(), demands.getOrDefault(peer, 0));
+            onSubscribe(peer, portal.getId(), demands.getOrDefault(peer, SessionDemand.FULL));
         }
     }
 

@@ -10,7 +10,8 @@ package art.arcane.wormholes.network;
  *   46-49  transit lane
  *   50-55  nexus lane (network membership, dial state)
  *   56-59  ops lane
- *   61-63  unassigned
+ *   61-62  unassigned
+ *   63     transport lane (terrain flow control)
  */
 public enum WireMessageType {
     HELLO(0),
@@ -58,7 +59,8 @@ public enum WireMessageType {
     PORTAL_SETTINGS_UPDATE(45),
     VIEW_SUBSCRIBE_PERSONAL(46),
     VIEW_ANCHOR(47),
-    SIDEBAND_FRAGMENT(60);
+    SIDEBAND_FRAGMENT(60),
+    TERRAIN_CREDIT(63);
 
     private static final WireMessageType[] BY_ID = new WireMessageType[64];
 

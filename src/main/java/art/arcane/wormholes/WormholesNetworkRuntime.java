@@ -86,6 +86,7 @@ final class WormholesNetworkRuntime {
         Wormholes.traversalService = new TraversalService(Wormholes.networkManager);
         Wormholes.remoteViewCache = createRemoteViewCache(activeSettings.getNetwork());
         Wormholes.viewSubscriptions = new ViewSubscriptionManager<>(Wormholes.networkManager, Wormholes.remoteViewCache, System::currentTimeMillis);
+        Wormholes.viewSubscriptions.setMemoryPressure(Wormholes.remoteViewCache.memoryBudget()::pressure);
         Wormholes.viewServer = new ViewServer(Wormholes.networkManager);
         NetworkRouter networkRouter = new NetworkRouter(Wormholes.remotePortalRegistry, Wormholes.portalSyncService, Wormholes.traversalService, Wormholes.viewServer, Wormholes.remoteViewCache, Wormholes.viewSubscriptions, Wormholes.networkManager.getReplicationManager(), Wormholes.networkManager);
         Wormholes.networkManager.setMessageSink(networkRouter::onMessage);

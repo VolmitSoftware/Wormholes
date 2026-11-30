@@ -406,6 +406,9 @@ public final class PortalProjector {
             releaseEndSurface();
             return;
         }
+        if (destination.remoteView instanceof RemoteWorldView remoteDestination) {
+            remoteDestination.scopeRevision(cellScan::remoteFootprint);
+        }
 
         Location eye = observer.getEyeLocation();
         entityRenderer.setViewerProfile(ClientProfileService.profileFor(observer));
@@ -861,7 +864,8 @@ public final class PortalProjector {
         }
         ProjectorPlates.Target target = ProjectorPlates.target(portal, destination, ProjectorPlates.frontSide(portal, eye),
             buriedCellCulling, rtpTarget, fidelityExtension());
-        return ProjectorPlates.acquire(plateCache, viewProvider, portal, destination, sampler.air(), target, destinationRevision, false);
+        long plateRevision = destination.destView instanceof RemoteWorldView remote ? remote.contentRevision() : destinationRevision;
+        return ProjectorPlates.acquire(plateCache, viewProvider, portal, destination, sampler.air(), target, plateRevision, false);
     }
 
     private static ResampleSchedule.Cadence resampleCadence() {

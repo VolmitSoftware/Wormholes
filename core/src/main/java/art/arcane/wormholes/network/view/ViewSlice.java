@@ -27,6 +27,8 @@ public record ViewSlice(int minX, int minY, int minZ, int sizeX, int sizeY, int 
     public static final int MAX_BLOCK_ENTITIES = 4096;
     private static final int LAYOUT_BASE = 2;
     private static final int LAYOUT_BLOCK_ENTITIES = 3;
+    static final long HASH_OFFSET = 1469598103934665603L;
+    static final long HASH_PRIME = 1099511628211L;
 
     public ViewSlice(int minX, int minY, int minZ, int sizeX, int sizeY, int sizeZ, List<String> palette, short[] indices, byte[] light, List<String> biomePalette, short[] biomes) {
         this(minX, minY, minZ, sizeX, sizeY, sizeZ, palette, indices, light, biomePalette, biomes, Map.of(), Map.of());
@@ -100,17 +102,29 @@ public record ViewSlice(int minX, int minY, int minZ, int sizeX, int sizeY, int 
      * not on day/night light changes.
      */
     public long contentHash() {
-        long h = 1469598103934665603L;
+        long h = HASH_OFFSET;
+        int[] paletteHashes = paletteHashes(palette);
+        int paletteSize = paletteHashes.length;
+        for (int i = 0; i < indices.length; i++) {
+            int idx = indices[i] & 0xFFFF;
+            h ^= (idx < paletteSize ? paletteHashes[idx] : 0) & 0xFFFFFFFFL;
+            h *= HASH_PRIME;
+        }
+        return hashBiomesAndBlockEntities(h, biomePalette, biomeVisuals, biomes, blockEntities);
+    }
+
+    static int[] paletteHashes(List<String> palette) {
         int paletteSize = palette.size();
         int[] paletteHashes = new int[paletteSize];
         for (int i = 0; i < paletteSize; i++) {
             paletteHashes[i] = palette.get(i).hashCode();
         }
-        for (int i = 0; i < indices.length; i++) {
-            int idx = indices[i] & 0xFFFF;
-            h ^= (idx < paletteSize ? paletteHashes[idx] : 0) & 0xFFFFFFFFL;
-            h *= 1099511628211L;
-        }
+        return paletteHashes;
+    }
+
+    static long hashBiomesAndBlockEntities(long seed, List<String> biomePalette, Map<String, BiomeVisual> biomeVisuals,
+                                           short[] biomes, Map<Long, BlockEntitySample> blockEntities) {
+        long h = seed;
         int biomeSize = biomePalette.size();
         int[] biomeHashes = new int[biomeSize];
         for (int i = 0; i < biomeSize; i++) {
@@ -126,15 +140,15 @@ public record ViewSlice(int minX, int minY, int minZ, int sizeX, int sizeY, int 
         for (int i = 0; i < biomes.length; i++) {
             int idx = biomes[i] & 0xFFFF;
             h ^= (idx < biomeSize ? biomeHashes[idx] : 0) & 0xFFFFFFFFL;
-            h *= 1099511628211L;
+            h *= HASH_PRIME;
         }
         if (!blockEntities.isEmpty()) {
             TreeMap<Long, BlockEntitySample> ordered = new TreeMap<Long, BlockEntitySample>(blockEntities);
             for (Map.Entry<Long, BlockEntitySample> entry : ordered.entrySet()) {
                 h ^= entry.getKey().longValue();
-                h *= 1099511628211L;
+                h *= HASH_PRIME;
                 h ^= entry.getValue().hashCode() & 0xFFFFFFFFL;
-                h *= 1099511628211L;
+                h *= HASH_PRIME;
             }
         }
         return h;

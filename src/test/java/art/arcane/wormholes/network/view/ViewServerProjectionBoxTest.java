@@ -3,6 +3,9 @@ package art.arcane.wormholes.network.view;
 import art.arcane.optics.math.BlockBox;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import art.arcane.optics.math.Box;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -22,6 +25,31 @@ import art.arcane.wormholes.util.Cuboid;
 import art.arcane.optics.math.Face;
 
 public final class ViewServerProjectionBoxTest {
+    private static final UUID PORTAL_ID = UUID.fromString("00000000-0000-0000-0000-000000000201");
+
+    @Test
+    public void sessionBoxIsCutToTheSideAndReachItsSubscribersAskFor() {
+        for (Face normal : Face.values()) {
+            ILocalPortal portal = portal(normal, 12);
+            Box area = portal.getStructure().getArea();
+            ViewAnchorSource source = new ViewAnchorSource(PORTAL_ID, portal, portal.getStructure().getWorld(), area,
+                area.center());
+            BlockBox full = ViewServer.computeBox(portal, source, SessionDemand.FULL);
+            assertEquals(ViewServer.computeBox(portal, 64), full);
+            for (ViewSide side : new ViewSide[]{ViewSide.FRONT, ViewSide.BACK}) {
+                BlockBox cut = ViewServer.computeBox(portal, source, new SessionDemand(0, side, 255));
+                assertEquals(ViewCaptureBounds.clip(full, area, normal, side, ViewServer.SIDE_MARGIN_BLOCKS), cut);
+                assertTrue(cut.cells() < full.cells(), normal + " " + side);
+            }
+            BlockBox shallow = ViewServer.computeBox(portal, source, new SessionDemand(0, ViewSide.BOTH, 51));
+            assertEquals(ViewServer.computeBox(portal, 16), shallow, normal.name());
+        }
+        assertEquals(new SessionDemand(96, ViewSide.BOTH, 204),
+            SessionDemand.union(List.of(new SessionDemand(0, ViewSide.FRONT, 51), new SessionDemand(96, ViewSide.BACK, 204))));
+        assertEquals(new SessionDemand(0, ViewSide.BACK, 51), SessionDemand.union(List.of(new SessionDemand(0, ViewSide.BACK, 51))));
+        assertEquals(SessionDemand.FULL, SessionDemand.union(List.of()));
+        assertEquals(SessionDemand.FULL, SessionDemand.of(0, null));
+    }
     @Test
     public void horizontalPortalUsesDepthOnlyAlongItsNormal() {
         double previousPadding = Settings.PROJECTION_APERTURE_PADDING_BLOCKS;
@@ -160,6 +188,8 @@ public final class ViewServerProjectionBoxTest {
                 case "getStructure" -> structure;
                 case "getFrame" -> frame;
                 case "getNetworkViewLateralPad" -> Integer.valueOf(lateralPad);
+                case "getNetworkViewDepth" -> Integer.valueOf(64);
+                case "getId" -> PORTAL_ID;
                 default -> null;
             });
     }

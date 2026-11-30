@@ -90,7 +90,10 @@ def universalJarTask = tasks.register('universalJar', Jar) {
 shadowJarTask.configure { finalizedBy(universalJarTask) }
 tasks.named('assemble') { dependsOn(universalJarTask) }
 
+List<String> nativeTerrainClasses = ['NativeGenerationRegistry', 'NativeRegistryDefinitions', 'RegistryDefinitionJson', 'SurvivalAnswer']
+
 shadowJarTask.configure {
+    inputs.property('nativeTerrainClasses', nativeTerrainClasses)
     exclude('com/fren_gor/**')
     exclude('languages/**')
     exclude { FileTreeElement entry ->
@@ -112,9 +115,7 @@ shadowJarTask.configure {
             return true
         }
         if (capability == 'terrain') {
-            return !segments.last().startsWith('NativeGenerationRegistry')
-                    && !segments.last().startsWith('NativeRegistryDefinitions')
-                    && !segments.last().startsWith('RegistryDefinitionJson')
+            return !nativeTerrainClasses.any { String kept -> segments.last().startsWith(kept) }
         }
         if (capability == 'player') {
             return !segments.last().startsWith('PlayerRespawnAccess')

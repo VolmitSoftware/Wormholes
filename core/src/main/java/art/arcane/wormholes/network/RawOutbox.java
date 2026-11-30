@@ -2,6 +2,7 @@ package art.arcane.wormholes.network;
 
 import java.util.ArrayDeque;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 final class RawOutbox {
     private final int nonControlCapacity;
@@ -34,10 +35,11 @@ final class RawOutbox {
         return true;
     }
 
-    synchronized OutboundFrame poll(long timeout, TimeUnit unit) throws InterruptedException {
+    /** Control frames always; data frames only while {@code dataAllowed} holds. Call {@link #wake()} when it may flip. */
+    synchronized OutboundFrame poll(long timeout, TimeUnit unit, BooleanSupplier dataAllowed) throws InterruptedException {
         long remainingNanos = unit.toNanos(timeout);
         long deadline = System.nanoTime() + remainingNanos;
-        while (control.isEmpty() && data.isEmpty()) {
+        while (control.isEmpty() && (data.isEmpty() || !dataAllowed.getAsBoolean())) {
             if (remainingNanos <= 0L) {
                 return null;
             }
@@ -47,13 +49,17 @@ final class RawOutbox {
         return control.isEmpty() ? data.removeFirst() : control.removeFirst();
     }
 
+    synchronized boolean hasSendable(BooleanSupplier dataAllowed) {
+        return !control.isEmpty() || (!data.isEmpty() && dataAllowed.getAsBoolean());
+    }
+
+    synchronized void wake() {
+        notifyAll();
+    }
+
     synchronized void clear() {
         control.clear();
         data.clear();
-    }
-
-    synchronized boolean isEmpty() {
-        return control.isEmpty() && data.isEmpty();
     }
 
     static boolean isControl(OutboundFrame frame) {
@@ -62,11 +68,7 @@ final class RawOutbox {
         }
         WireMessage message = frame.message();
         WireMessageType type = message instanceof WireMessage.Routed routed ? routed.innerType() : message.type();
-        return switch (type) {
-            case VIEW_ENTITIES, VIEW_ENTITY_ANIMATION, CHUNK_HASH_PROBE, CHUNK_BULK, CHUNK_DIFF,
-                 VIEW_BULK_COMPLETE, SIDEBAND_FRAGMENT -> false;
-            default -> true;
-        };
+        return type != WireMessageType.SIDEBAND_FRAGMENT && !TerrainTraffic.isTerrain(type);
     }
 
     synchronized int dataSize() {

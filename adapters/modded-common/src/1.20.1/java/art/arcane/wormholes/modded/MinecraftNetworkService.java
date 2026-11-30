@@ -86,6 +86,7 @@ public final class MinecraftNetworkService implements AutoCloseable {
             replication == null ? RemoteViewCache.Options.defaults()
                 : new RemoteViewCache.Options(replication.diffWindowSize, replication.resyncTimeoutSec * 1000L));
         subscriptions = new ViewSubscriptionManager<>(network, views, System::currentTimeMillis);
+        subscriptions.setMemoryPressure(views.memoryBudget()::pressure);
         viewServer = new MinecraftViewServer(runtime, network);
         handoffs = new MinecraftPlayerHandoffs(runtime, network);
         entityTransfers = new MinecraftEntityTransfers(runtime, network);
@@ -120,11 +121,17 @@ public final class MinecraftNetworkService implements AutoCloseable {
             }));
         portalSync = new PortalSyncService<>(network, new PortalSyncService.Options<>(runtime.portals()::snapshot,
             activeServer::execute, () -> remotePortals, access, queue));
-        network.setMessageSink((peer, message) -> activeServer.execute(() -> {
-            if (network == activeNetwork) {
-                receive(peer, message);
+        RemoteViewCache<BlockState, SynchedEntityData.DataValue<?>, MinecraftPacketBlobs.Equipment> activeViews = views;
+        network.setMessageSink((peer, message) -> {
+            if (activeNetwork.isRunning() && applyTerrain(activeViews, activeNetwork, peer, message)) {
+                return;
             }
-        }));
+            activeServer.execute(() -> {
+                if (network == activeNetwork) {
+                    receive(peer, message);
+                }
+            });
+        });
         network.setPeerStateSink((peer, ready) -> activeServer.execute(() -> {
             if (network == activeNetwork) {
                 portalSync.onPeerStateChanged(peer, ready);
@@ -337,11 +344,6 @@ public final class MinecraftNetworkService implements AutoCloseable {
             case WireMessage.PortalUpsert upsert -> remotePortals.applyUpsert(peer, upsert.portal());
             case WireMessage.PortalRemove remove -> remotePortals.applyRemove(peer, remove.portalId());
             case WireMessage.PortalSettingsUpdate update -> portalSync.applySettingsUpdate(peer, update);
-            case WireMessage.ChunkBulkBatch bulk -> views.applyChunkBulk(peer, bulk.chunks());
-            case WireMessage.ChunkDiff diff -> applyDiff(peer, diff);
-            case WireMessage.ChunkHashProbeMessage probe -> checkHashes(peer, probe);
-            case WireMessage.ViewBulkComplete complete -> views.markViewReady(peer, complete.portalId());
-            case WireMessage.ViewEntities entities -> views.applyEntities(peer, entities.portalId(), entities.entities(), entities.presentIds());
             case WireMessage.ViewEntityAnimation event -> {
                 if (views.get(peer, event.portalId()) != null) {
                     runtime.projections().entityEvent(new EntityAnimation(event.entityId(), event.hurt(),
@@ -359,8 +361,7 @@ public final class MinecraftNetworkService implements AutoCloseable {
             case WireMessage.ViewSubscribe subscribe -> viewServer.subscribe(peer, subscribe.portalId(), subscribe.meshDistance());
             case WireMessage.ViewUnsubscribe unsubscribe -> viewServer.unsubscribe(peer, unsubscribe.portalId());
             case WireMessage.ViewSubscribePersonal personal -> network.send(peer, WireMessage.ViewAnchor.missing(personal.viewId()));
-            case WireMessage.ViewAnchor ignored -> {
-            }
+            case WireMessage.ViewAnchor anchor -> subscriptions.onAnchor(peer, anchor);
             case WireMessage.ChunkResyncRequestMessage resync -> viewServer.resync(peer, resync.request());
             case WireMessage.ConvoyTransfer transfer -> entityTransfers.receive(peer, transfer);
             case WireMessage.ConvoyAck ack -> entityTransfers.receive(peer, ack);
@@ -370,24 +371,37 @@ public final class MinecraftNetworkService implements AutoCloseable {
         }
     }
 
-    private void applyDiff(String peer, WireMessage.ChunkDiff diff) {
-        List<RemoteChunkStore.ApplyOutcome> outcomes = views.applyChunkDiff(peer, diff.batches());
-        for (RemoteChunkStore.ApplyOutcome outcome : outcomes) {
-            if (outcome.resyncRequested()) {
-                network.send(peer, new WireMessage.ChunkResyncRequestMessage(
-                    new ChunkResyncRequest(outcome.stream(), outcome.expectedSequenceOrLastApplied())));
+    /**
+     * Terrain is applied on the link's inbound lane rather than the server thread: one lane per view keeps
+     * each view's order, and the remote view cache is safe for concurrent views.
+     */
+    private static boolean applyTerrain(RemoteViewCache<BlockState, SynchedEntityData.DataValue<?>, MinecraftPacketBlobs.Equipment> views,
+                                        NetworkManager network, String peer, WireMessage message) {
+        switch (message) {
+            case WireMessage.ChunkBulkBatch bulk -> views.applyChunkBulk(peer, bulk.chunks());
+            case WireMessage.ChunkDiff diff -> {
+                for (RemoteChunkStore.ApplyOutcome outcome : views.applyChunkDiff(peer, diff.batches())) {
+                    if (outcome.resyncRequested()) {
+                        network.send(peer, new WireMessage.ChunkResyncRequestMessage(
+                            new ChunkResyncRequest(outcome.stream(), outcome.expectedSequenceOrLastApplied())));
+                    }
+                }
+            }
+            case WireMessage.ChunkHashProbeMessage probe -> {
+                RemoteChunkStore store = views.chunkStoreIfPresent(peer);
+                if (store != null) {
+                    for (ReplicationStreamKey stream : store.mismatches(probe.probe().entries())) {
+                        network.send(peer, new WireMessage.ChunkResyncRequestMessage(new ChunkResyncRequest(stream, 0L)));
+                    }
+                }
+            }
+            case WireMessage.ViewBulkComplete complete -> views.markViewReady(peer, complete.portalId());
+            case WireMessage.ViewEntities entities -> views.applyEntities(peer, entities.portalId(), entities.entities(), entities.presentIds());
+            default -> {
+                return false;
             }
         }
-    }
-
-    private void checkHashes(String peer, WireMessage.ChunkHashProbeMessage probe) {
-        RemoteChunkStore store = views.chunkStoreIfPresent(peer);
-        if (store == null) {
-            return;
-        }
-        for (ReplicationStreamKey stream : store.mismatches(probe.probe().entries())) {
-            network.send(peer, new WireMessage.ChunkResyncRequestMessage(new ChunkResyncRequest(stream, 0L)));
-        }
+        return true;
     }
 
     private void sampleLoad() {

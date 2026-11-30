@@ -27,9 +27,9 @@ final class ViewSession extends ViewEntityState<Pose> {
     final UUID sourcePortalId;
     final World world;
     final BlockBox box;
-    int meshDistance;
+    volatile SessionDemand demand = SessionDemand.FULL;
     long nextEnvironmentTick;
-    final Map<String, Integer> peerMeshDistances = new ConcurrentHashMap<>();
+    final Map<String, SessionDemand> peerDemands = new ConcurrentHashMap<>();
     final ProjectionRenderMode renderMode;
     final int centerChunkX;
     final int centerChunkZ;

@@ -2,6 +2,7 @@ package art.arcane.wormholes.modded;
 
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.frame.Frame;
+import art.arcane.wormholes.render.view.RemoteProjectionView;
 import art.arcane.wormholes.portal.PortalType;
 import art.arcane.wormholes.render.FidelitySettings;
 import art.arcane.optics.view.WorldChangeTracker;
@@ -54,7 +55,8 @@ public final class MinecraftViewPlates {
         transform = PassRevision.mix(transform, targetIdentity);
         transform = PassRevision.mix(transform, portal.getGeometry().getRevision());
         long transformRevision = PassRevision.mix(transform, Objects.hashCode(portal.getNetworkViewFallbackBlock()));
-        long destinationRevision = target.destView() instanceof MinecraftProjectionWorldView ? 0L : target.destView().getRevision();
+        long destinationRevision = target.destView() instanceof MinecraftProjectionWorldView ? 0L
+            : target.destView() instanceof RemoteProjectionView<?, ?, ?, ?> remote ? remote.contentRevision() : target.destView().getRevision();
         ViewPlateKey key = new ViewPlateKey(portal.getId(), target.destView(), target.front(), target.mirrorQuarterTurns(), targetIdentity);
         return new Resolved(key, destinationRevision, transformRevision, lod, depth, lateral, padding);
     }

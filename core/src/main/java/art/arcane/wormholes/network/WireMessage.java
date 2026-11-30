@@ -1,5 +1,6 @@
 package art.arcane.wormholes.network;
 
+import art.arcane.optics.math.BlockBox;
 import art.arcane.optics.stream.EnvironmentState;
 import art.arcane.optics.stream.EnvironmentStateCodec;
 import art.arcane.optics.stream.ViewStreamReader;
@@ -26,6 +27,7 @@ import art.arcane.wormholes.network.mesh.PeerAnnounce;
 import art.arcane.wormholes.network.mesh.PeerTombstone;
 import art.arcane.wormholes.network.replication.ReplicationVarint;
 import art.arcane.optics.entity.EntitySnapshot;
+import art.arcane.wormholes.network.view.ViewSide;
 import art.arcane.wormholes.network.view.ViewSlice;
 
 public sealed interface WireMessage {
@@ -770,7 +772,34 @@ public sealed interface WireMessage {
         }
     }
 
-    record ViewSubscribe(UUID portalId, int meshDistance) implements WireMessage {
+    /**
+     * The half-space and reach a subscriber asks for, sent only to peers with VIEW_DEMAND. Reach is a
+     * scale in 1..255 where 255 is the serving portal's full depth and lateral pad.
+     */
+    record ViewDemand(ViewSide side, int reach) {
+        public static final int FULL_REACH = 255;
+        public static final ViewDemand FULL = new ViewDemand(ViewSide.BOTH, FULL_REACH);
+
+        public ViewDemand {
+            side = side == null ? ViewSide.BOTH : side;
+            reach = Math.clamp(reach, 1, FULL_REACH);
+        }
+
+        void write(DataOutputStream out) throws IOException {
+            out.writeByte(side.code());
+            out.writeByte(reach);
+        }
+
+        static ViewDemand read(DataInputStream in) throws IOException {
+            if (in.available() < 2) {
+                return null;
+            }
+            return new ViewDemand(ViewSide.ofCode(in.readUnsignedByte()), in.readUnsignedByte());
+        }
+    }
+
+    /** Demand is null for a peer without VIEW_DEMAND, which then serves both sides at full reach. */
+    record ViewSubscribe(UUID portalId, int meshDistance, ViewDemand demand) implements WireMessage {
         @Override
         public WireMessageType type() {
             return WireMessageType.VIEW_SUBSCRIBE;
@@ -780,15 +809,18 @@ public sealed interface WireMessage {
         public void write(DataOutputStream out) throws IOException {
             writeUuid(out, portalId);
             out.writeInt(meshDistance);
+            if (demand != null) {
+                demand.write(out);
+            }
         }
 
         public static ViewSubscribe read(DataInputStream in) throws IOException {
-            return new ViewSubscribe(readUuid(in), Math.clamp(in.readInt(), 0, 512));
+            return new ViewSubscribe(readUuid(in), Math.clamp(in.readInt(), 0, 512), ViewDemand.read(in));
         }
     }
 
     /** Asks for the view a player would see at their last location on the peer; viewId names the stream. */
-    record ViewSubscribePersonal(UUID viewId, UUID portalId, UUID playerId, int meshDistance) implements WireMessage {
+    record ViewSubscribePersonal(UUID viewId, UUID portalId, UUID playerId, int meshDistance, ViewDemand demand) implements WireMessage {
         @Override
         public WireMessageType type() {
             return WireMessageType.VIEW_SUBSCRIBE_PERSONAL;
@@ -800,17 +832,30 @@ public sealed interface WireMessage {
             writeUuid(out, portalId);
             writeUuid(out, playerId);
             out.writeInt(meshDistance);
+            if (demand != null) {
+                demand.write(out);
+            }
         }
 
         public static ViewSubscribePersonal read(DataInputStream in) throws IOException {
-            return new ViewSubscribePersonal(readUuid(in), readUuid(in), readUuid(in), Math.clamp(in.readInt(), 0, 512));
+            return new ViewSubscribePersonal(readUuid(in), readUuid(in), readUuid(in), Math.clamp(in.readInt(), 0, 512),
+                ViewDemand.read(in));
         }
     }
 
-    /** Where a personal view is anchored: the exit portal's origin moved to the player's last location. */
-    record ViewAnchor(UUID viewId, boolean found, double originX, double originY, double originZ) implements WireMessage {
+    /**
+     * Where a view is anchored: for a personal view, the exit portal's origin moved to the player's last
+     * location. The box, sent only to peers with VIEW_DEMAND and also for shared views, is the region the
+     * stream now covers; the subscriber drops terrain outside it.
+     */
+    record ViewAnchor(UUID viewId, boolean found, double originX, double originY, double originZ, BlockBox box) implements WireMessage {
         public static ViewAnchor missing(UUID viewId) {
-            return new ViewAnchor(viewId, false, 0.0D, 0.0D, 0.0D);
+            return new ViewAnchor(viewId, false, 0.0D, 0.0D, 0.0D, null);
+        }
+
+        public boolean sameOrigin(ViewAnchor other) {
+            return other != null && found == other.found && originX == other.originX && originY == other.originY
+                && originZ == other.originZ;
         }
 
         @Override
@@ -825,10 +870,26 @@ public sealed interface WireMessage {
             out.writeDouble(originX);
             out.writeDouble(originY);
             out.writeDouble(originZ);
+            if (box != null) {
+                out.writeInt(box.minX());
+                out.writeInt(box.minY());
+                out.writeInt(box.minZ());
+                out.writeInt(box.maxX());
+                out.writeInt(box.maxY());
+                out.writeInt(box.maxZ());
+            }
         }
 
         public static ViewAnchor read(DataInputStream in) throws IOException {
-            return new ViewAnchor(readUuid(in), in.readBoolean(), in.readDouble(), in.readDouble(), in.readDouble());
+            UUID viewId = readUuid(in);
+            boolean found = in.readBoolean();
+            double x = in.readDouble();
+            double y = in.readDouble();
+            double z = in.readDouble();
+            BlockBox box = in.available() >= 24
+                ? BlockBox.spanning(in.readInt(), in.readInt(), in.readInt(), in.readInt(), in.readInt(), in.readInt())
+                : null;
+            return new ViewAnchor(viewId, found, x, y, z, box);
         }
     }
 
@@ -1079,6 +1140,26 @@ public sealed interface WireMessage {
 
         public static ChunkHashProbeMessage read(DataInputStream in) throws IOException {
             return new ChunkHashProbeMessage(ChunkHashProbe.read(in));
+        }
+    }
+
+    record TerrainCredit(long bytes) implements WireMessage {
+        @Override
+        public WireMessageType type() {
+            return WireMessageType.TERRAIN_CREDIT;
+        }
+
+        @Override
+        public void write(DataOutputStream out) throws IOException {
+            out.writeLong(bytes);
+        }
+
+        public static TerrainCredit read(DataInputStream in) throws IOException {
+            long bytes = in.readLong();
+            if (bytes <= 0L) {
+                throw new IOException("Invalid terrain credit: " + bytes);
+            }
+            return new TerrainCredit(bytes);
         }
     }
 

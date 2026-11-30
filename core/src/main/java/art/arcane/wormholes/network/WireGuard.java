@@ -24,6 +24,7 @@ public final class WireGuard {
             case VIEW_WEATHER -> WireCapability.VIEW_ATMOSPHERE;
             case VIEW_SUBSCRIBE_PERSONAL, VIEW_ANCHOR -> WireCapability.VIEW_PERSONAL;
             case CONVOY_TRANSFER, CONVOY_ACK -> WireCapability.CONVOY;
+            case TERRAIN_CREDIT -> WireCapability.TERRAIN_CREDIT;
             default -> null;
         };
     }

@@ -179,7 +179,7 @@ final class ViewEntityPipeline {
                     timeDelivery.queue(session, peerName, skyDarken, (weather & 1) != 0, (weather & 2) != 0);
                 }
             }
-            if (session.meshDistance > 0 && tickCounter >= session.nextEnvironmentTick) {
+            if (session.demand.meshDistance() > 0 && tickCounter >= session.nextEnvironmentTick) {
                 ViewEntityState.Center center = session.center();
                 EnvironmentState environment = BukkitPortalEnvironment.capture(session.world,
                     new Vec3d(center.x(), center.y(), center.z()), OpticTransform.IDENTITY);

@@ -195,7 +195,7 @@ class ViewSliceTest {
     void viewMessagesRoundTrip() throws IOException {
         UUID portalId = UUID.randomUUID();
 
-        byte[] subscribeFrame = WireCodec.encodeFrame(new WireMessage.ViewSubscribe(portalId, 160));
+        byte[] subscribeFrame = WireCodec.encodeFrame(new WireMessage.ViewSubscribe(portalId, 160, null));
         WireMessage.ViewSubscribe subscribe = assertInstanceOf(WireMessage.ViewSubscribe.class, WireCodec.readFrame(new DataInputStream(new ByteArrayInputStream(subscribeFrame))));
         assertEquals(portalId, subscribe.portalId());
         assertEquals(160, subscribe.meshDistance());

@@ -34,7 +34,7 @@ final class RemoteChunkStoreBlockEntityTest {
         Map<Long, BlockEntitySample> entities = new HashMap<Long, BlockEntitySample>();
         entities.put(Long.valueOf(CellKeys.pack(3, 64, 5)), sign);
         ViewSlice slice = slice(entities);
-        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults());
+        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults(), new ViewMemoryBudget(ViewMemoryBudget.heapShare()));
 
         RemoteChunkStore.ReplicatedChunk chunk = store.applyBulk(new ChunkBulk(STREAM, 1L, encode(slice, true)));
         assertEquals(sign, chunk.slice().blockEntityAt(3, 64, 5));
@@ -42,12 +42,12 @@ final class RemoteChunkStoreBlockEntityTest {
 
         BlockEntitySample banner = new BlockEntitySample("minecraft:banner", new byte[] {11, 0, 0, 0});
         BlockEntityDiff diff = new BlockEntityDiff(BlockChange.pack(4, 64, 6), BlockEntitySample.encode(banner));
-        store.applyDiff(new ChunkDiffBatch(STREAM, 2L, List.of(), List.of(), List.of(diff)));
+        store.applyDiff(new ChunkDiffBatch(STREAM, 2L, List.of(), List.of(), List.of(diff)), new SliceChanges());
         assertEquals(banner, chunk.slice().blockEntityAt(4, 64, 6));
         assertNotEquals(hashWithSign, store.hashAt(STREAM), "block entities are part of the content hash");
 
         BlockChange stone = new BlockChange(BlockChange.pack(3, 64, 5), "minecraft:stone", BlockChange.FLAG_NONE);
-        store.applyDiff(new ChunkDiffBatch(STREAM, 3L, List.of(stone), List.of(), List.of()));
+        store.applyDiff(new ChunkDiffBatch(STREAM, 3L, List.of(stone), List.of(), List.of()), new SliceChanges());
         assertNull(chunk.slice().blockEntityAt(3, 64, 5), "a block change to a plain block drops its block entity");
         assertEquals(banner, chunk.slice().blockEntityAt(4, 64, 6));
     }
@@ -57,7 +57,7 @@ final class RemoteChunkStoreBlockEntityTest {
         Map<Long, BlockEntitySample> entities = new HashMap<Long, BlockEntitySample>();
         entities.put(Long.valueOf(CellKeys.pack(3, 64, 5)), new BlockEntitySample("minecraft:sign", new byte[] {1}));
         ViewSlice slice = slice(entities);
-        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults());
+        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults(), new ViewMemoryBudget(ViewMemoryBudget.heapShare()));
 
         RemoteChunkStore.ReplicatedChunk chunk = store.applyBulk(new ChunkBulk(STREAM, 1L, encode(slice, false)));
         assertTrue(chunk.slice().blockEntities().isEmpty());

@@ -79,6 +79,19 @@ public final class WireCodec {
     }
 
     public static WireMessage readFrame(DataInputStream in, WireCompression compression, PayloadSampler sampler) throws IOException {
+        RawFrame frame = readRawFrame(in);
+        return decodeBody(frame.type(), frame.body(), compression, sampler);
+    }
+
+    /** A frame read off the wire but not yet decompressed or decoded. */
+    public record RawFrame(WireMessageType type, byte[] body) {
+        /** Bytes this frame occupied on the wire: length prefix, type id and body. */
+        public int wireBytes() {
+            return 5 + body.length;
+        }
+    }
+
+    public static RawFrame readRawFrame(DataInputStream in) throws IOException {
         int frameLength = in.readInt();
         if (frameLength < MIN_FRAME_BODY_BYTES || frameLength > MAX_FRAME_BYTES) {
             throw new IOException("Invalid frame length: " + frameLength);
@@ -95,6 +108,10 @@ public final class WireCodec {
         if (type == null) {
             throw new IOException("Unknown message type id: " + typeId);
         }
+        return new RawFrame(type, body);
+    }
+
+    public static WireMessage decodeBody(WireMessageType type, byte[] body, WireCompression compression, PayloadSampler sampler) throws IOException {
         byte[] payload = compression == null ? extractPlainMode(body) : compression.decode(body).payload();
         if (sampler != null) {
             sampler.sample(type, payload);
@@ -151,6 +168,7 @@ public final class WireCodec {
             case VIEW_SUBSCRIBE_PERSONAL -> WireMessage.ViewSubscribePersonal.read(in);
             case VIEW_ANCHOR -> WireMessage.ViewAnchor.read(in);
             case SIDEBAND_FRAGMENT -> WireMessage.SidebandFragment.read(in);
+            case TERRAIN_CREDIT -> WireMessage.TerrainCredit.read(in);
         };
     }
 

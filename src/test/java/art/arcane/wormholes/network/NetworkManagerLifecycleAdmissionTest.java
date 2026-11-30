@@ -263,7 +263,7 @@ class NetworkManagerLifecycleAdmissionTest {
         LocalIdentity identity = new LocalIdentity(localName, "26.2", "test", "127.0.0.1", 8901, new GameEndpoint("127.0.0.1", 25565), null,
             new byte[0], null, WireCapability.localSet());
         PeerConnection connection = new PeerConnection(new InertPeerChannel(), true, identity, peerName, null,
-            manager, manager);
+            manager, manager, null);
         Field field = PeerConnection.class.getDeclaredField("state");
         field.setAccessible(true);
         AtomicReference<PeerConnection.State> state = (AtomicReference<PeerConnection.State>) field.get(connection);

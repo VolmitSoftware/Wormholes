@@ -1,5 +1,6 @@
 package art.arcane.wormholes.network.replication;
 
+import art.arcane.wormholes.network.view.StoredSlice;
 import art.arcane.wormholes.network.view.ViewSlice;
 import art.arcane.optics.math.CellKeys;
 import art.arcane.optics.fidelity.BlockEntitySample;
@@ -21,19 +22,17 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class RemoteChunkStore {
     public static final int DEFAULT_DIFF_WINDOW_SIZE = 32;
     public static final long DEFAULT_RESYNC_TIMEOUT_MS = 5_000L;
-    private static final long HEAP_SHARE_DIVISOR = 4L;
-    // A slice keeps a two-byte palette index and one light byte for every cell.
-    private static final long BYTES_PER_CELL = 3L;
 
     public static final class ReplicatedChunk {
         private final ReplicationStreamKey stream;
-        private volatile ViewSlice slice;
+        private volatile StoredSlice slice;
         private volatile long lastAppliedSeq;
         private volatile long firstGapMillis;
         private final TreeMap<Long, ChunkDiffBatch> pending = new TreeMap<>();
         private final HashMap<String, Integer> paletteLookup = new HashMap<>(32);
         private long cachedContentHash;
         private boolean contentHashValid;
+        private long accountedBytes;
         private boolean removed;
 
         private ReplicatedChunk(ReplicationStreamKey stream) {
@@ -44,7 +43,7 @@ public final class RemoteChunkStore {
             return stream;
         }
 
-        public ViewSlice slice() {
+        public StoredSlice slice() {
             return slice;
         }
 
@@ -55,23 +54,20 @@ public final class RemoteChunkStore {
 
     private volatile int diffWindowSize;
     private volatile long resyncTimeoutMillis;
+    private volatile boolean closed;
     private final Map<ReplicationStreamKey, ReplicatedChunk> chunks = new ConcurrentHashMap<>();
     private final AtomicLong retainedBytes = new AtomicLong();
-    private final long maxRetainedBytes;
+    private final ViewMemoryBudget budget;
     private final Predicate<String> blockEntityClassifier;
     private final Map<String, Boolean> blockEntityStates = new ConcurrentHashMap<>();
 
-    public RemoteChunkStore(Predicate<String> blockEntityClassifier, Options options) {
-        this(blockEntityClassifier, options, Runtime.getRuntime().maxMemory() / HEAP_SHARE_DIVISOR);
-    }
-
     /**
-     * A store that stops taking new chunks once the slices it holds reach {@code maxRetainedBytes}. A wide
-     * view of a tall world is several hundred kilobytes per column, and a peer that keeps sending would
-     * otherwise fill the heap of the server that only displays it.
+     * A store that stops taking new chunks once the shared budget is full. A wide view of a tall world is
+     * tens of kilobytes per column, and peers that keep sending would otherwise fill the heap of the server
+     * that only displays them.
      */
-    public RemoteChunkStore(Predicate<String> blockEntityClassifier, Options options, long maxRetainedBytes) {
-        this.maxRetainedBytes = maxRetainedBytes;
+    public RemoteChunkStore(Predicate<String> blockEntityClassifier, Options options, ViewMemoryBudget budget) {
+        this.budget = budget;
         this.blockEntityClassifier = blockEntityClassifier;
         applySettings(options.diffWindowSize(), options.resyncTimeoutMillis());
     }
@@ -89,6 +85,10 @@ public final class RemoteChunkStore {
         return resyncTimeoutMillis;
     }
 
+    public ViewMemoryBudget budget() {
+        return budget;
+    }
+
     public ReplicatedChunk get(ReplicationStreamKey stream) {
         return chunks.get(stream);
     }
@@ -97,14 +97,21 @@ public final class RemoteChunkStore {
         return new ArrayList<>(chunks.keySet());
     }
 
-    /** The slice declares its own layout, so the sender's capability set does not have to be re-derived here. */
+    /**
+     * The slice declares its own layout, so the sender's capability set does not have to be re-derived here.
+     * Returns null when the bulk was older than what is already held, or the store was closed.
+     */
     public ReplicatedChunk applyBulk(ChunkBulk bulk) throws IOException {
-        if (retainedBytes.get() >= maxRetainedBytes && !chunks.containsKey(bulk.stream())) {
-            throw new IOException("remote view store is full at " + (retainedBytes.get() >> 20) + " MiB; chunk not stored");
+        if (budget.full() && !chunks.containsKey(bulk.stream())) {
+            throw new IOException("remote view store is full at " + (budget.retainedBytes() >> 20) + " MiB; chunk not stored");
         }
         ViewSlice decoded = ViewSlice.read(new DataInputStream(new ByteArrayInputStream(bulk.bulkPayload())));
         validateSliceStream(decoded, bulk.stream());
+        StoredSlice stored = StoredSlice.of(decoded);
         while (true) {
+            if (closed) {
+                return null;
+            }
             ReplicatedChunk chunk = chunks.computeIfAbsent(bulk.stream(), ReplicatedChunk::new);
             synchronized (chunk) {
                 if (chunk.removed) {
@@ -112,15 +119,19 @@ public final class RemoteChunkStore {
                     // against it would never be released, so the bulk goes to a fresh entry.
                     continue;
                 }
+                if (closed) {
+                    chunks.remove(bulk.stream(), chunk);
+                    chunk.removed = true;
+                    return null;
+                }
                 if (chunk.slice != null && bulk.sequence() < chunk.lastAppliedSeq) {
                     // A stale re-bulk that arrived after newer diffs were already applied; ignore it so it
                     // cannot rewind the chunk to an older state.
-                    return chunk;
+                    return null;
                 }
-                retainedBytes.addAndGet(sliceBytes(decoded) - sliceBytes(chunk.slice));
-                chunk.slice = decoded;
+                chunk.slice = stored;
                 chunk.paletteLookup.clear();
-                List<String> palette = decoded.palette();
+                List<String> palette = stored.palette();
                 for (int i = 0; i < palette.size(); i++) {
                     chunk.paletteLookup.putIfAbsent(palette.get(i), i);
                 }
@@ -131,30 +142,38 @@ public final class RemoteChunkStore {
                 // and re-apply them, so an in-flight change (e.g. a block break) survives a re-bulk instead
                 // of being silently cleared.
                 chunk.pending.headMap(bulk.sequence() + 1L).clear();
-                drainBuffered(chunk);
+                drainBuffered(chunk, new SliceChanges());
+                account(chunk);
                 return chunk;
             }
         }
     }
 
-    public ApplyOutcome applyDiff(ChunkDiffBatch batch) {
+    /**
+     * {@code applied} means the batch was accepted (applied, buffered, or already superseded); {@code changed}
+     * means slice content actually changed, with the changed cells written to {@code changes}.
+     */
+    public ApplyOutcome applyDiff(ChunkDiffBatch batch, SliceChanges changes) {
         ReplicatedChunk chunk = chunks.get(batch.stream());
         if (chunk == null) {
-            return new ApplyOutcome(false, true, batch.stream(), 0L);
+            return new ApplyOutcome(false, false, true, batch.stream(), 0L);
         }
         synchronized (chunk) {
             long expected = chunk.lastAppliedSeq + 1L;
             if (batch.sequence() < expected) {
-                return new ApplyOutcome(true, false, batch.stream(), chunk.lastAppliedSeq);
+                return new ApplyOutcome(true, false, false, batch.stream(), chunk.lastAppliedSeq);
             }
             if (batch.sequence() == expected) {
-                applyBatchToSlice(chunk, batch);
+                boolean changed = applyBatchToSlice(chunk, batch, changes);
                 chunk.lastAppliedSeq = batch.sequence();
-                drainBuffered(chunk);
+                changed |= drainBuffered(chunk, changes);
                 if (chunk.pending.isEmpty()) {
                     chunk.firstGapMillis = 0L;
                 }
-                return new ApplyOutcome(true, false, batch.stream(), chunk.lastAppliedSeq);
+                if (changed) {
+                    account(chunk);
+                }
+                return new ApplyOutcome(true, changed, false, batch.stream(), chunk.lastAppliedSeq);
             }
             chunk.pending.put(batch.sequence(), batch);
             if (chunk.firstGapMillis == 0L) {
@@ -164,9 +183,9 @@ public final class RemoteChunkStore {
                 long expectedSequence = chunk.lastAppliedSeq + 1L;
                 chunk.pending.clear();
                 chunk.firstGapMillis = 0L;
-                return new ApplyOutcome(false, true, batch.stream(), expectedSequence);
+                return new ApplyOutcome(false, false, true, batch.stream(), expectedSequence);
             }
-            return new ApplyOutcome(true, false, batch.stream(), chunk.lastAppliedSeq);
+            return new ApplyOutcome(true, false, false, batch.stream(), chunk.lastAppliedSeq);
         }
     }
 
@@ -195,7 +214,7 @@ public final class RemoteChunkStore {
             return 0L;
         }
         synchronized (chunk) {
-            ViewSlice slice = chunk.slice;
+            StoredSlice slice = chunk.slice;
             if (slice == null) {
                 return 0L;
             }
@@ -213,8 +232,8 @@ public final class RemoteChunkStore {
             return;
         }
         synchronized (removed) {
-            retainedBytes.addAndGet(-sliceBytes(removed.slice));
             removed.slice = null;
+            account(removed);
             removed.removed = true;
         }
     }
@@ -225,12 +244,13 @@ public final class RemoteChunkStore {
         }
     }
 
-    public long retainedBytes() {
-        return retainedBytes.get();
+    public void close() {
+        closed = true;
+        clear();
     }
 
-    private static long sliceBytes(ViewSlice slice) {
-        return slice == null ? 0L : slice.cellCount() * BYTES_PER_CELL;
+    public long retainedBytes() {
+        return retainedBytes.get();
     }
 
     public int chunkCount() {
@@ -243,7 +263,7 @@ public final class RemoteChunkStore {
             ReplicatedChunk chunk = chunks.get(entry.stream());
             if (chunk == null) {
                 // A full store refused this chunk; asking for it again only has the peer resend what is refused again.
-                if (retainedBytes.get() < maxRetainedBytes) {
+                if (!budget.full()) {
                     mismatchKeys.add(entry.stream());
                 }
                 continue;
@@ -263,8 +283,20 @@ public final class RemoteChunkStore {
         return Collections.unmodifiableList(mismatchKeys);
     }
 
-    public record ApplyOutcome(boolean applied, boolean resyncRequested, ReplicationStreamKey stream,
+    public record ApplyOutcome(boolean applied, boolean changed, boolean resyncRequested, ReplicationStreamKey stream,
                                long expectedSequenceOrLastApplied) {
+    }
+
+    private void account(ReplicatedChunk chunk) {
+        StoredSlice slice = chunk.slice;
+        long bytes = slice == null ? 0L : slice.retainedBytes();
+        long delta = bytes - chunk.accountedBytes;
+        if (delta == 0L) {
+            return;
+        }
+        chunk.accountedBytes = bytes;
+        retainedBytes.addAndGet(delta);
+        budget.add(delta);
     }
 
     private static void validateSliceStream(ViewSlice slice, ReplicationStreamKey stream) throws IOException {
@@ -278,7 +310,8 @@ public final class RemoteChunkStore {
         }
     }
 
-    private void drainBuffered(ReplicatedChunk chunk) {
+    private boolean drainBuffered(ReplicatedChunk chunk, SliceChanges changes) {
+        boolean changed = false;
         while (!chunk.pending.isEmpty()) {
             Map.Entry<Long, ChunkDiffBatch> head = chunk.pending.firstEntry();
             long expected = chunk.lastAppliedSeq + 1L;
@@ -287,22 +320,21 @@ public final class RemoteChunkStore {
                 continue;
             }
             if (head.getKey() > expected) {
-                return;
+                return changed;
             }
             chunk.pending.pollFirstEntry();
-            applyBatchToSlice(chunk, head.getValue());
+            changed |= applyBatchToSlice(chunk, head.getValue(), changes);
             chunk.lastAppliedSeq = head.getKey();
         }
+        return changed;
     }
 
-    private void applyBatchToSlice(ReplicatedChunk chunk, ChunkDiffBatch batch) {
-        ViewSlice current = chunk.slice;
+    private boolean applyBatchToSlice(ReplicatedChunk chunk, ChunkDiffBatch batch, SliceChanges changes) {
+        StoredSlice current = chunk.slice;
         if (current == null) {
-            return;
+            return false;
         }
-        if (!batch.blocks().isEmpty() || !batch.entities().isEmpty()) {
-            chunk.contentHashValid = false;
-        }
+        boolean changed = false;
         int chunkMinX = CellKeys.chunkX(chunk.stream().chunkKey()) << 4;
         int chunkMinZ = CellKeys.chunkZ(chunk.stream().chunkKey()) << 4;
         for (BlockChange change : batch.blocks()) {
@@ -317,15 +349,18 @@ public final class RemoteChunkStore {
             if (paletteIndex < 0) {
                 continue;
             }
-            current.indices()[cellIndex] = (short) paletteIndex;
-            if (!current.blockEntities().isEmpty()) {
-                if (!blockEntityCandidate(change.state())) {
-                    current.blockEntities().remove(Long.valueOf(CellKeys.pack(worldX, worldY, worldZ)));
-                }
+            boolean cellChanged = current.setBlock(cellIndex, paletteIndex);
+            if (!current.blockEntities().isEmpty() && !blockEntityCandidate(change.state())
+                && current.blockEntities().remove(Long.valueOf(CellKeys.pack(worldX, worldY, worldZ))) != null) {
+                cellChanged = true;
+            }
+            if (cellChanged) {
+                changes.cell(worldX, worldY, worldZ);
+                changed = true;
             }
         }
         for (LightDiff diff : batch.lights()) {
-            applyLightDiff(current, diff);
+            changed |= applyLightDiff(current, diff, changes);
         }
         for (BlockEntityDiff diff : batch.entities()) {
             int worldX = chunkMinX + BlockChange.unpackX(diff.packedXyz());
@@ -340,8 +375,16 @@ public final class RemoteChunkStore {
             } catch (IOException | RuntimeException unreadable) {
                 continue;
             }
-            current.blockEntities().put(Long.valueOf(CellKeys.pack(worldX, worldY, worldZ)), sample);
+            BlockEntitySample previous = current.blockEntities().put(Long.valueOf(CellKeys.pack(worldX, worldY, worldZ)), sample);
+            if (!sample.equals(previous)) {
+                changes.cell(worldX, worldY, worldZ);
+                changed = true;
+            }
         }
+        if (changed) {
+            chunk.contentHashValid = false;
+        }
+        return changed;
     }
 
     private boolean blockEntityCandidate(String state) {
@@ -359,7 +402,7 @@ public final class RemoteChunkStore {
         return candidate;
     }
 
-    private static int resolvePaletteIndex(ReplicatedChunk chunk, ViewSlice slice, String state) {
+    private static int resolvePaletteIndex(ReplicatedChunk chunk, StoredSlice slice, String state) {
         if (state == null) {
             return -1;
         }
@@ -377,28 +420,30 @@ public final class RemoteChunkStore {
         return index;
     }
 
-    private void applyLightDiff(ViewSlice slice, LightDiff diff) {
+    private static boolean applyLightDiff(StoredSlice slice, LightDiff diff, SliceChanges changes) {
         int sectionMinY = diff.sectionY() * 16;
         int sectionMaxY = sectionMinY + 15;
         if (sectionMaxY < slice.minY() || sectionMinY >= slice.minY() + slice.sizeY()) {
-            return;
+            return false;
         }
         if (diff.data() != null) {
-            applyFullLight(slice, diff, sectionMinY);
-        } else if (diff.sparseCells() != null && diff.sparseLevels() != null) {
-            applySparseLight(slice, diff, sectionMinY);
+            return applyFullLight(slice, diff, sectionMinY, changes);
         }
+        if (diff.sparseCells() != null && diff.sparseLevels() != null) {
+            return applySparseLight(slice, diff, sectionMinY, changes);
+        }
+        return false;
     }
 
-    private static void applyFullLight(ViewSlice slice, LightDiff diff, int sectionMinY) {
+    private static boolean applyFullLight(StoredSlice slice, LightDiff diff, int sectionMinY, SliceChanges changes) {
         int minY = slice.minY();
         int lyStart = Math.max(0, minY - sectionMinY);
         int lyEnd = Math.min(15, minY + slice.sizeY() - 1 - sectionMinY);
         int lxEnd = Math.min(15, slice.sizeX() - 1);
         int lzEnd = Math.min(15, slice.sizeZ() - 1);
-        byte[] target = slice.light();
         byte[] source = diff.data();
         boolean sky = diff.lightType() == LightDiff.TYPE_SKYLIGHT;
+        boolean changed = false;
         for (int ly = lyStart; ly <= lyEnd; ly++) {
             int yBase = (sectionMinY + ly - minY) * slice.sizeZ();
             int sourceYBase = ly << 8;
@@ -411,19 +456,23 @@ public final class RemoteChunkStore {
                         continue;
                     }
                     int nibble = (sourceIndex & 1) == 0 ? (source[sourceIndex >> 1] & 0x0F) : ((source[sourceIndex >> 1] >> 4) & 0x0F);
-                    applyLightCell(target, rowBase + lx, sky, nibble);
+                    if (applyLightCell(slice, rowBase + lx, sky, nibble)) {
+                        changes.cell(slice.minX() + lx, sectionMinY + ly, slice.minZ() + lz);
+                        changed = true;
+                    }
                 }
             }
         }
+        return changed;
     }
 
-    private static void applySparseLight(ViewSlice slice, LightDiff diff, int sectionMinY) {
+    private static boolean applySparseLight(StoredSlice slice, LightDiff diff, int sectionMinY, SliceChanges changes) {
         int minY = slice.minY();
         int maxYExclusive = minY + slice.sizeY();
         int[] cells = diff.sparseCells();
         byte[] levels = diff.sparseLevels();
-        byte[] target = slice.light();
         boolean sky = diff.lightType() == LightDiff.TYPE_SKYLIGHT;
+        boolean changed = false;
         for (int i = 0; i < cells.length; i++) {
             int cell = cells[i];
             int lx = cell & 0xF;
@@ -438,18 +487,20 @@ public final class RemoteChunkStore {
             }
             int nibble = (i & 1) == 0 ? (levels[i >> 1] & 0x0F) : ((levels[i >> 1] >> 4) & 0x0F);
             int cellIndex = ((worldY - minY) * slice.sizeZ() + lz) * slice.sizeX() + lx;
-            applyLightCell(target, cellIndex, sky, nibble);
+            if (applyLightCell(slice, cellIndex, sky, nibble)) {
+                changes.cell(slice.minX() + lx, worldY, slice.minZ() + lz);
+                changed = true;
+            }
         }
+        return changed;
     }
 
-    private static void applyLightCell(byte[] target, int cellIndex, boolean sky, int nibble) {
-        byte existing = target[cellIndex];
-        if (sky) {
-            target[cellIndex] = (byte) (((nibble & 0x0F) << 4) | (existing & 0x0F));
-        } else {
-            target[cellIndex] = (byte) ((existing & 0xF0) | (nibble & 0x0F));
-        }
+    private static boolean applyLightCell(StoredSlice slice, int cellIndex, boolean sky, int nibble) {
+        int existing = slice.lightAt(cellIndex);
+        int next = sky ? ((nibble & 0x0F) << 4) | (existing & 0x0F) : (existing & 0xF0) | (nibble & 0x0F);
+        return slice.setLight(cellIndex, next);
     }
+
     public record Options(int diffWindowSize, long resyncTimeoutMillis) {
         public static Options defaults() {
             return new Options(DEFAULT_DIFF_WINDOW_SIZE, DEFAULT_RESYNC_TIMEOUT_MS);

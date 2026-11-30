@@ -13,6 +13,9 @@ import art.arcane.wormholes.network.replication.BlockChange;
 import art.arcane.wormholes.network.replication.ChunkDiffBatch;
 import art.arcane.wormholes.network.replication.ReplicationStreamKey;
 import art.arcane.wormholes.network.replication.RemoteChunkStore;
+import art.arcane.wormholes.network.replication.SliceChanges;
+import art.arcane.wormholes.network.replication.ViewMemoryBudget;
+import art.arcane.optics.view.WorldChangeFilter;
 import art.arcane.wormholes.portal.ProjectionRenderMode;
 import art.arcane.optics.fidelity.BlockEntitySample;
 
@@ -20,6 +23,7 @@ import art.arcane.optics.fidelity.BlockEntitySample;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -31,51 +35,50 @@ import art.arcane.optics.entity.EntitySnapshot;
 import art.arcane.optics.stream.BiomeVisual;
 
 public final class RemoteViewCache<B, M, E> {
+    private static final int CHANGE_JOURNAL_CAPACITY = 4096;
+
     public static final class DecodedSlice<B> {
         private final int minX;
         private final int minY;
         private final int minZ;
         private final int sizeX;
         private final int sizeY;
-        private final int sizeZ;
+        private final int layerCells;
         private final int gridMinX;
         private final int gridMinY;
         private final int gridMinZ;
         private final int gridSizeX;
         private final int gridSizeZ;
         private final B[] palette;
-        private final short[] indices;
-        private final byte[] light;
         private final String[] biomePalette;
         private final short[] biomes;
-        private final ViewSlice source;
+        private final StoredSlice source;
 
-        private DecodedSlice(ViewSlice slice, B[] palette, String[] biomePalette) {
+        private DecodedSlice(StoredSlice slice, B[] palette, String[] biomePalette) {
             this.source = slice;
             this.minX = slice.minX();
             this.minY = slice.minY();
             this.minZ = slice.minZ();
             this.sizeX = slice.sizeX();
             this.sizeY = slice.sizeY();
-            this.sizeZ = slice.sizeZ();
+            this.layerCells = slice.layerCells();
             this.gridMinX = slice.minX() >> 2;
             this.gridMinY = slice.minY() >> 2;
             this.gridMinZ = slice.minZ() >> 2;
             this.gridSizeX = slice.biomeGridSizeX();
             this.gridSizeZ = slice.biomeGridSizeZ();
             this.palette = palette;
-            this.indices = slice.indices();
-            this.light = slice.light();
             this.biomePalette = biomePalette;
             this.biomes = slice.biomes();
         }
 
         public B blockAt(int x, int y, int z) {
-            int index = (((y - minY) * sizeZ + (z - minZ)) * sizeX) + (x - minX);
-            if (index < 0 || index >= indices.length) {
+            int layer = y - minY;
+            int offset = (z - minZ) * sizeX + (x - minX);
+            if ((layer | offset) < 0 || layer >= sizeY || offset >= layerCells) {
                 return null;
             }
-            int paletteIndex = indices[index] & 0xFFFF;
+            int paletteIndex = source.blockIndex(layer, offset);
             return paletteIndex < palette.length ? palette[paletteIndex] : null;
         }
 
@@ -97,11 +100,12 @@ public final class RemoteViewCache<B, M, E> {
         }
 
         public int lightAt(int x, int y, int z) {
-            int index = (((y - minY) * sizeZ + (z - minZ)) * sizeX) + (x - minX);
-            if (index < 0 || index >= light.length) {
+            int layer = y - minY;
+            int offset = (z - minZ) * sizeX + (x - minX);
+            if ((layer | offset) < 0 || layer >= sizeY || offset >= layerCells) {
                 return -1;
             }
-            return light[index] & 0xFF;
+            return source.light(layer, offset);
         }
 
         public BlockEntitySample blockEntityAt(int x, int y, int z) {
@@ -132,6 +136,14 @@ public final class RemoteViewCache<B, M, E> {
         private final Map<UUID, byte[]> lastMetadataBlobs = new ConcurrentHashMap<>();
         private final Map<UUID, byte[]> lastEquipmentBlobs = new ConcurrentHashMap<>();
         private final Map<UUID, byte[]> lastMapDataBlobs = new ConcurrentHashMap<>();
+        private final Map<Long, Long> columnRevisions = new HashMap<>();
+        private final long[] journalRevisions = new long[CHANGE_JOURNAL_CAPACITY];
+        private final long[] journalKeys = new long[CHANGE_JOURNAL_CAPACITY];
+        private final boolean[] journalColumns = new boolean[CHANGE_JOURNAL_CAPACITY];
+        private int journalNext;
+        private int journalSize;
+        private long journalDroppedThrough = Long.MIN_VALUE;
+        private long viewChangedAt = Long.MIN_VALUE;
 
         private RemoteView(String peerName, UUID portalId) {
             this.peerName = peerName;
@@ -180,6 +192,78 @@ public final class RemoteViewCache<B, M, E> {
 
         public long getRevision() {
             return revision;
+        }
+
+        public synchronized long columnRevision(long chunkKey) {
+            Long columnRevision = columnRevisions.get(chunkKey);
+            return columnRevision == null ? 0L : columnRevision.longValue();
+        }
+
+        /**
+         * Whether anything the filter cares about changed after {@code sinceRevision}. Cell changes are tested with
+         * {@link WorldChangeFilter#affectsBlock}, whole-column changes with {@link WorldChangeFilter#affectsColumn},
+         * so a filter that pads its cells by a margin also catches changes in the neighbouring column.
+         */
+        public synchronized boolean changedSince(long sinceRevision, WorldChangeFilter filter) {
+            if (sinceRevision >= revision) {
+                return false;
+            }
+            if (viewChangedAt > sinceRevision) {
+                return true;
+            }
+            if (journalDroppedThrough > sinceRevision) {
+                for (Map.Entry<Long, Long> column : columnRevisions.entrySet()) {
+                    long key = column.getKey().longValue();
+                    if (column.getValue().longValue() > sinceRevision && filter.affectsColumn(CellKeys.chunkX(key), CellKeys.chunkZ(key))) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            int index = journalNext;
+            for (int visited = 0; visited < journalSize; visited++) {
+                index = (index - 1) & (CHANGE_JOURNAL_CAPACITY - 1);
+                if (journalRevisions[index] <= sinceRevision) {
+                    break;
+                }
+                long key = journalKeys[index];
+                boolean affected = journalColumns[index]
+                    ? filter.affectsColumn(CellKeys.chunkX(key), CellKeys.chunkZ(key))
+                    : filter.affectsBlock(CellKeys.unpackX(key), CellKeys.unpackY(key), CellKeys.unpackZ(key));
+                if (affected) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private void columnChanged(long columnKey, SliceChanges changes) {
+            revision++;
+            columnRevisions.put(columnKey, revision);
+            if (changes == null || changes.wholeColumn()) {
+                journal(columnKey, true);
+                return;
+            }
+            for (int i = 0; i < changes.cellCount(); i++) {
+                journal(changes.cell(i), false);
+            }
+        }
+
+        private void viewChanged() {
+            revision++;
+            viewChangedAt = revision;
+        }
+
+        private void journal(long key, boolean column) {
+            if (journalSize == CHANGE_JOURNAL_CAPACITY) {
+                journalDroppedThrough = journalRevisions[journalNext];
+            } else {
+                journalSize++;
+            }
+            journalRevisions[journalNext] = revision;
+            journalKeys[journalNext] = key;
+            journalColumns[journalNext] = column;
+            journalNext = (journalNext + 1) & (CHANGE_JOURNAL_CAPACITY - 1);
         }
 
         public EnvironmentState environment() {
@@ -233,11 +317,11 @@ public final class RemoteViewCache<B, M, E> {
     }
 
     private static final class CachedDecodedSlice<B> {
-        private final ViewSlice source;
+        private final StoredSlice source;
         private final int paletteSize;
         private final DecodedSlice<B> decoded;
 
-        private CachedDecodedSlice(ViewSlice source, int paletteSize, DecodedSlice<B> decoded) {
+        private CachedDecodedSlice(StoredSlice source, int paletteSize, DecodedSlice<B> decoded) {
             this.source = source;
             this.paletteSize = paletteSize;
             this.decoded = decoded;
@@ -253,6 +337,7 @@ public final class RemoteViewCache<B, M, E> {
     private final Set<String> publishedPeers = ConcurrentHashMap.newKeySet();
     private final Set<String> unparseableBlockStates = ConcurrentHashMap.newKeySet();
     private final RemoteViewCodec<B, M, E> codec;
+    private final ViewMemoryBudget memoryBudget = new ViewMemoryBudget(ViewMemoryBudget.heapShare());
     private volatile int diffWindowSize;
     private volatile long resyncTimeoutMillis;
 
@@ -265,7 +350,8 @@ public final class RemoteViewCache<B, M, E> {
     public RemoteChunkStore chunkStore(String peerName) {
         RemoteChunkStore store = chunkStores.computeIfAbsent(
             peerName,
-            ignored -> new RemoteChunkStore(codec::blockEntityCandidate, new RemoteChunkStore.Options(diffWindowSize, resyncTimeoutMillis))
+            ignored -> new RemoteChunkStore(codec::blockEntityCandidate, new RemoteChunkStore.Options(diffWindowSize, resyncTimeoutMillis),
+                memoryBudget)
         );
         store.applySettings(diffWindowSize, resyncTimeoutMillis);
         return store;
@@ -283,8 +369,15 @@ public final class RemoteViewCache<B, M, E> {
         return chunkStores.get(peerName);
     }
 
+    public ViewMemoryBudget memoryBudget() {
+        return memoryBudget;
+    }
+
     public void clearChunkStore(String peerName) {
-        chunkStores.remove(peerName);
+        RemoteChunkStore removed = chunkStores.remove(peerName);
+        if (removed != null) {
+            removed.close();
+        }
         decodedSlices.remove(peerName);
     }
 
@@ -296,7 +389,7 @@ public final class RemoteViewCache<B, M, E> {
         for (ChunkBulk bulk : bulks) {
             try {
                 RemoteChunkStore.ReplicatedChunk chunk = store.applyBulk(bulk);
-                publishSliceToViews(peerName, chunk);
+                publishSliceToViews(peerName, chunk, null);
             } catch (IOException e) {
                 if (bulkDecodeErrorPeers.add(peerName)) {
                     codec.warning("[view] CHUNK_BULK decode failed for peer " + peerName + ": " + e.getMessage() + " (further decode-error logs for this peer suppressed)", e);
@@ -311,24 +404,26 @@ public final class RemoteViewCache<B, M, E> {
         }
         RemoteChunkStore store = chunkStore(peerName);
         List<RemoteChunkStore.ApplyOutcome> outcomes = new ArrayList<>(batches.size());
+        SliceChanges changes = new SliceChanges();
         for (ChunkDiffBatch batch : batches) {
-            RemoteChunkStore.ApplyOutcome outcome = store.applyDiff(batch);
+            changes.reset();
+            RemoteChunkStore.ApplyOutcome outcome = store.applyDiff(batch, changes);
             outcomes.add(outcome);
-            if (outcome.applied()) {
+            if (outcome.changed()) {
                 RemoteChunkStore.ReplicatedChunk chunk = store.get(batch.stream());
                 if (chunk != null) {
-                    publishSliceToViews(peerName, chunk);
+                    publishSliceToViews(peerName, chunk, changes);
                 }
             }
         }
         return outcomes;
     }
 
-    private void publishSliceToViews(String peerName, RemoteChunkStore.ReplicatedChunk chunk) {
+    private void publishSliceToViews(String peerName, RemoteChunkStore.ReplicatedChunk chunk, SliceChanges changes) {
         if (chunk == null) {
             return;
         }
-        ViewSlice slice = chunk.slice();
+        StoredSlice slice = chunk.slice();
         if (slice == null) {
             return;
         }
@@ -339,8 +434,11 @@ public final class RemoteViewCache<B, M, E> {
         boolean matched = view != null;
         if (view != null) {
             synchronized (view) {
-                if (!stream.sourceWorldId().equals(view.sourceWorldId) || stream.renderMode() != view.renderMode) {
+                boolean switched = !stream.sourceWorldId().equals(view.sourceWorldId) || stream.renderMode() != view.renderMode;
+                if (switched) {
                     view.slices.clear();
+                    view.columnRevisions.clear();
+                    view.viewChanged();
                     view.box = null;
                     view.viewReady = false;
                     view.sourceWorldId = stream.sourceWorldId();
@@ -355,7 +453,7 @@ public final class RemoteViewCache<B, M, E> {
                     view.box = existing.union(sliceBox);
                 }
                 view.slices.put(columnKey, decoded);
-                view.revision++;
+                view.columnChanged(columnKey, switched ? null : changes);
                 view.lastUpdateMillis = System.currentTimeMillis();
             }
         }
@@ -406,6 +504,37 @@ public final class RemoteViewCache<B, M, E> {
         }
     }
 
+    /** Drops the view's chunks whose column lies outside the box the stream now covers. */
+    public void prune(String peerName, UUID portalId, BlockBox keep) {
+        RemoteChunkStore store = chunkStores.get(peerName);
+        if (store != null) {
+            for (ReplicationStreamKey stream : store.streams()) {
+                if (stream.portalId().equals(portalId) && !columnIntersectsBox(stream.chunkKey(), keep)) {
+                    store.remove(stream);
+                }
+            }
+        }
+        Map<ReplicationStreamKey, CachedDecodedSlice<B>> peerSlices = decodedSlices.get(peerName);
+        if (peerSlices != null) {
+            peerSlices.keySet().removeIf(stream -> stream.portalId().equals(portalId)
+                && !columnIntersectsBox(stream.chunkKey(), keep));
+        }
+        RemoteView<B, M, E> view = views.get(key(peerName, portalId));
+        if (view == null) {
+            return;
+        }
+        synchronized (view) {
+            if (!view.slices.keySet().removeIf(column -> !columnIntersectsBox(column.longValue(), keep))) {
+                return;
+            }
+            BlockBox held = view.box;
+            view.box = held == null || view.slices.isEmpty() ? null : BlockBox.spanning(
+                Math.max(held.minX(), keep.minX() & ~15), held.minY(), Math.max(held.minZ(), keep.minZ() & ~15),
+                Math.min(held.maxX(), keep.maxX() | 15), held.maxY(), Math.min(held.maxZ(), keep.maxZ() | 15));
+            view.revision++;
+        }
+    }
+
     public void markViewReady(String peerName, UUID portalId) {
         RemoteView<B, M, E> view = views.computeIfAbsent(key(peerName, portalId), k -> new RemoteView<>(peerName, portalId));
         view.viewReady = true;
@@ -447,7 +576,7 @@ public final class RemoteViewCache<B, M, E> {
             }
             view.storm = storm;
             view.thunder = thunder;
-            view.revision++;
+            view.viewChanged();
         }
     }
 
@@ -548,11 +677,13 @@ public final class RemoteViewCache<B, M, E> {
 
     public void clear() {
         views.clear();
-        chunkStores.clear();
+        for (String peerName : List.copyOf(chunkStores.keySet())) {
+            clearChunkStore(peerName);
+        }
         decodedSlices.clear();
     }
 
-    private DecodedSlice<B> decodedSliceFor(String peerName, ReplicationStreamKey stream, ViewSlice slice) {
+    private DecodedSlice<B> decodedSliceFor(String peerName, ReplicationStreamKey stream, StoredSlice slice) {
         Map<ReplicationStreamKey, CachedDecodedSlice<B>> byStream = decodedSlices.computeIfAbsent(peerName, ignored -> new ConcurrentHashMap<>());
         CachedDecodedSlice<B> cached = byStream.get(stream);
         int paletteSize = slice.palette().size();
@@ -564,7 +695,7 @@ public final class RemoteViewCache<B, M, E> {
         return decoded;
     }
 
-    private DecodedSlice<B> decode(ViewSlice slice) {
+    private DecodedSlice<B> decode(StoredSlice slice) {
         B[] palette = codec.palette(slice.palette().size());
         for (int i = 0; i < palette.length; i++) {
             palette[i] = parseBlockData(slice.palette().get(i));

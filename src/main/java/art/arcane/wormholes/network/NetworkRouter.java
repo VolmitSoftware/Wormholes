@@ -90,7 +90,7 @@ public final class NetworkRouter {
             case WireMessage.HandoffStatus status -> traversal.onHandoffStatus(peerName, status);
             case WireMessage.EntityTransfer transfer -> traversal.onEntityTransfer(peerName, transfer);
             case WireMessage.EntityTransferAck ack -> traversal.onEntityTransferAck(peerName, ack);
-            case WireMessage.ViewSubscribe subscribe -> viewServer.onSubscribe(peerName, subscribe.portalId(), subscribe.meshDistance());
+            case WireMessage.ViewSubscribe subscribe -> viewServer.onSubscribe(peerName, subscribe);
             case WireMessage.ViewSubscribePersonal subscribe -> viewServer.onSubscribePersonal(peerName, subscribe);
             case WireMessage.ViewAnchor anchor -> viewSubscriptions.onAnchor(peerName, anchor);
             case WireMessage.ViewUnsubscribe unsubscribe -> viewServer.onUnsubscribe(peerName, unsubscribe.portalId());

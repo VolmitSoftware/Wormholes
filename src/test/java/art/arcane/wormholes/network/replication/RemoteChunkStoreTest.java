@@ -4,6 +4,7 @@ import art.arcane.optics.math.CellKeys;
 
 import art.arcane.wormholes.network.view.BukkitRemoteViewCodec;
 
+import art.arcane.wormholes.network.view.StoredSlice;
 import art.arcane.wormholes.network.view.ViewSlice;
 
 import org.junit.jupiter.api.Test;
@@ -21,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class RemoteChunkStoreTest {
     @Test
     void applyBulkInstallsSlice() throws IOException {
-        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults());
+        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults(), new ViewMemoryBudget(ViewMemoryBudget.heapShare()));
         byte[] payload = synthesizeBulkPayload(0, 0);
         long chunkKey = CellKeys.chunkKey(0, 0);
         RemoteChunkStore.ReplicatedChunk chunk = store.applyBulk(new ChunkBulk(ReplicationTestStream.stream(chunkKey), 1L, payload));
@@ -32,7 +33,7 @@ class RemoteChunkStoreTest {
 
     @Test
     void aFullStoreRefusesNewChunksButStillUpdatesHeldOnesAndFreesOnRemove() throws IOException {
-        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults(), 1L);
+        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults(), new ViewMemoryBudget(1L));
         long heldKey = CellKeys.chunkKey(0, 0);
         long refusedKey = CellKeys.chunkKey(1, 0);
         store.applyBulk(new ChunkBulk(ReplicationTestStream.stream(heldKey), 1L, synthesizeBulkPayload(0, 0)));
@@ -56,7 +57,7 @@ class RemoteChunkStoreTest {
 
     @Test
     void bulkPayloadCoordinatesMustMatchTheStreamChunk() {
-        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults());
+        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults(), new ViewMemoryBudget(ViewMemoryBudget.heapShare()));
         long mismatchedChunkKey = CellKeys.chunkKey(1, 0);
         byte[] payload = synthesizeBulkPayload(0, 0);
 
@@ -67,14 +68,14 @@ class RemoteChunkStoreTest {
 
     @Test
     void applyInOrderDiffUpdatesState() throws IOException {
-        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults());
+        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults(), new ViewMemoryBudget(ViewMemoryBudget.heapShare()));
         long chunkKey = CellKeys.chunkKey(0, 0);
         store.applyBulk(new ChunkBulk(ReplicationTestStream.stream(chunkKey), 1L, synthesizeBulkPayload(0, 0)));
         ChunkDiffBatch batch = new ChunkDiffBatch(ReplicationTestStream.stream(chunkKey), 2L,
             List.of(new BlockChange(BlockChange.pack(0, 60, 0), "minecraft:dirt", BlockChange.FLAG_NONE)),
             List.<LightDiff>of(),
             List.<BlockEntityDiff>of());
-        RemoteChunkStore.ApplyOutcome outcome = store.applyDiff(batch);
+        RemoteChunkStore.ApplyOutcome outcome = store.applyDiff(batch, new SliceChanges());
         assertTrue(outcome.applied());
         assertFalse(outcome.resyncRequested());
         assertEquals(2L, store.get(ReplicationTestStream.stream(chunkKey)).lastAppliedSeq());
@@ -82,7 +83,7 @@ class RemoteChunkStoreTest {
 
     @Test
     void diffIntroducingNewBlockExtendsPaletteAndResolvesToThatState() throws IOException {
-        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults());
+        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults(), new ViewMemoryBudget(ViewMemoryBudget.heapShare()));
         long chunkKey = CellKeys.chunkKey(0, 0);
         store.applyBulk(new ChunkBulk(ReplicationTestStream.stream(chunkKey), 1L, synthesizeBulkPayload(0, 0)));
         String fence = "minecraft:oak_fence[east=false,north=true,south=false,waterlogged=false,west=false]";
@@ -91,17 +92,17 @@ class RemoteChunkStoreTest {
             List.of(new BlockChange(packed, fence, BlockChange.FLAG_NONE)),
             List.<LightDiff>of(),
             List.<BlockEntityDiff>of());
-        assertTrue(store.applyDiff(batch).applied());
-        ViewSlice slice = store.get(ReplicationTestStream.stream(chunkKey)).slice();
+        assertTrue(store.applyDiff(batch, new SliceChanges()).applied());
+        StoredSlice slice = store.get(ReplicationTestStream.stream(chunkKey)).slice();
         int cellIndex = slice.cellIndex((0 << 4) + 3, 60, (0 << 4) + 5);
-        int paletteIndex = slice.indices()[cellIndex] & 0xFFFF;
+        int paletteIndex = slice.blockIndexAt(cellIndex);
         assertEquals(fence, slice.palette().get(paletteIndex),
             "a diff carrying a block state absent from the bulk palette must extend the palette, not corrupt to a foreign id");
     }
 
     @Test
     void reBulkPreservesBufferedNewerDiff() throws IOException {
-        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults());
+        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults(), new ViewMemoryBudget(ViewMemoryBudget.heapShare()));
         long chunkKey = CellKeys.chunkKey(0, 0);
         store.applyBulk(new ChunkBulk(ReplicationTestStream.stream(chunkKey), 1L, synthesizeBulkPayload(0, 0)));
         String air = "minecraft:air";
@@ -109,27 +110,27 @@ class RemoteChunkStoreTest {
         // The break (seq 3) outruns its predecessor (gap at seq 2) and is buffered.
         store.applyDiff(new ChunkDiffBatch(ReplicationTestStream.stream(chunkKey), 3L,
             List.of(new BlockChange(packed, air, BlockChange.FLAG_NONE)),
-            List.<LightDiff>of(), List.<BlockEntityDiff>of()));
+            List.<LightDiff>of(), List.<BlockEntityDiff>of()), new SliceChanges());
         // A re-bulk (seq 2) carrying a STALE (pre-break) snapshot must NOT drop the buffered break;
         // it must be re-applied on top so the cell ends at AIR.
         store.applyBulk(new ChunkBulk(ReplicationTestStream.stream(chunkKey), 2L, synthesizeBulkPayload(0, 0)));
-        ViewSlice slice = store.get(ReplicationTestStream.stream(chunkKey)).slice();
+        StoredSlice slice = store.get(ReplicationTestStream.stream(chunkKey)).slice();
         int cellIndex = slice.cellIndex(3, 60, 5);
-        int paletteIndex = slice.indices()[cellIndex] & 0xFFFF;
+        int paletteIndex = slice.blockIndexAt(cellIndex);
         assertEquals(air, slice.palette().get(paletteIndex),
             "a buffered newer break diff must survive a re-bulk (be re-applied), not be cleared");
     }
 
     @Test
     void applyOutOfOrderDiffIsBuffered() throws IOException {
-        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults());
+        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults(), new ViewMemoryBudget(ViewMemoryBudget.heapShare()));
         long chunkKey = CellKeys.chunkKey(0, 0);
         store.applyBulk(new ChunkBulk(ReplicationTestStream.stream(chunkKey), 1L, synthesizeBulkPayload(0, 0)));
         ChunkDiffBatch outOfOrder = new ChunkDiffBatch(ReplicationTestStream.stream(chunkKey), 5L,
             List.of(new BlockChange(BlockChange.pack(1, 60, 1), "minecraft:dirt", BlockChange.FLAG_NONE)),
             List.<LightDiff>of(),
             List.<BlockEntityDiff>of());
-        RemoteChunkStore.ApplyOutcome outcome = store.applyDiff(outOfOrder);
+        RemoteChunkStore.ApplyOutcome outcome = store.applyDiff(outOfOrder, new SliceChanges());
         assertTrue(outcome.applied());
         assertFalse(outcome.resyncRequested());
         assertEquals(1L, store.get(ReplicationTestStream.stream(chunkKey)).lastAppliedSeq());
@@ -137,27 +138,27 @@ class RemoteChunkStoreTest {
             List.of(new BlockChange(BlockChange.pack(2, 60, 2), "minecraft:dirt", BlockChange.FLAG_NONE)),
             List.<LightDiff>of(),
             List.<BlockEntityDiff>of());
-        store.applyDiff(nextExpected);
+        store.applyDiff(nextExpected, new SliceChanges());
         assertEquals(2L, store.get(ReplicationTestStream.stream(chunkKey)).lastAppliedSeq());
     }
 
     @Test
     void gapExceedingWindowRequestsResync() throws IOException {
-        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, new RemoteChunkStore.Options(2, 1_000L));
+        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, new RemoteChunkStore.Options(2, 1_000L), new ViewMemoryBudget(ViewMemoryBudget.heapShare()));
         long chunkKey = CellKeys.chunkKey(0, 0);
         store.applyBulk(new ChunkBulk(ReplicationTestStream.stream(chunkKey), 1L, synthesizeBulkPayload(0, 0)));
-        store.applyDiff(diff(chunkKey, 5L));
-        store.applyDiff(diff(chunkKey, 6L));
-        RemoteChunkStore.ApplyOutcome overflow = store.applyDiff(diff(chunkKey, 7L));
+        store.applyDiff(diff(chunkKey, 5L), new SliceChanges());
+        store.applyDiff(diff(chunkKey, 6L), new SliceChanges());
+        RemoteChunkStore.ApplyOutcome overflow = store.applyDiff(diff(chunkKey, 7L), new SliceChanges());
         assertTrue(overflow.resyncRequested());
     }
 
     @Test
     void timeoutOnBufferedGapEmitsResyncRequest() throws IOException {
-        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, new RemoteChunkStore.Options(32, 50L));
+        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, new RemoteChunkStore.Options(32, 50L), new ViewMemoryBudget(ViewMemoryBudget.heapShare()));
         long chunkKey = CellKeys.chunkKey(0, 0);
         store.applyBulk(new ChunkBulk(ReplicationTestStream.stream(chunkKey), 1L, synthesizeBulkPayload(0, 0)));
-        store.applyDiff(diff(chunkKey, 5L));
+        store.applyDiff(diff(chunkKey, 5L), new SliceChanges());
         try {
             Thread.sleep(100L);
         } catch (InterruptedException ex) {
@@ -170,16 +171,16 @@ class RemoteChunkStoreTest {
 
     @Test
     void diffForUnknownChunkSignalsResync() {
-        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults());
+        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults(), new ViewMemoryBudget(ViewMemoryBudget.heapShare()));
         long chunkKey = CellKeys.chunkKey(7, 7);
-        RemoteChunkStore.ApplyOutcome outcome = store.applyDiff(diff(chunkKey, 2L));
+        RemoteChunkStore.ApplyOutcome outcome = store.applyDiff(diff(chunkKey, 2L), new SliceChanges());
         assertFalse(outcome.applied());
         assertTrue(outcome.resyncRequested());
     }
 
     @Test
     void mismatchesIncludeUnknownChunks() {
-        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults());
+        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults(), new ViewMemoryBudget(ViewMemoryBudget.heapShare()));
         long chunkKey = CellKeys.chunkKey(3, 4);
         List<ReplicationStreamKey> mismatches = store.mismatches(List.of(new ChunkHashProbe.ChunkHashEntry(ReplicationTestStream.stream(chunkKey), 1L, 1234L)));
         assertEquals(1, mismatches.size());
@@ -188,7 +189,7 @@ class RemoteChunkStoreTest {
 
     @Test
     void hashAtReflectsLatestPayload() throws IOException {
-        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults());
+        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults(), new ViewMemoryBudget(ViewMemoryBudget.heapShare()));
         long chunkKey = CellKeys.chunkKey(0, 0);
         byte[] payload = synthesizeBulkPayload(0, 0);
         store.applyBulk(new ChunkBulk(ReplicationTestStream.stream(chunkKey), 1L, payload));
@@ -206,7 +207,7 @@ class RemoteChunkStoreTest {
 
     @Test
     void sparseLightDiffPatchesOnlyListedCells() throws IOException {
-        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults());
+        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults(), new ViewMemoryBudget(ViewMemoryBudget.heapShare()));
         long chunkKey = CellKeys.chunkKey(0, 0);
         store.applyBulk(new ChunkBulk(ReplicationTestStream.stream(chunkKey), 1L, synthesizeBulkPayload(0, 0)));
         int cellA = (0 << 8) | (2 << 4) | 3;
@@ -217,13 +218,13 @@ class RemoteChunkStoreTest {
             List.<BlockChange>of(),
             List.of(LightDiff.sparse(4, LightDiff.TYPE_SKYLIGHT, cells, levels)),
             List.<BlockEntityDiff>of());
-        assertTrue(store.applyDiff(skyBatch).applied());
-        ViewSlice slice = store.get(ReplicationTestStream.stream(chunkKey)).slice();
-        assertEquals(0x50, slice.light()[slice.cellIndex(3, 64, 2)] & 0xFF);
-        assertEquals(0x90, slice.light()[slice.cellIndex(4, 64, 6)] & 0xFF);
+        assertTrue(store.applyDiff(skyBatch, new SliceChanges()).applied());
+        StoredSlice slice = store.get(ReplicationTestStream.stream(chunkKey)).slice();
+        assertEquals(0x50, slice.lightAt(slice.cellIndex(3, 64, 2)));
+        assertEquals(0x90, slice.lightAt(slice.cellIndex(4, 64, 6)));
         int nonZero = 0;
-        for (byte level : slice.light()) {
-            if (level != 0) {
+        for (int cell = 0; cell < slice.sizeX() * slice.sizeY() * slice.sizeZ(); cell++) {
+            if (slice.lightAt(cell) != 0) {
                 nonZero++;
             }
         }
@@ -233,30 +234,30 @@ class RemoteChunkStoreTest {
             List.<BlockChange>of(),
             List.of(LightDiff.sparse(4, LightDiff.TYPE_BLOCKLIGHT, new int[]{cellA}, new byte[]{0x07})),
             List.<BlockEntityDiff>of());
-        assertTrue(store.applyDiff(blockBatch).applied());
-        assertEquals(0x57, slice.light()[slice.cellIndex(3, 64, 2)] & 0xFF,
+        assertTrue(store.applyDiff(blockBatch, new SliceChanges()).applied());
+        assertEquals(0x57, slice.lightAt(slice.cellIndex(3, 64, 2)),
             "block-light sparse patch must preserve the sky nibble");
     }
 
     @Test
     void sparseLightDiffForOutOfRangeSectionIsNoOp() throws IOException {
-        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults());
+        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults(), new ViewMemoryBudget(ViewMemoryBudget.heapShare()));
         long chunkKey = CellKeys.chunkKey(0, 0);
         store.applyBulk(new ChunkBulk(ReplicationTestStream.stream(chunkKey), 1L, synthesizeBulkPayload(0, 0)));
         ChunkDiffBatch batch = new ChunkDiffBatch(ReplicationTestStream.stream(chunkKey), 2L,
             List.<BlockChange>of(),
             List.of(LightDiff.sparse(20, LightDiff.TYPE_SKYLIGHT, new int[]{0}, new byte[]{0x0F})),
             List.<BlockEntityDiff>of());
-        assertTrue(store.applyDiff(batch).applied());
-        ViewSlice slice = store.get(ReplicationTestStream.stream(chunkKey)).slice();
-        for (byte level : slice.light()) {
-            assertEquals(0, level);
+        assertTrue(store.applyDiff(batch, new SliceChanges()).applied());
+        StoredSlice slice = store.get(ReplicationTestStream.stream(chunkKey)).slice();
+        for (int cell = 0; cell < slice.sizeX() * slice.sizeY() * slice.sizeZ(); cell++) {
+            assertEquals(0, slice.lightAt(cell));
         }
     }
 
     @Test
     void fullLightDiffAppliesOnlyToOverlappingRows() throws IOException {
-        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults());
+        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults(), new ViewMemoryBudget(ViewMemoryBudget.heapShare()));
         long chunkKey = CellKeys.chunkKey(0, 0);
         store.applyBulk(new ChunkBulk(ReplicationTestStream.stream(chunkKey), 1L, synthesizeBulkPayload(0, 0)));
         byte[] data = new byte[LightDiff.DATA_LENGTH];
@@ -265,12 +266,12 @@ class RemoteChunkStoreTest {
             List.<BlockChange>of(),
             List.of(LightDiff.full(3, LightDiff.TYPE_BLOCKLIGHT, data)),
             List.<BlockEntityDiff>of());
-        assertTrue(store.applyDiff(batch).applied());
-        ViewSlice slice = store.get(ReplicationTestStream.stream(chunkKey)).slice();
+        assertTrue(store.applyDiff(batch, new SliceChanges()).applied());
+        StoredSlice slice = store.get(ReplicationTestStream.stream(chunkKey)).slice();
         for (int y = 60; y < 84; y++) {
             for (int z = 0; z < 16; z++) {
                 for (int x = 0; x < 16; x++) {
-                    int actual = slice.light()[slice.cellIndex(x, y, z)] & 0xFF;
+                    int actual = slice.lightAt(slice.cellIndex(x, y, z));
                     if (y <= 63) {
                         int sourceCell = ((y - 48) << 8) | (z << 4) | x;
                         int expected = (sourceCell & 1) == 0 ? 0x0A : 0x0B;
@@ -285,7 +286,7 @@ class RemoteChunkStoreTest {
 
     @Test
     void hashAtCacheInvalidatesOnBlockDiff() throws IOException {
-        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults());
+        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults(), new ViewMemoryBudget(ViewMemoryBudget.heapShare()));
         long chunkKey = CellKeys.chunkKey(0, 0);
         store.applyBulk(new ChunkBulk(ReplicationTestStream.stream(chunkKey), 1L, synthesizeBulkPayload(0, 0)));
         long before = store.hashAt(ReplicationTestStream.stream(chunkKey));
@@ -294,7 +295,7 @@ class RemoteChunkStoreTest {
             List.of(new BlockChange(BlockChange.pack(1, 61, 1), "minecraft:oak_planks", BlockChange.FLAG_NONE)),
             List.<LightDiff>of(),
             List.<BlockEntityDiff>of());
-        assertTrue(store.applyDiff(batch).applied());
+        assertTrue(store.applyDiff(batch, new SliceChanges()).applied());
         long after = store.hashAt(ReplicationTestStream.stream(chunkKey));
         assertTrue(before != after, "content hash must change after an applied block diff");
         assertEquals(store.get(ReplicationTestStream.stream(chunkKey)).slice().contentHash(), after);
@@ -302,7 +303,7 @@ class RemoteChunkStoreTest {
 
     @Test
     void lightOnlyDiffKeepsHashAtAndProbeMatch() throws IOException {
-        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults());
+        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults(), new ViewMemoryBudget(ViewMemoryBudget.heapShare()));
         long chunkKey = CellKeys.chunkKey(0, 0);
         store.applyBulk(new ChunkBulk(ReplicationTestStream.stream(chunkKey), 1L, synthesizeBulkPayload(0, 0)));
         long before = store.hashAt(ReplicationTestStream.stream(chunkKey));
@@ -312,14 +313,14 @@ class RemoteChunkStoreTest {
             List.<BlockChange>of(),
             List.of(LightDiff.full(4, LightDiff.TYPE_SKYLIGHT, litData)),
             List.<BlockEntityDiff>of());
-        assertTrue(store.applyDiff(batch).applied());
+        assertTrue(store.applyDiff(batch, new SliceChanges()).applied());
         assertEquals(before, store.hashAt(ReplicationTestStream.stream(chunkKey)));
         assertTrue(store.mismatches(List.of(new ChunkHashProbe.ChunkHashEntry(ReplicationTestStream.stream(chunkKey), 2L, before))).isEmpty());
     }
 
     @Test
     void removeWipesChunk() throws IOException {
-        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults());
+        RemoteChunkStore store = new RemoteChunkStore(BukkitRemoteViewCodec.INSTANCE::blockEntityCandidate, RemoteChunkStore.Options.defaults(), new ViewMemoryBudget(ViewMemoryBudget.heapShare()));
         long chunkKey = CellKeys.chunkKey(0, 0);
         store.applyBulk(new ChunkBulk(ReplicationTestStream.stream(chunkKey), 1L, synthesizeBulkPayload(0, 0)));
         store.remove(ReplicationTestStream.stream(chunkKey));

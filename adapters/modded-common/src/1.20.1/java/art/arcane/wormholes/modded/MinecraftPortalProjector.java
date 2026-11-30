@@ -13,6 +13,7 @@ import art.arcane.wormholes.config.toml.RenderConfig;
 import art.arcane.wormholes.portal.IPortal;
 import art.arcane.wormholes.portal.RemotePortal;
 import art.arcane.wormholes.network.view.RemoteViewCache;
+import art.arcane.wormholes.network.view.ViewSide;
 import art.arcane.wormholes.network.view.ViewSubscriptionManager;
 import art.arcane.optics.view.ContentView;
 import art.arcane.wormholes.render.view.RemoteProjectionView;
@@ -428,7 +429,7 @@ public final class MinecraftPortalProjector implements AutoCloseable {
                 return null;
             }
             RemoteViewCache.RemoteView<BlockState, SynchedEntityData.DataValue<?>, MinecraftPacketBlobs.Equipment> source =
-                runtime.network().subscriptions().touch(portal.getDestinationServer(), target.getId(), new ViewSubscriptionManager.Request(portal.getNetworkViewUnsubscribeGraceSeconds(), 0));
+                runtime.network().subscriptions().touch(portal.getDestinationServer(), target.getId(), new ViewSubscriptionManager.Request(portal.getNetworkViewUnsubscribeGraceSeconds(), 0, ViewSide.BOTH));
             String fallback = portal.getNetworkViewFallbackBlock();
             MinecraftProjectionWorldView local = views.apply(sourceWorld);
             if (source != remoteSource || !Objects.equals(remoteFallbackState, fallback)) {
@@ -437,6 +438,7 @@ public final class MinecraftPortalProjector implements AutoCloseable {
                 remoteBiomeIds = local.biomeIds();
                 remoteView = new RemoteProjectionView<>(source,
                     new RemoteProjectionView.Options<>(parseFallback(fallback), state -> state, remoteBiomeIds));
+                remoteView.scopeRevision(scan::remoteFootprint);
             }
             Vec3d origin = target.getOrigin();
             long identity = mixId(IDENTITY_SEED, target.getId());
