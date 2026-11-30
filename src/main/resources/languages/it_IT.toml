@@ -408,6 +408,7 @@ rtp_cannot_link = "I portali di teletrasporto casuale non si collegano a destina
 [portal.label]
 activation_global = "Globale ({range})"
 public_look_label = "Etichetta pubblica allo sguardo"
+arrival_mode = "Arrivo"
 
 [portal.label.cost]
 free = "Gratuito"
@@ -554,6 +555,7 @@ settings_gateway = ["&b&lImpostazioni&r", "&7Permessi, trasferimenti", "&7e rego
 settings_sync = ["&b&lSincronizzazione impostazioni {state}&r", "&7Quando è attiva, le impostazioni di questo portale", "&7(profondità, tick, proiezione, permessi", "&7e trasferimenti) vengono sincronizzate con tutti i server collegati.", "", "&7Attuale: &b{state}", "", "&8Fai clic per cambiare."]
 permission = ["&6&lAccesso {mode}&r", "&7{description}", "&7Nodo: &f{node}", "", "&7Attuale: &6{mode}", "", "&8Fai clic per alternare tra lista consentiti e lista bloccati.", "&8Gli operatori ignorano sempre questa restrizione."]
 public_look_label = ["&b&lEtichetta pubblica allo sguardo: &f&l{state}&r", "&7Mostra il nome del portale quando i giocatori vicini lo guardano.", "&7Se disattivata, l'etichetta del percorso resta visibile solo con lo strumento dei portali.", "", "&eClic sinistro per attivare o disattivare"]
+arrival_mode = ["&b&lArrivo &f&l{mode}&r", "&7Dove arrivano i viaggiatori tra server e cosa mostra loro questo portale.", "", "&8Portal: mostra il portale di uscita e arriva lì.", "&8Personal: mostra la tua ultima posizione e arriva lì.", "&8Last Location: mostra il portale di uscita, arriva alla tua ultima posizione.", "", "&8Sinistro: cambia modalità."]
 
 [portal.menu.gateway]
 server = "&7Server: &f{server}"

@@ -206,6 +206,12 @@ final class TraversalArrivalPlacer {
             }
             return;
         }
+        if ((request.lastLocation() || exit.getArrivalMode().landsAtLastLocation()) && player.hasPlayedBefore()) {
+            LocalPortal.clearReentryLatch(player.getUniqueId());
+            Wormholes.v(() -> "[arrival] " + placement.via() + " " + player.getName() + " kept last location " + locStr(player.getLocation()) + " exitPortal=" + exit.getId());
+            finishAdmission(placement, true, "returned to last location");
+            return;
+        }
 
         Location target;
         try {

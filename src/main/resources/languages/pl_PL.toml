@@ -392,6 +392,7 @@ transfer_blocked_retry = "&cTransfer portalu zablokowany: {reason} (ponowna pró
 [portal.label]
 activation_global = "Globalny ({range})"
 public_look_label = "Publiczna etykieta przy patrzeniu"
+arrival_mode = "Przybycie"
 
 [portal.label.ambient]
 red = "Czerwony"
@@ -519,6 +520,7 @@ settings_gateway = ["&b&lUstawienia&r", "&7Uprawnienia, transfery", "&7i dostraj
 settings_sync = ["&b&lSynchronizacja ustawień {state}&r", "&7Po włączeniu ustawienia tego portalu", "&7(głębokość, ticki, projekcja, uprawnienia,", "&7transfery) są synchronizowane ze wszystkimi połączonymi serwerami.", "", "&7Obecnie: &b{state}", "", "&8Kliknij, aby przełączyć."]
 permission = ["&6&lDostęp {mode}&r", "&7{description}", "&7Węzeł: &f{node}", "", "&7Bieżący: &6{mode}", "", "&8Kliknij, aby przełączyć listę dozwolonych i zablokowanych.", "&8Operatorzy zawsze omijają to ograniczenie."]
 public_look_label = ["&b&lPubliczna etykieta przy patrzeniu: &f&l{state}&r", "&7Pokazuj nazwę portalu, gdy patrzą na niego pobliscy gracze.", "&7Po wyłączeniu etykieta trasy pozostaje widoczna tylko przy użyciu narzędzia portali.", "", "&eKliknij lewym przyciskiem, aby przełączyć"]
+arrival_mode = ["&b&lPrzybycie &f&l{mode}&r", "&7Gdzie trafiają podróżujący między serwerami i co pokazuje im ten portal.", "", "&8Portal: pokazuje portal wyjściowy i przenosi do niego.", "&8Personal: pokazuje twoje ostatnie miejsce i przenosi tam.", "&8Last Location: pokazuje portal wyjściowy, przenosi w twoje ostatnie miejsce.", "", "&8Lewy: zmień tryb."]
 
 [portal.menu.gateway]
 server = "&7Serwer: &f{server}"

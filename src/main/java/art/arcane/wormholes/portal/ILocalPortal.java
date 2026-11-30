@@ -198,6 +198,8 @@ public interface ILocalPortal extends IPortal, IWritable, Listener, TraversalAdm
 
 	public boolean isPublicLookLabel();
 
+	public PortalArrivalMode getArrivalMode();
+
 	public default boolean hasSurfaceSkin()
 	{
 		return !getSurfaceSkin().isEmpty();

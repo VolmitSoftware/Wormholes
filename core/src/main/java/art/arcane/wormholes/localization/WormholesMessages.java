@@ -578,6 +578,15 @@ public final class WormholesMessages {
             "",
             "&7Larger depth / shorter ticks =",
             "&7richer view, more bandwidth.");
+    public static final LinesKey PORTAL_MENU_ARRIVAL_MODE = lines("portal.menu.arrival_mode",
+            "&b&lArrival &f&l{mode}&r",
+            "&7Where cross-server travelers land and what this portal shows them.",
+            "",
+            "&8Portal: show and land at the exit portal.",
+            "&8Personal: show and land at your last location.",
+            "&8Last Location: show the exit portal, land at your last location.",
+            "",
+            "&8Left: cycle mode.");
     public static final LinesKey PORTAL_MENU_PUBLIC_LOOK_LABEL = lines("portal.menu.public_look_label",
             "&b&lPublic Look Label: &f&l{state}&r",
             "&7Show this portal's name when nearby players look at it.",
@@ -840,6 +849,7 @@ public final class WormholesMessages {
     public static final TextKey PORTAL_NETWORK_LABEL_ACTIVATION_RANGE = text("portal.network.label.activation_range", "Activation Range");
     public static final TextKey PORTAL_NETWORK_LABEL_RENDER_MODE = text("portal.network.label.render_mode", "Render Mode");
     public static final TextKey PORTAL_LABEL_PUBLIC_LOOK_LABEL = text("portal.label.public_look_label", "Public Look Label");
+    public static final TextKey PORTAL_LABEL_ARRIVAL_MODE = text("portal.label.arrival_mode", "Arrival");
     public static final TextKey PORTAL_LABEL_ACTIVATION_GLOBAL = text("portal.label.activation_global", "Global ({range})");
     public static final TextKey PORTAL_NETWORK_LABEL_AMBIENT_STYLE = text("portal.network.label.ambient_style", "Ambient Particles");
     public static final TextKey PORTAL_NETWORK_LABEL_AMBIENT_COLOR = text("portal.network.label.ambient_color", "Ambient Color");

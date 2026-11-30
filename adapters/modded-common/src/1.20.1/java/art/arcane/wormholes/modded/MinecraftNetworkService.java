@@ -358,6 +358,9 @@ public final class MinecraftNetworkService implements AutoCloseable {
             case WireMessage.ViewWeather weather -> views.applyWeather(peer, weather.portalId(), weather.storm(), weather.thunder());
             case WireMessage.ViewSubscribe subscribe -> viewServer.subscribe(peer, subscribe.portalId(), subscribe.meshDistance());
             case WireMessage.ViewUnsubscribe unsubscribe -> viewServer.unsubscribe(peer, unsubscribe.portalId());
+            case WireMessage.ViewSubscribePersonal personal -> network.send(peer, WireMessage.ViewAnchor.missing(personal.viewId()));
+            case WireMessage.ViewAnchor ignored -> {
+            }
             case WireMessage.ChunkResyncRequestMessage resync -> viewServer.resync(peer, resync.request());
             case WireMessage.ConvoyTransfer transfer -> entityTransfers.receive(peer, transfer);
             case WireMessage.ConvoyAck ack -> entityTransfers.receive(peer, ack);

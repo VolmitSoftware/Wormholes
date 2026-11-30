@@ -70,6 +70,7 @@ import art.arcane.wormholes.portal.AmbientParticleStyle;
 import art.arcane.wormholes.portal.ApertureShapePresets;
 import art.arcane.wormholes.portal.DimensionalPortalKind;
 import art.arcane.wormholes.portal.NetworkViewQuality;
+import art.arcane.wormholes.portal.PortalArrivalMode;
 import art.arcane.wormholes.portal.PortalPermissionMode;
 import art.arcane.wormholes.portal.PortalTravelMode;
 import art.arcane.wormholes.portal.ProjectionRenderMode;
@@ -93,6 +94,7 @@ public final class SettingsMenuController implements MenuController {
         Map.entry(WormholesMessages.PORTAL_MENU_SURFACE_SKIN, 2),
         Map.entry(WormholesMessages.PORTAL_MENU_FALLBACK_BLOCK, 2),
         Map.entry(WormholesMessages.PORTAL_MENU_PUBLIC_LOOK_LABEL, 1),
+        Map.entry(WormholesMessages.PORTAL_MENU_ARRIVAL_MODE, 1),
         Map.entry(WormholesMessages.PORTAL_MENU_COST_OPENER, 1),
         Map.entry(WormholesMessages.PORTAL_MENU_EXTENSIONS, 1),
         Map.entry(WormholesMessages.PORTAL_MENU_BACK, 0),
@@ -181,6 +183,7 @@ public final class SettingsMenuController implements MenuController {
             fallback(parts, new MenuSlot(0, 3));
             surfaceSkin(parts, new MenuSlot(2, 3));
             activation(parts, new MenuSlot(4, 3));
+            arrivalMode(parts, new MenuSlot(-4, 4));
             renderMode(parts, new MenuSlot(-2, 4));
             lookLabel(parts, new MenuSlot(0, 4));
             cost(parts, new MenuSlot(2, 4));
@@ -192,6 +195,7 @@ public final class SettingsMenuController implements MenuController {
             ambient(parts, new MenuSlot(2, 2));
             aperture(parts, new MenuSlot(3, 2));
             surfaceSkin(parts, new MenuSlot(4, 2));
+            arrivalMode(parts, new MenuSlot(-3, 3));
             lookLabel(parts, new MenuSlot(-1, 3));
             cost(parts, new MenuSlot(1, 3));
             extensions(parts, new MenuSlot(3, 3));
@@ -492,6 +496,24 @@ public final class SettingsMenuController implements MenuController {
             .on("public-look-label", MenuInteraction.PRIMARY, (ctx, action) -> change(ctx,
                 view -> new PortalEdit.PublicLookLabel(!view.publicLookLabel()),
                 (before, after) -> changed(ctx, after, WormholesMessages.PORTAL_LABEL_PUBLIC_LOOK_LABEL, PortalMenuText.onOff(ctx.strings(), after.publicLookLabel()))));
+    }
+
+    private void arrivalMode(Parts parts, MenuSlot slot) {
+        PortalArrivalMode mode = parts.view().arrivalMode();
+        MessageArgs arguments = args("mode", mode.displayName());
+        MenuLines lines = lines(parts.strings(), WormholesMessages.PORTAL_MENU_ARRIVAL_MODE, arguments);
+        List<String> options = new ArrayList<>(PortalArrivalMode.values().length);
+        for (PortalArrivalMode option : PortalArrivalMode.values()) {
+            options.add(option.displayName());
+        }
+        MenuIcon icon = MenuIcon.item("minecraft:filled_map", 1, mode != PortalArrivalMode.PORTAL);
+        parts.elements().add(new CycleElement(common("arrival-mode", lines, icon, "transit", slot)
+            .nativeLabel(parts.strings().settingName(WormholesMessages.PORTAL_MENU_ARRIVAL_MODE, arguments, "mode"))
+            .interactions(PRESS).build(), options, mode.ordinal()));
+        parts.bindings().guard("arrival-mode", parts.manage())
+            .on("arrival-mode", MenuInteraction.PRIMARY, (ctx, action) -> change(ctx,
+                view -> new PortalEdit.ArrivalMode(view.arrivalMode().next()),
+                (before, after) -> changed(ctx, after, WormholesMessages.PORTAL_LABEL_ARRIVAL_MODE, after.arrivalMode().displayName())));
     }
 
     private void cost(Parts parts, MenuSlot slot) {

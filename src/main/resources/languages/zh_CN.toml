@@ -408,6 +408,7 @@ rtp_cannot_link = "随机传送门不会链接到固定目的地。"
 [portal.label]
 activation_global = "全局（{range}）"
 public_look_label = "注视时的公开标签"
+arrival_mode = "到达"
 
 [portal.label.cost]
 free = "免费"
@@ -554,6 +555,7 @@ settings_gateway = ["&b&l设置&r", "&7权限、传送控制", "&7和投影视�
 settings_sync = ["&b&l设置同步 {state}&r", "&7开启后，此传送门的设置", "&7（深度、tick、投影、权限和", "&7传送控制）会同步到所有链接的对等端。", "", "&7当前：&b{state}", "", "&8点击切换。"]
 permission = ["&6&l访问模式 {mode}&r", "&7{description}", "&7权限节点：&f{node}", "", "&7当前：&6{mode}", "", "&8点击切换白名单 / 黑名单。", "&8管理员始终不受限制。"]
 public_look_label = ["&b&l注视时的公开标签：&f&l{state}&r", "&7附近玩家注视此传送门时显示其名称。", "&7关闭时，路线标签仅在使用传送门工具时显示。", "", "&e左键点击切换"]
+arrival_mode = ["&b&l到达 &f&l{mode}&r", "&7跨服旅行者的到达位置，以及此传送门向他们显示的画面。", "", "&8Portal：显示出口传送门并到达那里。", "&8Personal：显示你上次的位置并到达那里。", "&8Last Location：显示出口传送门，到达你上次的位置。", "", "&8左键：切换模式。"]
 
 [portal.menu.gateway]
 server = "&7服务器：&f{server}"

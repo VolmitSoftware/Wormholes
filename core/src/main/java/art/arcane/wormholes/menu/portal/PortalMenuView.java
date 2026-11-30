@@ -7,6 +7,7 @@ import art.arcane.optics.frame.Frame;
 import art.arcane.optics.frame.QuarterTurn;
 import art.arcane.optics.math.Face;
 import art.arcane.optics.shape.ShapeDescriptor;
+import art.arcane.wormholes.portal.PortalArrivalMode;
 import art.arcane.wormholes.portal.AmbientParticleStyle;
 import art.arcane.wormholes.portal.BlackoutColor;
 import art.arcane.wormholes.portal.DimensionalPortalKind;
@@ -53,6 +54,7 @@ public record PortalMenuView(
     String surfaceSkinItemId,
     String fallbackBlock,
     boolean publicLookLabel,
+    PortalArrivalMode arrivalMode,
     Cost cost,
     int accessibleCount,
     Rtp rtp
@@ -122,6 +124,7 @@ public record PortalMenuView(
             .surfaceSkinItemId(surfaceSkinItemId)
             .fallbackBlock(fallbackBlock)
             .publicLookLabel(publicLookLabel)
+            .arrivalMode(arrivalMode)
             .cost(cost)
             .accessibleCount(accessibleCount)
             .rtp(rtp);
@@ -213,6 +216,7 @@ public record PortalMenuView(
         private String surfaceSkinItemId;
         private String fallbackBlock = "minecraft:air";
         private boolean publicLookLabel;
+        private PortalArrivalMode arrivalMode = PortalArrivalMode.PORTAL;
         private Cost cost = Cost.FREE;
         private int accessibleCount;
         private Rtp rtp;
@@ -382,6 +386,11 @@ public record PortalMenuView(
             return this;
         }
 
+        public Builder arrivalMode(PortalArrivalMode arrivalMode) {
+            this.arrivalMode = arrivalMode;
+            return this;
+        }
+
         public Builder cost(Cost cost) {
             this.cost = cost;
             return this;
@@ -402,7 +411,7 @@ public record PortalMenuView(
                 routerTitle, permissionMode, permissionNode, travelMode, quality, networkViewDepth, networkViewHeartbeatTicks,
                 networkViewEntityIntervalTicks, networkViewUnsubscribeGraceSeconds, settingsSync, blackout, blackoutColor,
                 activationRange, renderMode, ambientStyle, ambientColor, apertureShape, openCellCount, surfaceSkin,
-                surfaceSkinItemId, fallbackBlock, publicLookLabel, cost, accessibleCount, rtp);
+                surfaceSkinItemId, fallbackBlock, publicLookLabel, arrivalMode, cost, accessibleCount, rtp);
         }
     }
 }

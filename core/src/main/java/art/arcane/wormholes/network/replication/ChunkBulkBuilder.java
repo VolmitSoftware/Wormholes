@@ -58,20 +58,26 @@ public final class ChunkBulkBuilder<S, B, T> {
         boolean[] occluding = buriedCellCulling ? new boolean[cells] : null;
 
         int cell = 0;
+        B runData = null;
+        short runIndex = 0;
         for (int y = minY; y <= maxY; y++) {
             for (int z = minZ; z <= maxZ; z++) {
                 int lz = z & 0xF;
                 for (int x = minX; x <= maxX; x++) {
                     int lx = x & 0xF;
                     B data = reader.block(snapshot, lx, y, lz);
-                    String stateString = blockDataStrings.computeIfAbsent(data, reader::blockKey);
-                    Integer paletteIndex = paletteLookup.get(stateString);
-                    if (paletteIndex == null) {
-                        paletteIndex = palette.size();
-                        palette.add(stateString);
-                        paletteLookup.put(stateString, paletteIndex);
+                    if (!data.equals(runData)) {
+                        String stateString = blockDataStrings.computeIfAbsent(data, reader::blockKey);
+                        Integer paletteIndex = paletteLookup.get(stateString);
+                        if (paletteIndex == null) {
+                            paletteIndex = palette.size();
+                            palette.add(stateString);
+                            paletteLookup.put(stateString, paletteIndex);
+                        }
+                        runData = data;
+                        runIndex = (short) paletteIndex.intValue();
                     }
-                    indices[cell] = (short) paletteIndex.intValue();
+                    indices[cell] = runIndex;
                     if (buriedCellCulling) {
                         occluding[cell] = reader.occluding(data);
                     }

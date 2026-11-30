@@ -203,6 +203,19 @@ class WireCodecTest {
         WireMessage.HandoffRequest privileged = new WireMessage.HandoffRequest(
             transferId, playerId, "steve", portalId, true, true, true, traversive, groupId);
         assertEquals(privileged, roundTrip(privileged));
+        WireMessage.HandoffRequest returning = new WireMessage.HandoffRequest(
+            transferId, playerId, "steve", portalId, true, true, false, traversive, null, true);
+        assertEquals(returning, roundTrip(returning));
+        WireMessage.HandoffRequest returningGroup = new WireMessage.HandoffRequest(
+            transferId, playerId, "steve", portalId, true, true, false, traversive, groupId, true);
+        assertEquals(returningGroup, roundTrip(returningGroup));
+        assertFalse(decodedGrouped.lastLocation());
+        WireMessage.ViewSubscribePersonal personal = new WireMessage.ViewSubscribePersonal(transferId, portalId, playerId, 96);
+        assertEquals(personal, roundTrip(personal));
+        WireMessage.ViewAnchor anchor = new WireMessage.ViewAnchor(transferId, true, 10.5D, 70.0D, -4.5D);
+        assertEquals(anchor, roundTrip(anchor));
+        assertEquals(WireCapability.VIEW_PERSONAL, WireGuard.of(personal.type()));
+        assertEquals(WireCapability.VIEW_PERSONAL, WireGuard.of(anchor.type()));
     }
 
     @Test

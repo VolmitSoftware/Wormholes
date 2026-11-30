@@ -56,6 +56,8 @@ public enum WireMessageType {
     CHUNK_RESYNC_REQUEST(43),
     VIEW_BULK_COMPLETE(44),
     PORTAL_SETTINGS_UPDATE(45),
+    VIEW_SUBSCRIBE_PERSONAL(46),
+    VIEW_ANCHOR(47),
     SIDEBAND_FRAGMENT(60);
 
     private static final WireMessageType[] BY_ID = new WireMessageType[64];

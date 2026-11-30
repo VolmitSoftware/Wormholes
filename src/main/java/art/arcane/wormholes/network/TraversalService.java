@@ -391,7 +391,9 @@ public final class TraversalService implements Listener {
                 directTransfer,
                 Wormholes.instance.getServer().getOnlineMode(),
                 PortalAdmission.bypassesAccess(player),
-                traversive == null ? null : Traversive.toWire(traversive)
+                traversive == null ? null : Traversive.toWire(traversive),
+                null,
+                sourcePortal != null && sourcePortal.getArrivalMode().landsAtLastLocation()
             );
             long timeoutTicks = Math.max(1L, (timeoutMillis + 49L) / 50L);
             Runnable handoffTimeoutBody = () -> terminateTimedOutHandoff(
@@ -674,7 +676,8 @@ public final class TraversalService implements Listener {
             wireRequest.destPortalId(),
             wireRequest.directTransfer(),
             wireRequest.accessBypass(),
-            wireRequest.traversive()
+            wireRequest.traversive(),
+            wireRequest.lastLocation()
         );
         ILocalPortal exit = Wormholes.portalManager == null || wireRequest.destPortalId() == null
             ? null : Wormholes.portalManager.getLocalPortal(wireRequest.destPortalId());

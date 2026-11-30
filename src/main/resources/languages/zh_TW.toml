@@ -408,6 +408,7 @@ rtp_cannot_link = "隨機傳送門不會連結到固定目的地。"
 [portal.label]
 activation_global = "全域（{range}）"
 public_look_label = "注視時的公開標籤"
+arrival_mode = "抵達"
 
 [portal.label.cost]
 free = "免費"
@@ -554,6 +555,7 @@ settings_gateway = ["&b&l設定&r", "&7權限、傳送控制", "&7和投影檢�
 settings_sync = ["&b&l設定同步 {state}&r", "&7開啟後，此傳送門的設定", "&7（深度、tick、投影、權限和", "&7傳送控制）會同步到所有連結的對等端。", "", "&7目前：&b{state}", "", "&8點擊切換。"]
 permission = ["&6&l存取模式 {mode}&r", "&7{description}", "&7權限節點：&f{node}", "", "&7目前：&6{mode}", "", "&8點擊切換白名單 / 黑名單。", "&8管理員始終不受限制。"]
 public_look_label = ["&b&l注視時的公開標籤：&f&l{state}&r", "&7附近玩家注視此傳送門時顯示其名稱。", "&7關閉時，路線標籤僅在使用傳送門工具時顯示。", "", "&e左鍵點擊切換"]
+arrival_mode = ["&b&l抵達 &f&l{mode}&r", "&7跨伺服器旅行者的抵達位置，以及此傳送門向他們顯示的畫面。", "", "&8Portal：顯示出口傳送門並抵達那裡。", "&8Personal：顯示你上次的位置並抵達那裡。", "&8Last Location：顯示出口傳送門，抵達你上次的位置。", "", "&8左鍵：切換模式。"]
 
 [portal.menu.gateway]
 server = "&7伺服器：&f{server}"

@@ -980,6 +980,17 @@ public class LocalPortal extends Portal implements ILocalPortal, Listener, Porta
 		settings.setPublicLookLabel(enabled);
 	}
 
+	@Override
+	public PortalArrivalMode getArrivalMode()
+	{
+		return settings.getArrivalMode();
+	}
+
+	public void setArrivalMode(PortalArrivalMode mode)
+	{
+		settings.setArrivalMode(mode);
+	}
+
 	public boolean isSettingsSyncEnabled()
 	{
 		return settings.isSettingsSyncEnabled();

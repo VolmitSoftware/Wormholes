@@ -392,6 +392,7 @@ transfer_blocked_retry = "&cPortalo perkėlimas užblokuotas: {reason} (kartoti 
 [portal.label]
 activation_global = "Bendras ({range})"
 public_look_label = "Vieša žvilgsnio etiketė"
+arrival_mode = "Atvykimas"
 
 [portal.label.ambient]
 red = "Raudona"
@@ -519,6 +520,7 @@ settings_gateway = ["&b&lNuostatos&r", "&7Leidimai, perkėlimai", "&7ir projekci
 settings_sync = ["&b&lNuostatų sinchronizavimas {state}&r", "&7Kai įjungta, šio portalo nuostatos", "&7(gylis, tickai, projekcija, leidimai ir", "&7perkėlimai) sinchronizuojamos su visais susietais serveriais.", "", "&7Dabartinė būsena: &b{state}", "", "&8Spustelėkite, kad perjungtumėte."]
 permission = ["&6&lPrieiga {mode}&r", "&7{description}", "&7Mazgas: &f{node}", "", "&7Dabartinė būsena: &6{mode}", "", "&8Spustelėkite, kad perjungtumėte leidžiamųjų ir blokuojamųjų sąrašų režimus.", "&8Operatoriai visada apeina šį ribojimą."]
 public_look_label = ["&b&lVieša žvilgsnio etiketė: &f&l{state}&r", "&7Rodyti portalo pavadinimą, kai į jį žiūri netoliese esantys žaidėjai.", "&7Išjungus, maršruto etiketė rodoma tik naudojant portalų įrankį.", "", "&eSpustelėkite kairiuoju mygtuku, kad perjungtumėte"]
+arrival_mode = ["&b&lAtvykimas &f&l{mode}&r", "&7Kur atsiranda tarp serverių keliaujantys žaidėjai ir ką jiems rodo šis portalas.", "", "&8Portal: rodo išėjimo portalą ir nukelia prie jo.", "&8Personal: rodo tavo paskutinę vietą ir nukelia į ją.", "&8Last Location: rodo išėjimo portalą, nukelia į tavo paskutinę vietą.", "", "&8Kairysis: keisti režimą."]
 
 [portal.menu.gateway]
 server = "&7Serveris: &f{server}"

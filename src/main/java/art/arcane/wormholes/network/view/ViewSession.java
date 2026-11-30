@@ -23,6 +23,8 @@ import java.util.concurrent.atomic.AtomicLong;
 
 final class ViewSession extends ViewEntityState<Pose> {
     final UUID subscriptionId;
+    /** The portal whose settings and lifetime govern this session; differs from portalId for a personal view. */
+    final UUID sourcePortalId;
     final World world;
     final BlockBox box;
     int meshDistance;
@@ -45,10 +47,11 @@ final class ViewSession extends ViewEntityState<Pose> {
     volatile int lastSkyDarken = -1;
     volatile int lastWeather = -1;
 
-    ViewSession(UUID portalId, World world, BlockBox box, ProjectionRenderMode renderMode, int centerChunkX, int centerChunkZ,
-                double portalCenterX, double portalCenterY, double portalCenterZ) {
+    ViewSession(UUID portalId, UUID sourcePortalId, World world, BlockBox box, ProjectionRenderMode renderMode,
+                int centerChunkX, int centerChunkZ, double portalCenterX, double portalCenterY, double portalCenterZ) {
         super(portalId, new Center(portalCenterX, portalCenterY, portalCenterZ));
         this.subscriptionId = UUID.randomUUID();
+        this.sourcePortalId = sourcePortalId;
         this.world = world;
         this.box = box;
         this.renderMode = renderMode == null ? ProjectionRenderMode.VENTICULAR : renderMode;
@@ -59,6 +62,10 @@ final class ViewSession extends ViewEntityState<Pose> {
         this.streamKeys = streamKeysFor(portalId, world.getUID(), chunkKeys, this.renderMode);
         this.bounds = new BoundingBox(box.minX(), box.minY(), box.minZ(),
             box.maxX() + 1, box.maxY() + 1, box.maxZ() + 1);
+    }
+
+    boolean personal() {
+        return !sourcePortalId.equals(portalId);
     }
 
     boolean containsChunk(int chunkX, int chunkZ) {

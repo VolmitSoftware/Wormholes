@@ -408,6 +408,7 @@ rtp_cannot_link = "Les portails de téléportation aléatoire ne se lient pas à
 [portal.label]
 activation_global = "Global ({range})"
 public_look_label = "Nom visible au regard"
+arrival_mode = "Arrivée"
 
 [portal.label.cost]
 free = "Gratuit"
@@ -554,6 +555,7 @@ settings_gateway = ["&b&lParamètres&r", "&7Permissions, transferts", "&7et rég
 settings_sync = ["&b&lSynchronisation des paramètres {state}&r", "&7Lorsqu'elle est activée, les paramètres de ce portail", "&7(profondeur, ticks, projection, permissions", "&7et transferts) sont synchronisés avec tous les pairs liés.", "", "&7Actuel : &b{state}", "", "&8Cliquez pour basculer."]
 permission = ["&6&lAccès {mode}&r", "&7{description}", "&7Nœud : &f{node}", "", "&7Actuel : &6{mode}", "", "&8Cliquez pour basculer entre liste blanche et liste noire.", "&8Les opérateurs contournent toujours cette restriction."]
 public_look_label = ["&b&lNom visible au regard : &f&l{state}&r", "&7Affiche le nom du portail lorsque les joueurs proches le regardent.", "&7Si désactivé, le libellé de la route reste visible uniquement avec l'outil de portail.", "", "&eClic gauche pour basculer"]
+arrival_mode = ["&b&lArrivée &f&l{mode}&r", "&7Où arrivent les voyageurs inter-serveurs et ce que ce portail leur montre.", "", "&8Portal : montre le portail de sortie et y arrive.", "&8Personal : montre votre dernier emplacement et y arrive.", "&8Last Location : montre le portail de sortie, arrive à votre dernier emplacement.", "", "&8Gauche : changer de mode."]
 
 [portal.menu.gateway]
 server = "&7Serveur : &f{server}"

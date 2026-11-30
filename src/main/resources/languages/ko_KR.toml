@@ -408,6 +408,7 @@ rtp_cannot_link = "무작위 순간이동 포털은 목적지와 연결되지 �
 [portal.label]
 activation_global = "전역 ({range})"
 public_look_label = "바라볼 때 표시되는 공개 레이블"
+arrival_mode = "도착"
 
 [portal.label.cost]
 free = "무료"
@@ -554,6 +555,7 @@ settings_gateway = ["&b&l설정&r", "&7권한, 전송 제어 및", "&7투영 보
 settings_sync = ["&b&l설정 동기화 {state}&r", "&7켜면 이 포털의 설정", "&7(깊이, 틱, 투영, 권한,", "&7전송)이 연결된 모든 피어와 동기화됩니다.", "", "&7현재: &b{state}", "", "&8클릭하여 전환합니다."]
 permission = ["&6&l접근 {mode}&r", "&7{description}", "&7권한 노드: &f{node}", "", "&7현재: &6{mode}", "", "&8클릭하여 허용 목록 / 차단 목록을 전환합니다.", "&8관리자는 항상 영향을 받지 않습니다."]
 public_look_label = ["&b&l바라볼 때 표시되는 공개 레이블: &f&l{state}&r", "&7근처 플레이어가 이 포털을 바라보면 이름을 표시합니다.", "&7끄면 경로 레이블은 포털 도구를 사용할 때만 표시됩니다.", "", "&e왼쪽 클릭하여 전환"]
+arrival_mode = ["&b&l도착 &f&l{mode}&r", "&7서버 간 이동 시 도착 위치와 이 포탈이 보여 주는 장면입니다.", "", "&8Portal: 출구 포탈을 보여 주고 그곳에 도착합니다.", "&8Personal: 마지막 위치를 보여 주고 그곳에 도착합니다.", "&8Last Location: 출구 포탈을 보여 주고 마지막 위치에 도착합니다.", "", "&8왼쪽: 모드 전환."]
 
 [portal.menu.gateway]
 server = "&7서버: &f{server}"

@@ -327,6 +327,7 @@ public final class MinecraftPortalMenuHost implements PortalMenuHost, AutoClosea
             case PortalEdit.SurfaceSkin skin -> target -> target.setSurfaceSkin(skin.skin());
             case PortalEdit.FallbackBlock block -> target -> target.setNetworkViewFallbackBlock(block.blockState());
             case PortalEdit.PublicLookLabel label -> target -> target.setPublicLookLabel(label.enabled());
+            case PortalEdit.ArrivalMode arrival -> target -> target.setArrivalMode(arrival.mode());
         };
     }
 
@@ -389,6 +390,7 @@ public final class MinecraftPortalMenuHost implements PortalMenuHost, AutoClosea
             .surfaceSkinItemId(surfaceSkinItemId(portal.getSurfaceSkin()))
             .fallbackBlock(portal.getNetworkViewFallbackBlock())
             .publicLookLabel(portal.isPublicLookLabel())
+            .arrivalMode(portal.getArrivalMode())
             .cost(cost(portal))
             .accessibleCount(accessibleCount(portal.getType()))
             .rtp(rtp(portal))

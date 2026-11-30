@@ -550,10 +550,16 @@ public sealed interface WireMessage {
      * unchanged when it is null and readers tolerate both shapes.
      */
     record HandoffRequest(UUID transferId, UUID playerId, String playerName, UUID destPortalId, boolean directTransfer,
-                          boolean onlineMode, boolean accessBypass, WireTraversive traversive, UUID groupId) implements WireMessage {
+                          boolean onlineMode, boolean accessBypass, WireTraversive traversive, UUID groupId,
+                          boolean lastLocation) implements WireMessage {
         public HandoffRequest(UUID transferId, UUID playerId, String playerName, UUID destPortalId, boolean directTransfer,
                               boolean onlineMode, boolean accessBypass, WireTraversive traversive) {
-            this(transferId, playerId, playerName, destPortalId, directTransfer, onlineMode, accessBypass, traversive, null);
+            this(transferId, playerId, playerName, destPortalId, directTransfer, onlineMode, accessBypass, traversive, null, false);
+        }
+
+        public HandoffRequest(UUID transferId, UUID playerId, String playerName, UUID destPortalId, boolean directTransfer,
+                              boolean onlineMode, boolean accessBypass, WireTraversive traversive, UUID groupId) {
+            this(transferId, playerId, playerName, destPortalId, directTransfer, onlineMode, accessBypass, traversive, groupId, false);
         }
 
         @Override
@@ -579,6 +585,11 @@ public sealed interface WireMessage {
             if (groupId != null) {
                 out.writeBoolean(true);
                 writeUuid(out, groupId);
+            } else if (lastLocation) {
+                out.writeBoolean(false);
+            }
+            if (lastLocation) {
+                out.writeBoolean(true);
             }
         }
 
@@ -592,7 +603,9 @@ public sealed interface WireMessage {
             boolean accessBypass = in.readBoolean();
             WireTraversive traversive = portalId == null ? null : WireTraversive.read(in);
             UUID groupId = in.available() > 0 && in.readBoolean() ? readUuid(in) : null;
-            return new HandoffRequest(transferId, playerId, playerName, portalId, direct, online, accessBypass, traversive, groupId);
+            boolean lastLocation = in.available() > 0 && in.readBoolean();
+            return new HandoffRequest(transferId, playerId, playerName, portalId, direct, online, accessBypass, traversive, groupId,
+                lastLocation);
         }
     }
 
@@ -771,6 +784,51 @@ public sealed interface WireMessage {
 
         public static ViewSubscribe read(DataInputStream in) throws IOException {
             return new ViewSubscribe(readUuid(in), Math.clamp(in.readInt(), 0, 512));
+        }
+    }
+
+    /** Asks for the view a player would see at their last location on the peer; viewId names the stream. */
+    record ViewSubscribePersonal(UUID viewId, UUID portalId, UUID playerId, int meshDistance) implements WireMessage {
+        @Override
+        public WireMessageType type() {
+            return WireMessageType.VIEW_SUBSCRIBE_PERSONAL;
+        }
+
+        @Override
+        public void write(DataOutputStream out) throws IOException {
+            writeUuid(out, viewId);
+            writeUuid(out, portalId);
+            writeUuid(out, playerId);
+            out.writeInt(meshDistance);
+        }
+
+        public static ViewSubscribePersonal read(DataInputStream in) throws IOException {
+            return new ViewSubscribePersonal(readUuid(in), readUuid(in), readUuid(in), Math.clamp(in.readInt(), 0, 512));
+        }
+    }
+
+    /** Where a personal view is anchored: the exit portal's origin moved to the player's last location. */
+    record ViewAnchor(UUID viewId, boolean found, double originX, double originY, double originZ) implements WireMessage {
+        public static ViewAnchor missing(UUID viewId) {
+            return new ViewAnchor(viewId, false, 0.0D, 0.0D, 0.0D);
+        }
+
+        @Override
+        public WireMessageType type() {
+            return WireMessageType.VIEW_ANCHOR;
+        }
+
+        @Override
+        public void write(DataOutputStream out) throws IOException {
+            writeUuid(out, viewId);
+            out.writeBoolean(found);
+            out.writeDouble(originX);
+            out.writeDouble(originY);
+            out.writeDouble(originZ);
+        }
+
+        public static ViewAnchor read(DataInputStream in) throws IOException {
+            return new ViewAnchor(readUuid(in), in.readBoolean(), in.readDouble(), in.readDouble(), in.readDouble());
         }
     }
 

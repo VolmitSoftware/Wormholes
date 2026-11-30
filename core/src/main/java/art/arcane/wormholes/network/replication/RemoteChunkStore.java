@@ -242,7 +242,10 @@ public final class RemoteChunkStore {
         for (ChunkHashProbe.ChunkHashEntry entry : entries) {
             ReplicatedChunk chunk = chunks.get(entry.stream());
             if (chunk == null) {
-                mismatchKeys.add(entry.stream());
+                // A full store refused this chunk; asking for it again only has the peer resend what is refused again.
+                if (retainedBytes.get() < maxRetainedBytes) {
+                    mismatchKeys.add(entry.stream());
+                }
                 continue;
             }
             if (chunk.lastAppliedSeq < entry.sequence()) {

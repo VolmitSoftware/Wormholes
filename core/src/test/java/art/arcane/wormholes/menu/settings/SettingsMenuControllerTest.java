@@ -134,6 +134,7 @@ final class SettingsMenuControllerTest {
             "ambient-particles", "Cycle 2,2 minecraft:firework_star* cosmetics {}",
             "aperture-shape", "Cycle 3,2 minecraft:glass_pane portal {LEFT=P, RIGHT=S, SHIFT_RIGHT=T}",
             "surface-skin", "Button 4,2 minecraft:glass - {LEFT=S, RIGHT=P}",
+            "arrival-mode", "Cycle -3,3 minecraft:filled_map transit {}",
             "public-look-label", "Toggle -1,3 minecraft:name_tag rename {}",
             "travel-cost", "Button 1,3 minecraft:hopper cost {}",
             "back-to-portal", "Button 0,4 minecraft:arrow - {} hidden"), layout(build.screen()));
@@ -171,6 +172,7 @@ final class SettingsMenuControllerTest {
             "surface-skin", "Button 2,3 minecraft:glass - {LEFT=S, RIGHT=P}",
             "activation-range", "Number 4,3 minecraft:lodestone - {}",
             "render-mode", "Cycle -2,4 minecraft:spyglass projection {}",
+            "arrival-mode", "Cycle -4,4 minecraft:filled_map transit {}",
             "public-look-label", "Toggle 0,4 minecraft:name_tag rename {}",
             "travel-cost", "Button 2,4 minecraft:hopper cost {}",
             "extensions", "Button 4,4 minecraft:comparator settings {}",
@@ -233,6 +235,7 @@ final class SettingsMenuControllerTest {
             "surface-skin", "{LEFT=SECONDARY, RIGHT=PRIMARY}",
             "activation-range", "{LEFT=INCREMENT, RIGHT=DECREMENT, SHIFT_LEFT=BIG_INCREMENT, SHIFT_RIGHT=BIG_DECREMENT}",
             "render-mode", "{LEFT=PRIMARY}",
+            "arrival-mode", "{LEFT=PRIMARY}",
             "public-look-label", "{LEFT=PRIMARY}",
             "travel-cost", "{LEFT=PRIMARY}",
             "extensions", "{LEFT=PRIMARY}",

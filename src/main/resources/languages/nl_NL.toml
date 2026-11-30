@@ -408,6 +408,7 @@ rtp_cannot_link = "Portalen voor willekeurige teleportatie worden niet aan beste
 [portal.label]
 activation_global = "Globaal ({range})"
 public_look_label = "Openbaar kijklabel"
+arrival_mode = "Aankomst"
 
 [portal.label.cost]
 free = "Gratis"
@@ -554,6 +555,7 @@ settings_gateway = ["&b&lInstellingen&r", "&7Machtigingen, overdrachten", "&7en 
 settings_sync = ["&b&lInstellingensynchronisatie {state}&r", "&7Wanneer ingeschakeld worden de instellingen van dit portaal", "&7(diepte, ticks, projectie, machtigingen", "&7en overdrachten) met alle gekoppelde servers gesynchroniseerd.", "", "&7Huidig: &b{state}", "", "&8Klik om te wisselen."]
 permission = ["&6&lToegang {mode}&r", "&7{description}", "&7Rechtennode: &f{node}", "", "&7Huidig: &6{mode}", "", "&8Klik om tussen toestaanlijst en blokkeerlijst te wisselen.", "&8Operators omzeilen deze beperking altijd."]
 public_look_label = ["&b&lOpenbaar kijklabel: &f&l{state}&r", "&7Toon de naam van dit portaal wanneer spelers in de buurt ernaar kijken.", "&7Wanneer dit uitstaat, blijft het routelabel alleen zichtbaar met het portaalgereedschap.", "", "&eLinksklik om te wisselen"]
+arrival_mode = ["&b&lAankomst &f&l{mode}&r", "&7Waar reizigers tussen servers aankomen en wat dit portaal hun toont.", "", "&8Portal: toont het uitgangsportaal en komt daar aan.", "&8Personal: toont je laatste locatie en komt daar aan.", "&8Last Location: toont het uitgangsportaal, komt aan op je laatste locatie.", "", "&8Linksklik: modus wisselen."]
 
 [portal.menu.gateway]
 server = "&7Server: &f{server}"

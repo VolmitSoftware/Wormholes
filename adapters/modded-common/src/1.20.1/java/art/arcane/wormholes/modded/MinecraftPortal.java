@@ -3,6 +3,7 @@ package art.arcane.wormholes.modded;
 import art.arcane.optics.crossing.ScaleRule;
 import art.arcane.wormholes.network.PortalSettingsTarget;
 import art.arcane.optics.math.Vec3d;
+import art.arcane.wormholes.portal.PortalArrivalMode;
 import art.arcane.wormholes.portal.AmbientParticleStyle;
 import art.arcane.wormholes.portal.ExactItemPayment;
 import art.arcane.wormholes.config.toml.RulesConfig;
@@ -518,6 +519,14 @@ public final class MinecraftPortal extends Portal implements PortalSettingsTarge
 
     public void setPublicLookLabel(boolean enabled) {
         values.put("publicLookLabel", enabled);
+    }
+
+    public PortalArrivalMode getArrivalMode() {
+        return values.get("arrivalMode") instanceof String mode ? PortalArrivalMode.parse(mode) : PortalArrivalMode.PORTAL;
+    }
+
+    public void setArrivalMode(PortalArrivalMode mode) {
+        values.put("arrivalMode", (mode == null ? PortalArrivalMode.PORTAL : mode).name());
     }
 
     public String getDestinationServer() {

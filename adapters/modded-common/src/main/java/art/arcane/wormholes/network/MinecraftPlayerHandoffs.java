@@ -35,6 +35,7 @@ import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.common.ClientboundTransferPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.stats.Stats;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.server.players.NameAndId;
@@ -124,7 +125,8 @@ public final class MinecraftPlayerHandoffs implements AutoCloseable {
         locks.lockTransfer(player.getUUID(), id, deadline);
         WireMessage.HandoffRequest request = new WireMessage.HandoffRequest(id, player.getUUID(), player.getGameProfile().name(),
             departure.destinationId(), method == PlayerTransferMethod.DIRECT, runtime.server().usesAuthentication(),
-            administrator(player), crossing == null ? null : WireTraversive.fromCrossing(crossing));
+            administrator(player), crossing == null ? null : WireTraversive.fromCrossing(crossing), null,
+            source != null && source.getArrivalMode().landsAtLastLocation());
         if (method == PlayerTransferMethod.PROXY) {
             queue(id, departure, request);
         } else {
@@ -284,7 +286,8 @@ public final class MinecraftPlayerHandoffs implements AutoCloseable {
         long now = System.currentTimeMillis();
         MinecraftPortal exit = request.destPortalId() == null ? null : runtime.portals().get(request.destPortalId());
         PlayerHandoffAdmission.Request admission = new PlayerHandoffAdmission.Request(request.transferId(), request.playerId(),
-            request.playerName(), peer, request.destPortalId(), request.directTransfer(), request.accessBypass(), request.traversive());
+            request.playerName(), peer, request.destPortalId(), request.directTransfer(), request.accessBypass(), request.traversive(),
+            request.lastLocation());
         PlayerHandoffAdmission.Decision decision = admissions.decide(new PlayerHandoffAdmission.Attempt(admission,
             destinationDenial(request, exit, now), now, ARRIVAL_TTL, rateLimit()));
         if (!decision.accepted()) {
@@ -476,6 +479,11 @@ public final class MinecraftPlayerHandoffs implements AutoCloseable {
         if (!runtime.rules().arrivalAllowed(player, exit, false)) {
             finish(reservation, false, "destination traversal rules refused arrival");
             notice(player, "destination traversal rules refused arrival");
+            return;
+        }
+        if ((request.lastLocation() || exit.getArrivalMode().landsAtLastLocation())
+            && player.getStats().getValue(Stats.CUSTOM.get(Stats.LEAVE_GAME)) > 0) {
+            finish(reservation, true, "returned to last location");
             return;
         }
         ServerLevel level = runtime.portals().resolveLevel(exit);

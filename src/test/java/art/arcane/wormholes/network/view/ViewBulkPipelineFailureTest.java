@@ -88,7 +88,8 @@ class ViewBulkPipelineFailureTest {
         Wormholes.instance = plugin;
         World world = mock(World.class);
         when(world.getUID()).thenReturn(UUID.randomUUID());
-        ViewSession session = new ViewSession(UUID.randomUUID(), world, BlockBox.spanning(0, 64, 0, 0, 64, 0),
+        UUID portalId = UUID.randomUUID();
+        ViewSession session = new ViewSession(portalId, portalId, world, BlockBox.spanning(0, 64, 0, 0, 64, 0),
             ProjectionRenderMode.PANOPTIC, 0, 0, 0, 64, 0);
         ViewSessionRegistry registry = mock(ViewSessionRegistry.class);
         NetworkManager network = mock(NetworkManager.class);

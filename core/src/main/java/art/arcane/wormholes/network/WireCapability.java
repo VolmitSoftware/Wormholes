@@ -37,7 +37,9 @@ public enum WireCapability {
     /** The peer accepts VIEW_SOUND frames for subscribed portals (view lane). */
     VIEW_ACOUSTICS(25),
     /** The peer accepts VIEW_WEATHER frames beside VIEW_TIME (view lane). */
-    VIEW_ATMOSPHERE(26);
+    VIEW_ATMOSPHERE(26),
+    /** VIEW_SUBSCRIBE_PERSONAL (46) and VIEW_ANCHOR (47): a view anchored at one player's last location (view lane). */
+    VIEW_PERSONAL(27);
 
     private final int bit;
 

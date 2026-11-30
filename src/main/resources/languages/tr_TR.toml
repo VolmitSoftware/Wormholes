@@ -408,6 +408,7 @@ rtp_cannot_link = "Rastgele ışınlanma portalları hedeflere bağlanmaz."
 [portal.label]
 activation_global = "Genel ({range})"
 public_look_label = "Herkese Açık Bakış Etiketi"
+arrival_mode = "Varış"
 
 [portal.label.cost]
 free = "Ücretsiz"
@@ -554,6 +555,7 @@ settings_gateway = ["&b&lAyarlar&r", "&7İzinler, aktarımlar ve", "&7projeksiyo
 settings_sync = ["&b&lAyar Eşitleme {state}&r", "&7Açıldığında bu portalın ayarları", "&7(derinlik, tikler, projeksiyon, izinler,", "&7aktarımlar) bağlı tüm eşlerle eşitlenir.", "", "&7Mevcut: &b{state}", "", "&8Değiştirmek için tıklayın."]
 permission = ["&6&lErişim {mode}&r", "&7{description}", "&7İzin düğümü: &f{node}", "", "&7Mevcut: &6{mode}", "", "&8İzin listesi / engelleme listesi arasında geçiş yapmak için tıklayın.", "&8Yöneticiler bu kısıtlamadan her zaman muaftır."]
 public_look_label = ["&b&lHerkese Açık Bakış Etiketi: &f&l{state}&r", "&7Yakındaki oyuncular portala baktığında portalın adını göster.", "&7Kapalıyken rota etiketi yalnızca portal aracıyla görünür.", "", "&eDeğiştirmek için sol tıklayın"]
+arrival_mode = ["&b&lVarış &f&l{mode}&r", "&7Sunucular arası yolcuların nereye vardığı ve bu portalın onlara ne gösterdiği.", "", "&8Portal: çıkış portalını gösterir ve oraya varır.", "&8Personal: son konumunu gösterir ve oraya varır.", "&8Last Location: çıkış portalını gösterir, son konumuna varır.", "", "&8Sol: modu değiştir."]
 
 [portal.menu.gateway]
 server = "&7Sunucu: &f{server}"

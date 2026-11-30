@@ -392,6 +392,7 @@ transfer_blocked_retry = "&cTransferência do portal bloqueada: {reason} (nova t
 [portal.label]
 activation_global = "Global ({range})"
 public_look_label = "Etiqueta pública ao olhar"
+arrival_mode = "Chegada"
 
 [portal.label.ambient]
 red = "Vermelho"
@@ -519,6 +520,7 @@ settings_gateway = ["&b&lDefinições&r", "&7Permissões, transferências", "&7e
 settings_sync = ["&b&lSincronização de definições {state}&r", "&7Quando ativa, as definições deste portal", "&7(profundidade, ticks, projeção, permissões", "&7e transferências) são sincronizadas com todos os pares ligados.", "", "&7Atual: &b{state}", "", "&8Clica para alternar."]
 permission = ["&6&lAcesso {mode}&r", "&7{description}", "&7Nó: &f{node}", "", "&7Atual: &6{mode}", "", "&8Clica para alternar entre lista de permissões e bloqueios.", "&8Os operadores ignoram sempre esta restrição."]
 public_look_label = ["&b&lEtiqueta pública ao olhar: &f&l{state}&r", "&7Mostra o nome deste portal quando os jogadores próximos olham para ele.", "&7Quando desativada, a etiqueta da rota fica visível apenas com a ferramenta de portais.", "", "&eClique esquerdo para alternar"]
+arrival_mode = ["&b&lChegada &f&l{mode}&r", "&7Onde chegam os viajantes entre servidores e o que este portal lhes mostra.", "", "&8Portal: mostra o portal de saída e chega a ele.", "&8Personal: mostra a tua última localização e chega a ela.", "&8Last Location: mostra o portal de saída, chega à tua última localização.", "", "&8Esquerdo: mudar de modo."]
 
 [portal.menu.gateway]
 server = "&7Servidor: &f{server}"

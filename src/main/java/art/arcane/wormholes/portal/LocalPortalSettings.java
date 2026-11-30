@@ -54,6 +54,7 @@ final class LocalPortalSettings
 	private int ambientColor;
 	private String surfaceSkin;
 	private boolean publicLookLabel;
+	private PortalArrivalMode arrivalMode = PortalArrivalMode.PORTAL;
 	private PortalTravelCost travelCost;
 	private boolean settingsSyncEnabled;
 
@@ -103,6 +104,7 @@ final class LocalPortalSettings
 		j.put("ambientColor", ambientColor);
 		j.put("surfaceSkin", surfaceSkin);
 		j.put("publicLookLabel", publicLookLabel);
+		j.put("arrivalMode", arrivalMode.name());
 		ShapeDescriptor apertureShape = getApertureShape();
 		if(!apertureShape.isFull())
 		{
@@ -138,6 +140,7 @@ final class LocalPortalSettings
 		ambientColor = normalizeAmbientColor(j.optInt("ambientColor", DEFAULT_AMBIENT_COLOR));
 		surfaceSkin = PortalSurfaceSkins.normalizeSkin(j.optString("surfaceSkin", DEFAULT_SURFACE_SKIN));
 		publicLookLabel = j.optBoolean("publicLookLabel", DEFAULT_PUBLIC_LOOK_LABEL);
+		arrivalMode = PortalArrivalMode.parse(j.optString("arrivalMode", PortalArrivalMode.PORTAL.name()));
 		loadApertureShape(j);
 		boolean malformedTravelCost = j.has("travelCost")
 				&& !j.isNull("travelCost")
@@ -705,6 +708,22 @@ final class LocalPortalSettings
 		publicLookLabel = enabled;
 		portal.save();
 		invalidateMenusUnlessApplyingRemote();
+	}
+
+	PortalArrivalMode getArrivalMode()
+	{
+		return arrivalMode;
+	}
+
+	void setArrivalMode(PortalArrivalMode mode)
+	{
+		PortalArrivalMode normalized = mode == null ? PortalArrivalMode.PORTAL : mode;
+		if(arrivalMode == normalized)
+		{
+			return;
+		}
+		arrivalMode = normalized;
+		renderSettingsChanged();
 	}
 
 	boolean isSettingsSyncEnabled()

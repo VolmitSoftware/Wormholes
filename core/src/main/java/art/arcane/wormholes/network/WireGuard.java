@@ -22,6 +22,7 @@ public final class WireGuard {
             case HANDOFF_QUEUE_STATUS -> WireCapability.HANDOFF_QUEUE;
             case VIEW_SOUND -> WireCapability.VIEW_ACOUSTICS;
             case VIEW_WEATHER -> WireCapability.VIEW_ATMOSPHERE;
+            case VIEW_SUBSCRIBE_PERSONAL, VIEW_ANCHOR -> WireCapability.VIEW_PERSONAL;
             case CONVOY_TRANSFER, CONVOY_ACK -> WireCapability.CONVOY;
             default -> null;
         };

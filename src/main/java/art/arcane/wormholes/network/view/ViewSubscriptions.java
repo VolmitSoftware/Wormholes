@@ -1,6 +1,10 @@
 package art.arcane.wormholes.network.view;
 
 import art.arcane.optics.math.CellKeys;
+import art.arcane.optics.math.Vec3d;
+import art.arcane.wormholes.network.WireMessage;
+import org.bukkit.Location;
+import org.bukkit.Bukkit;
 
 import art.arcane.optics.light.SkyMath;
 
@@ -61,26 +65,81 @@ final class ViewSubscriptions {
         if (!registry.isActive()) {
             return;
         }
-        ILocalPortal portal = Wormholes.portalManager == null ? null : Wormholes.portalManager.getLocalPortal(portalId);
-        if (portal == null || portal.getStructure() == null || portal.getStructure().getWorld() == null) {
+        ILocalPortal portal = servingPortal(portalId);
+        if (portal == null) {
             return;
         }
+        subscribe(peerName, ViewAnchorSource.portal(portal), meshDistance);
+    }
+
+    /**
+     * Serves the view a player would have at their last location here. The answer always goes back as a
+     * ViewAnchor so the subscriber knows where the stream is centred, or that there is nothing to show.
+     */
+    void onSubscribePersonal(String peerName, WireMessage.ViewSubscribePersonal request) {
+        if (!registry.isActive()) {
+            return;
+        }
+        ILocalPortal portal = servingPortal(request.portalId());
+        ViewSession live = registry.get(request.viewId());
+        if (portal != null && live != null && live.peers.contains(peerName)) {
+            // A repeat request for a stream already running keeps its anchor; the saved position is not read again.
+            servePersonal(peerName, request, new ViewAnchorSource(request.viewId(), portal, live.world,
+                ViewAnchorSource.shiftedArea(portal, live.portalCenterX, live.portalCenterY, live.portalCenterZ),
+                new Vec3d(live.portalCenterX, live.portalCenterY, live.portalCenterZ)));
+            return;
+        }
+        if (portal == null) {
+            registry.network().send(peerName, WireMessage.ViewAnchor.missing(request.viewId()));
+            return;
+        }
+        // Reading an offline player's position touches disk, and this runs on the peer link's reader.
+        Runnable resolve = () -> {
+            Location last = Bukkit.getOfflinePlayer(request.playerId()).getLocation();
+            if (last == null || last.getWorld() == null) {
+                onUnsubscribe(peerName, request.viewId());
+                registry.network().send(peerName, WireMessage.ViewAnchor.missing(request.viewId()));
+                return;
+            }
+            servePersonal(peerName, request, ViewAnchorSource.shifted(request.viewId(), portal, last));
+        };
+        if (!FoliaScheduler.runAsync(Wormholes.instance, resolve)) {
+            registry.network().send(peerName, WireMessage.ViewAnchor.missing(request.viewId()));
+        }
+    }
+
+    private void servePersonal(String peerName, WireMessage.ViewSubscribePersonal request, ViewAnchorSource source) {
+        if (!registry.isActive()) {
+            return;
+        }
+        registry.network().send(peerName, new WireMessage.ViewAnchor(request.viewId(), true,
+            source.origin().x(), source.origin().y(), source.origin().z()));
+        subscribe(peerName, source, request.meshDistance());
+    }
+
+    private static ILocalPortal servingPortal(UUID portalId) {
+        ILocalPortal portal = Wormholes.portalManager == null ? null : Wormholes.portalManager.getLocalPortal(portalId);
+        return portal == null || portal.getStructure() == null || portal.getStructure().getWorld() == null ? null : portal;
+    }
+
+    private void subscribe(String peerName, ViewAnchorSource source, int meshDistance) {
+        UUID portalId = source.id();
         ViewSession previous = registry.get(portalId);
         Map<String, Integer> demands = previous == null ? new HashMap<>() : new HashMap<>(previous.peerMeshDistances);
-        demands.put(peerName, Math.min(meshDistance, portal.getStructure().getWorld().getViewDistance() * 16));
+        demands.put(peerName, Math.min(meshDistance, source.world().getViewDistance() * 16));
         int maximum = 0;
         for (int requested : demands.values()) {
             maximum = Math.max(maximum, requested);
         }
         List<String> retainedPeers = List.of();
-        if (previous != null && maximum != previous.meshDistance) {
+        if (previous != null && (maximum != previous.meshDistance || !source.matches(previous))) {
             retainedPeers = List.copyOf(previous.peers);
             cancelInitialSubscriptions(previous);
             registry.unsubscribeSessionReplication(previous);
             registry.remove(portalId, previous);
             tickets.releaseSessionTickets(previous);
         }
-        ViewSession session = registry.openSession(portal, maximum);
+        ViewSession session = registry.openSession(source, maximum);
         session.peerMeshDistances.putAll(demands);
         tickets.retainSessionTickets(session);
         for (String retained : retainedPeers) {
@@ -166,7 +225,7 @@ final class ViewSubscriptions {
         if (session.peers.isEmpty()) {
             registry.remove(portalId);
             tickets.releaseSessionTickets(session);
-        } else {
+        } else if (!session.personal()) {
             Map.Entry<String, Integer> remaining = session.peerMeshDistances.entrySet().iterator().next();
             onSubscribe(remaining.getKey(), portalId, remaining.getValue());
         }

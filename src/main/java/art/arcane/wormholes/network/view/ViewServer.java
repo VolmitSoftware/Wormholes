@@ -1,6 +1,7 @@
 package art.arcane.wormholes.network.view;
 
 import art.arcane.optics.math.BlockBox;
+import art.arcane.optics.math.Box;
 import art.arcane.optics.math.CellKeys;
 
 import art.arcane.optics.stream.EnvironmentState;
@@ -328,8 +329,11 @@ public final class ViewServer implements Listener {
     }
 
     public static BlockBox computeBox(ILocalPortal portal, int radius) {
-        World world = portal.getStructure().getWorld();
-        return ViewCaptureBounds.compute(portal.getStructure().getArea(), portal.getFrame().getNormal(),
+        return computeBox(portal, portal.getStructure().getWorld(), portal.getStructure().getArea(), radius);
+    }
+
+    static BlockBox computeBox(ILocalPortal portal, World world, Box area, int radius) {
+        return ViewCaptureBounds.compute(area, portal.getFrame().getNormal(),
             new ViewCaptureBounds.Options(radius, portal.getNetworkViewLateralPad(),
                 Settings.PROJECTION_APERTURE_PADDING_BLOCKS, world.getMinHeight(), world.getMaxHeight()));
     }
@@ -340,6 +344,10 @@ public final class ViewServer implements Listener {
 
     public void onSubscribe(String peerName, UUID portalId, int meshDistance) {
         subscriptions.onSubscribe(peerName, portalId, meshDistance);
+    }
+
+    public void onSubscribePersonal(String peerName, WireMessage.ViewSubscribePersonal request) {
+        subscriptions.onSubscribePersonal(peerName, request);
     }
 
     public void onUnsubscribe(String peerName, UUID portalId) {
@@ -509,7 +517,7 @@ public final class ViewServer implements Listener {
         replication.onTickEnd();
 
         for (ViewSession session : registry.sessions()) {
-            ILocalPortal portal = Wormholes.portalManager == null ? null : Wormholes.portalManager.getLocalPortal(session.portalId);
+            ILocalPortal portal = Wormholes.portalManager == null ? null : Wormholes.portalManager.getLocalPortal(session.sourcePortalId);
             if (portal == null) {
                 registry.unsubscribeSessionReplication(session);
                 registry.remove(session.portalId, session);

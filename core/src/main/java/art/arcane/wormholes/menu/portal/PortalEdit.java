@@ -9,6 +9,7 @@ import art.arcane.wormholes.portal.NetworkViewQuality;
 import art.arcane.wormholes.portal.PortalPermissionMode;
 import art.arcane.wormholes.portal.PortalTravelMode;
 import art.arcane.wormholes.portal.PortalType;
+import art.arcane.wormholes.portal.PortalArrivalMode;
 import art.arcane.wormholes.portal.ProjectionMode;
 import art.arcane.wormholes.portal.ProjectionRenderMode;
 
@@ -17,7 +18,7 @@ public sealed interface PortalEdit permits PortalEdit.Name, PortalEdit.Projectio
     PortalEdit.Quality, PortalEdit.NetworkNumber, PortalEdit.SettingsSync, PortalEdit.Blackout,
     PortalEdit.BlackoutColorChoice, PortalEdit.ActivationRange, PortalEdit.RenderMode, PortalEdit.AmbientStyle,
     PortalEdit.AmbientColor, PortalEdit.ApertureShape, PortalEdit.SurfaceSkin, PortalEdit.FallbackBlock,
-    PortalEdit.PublicLookLabel {
+    PortalEdit.PublicLookLabel, PortalEdit.ArrivalMode {
     record Name(String name) implements PortalEdit {
         public Name {
             Objects.requireNonNull(name, "name");
@@ -121,5 +122,11 @@ public sealed interface PortalEdit permits PortalEdit.Name, PortalEdit.Projectio
     }
 
     record PublicLookLabel(boolean enabled) implements PortalEdit {
+    }
+
+    record ArrivalMode(PortalArrivalMode mode) implements PortalEdit {
+        public ArrivalMode {
+            Objects.requireNonNull(mode, "mode");
+        }
     }
 }

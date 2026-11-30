@@ -408,6 +408,7 @@ rtp_cannot_link = "Cổng dịch chuyển ngẫu nhiên không liên kết với
 [portal.label]
 activation_global = "Toàn cục ({range})"
 public_look_label = "Nhãn công khai khi nhìn vào"
+arrival_mode = "Điểm đến"
 
 [portal.label.cost]
 free = "Miễn phí"
@@ -554,6 +555,7 @@ settings_gateway = ["&b&lCài đặt&r", "&7Quyền truy cập, truyền qua c�
 settings_sync = ["&b&lĐồng bộ cài đặt {state}&r", "&7Khi bật, cài đặt của cổng này", "&7(độ sâu, tick, hình chiếu, quyền,", "&7truyền dữ liệu) đồng bộ với mọi đầu liên kết.", "", "&7Hiện tại: &b{state}", "", "&8Nhấp để chuyển đổi."]
 permission = ["&6&lTruy cập {mode}&r", "&7{description}", "&7Nút quyền: &f{node}", "", "&7Hiện tại: &6{mode}", "", "&8Nhấp để đổi giữa danh sách cho phép / chặn.", "&8Quản trị viên luôn được miễn kiểm tra."]
 public_look_label = ["&b&lNhãn công khai khi nhìn vào: &f&l{state}&r", "&7Hiển thị tên cổng này khi người chơi gần đó nhìn vào.", "&7Khi tắt, nhãn tuyến đường chỉ hiện khi dùng công cụ cổng.", "", "&eNhấp trái để chuyển đổi"]
+arrival_mode = ["&b&lĐiểm đến &f&l{mode}&r", "&7Nơi người đi giữa các máy chủ xuất hiện và cổng này hiển thị gì cho họ.", "", "&8Portal: hiển thị cổng ra và đến đó.", "&8Personal: hiển thị vị trí cuối của bạn và đến đó.", "&8Last Location: hiển thị cổng ra, đến vị trí cuối của bạn.", "", "&8Trái: đổi chế độ."]
 
 [portal.menu.gateway]
 server = "&7Máy chủ: &f{server}"

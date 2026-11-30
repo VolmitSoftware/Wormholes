@@ -30,8 +30,14 @@ final class PlayerHandoffAdmission {
         UUID exitPortalId,
         boolean directTransfer,
         boolean accessBypass,
-        WireTraversive traversive
+        WireTraversive traversive,
+        boolean lastLocation
     ) {
+        public Request(UUID transferId, UUID playerId, String playerName, String peerName, UUID exitPortalId,
+                       boolean directTransfer, boolean accessBypass, WireTraversive traversive) {
+            this(transferId, playerId, playerName, peerName, exitPortalId, directTransfer, accessBypass, traversive, false);
+        }
+
         Request {
             Objects.requireNonNull(transferId);
             Objects.requireNonNull(playerId);

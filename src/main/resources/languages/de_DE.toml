@@ -408,6 +408,7 @@ rtp_cannot_link = "Portale zur Zufallsteleportation werden nicht mit Zielen verk
 [portal.label]
 activation_global = "Global ({range})"
 public_look_label = "Öffentliche Blickbeschriftung"
+arrival_mode = "Ankunft"
 
 [portal.label.cost]
 free = "Kostenlos"
@@ -554,6 +555,7 @@ settings_gateway = ["&b&lEinstellungen&r", "&7Berechtigungen, Übertragungen", "
 settings_sync = ["&b&lEinstellungssynchronisierung {state}&r", "&7Wenn aktiviert, werden die Einstellungen dieses Portals", "&7(Tiefe, Ticks, Projektion, Berechtigungen", "&7und Übertragungen) mit allen verknüpften Partnern synchronisiert.", "", "&7Aktuell: &b{state}", "", "&8Klicken, um umzuschalten."]
 permission = ["&6&lZugriff {mode}&r", "&7{description}", "&7Knoten: &f{node}", "", "&7Aktuell: &6{mode}", "", "&8Klicken, um zwischen Zulassungs- und Sperrliste zu wechseln.", "&8Operatoren umgehen diese Einstellung immer."]
 public_look_label = ["&b&lÖffentliche Blickbeschriftung: &f&l{state}&r", "&7Zeigt den Portalnamen, wenn Spieler in der Nähe das Portal ansehen.", "&7Bei Aus bleibt die Routenbeschriftung auf das Portalwerkzeug beschränkt.", "", "&eLinksklick zum Umschalten"]
+arrival_mode = ["&b&lAnkunft &f&l{mode}&r", "&7Wo serverübergreifende Reisende landen und was dieses Portal ihnen zeigt.", "", "&8Portal: zeigt das Ausgangsportal und landet dort.", "&8Personal: zeigt deinen letzten Standort und landet dort.", "&8Last Location: zeigt das Ausgangsportal, landet an deinem letzten Standort.", "", "&8Links: Modus wechseln."]
 
 [portal.menu.gateway]
 server = "&7Server: &f{server}"

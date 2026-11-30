@@ -6,6 +6,7 @@ import art.arcane.volmlib.util.json.JSONObject;
 import art.arcane.wormholes.Wormholes;
 import art.arcane.wormholes.config.WormholesSettings;
 import art.arcane.wormholes.config.toml.DoorsConfig;
+import art.arcane.wormholes.portal.PortalArrivalMode;
 import art.arcane.wormholes.portal.AmbientParticleStyle;
 import art.arcane.wormholes.portal.BlackoutColor;
 import art.arcane.wormholes.portal.DimensionalPortalKind;
@@ -251,6 +252,11 @@ public abstract class AbstractApertureFacade implements ILocalPortal {
     @Override
     public boolean isPublicLookLabel() {
         return false;
+    }
+
+    @Override
+    public PortalArrivalMode getArrivalMode() {
+        return PortalArrivalMode.PORTAL;
     }
 
     @Override

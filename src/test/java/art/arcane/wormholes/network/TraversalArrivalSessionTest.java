@@ -87,6 +87,36 @@ class TraversalArrivalSessionTest {
     }
 
     @Test
+    void lastLocationArrivalLeavesAReturningPlayerWhereTheyLoggedOut() throws Exception {
+        try (Fixture fixture = new Fixture(false, true)) {
+            Session session = fixture.session();
+            session.playedBefore = true;
+            fixture.placer.placeOnJoin(session.player);
+            fixture.runNext();
+
+            assertEquals(0, session.teleports);
+            assertTrue(fixture.completed.isEmpty());
+            assertEquals(1, fixture.results.size());
+            assertTrue(fixture.results.getFirst().arrived());
+            assertFalse(LocalPortal.isReentryLatched(fixture.playerId));
+            assertEquals(0, fixture.admissions.activeReservations(System.currentTimeMillis()));
+        }
+    }
+
+    @Test
+    void lastLocationArrivalStillPlacesAFirstTimeVisitorAtTheExit() throws Exception {
+        try (Fixture fixture = new Fixture(false, true)) {
+            Session session = fixture.session();
+            fixture.placer.placeOnJoin(session.player);
+            fixture.runNext();
+            assertEquals(1, session.teleports);
+            session.teleport.complete(Boolean.TRUE);
+            fixture.runNext();
+            fixture.assertCompletedBy(session);
+        }
+    }
+
+    @Test
     void sourceOnlyPrivilegeSettlesWithoutGrantingDestinationPermissions() throws Exception {
         try (Fixture fixture = new Fixture(true)) {
             Session session = fixture.session();
@@ -120,6 +150,10 @@ class TraversalArrivalSessionTest {
         private final TraversalArrivalPlacer placer;
 
         private Fixture(boolean sourceBypass) throws ReflectiveOperationException {
+            this(sourceBypass, false);
+        }
+
+        private Fixture(boolean sourceBypass, boolean lastLocation) throws ReflectiveOperationException {
             Wormholes.instance = allocate(Wormholes.class);
             Field logger = JavaPlugin.class.getDeclaredField("logger");
             logger.setAccessible(true);
@@ -138,6 +172,7 @@ class TraversalArrivalSessionTest {
                     case "isOpen" -> Boolean.TRUE;
                     case "canArrive" -> Boolean.valueOf(!sourceBypass);
                     case "isMirrorMode" -> Boolean.FALSE;
+                    case "getArrivalMode" -> art.arcane.wormholes.portal.PortalArrivalMode.PORTAL;
                     case "computeExitTarget" -> new Location(world, 100.5D, 64.0D, 100.5D);
                     case "completeRemoteArrival" -> {
                         Player player = (Player) arguments[0];
@@ -155,7 +190,7 @@ class TraversalArrivalSessionTest {
                 0.0D, 64.0D, 0.0D, 0.0D, 64.0D, 0.0D,
                 0.0D, 0.0D, 1.0D, 0.0D, 0.0D, 1.0D, true);
             PlayerHandoffAdmission.Request request = new PlayerHandoffAdmission.Request(
-                transferId, playerId, "traveler", "source", portalId, true, sourceBypass, geometry);
+                transferId, playerId, "traveler", "source", portalId, true, sourceBypass, geometry, lastLocation);
             admissions.decide(new PlayerHandoffAdmission.Attempt(request, null, System.currentTimeMillis(), 60_000L, 1_000L));
             placer = new TraversalArrivalPlacer(new TraversalArrivalPlacer.Services(
                 null, admissions, failures, new TraversalNotices(),
@@ -210,6 +245,7 @@ class TraversalArrivalSessionTest {
         private final Player player;
         private final CompletableFuture<Boolean> teleport = new CompletableFuture<>();
         private boolean online = true;
+        private boolean playedBefore;
         private int teleports;
 
         private Session(UUID playerId, World world) {
@@ -225,6 +261,7 @@ class TraversalArrivalSessionTest {
                 case "getName" -> "traveler";
                 case "isOnline", "isValid" -> Boolean.valueOf(online);
                 case "isOp", "hasPermission" -> Boolean.FALSE;
+                case "hasPlayedBefore" -> Boolean.valueOf(playedBefore);
                 case "getLocation" -> new Location(world, 0.5D, 64.0D, 0.5D);
                 case "teleportAsync" -> {
                     teleports++;

@@ -83,19 +83,21 @@ final class ViewSessionRegistry {
         }
     }
 
-    ViewSession openSession(ILocalPortal portal, int meshDistance) {
-        ViewSession session = sessions.computeIfAbsent(portal.getId(), id -> new ViewSession(
+    ViewSession openSession(ViewAnchorSource source, int meshDistance) {
+        ILocalPortal portal = source.portal();
+        ViewSession session = sessions.computeIfAbsent(source.id(), id -> new ViewSession(
             id,
-            portal.getStructure().getWorld(),
-            meshDistance > 0 ? ViewCaptureBounds.computeMesh(portal.getStructure().getArea(), meshDistance,
-                portal.getStructure().getWorld().getMinHeight(), portal.getStructure().getWorld().getMaxHeight())
-                : ViewServer.computeBox(portal, portal.getNetworkViewDepth()),
+            portal.getId(),
+            source.world(),
+            meshDistance > 0 && !source.personal() ? ViewCaptureBounds.computeMesh(source.area(), meshDistance,
+                source.world().getMinHeight(), source.world().getMaxHeight())
+                : ViewServer.computeBox(portal, source.world(), source.area(), portal.getNetworkViewDepth()),
             meshDistance > 0 ? ProjectionRenderMode.PANOPTIC : portal.getRenderMode(),
-            ((int) Math.floor(portal.getOrigin().x())) >> 4,
-            ((int) Math.floor(portal.getOrigin().z())) >> 4,
-            portal.getOrigin().x(),
-            portal.getOrigin().y(),
-            portal.getOrigin().z()
+            ((int) Math.floor(source.origin().x())) >> 4,
+            ((int) Math.floor(source.origin().z())) >> 4,
+            source.origin().x(),
+            source.origin().y(),
+            source.origin().z()
         ));
         session.meshDistance = Math.max(session.meshDistance, meshDistance);
         return session;

@@ -148,6 +148,8 @@ public final class WireCodec {
             case CHUNK_RESYNC_REQUEST -> WireMessage.ChunkResyncRequestMessage.read(in);
             case VIEW_BULK_COMPLETE -> WireMessage.ViewBulkComplete.read(in);
             case PORTAL_SETTINGS_UPDATE -> WireMessage.PortalSettingsUpdate.read(in);
+            case VIEW_SUBSCRIBE_PERSONAL -> WireMessage.ViewSubscribePersonal.read(in);
+            case VIEW_ANCHOR -> WireMessage.ViewAnchor.read(in);
             case SIDEBAND_FRAGMENT -> WireMessage.SidebandFragment.read(in);
         };
     }

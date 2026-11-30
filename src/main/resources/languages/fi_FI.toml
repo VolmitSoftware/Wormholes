@@ -392,6 +392,7 @@ transfer_blocked_retry = "&cPortaalisiirto estetty: {reason} (uusi yritys {secon
 [portal.label]
 activation_global = "Yleinen ({range})"
 public_look_label = "Julkinen katseluteksti"
+arrival_mode = "Saapuminen"
 
 [portal.label.ambient]
 red = "Punainen"
@@ -519,6 +520,7 @@ settings_gateway = ["&b&lAsetukset&r", "&7Oikeudet, siirrot,", "&7ja projektion�
 settings_sync = ["&b&lAsetusten synkronointi {state}&r", "&7Kun käytössä, tämän portaalin asetukset", "&7(syvyys, tickit, projektio, käyttöoikeudet", "&7ja siirrot) synkronoidaan kaikille linkitetyille palvelimille.", "", "&7Nykyinen: &b{state}", "", "&8Vaihda napsauttamalla."]
 permission = ["&6&lPääsy {mode}&r", "&7{description}", "&7Oikeussolmu: &f{node}", "", "&7Nykyinen: &6{mode}", "", "&8Vaihda sallittujen ja estettyjen listan välillä napsauttamalla.", "&8Ylläpitäjät ohittavat rajoituksen aina."]
 public_look_label = ["&b&lJulkinen katselunimike: &f&l{state}&r", "&7Näytä portaalin nimi, kun lähellä olevat pelaajat katsovat sitä.", "&7Kun pois käytöstä, reitin nimike näkyy vain portaalityökalulla.", "", "&eVaihda vasemmalla napsautuksella"]
+arrival_mode = ["&b&lSaapuminen &f&l{mode}&r", "&7Minne palvelimien välillä matkustavat saapuvat ja mitä tämä portaali näyttää heille.", "", "&8Portal: näyttää poistumisportaalin ja vie sinne.", "&8Personal: näyttää viimeisen sijaintisi ja vie sinne.", "&8Last Location: näyttää poistumisportaalin, vie viimeiseen sijaintiisi.", "", "&8Vasen napsautus: vaihda tilaa."]
 
 [portal.menu.gateway]
 server = "&7Palvelin: &f{server}"

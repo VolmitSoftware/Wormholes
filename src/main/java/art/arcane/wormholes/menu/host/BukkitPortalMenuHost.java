@@ -103,6 +103,7 @@ public final class BukkitPortalMenuHost implements PortalMenuHost {
             case PortalEdit.SurfaceSkin skin -> applied(() -> portal.setSurfaceSkin(skin.skin()));
             case PortalEdit.FallbackBlock block -> applied(() -> portal.setNetworkViewFallbackBlock(block.blockState()));
             case PortalEdit.PublicLookLabel label -> applied(() -> portal.setPublicLookLabel(label.enabled()));
+            case PortalEdit.ArrivalMode arrival -> applied(() -> portal.setArrivalMode(arrival.mode()));
         };
     }
 
@@ -192,6 +193,7 @@ public final class BukkitPortalMenuHost implements PortalMenuHost {
             .surfaceSkinItemId(surfaceSkinItemId(portal))
             .fallbackBlock(portal.getNetworkViewFallbackBlock())
             .publicLookLabel(portal.isPublicLookLabel())
+            .arrivalMode(portal.getArrivalMode())
             .cost(cost(portal))
             .accessibleCount(portals.getAccessableCount(portal.getType()))
             .rtp(rtp(portal))
