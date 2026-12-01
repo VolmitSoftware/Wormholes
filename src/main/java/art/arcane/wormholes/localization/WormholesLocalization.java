@@ -101,7 +101,7 @@ public final class WormholesLocalization {
             return manager.snapshot();
         }
         Wormholes plugin = Wormholes.instance;
-        PluginLanguageService service = plugin == null ? null : plugin.getLanguageService();
+        PluginLanguageService service = plugin == null ? null : plugin.lifecycle().getLanguageService();
         if (service == null) {
             return manager.snapshot();
         }

@@ -1,11 +1,23 @@
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 
+buildscript {
+    repositories {
+        mavenCentral()
+        maven { url = uri('https://jitpack.io') }
+    }
+    dependencies {
+        classpath('com.github.VolmitSoftware.VolmLib:packaging:master-SNAPSHOT')
+    }
+}
+
 plugins {
     id 'java'
     id 'fabric-loom' version '1.17.21'
     id 'com.gradleup.shadow' version '9.5.1'
     id 'xyz.wagyourtail.jvmdowngrader' version '2.0.1'
 }
+
+apply plugin: 'art.arcane.volmit-packaging'
 
 Properties rootProperties = new Properties()
 file('../../gradle.properties').withInputStream { InputStream stream -> rootProperties.load(stream) }
@@ -155,7 +167,7 @@ loom {
 allprojects {
     tasks.withType(JavaCompile).configureEach {
         options.encoding = 'UTF-8'
-        options.compilerArgs.addAll(['-parameters', '-Xmaxerrs', '100000'])
+        options.compilerArgs.addAll(['-Xmaxerrs', '100000'])
     }
 }
 
@@ -208,6 +220,15 @@ tasks.named('shadeDowngradedApi').configure {
 tasks.named('remapJar').configure {
     inputFile.set(tasks.named('shadeDowngradedApi').flatMap { task -> task.archiveFile })
     archiveFileName.set("Wormholes v${project.version} [Fabric] ${minecraftVersion}+${loaderVersion}.jar")
+}
+
+pluginPackaging {
+    artifacts {
+        create('distribution') {
+            modded = true
+            taskName = 'remapJar'
+        }
+    }
 }
 
 if (project.hasProperty('qaJava17')) {

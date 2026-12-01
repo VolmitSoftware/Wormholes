@@ -90,7 +90,7 @@ def universalJarTask = tasks.register('universalJar', Jar) {
 shadowJarTask.configure { finalizedBy(universalJarTask) }
 tasks.named('assemble') { dependsOn(universalJarTask) }
 
-List<String> nativeTerrainClasses = ['NativeGenerationRegistry', 'NativeRegistryDefinitions', 'RegistryDefinitionJson', 'SurvivalAnswer']
+List<String> nativeTerrainClasses = ['NativeGenerationRegistry', 'NativeRegistryDefinitions', 'RegistryDefinitionJson']
 
 shadowJarTask.configure {
     inputs.property('nativeTerrainClasses', nativeTerrainClasses)
@@ -165,7 +165,6 @@ tasks.named('processResources').configure {
 }
 
 tasks.named('compileJava', JavaCompile).configure {
-    options.compilerArgs.add('-parameters')
     options.encoding = 'UTF-8'
     options.debugOptions.debugLevel = 'none'
     options.release.set(25)
@@ -261,7 +260,6 @@ tasks.register('compileSpigotCompatibility', JavaCompile) {
         !dependency.name.startsWith('paper-api-')
     }) + configurations.spigotCompatibility
     destinationDirectory.set(layout.buildDirectory.dir('classes/java/spigotCompatibility'))
-    options.compilerArgs.add('-parameters')
     options.encoding = 'UTF-8'
     options.debugOptions.debugLevel = 'none'
     options.release.set(25)
@@ -521,10 +519,12 @@ tasks.named('check').configure {
 pluginPackaging {
     artifacts {
         create('distribution') {
-            stripLocalVariables = true
             packed = true
             taskName = 'universalJar'
             policyName = 'Wormholes'
+            packedCompactPayload = true
+            packedMaximumBootstrapClasses = 147
+            packedPayloadOnlyPrefixes = ['assets/mappings/']
             forbiddenPrefixes = forbiddenPrefixes + ['com/velocitypowered/', 'net/md_5/bungee/', 'com/google/inject/']
             requiredEntries = requiredEntries + [
                 'velocity-plugin.json',

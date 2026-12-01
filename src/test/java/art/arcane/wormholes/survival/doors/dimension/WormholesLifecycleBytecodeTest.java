@@ -13,7 +13,6 @@ import java.lang.classfile.MethodModel;
 import java.lang.classfile.Opcode;
 import java.lang.classfile.instruction.FieldInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
-import java.lang.classfile.instruction.LoadInstruction;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -26,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public final class WormholesLifecycleBytecodeTest {
     private static final String WORMHOLES = "art/arcane/wormholes/Wormholes";
+    private static final String LIFECYCLE = "art/arcane/wormholes/WormholesLifecycle";
     private static final String WORMHOLES_NETWORK_RUNTIME = "art/arcane/wormholes/WormholesNetworkRuntime";
     private static final String FOLIA_SCHEDULER = "art/arcane/volmlib/util/scheduling/FoliaScheduler";
     private static final String CHUNK_PRE_SEND_PROVIDER =
@@ -66,6 +66,7 @@ public final class WormholesLifecycleBytecodeTest {
 
     private static final List<String> SCHEDULER_SENSITIVE_CLASSES = List.of(
         "art/arcane/wormholes/Wormholes",
+        "art/arcane/wormholes/WormholesLifecycle",
         "art/arcane/wormholes/WormholesReloadCoordinator",
         "art/arcane/wormholes/WormholesNetworkRuntime",
         "art/arcane/wormholes/WormholesDoorLifecycle",
@@ -76,14 +77,14 @@ public final class WormholesLifecycleBytecodeTest {
 
     @Test
     void drainDelegatesTheStaticServiceClearToTheEndOfTeardown() throws IOException {
-        ClassModel wormholes = parse(WORMHOLES);
-        assertTrue(invokedMethods(wormholes, "drain").contains(WORMHOLES + ".clearStaticServices"),
+        ClassModel wormholes = parse(LIFECYCLE);
+        assertTrue(invokedMethods(wormholes, "drain").contains(LIFECYCLE + ".clearStaticServices"),
             "drain() must hand off to clearStaticServices() so the static service graph is released after teardown");
     }
 
     @Test
     void clearStaticServicesNullsEveryServiceStaticInReverseConstructionOrder() throws IOException {
-        ClassModel wormholes = parse(WORMHOLES);
+        ClassModel wormholes = parse(LIFECYCLE);
         List<Instruction> body = body(wormholes, "clearStaticServices");
         List<String> nulled = new ArrayList<String>();
 
@@ -105,7 +106,7 @@ public final class WormholesLifecycleBytecodeTest {
 
     @Test
     void clearStaticServicesRefusesToWipeStaticsOwnedByANewerPluginInstance() throws IOException {
-        ClassModel wormholes = parse(WORMHOLES);
+        ClassModel wormholes = parse(LIFECYCLE);
         List<Instruction> body = body(wormholes, "clearStaticServices");
         FieldInstruction firstStaticAccess = null;
 
@@ -126,19 +127,19 @@ public final class WormholesLifecycleBytecodeTest {
 
     @Test
     void clearStaticServicesDropsPendingChatPrompts() throws IOException {
-        ClassModel wormholes = parse(WORMHOLES);
-        assertTrue(invokedMethods(wormholes, "clearStaticServices").contains(WORMHOLES + ".clearChatInputs"),
+        ClassModel wormholes = parse(LIFECYCLE);
+        assertTrue(invokedMethods(wormholes, "clearStaticServices").contains(LIFECYCLE + ".clearChatInputs"),
             "clearStaticServices() must drop chat callbacks that captured the outgoing plugin instance");
     }
 
     @Test
     void aFailedEnableDisablesThePluginInsteadOfStayingHalfBuilt() throws IOException {
-        ClassModel wormholes = parse(WORMHOLES);
-        assertTrue(invokedMethods(wormholes, "onEnable").contains(WORMHOLES + ".abortFailedEnable"),
-            "onEnable() must abort when the service graph could not be built");
+        ClassModel wormholes = parse(LIFECYCLE);
+        assertTrue(invokedMethods(wormholes, "enable").contains(LIFECYCLE + ".abortFailedEnable"),
+            "enable() must abort when the service graph could not be built");
 
         Set<String> abort = invokedMethods(wormholes, "abortFailedEnable");
-        assertTrue(abort.contains(WORMHOLES + ".tearDownBeforeDrain"),
+        assertTrue(abort.contains(LIFECYCLE + ".tearDownBeforeDrain"),
             "A failed enable must tear down whatever was already constructed");
         assertTrue(abort.contains("org/bukkit/plugin/PluginManager.disablePlugin"),
             "A failed enable must disable the plugin so no listener runs against a half-built service graph");
@@ -146,13 +147,13 @@ public final class WormholesLifecycleBytecodeTest {
 
     @Test
     void hotloadAdmissionClosesBeforeManagerTeardownBegins() throws IOException {
-        ClassModel wormholes = parse(WORMHOLES);
+        ClassModel wormholes = parse(LIFECYCLE);
         List<String> calls = new ArrayList<String>(invokedMethods(wormholes, "tearDownBeforeDrain"));
         int stopHotload = calls.indexOf(
             "art/arcane/wormholes/WormholesReloadCoordinator.stopHotloadManagerDuringDrain"
         );
         int stopDoors = calls.indexOf("art/arcane/wormholes/WormholesDoorLifecycle.shutdownManagerBeforeSchedulers");
-        int stopProjection = calls.indexOf(WORMHOLES + ".shutdownProjectionBeforeSchedulers");
+        int stopProjection = calls.indexOf(LIFECYCLE + ".shutdownProjectionBeforeSchedulers");
 
         assertTrue(stopHotload >= 0, "tearDownBeforeDrain() must stop hotloading");
         assertTrue(stopDoors > stopHotload, "Hotload callbacks must be rejected before door teardown begins");
@@ -161,9 +162,9 @@ public final class WormholesLifecycleBytecodeTest {
 
     @Test
     void pendingCrossServerTravelersAreRestoredBeforePluginSchedulersAreCancelled() throws IOException {
-        ClassModel wormholes = parse(WORMHOLES);
+        ClassModel wormholes = parse(LIFECYCLE);
         List<String> calls = new ArrayList<String>(invokedMethods(wormholes, "tearDownBeforeDrain"));
-        int shutdownTraversal = calls.indexOf(WORMHOLES + ".shutdownTraversalBeforeSchedulers");
+        int shutdownTraversal = calls.indexOf(LIFECYCLE + ".shutdownTraversalBeforeSchedulers");
         int cancelRuntime = calls.indexOf("art/arcane/volmlib/util/scheduling/SchedulerRuntime.cancelPluginTasks");
         int cancelFolia = calls.indexOf(FOLIA_SCHEDULER + ".cancelTasks");
 
@@ -176,12 +177,12 @@ public final class WormholesLifecycleBytecodeTest {
 
     @Test
     void traversalCostGatewayDrainsAfterTraversalProducersAndBeforeSchedulerCancellation() throws IOException {
-        ClassModel wormholes = parse(WORMHOLES);
+        ClassModel wormholes = parse(LIFECYCLE);
         List<String> calls = new ArrayList<String>(invokedMethods(wormholes, "tearDownBeforeDrain"));
         int stopDoors = calls.indexOf("art/arcane/wormholes/WormholesDoorLifecycle.shutdownManagerBeforeSchedulers");
-        int stopRtp = calls.indexOf(WORMHOLES + ".shutdownRtpBeforeSchedulers");
-        int stopTraversal = calls.indexOf(WORMHOLES + ".shutdownTraversalBeforeSchedulers");
-        int stopPortals = calls.indexOf(WORMHOLES + ".shutdownPortalManagerBeforeCostGateway");
+        int stopRtp = calls.indexOf(LIFECYCLE + ".shutdownRtpBeforeSchedulers");
+        int stopTraversal = calls.indexOf(LIFECYCLE + ".shutdownTraversalBeforeSchedulers");
+        int stopPortals = calls.indexOf(LIFECYCLE + ".shutdownPortalManagerBeforeCostGateway");
         int stopCosts = calls.indexOf(
             "art/arcane/wormholes/api/traversal/internal/TraversalCostGateway.shutdown");
         int stopRegionTasks = calls.indexOf(
@@ -206,7 +207,7 @@ public final class WormholesLifecycleBytecodeTest {
 
     @Test
     void portalManagerRemainsPublishedUntilItsShutdownSaveCompletes() throws IOException {
-        ClassModel wormholes = parse(WORMHOLES);
+        ClassModel wormholes = parse(LIFECYCLE);
         List<Instruction> body = body(wormholes, "shutdownPortalManagerBeforeCostGateway");
         int shutdown = -1;
         int clear = -1;
@@ -233,11 +234,11 @@ public final class WormholesLifecycleBytecodeTest {
 
     @Test
     void chunkPreSendIsInstalledForTheEnableLifetimeAndStoppedBeforeSchedulerCancellation() throws IOException {
-        ClassModel wormholes = parse(WORMHOLES);
-        assertTrue(invokedMethods(wormholes, "onEnable").contains(CHUNK_PRE_SEND_PROVIDER + ".install"),
-            "onEnable() must install the Bukkit chunk pre-send service");
+        ClassModel wormholes = parse(LIFECYCLE);
+        assertTrue(invokedMethods(wormholes, "enable").contains(CHUNK_PRE_SEND_PROVIDER + ".install"),
+            "enable() must install the Bukkit chunk pre-send service");
         List<String> drain = new ArrayList<String>(invokedMethods(wormholes, "tearDownBeforeDrain"));
-        int shutdown = drain.indexOf(WORMHOLES + ".shutdownChunkPreSendBeforeSchedulers");
+        int shutdown = drain.indexOf(LIFECYCLE + ".shutdownChunkPreSendBeforeSchedulers");
         int cancelRuntime = drain.indexOf("art/arcane/volmlib/util/scheduling/SchedulerRuntime.cancelPluginTasks");
 
         assertTrue(shutdown >= 0, "tearDownBeforeDrain() must release the chunk pre-send service");
@@ -260,9 +261,9 @@ public final class WormholesLifecycleBytecodeTest {
 
     @Test
     void enableResetsTheDrainLatchSoAReEnteredEnableCanStillDrain() throws IOException {
-        ClassModel wormholes = parse(WORMHOLES);
-        assertTrue(invokedMethods(wormholes, "onEnable").contains(WORMHOLES + ".resetForEnable"),
-            "onEnable() must reset per-enable state before it constructs anything");
+        ClassModel wormholes = parse(LIFECYCLE);
+        assertTrue(invokedMethods(wormholes, "enable").contains(LIFECYCLE + ".resetForEnable"),
+            "enable() must reset per-enable state before it constructs anything");
 
         Set<String> reset = invokedMethods(wormholes, "resetForEnable");
         assertTrue(reset.contains("java/util/concurrent/atomic/AtomicBoolean.set"),
@@ -273,7 +274,7 @@ public final class WormholesLifecycleBytecodeTest {
 
     @Test
     void enableReclaimsTheIdentityStaticsThatDrainReleased() throws IOException {
-        ClassModel wormholes = parse(WORMHOLES);
+        ClassModel wormholes = parse(LIFECYCLE);
         List<Instruction> body = body(wormholes, "resetForEnable");
         List<String> reclaimed = new ArrayList<String>();
 
@@ -285,8 +286,9 @@ public final class WormholesLifecycleBytecodeTest {
                 continue;
             }
             assertTrue(index > 0
-                    && body.get(index - 1) instanceof LoadInstruction load
-                    && load.slot() == 0,
+                    && body.get(index - 1) instanceof FieldInstruction source
+                    && source.opcode() == Opcode.GETFIELD
+                    && "plugin".equals(source.name().stringValue()),
                 "resetForEnable() must assign the enabling plugin to " + field.name().stringValue()
                     + ", not some other value");
             reclaimed.add(field.name().stringValue());
@@ -300,19 +302,19 @@ public final class WormholesLifecycleBytecodeTest {
 
     @Test
     void nothingInEnableRunsBeforeTheIdentityStaticsAreReclaimed() throws IOException {
-        ClassModel wormholes = parse(WORMHOLES);
+        ClassModel wormholes = parse(LIFECYCLE);
 
-        for (Instruction instruction : body(wormholes, "onEnable")) {
+        for (Instruction instruction : body(wormholes, "enable")) {
             if (instruction instanceof InvokeInstruction invoke) {
-                assertEquals(WORMHOLES + ".resetForEnable",
+                assertEquals(LIFECYCLE + ".resetForEnable",
                     invoke.owner().asInternalName() + "." + invoke.name().stringValue(),
-                    "resetForEnable() must be the first call in onEnable(); anything invoked earlier runs "
+                    "resetForEnable() must be the first call in enable(); anything invoked earlier runs "
                         + "against the null Wormholes.instance that the previous drain left behind");
                 return;
             }
         }
 
-        throw new AssertionError("onEnable() must call resetForEnable()");
+        throw new AssertionError("enable() must call resetForEnable()");
     }
 
     @Test

@@ -56,6 +56,7 @@ if (useLocalVolmLib && localVolmLibDirectory != null) {
             substitute(module('com.github.VolmitSoftware.VolmLib:volmlib-localization')).using(project(':localization'))
             substitute(module('com.github.VolmitSoftware.VolmLib:volmlib-crypto')).using(project(':crypto'))
             substitute(module('com.github.VolmitSoftware.VolmLib:volmlib-web')).using(project(':web'))
+            substitute(module('com.github.VolmitSoftware.VolmLib:packaging')).using(project(':packaging'))
         }
     }
 }

@@ -29,6 +29,7 @@ import art.arcane.volmlib.util.localization.PluginLanguageEditor;
 import art.arcane.volmlib.util.localization.PluginLanguageService;
 import art.arcane.wormholes.PortalManager;
 import art.arcane.wormholes.Wormholes;
+import art.arcane.wormholes.WormholesLifecycle;
 import art.arcane.wormholes.menu.language.LanguageMenuController;
 
 class BukkitMenuHostTest {
@@ -68,8 +69,10 @@ class BukkitMenuHostTest {
         when(plugin.getLogger()).thenReturn(logger);
         when(plugin.getServer()).thenReturn(server);
         when(plugin.getDataFolder()).thenReturn(data.toFile());
-        when(plugin.getLanguageService()).thenReturn(mock(PluginLanguageService.class));
-        when(plugin.getLanguageEditor()).thenReturn(editor);
+        WormholesLifecycle lifecycle = mock(WormholesLifecycle.class);
+        when(plugin.lifecycle()).thenReturn(lifecycle);
+        when(lifecycle.getLanguageService()).thenReturn(mock(PluginLanguageService.class));
+        when(lifecycle.getLanguageEditor()).thenReturn(editor);
         when(player.getUniqueId()).thenReturn(VIEWER);
         when(player.hasPermission(LanguageMenuController.ADMIN_PERMISSION)).thenReturn(true);
         when(server.getPlayer(VIEWER)).thenReturn(player);

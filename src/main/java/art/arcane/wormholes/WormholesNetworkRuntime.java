@@ -55,7 +55,7 @@ final class WormholesNetworkRuntime {
     void bootstrap(WormholesSettings activeSettings) {
         construct(activeSettings);
         plugin.getServer().getMessenger().registerOutgoingPluginChannel(plugin, PlayerTransfer.PROXY_CHANNEL);
-        plugin.packetEvents().registerTransferGate();
+        plugin.lifecycle().packetEvents().registerTransferGate();
         Wormholes.networkManager.start();
         J.ar(() -> {
             ViewSubscriptionManager<BlockData, EntityData<?>, Equipment> subscriptions = Wormholes.viewSubscriptions;
@@ -269,11 +269,11 @@ final class WormholesNetworkRuntime {
     }
 
     private void registerStatusBridgeListener(NetworkManager manager) {
-        plugin.packetEvents().registerStatusBridge(manager);
+        plugin.lifecycle().packetEvents().registerStatusBridge(manager);
     }
 
     void unregisterStatusBridgeListener() {
-        PacketEventsRuntime runtime = plugin.packetEventsIfPresent();
+        PacketEventsRuntime runtime = plugin.lifecycle().packetEventsIfPresent();
         if (runtime != null) {
             runtime.unregisterStatusBridge();
         }

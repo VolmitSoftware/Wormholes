@@ -140,7 +140,7 @@ final class WormholesReloadCoordinator {
         stopHotloadManager();
         int deletedPortals = plugin.deleteAllPortalsNow();
         network.reset();
-        Wormholes.clearChatInputs();
+        WormholesLifecycle.clearChatInputs();
         Files.deleteIfExists(dataFolder.resolve(WormholesSettings.CONFIG_FILE_NAME));
         deleteResetFolders(dataFolder);
         DimensionalDoorRepository.under(dataFolder, BukkitJsonDocuments.INSTANCE).save(new DoorStoreSnapshot(
@@ -168,7 +168,7 @@ final class WormholesReloadCoordinator {
             doors.shutdownPocketWorldService();
         }
         network.rebuild(defaults);
-        WormholesCommandService activeService = plugin.commandService();
+        WormholesCommandService activeService = plugin.lifecycle().commandService();
         if (activeService != null) {
             activeService.invalidateCache();
         }
@@ -316,8 +316,8 @@ final class WormholesReloadCoordinator {
             } else {
                 active.install(localization.localization().defaultSnapshot());
             }
-            if (plugin.getLanguageService() != null) {
-                plugin.getLanguageService().invalidate();
+            if (plugin.lifecycle().getLanguageService() != null) {
+                plugin.lifecycle().getLanguageService().invalidate();
             }
         }
     }
@@ -331,7 +331,7 @@ final class WormholesReloadCoordinator {
         if (activeDoorManager != null) {
             activeDoorManager.onLanguageReload();
         }
-        WormholesCommandService activeService = plugin.commandService();
+        WormholesCommandService activeService = plugin.lifecycle().commandService();
         if (activeService != null) {
             activeService.invalidateCache();
         }
@@ -372,7 +372,7 @@ final class WormholesReloadCoordinator {
             : activeLocalization.defaultSnapshot();
         WormholesLocalization preparedLocalization = new WormholesLocalization();
         LocalizationReloadResult preparedResult = preparedLocalization.reload(
-            plugin.getLanguages(),
+            plugin.lifecycle().getLanguages(),
             reloaded.getLanguage(),
             reloaded.getLanguageFallbacks()
         );
@@ -413,7 +413,7 @@ final class WormholesReloadCoordinator {
             Wormholes.localization = activeLocalization;
         }
         LocalizationReloadResult result = activeLocalization.reload(
-            plugin.getLanguages(),
+            plugin.lifecycle().getLanguages(),
             reloaded.getLanguage(),
             reloaded.getLanguageFallbacks()
         );

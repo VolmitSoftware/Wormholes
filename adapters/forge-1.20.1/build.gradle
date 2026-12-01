@@ -2,12 +2,24 @@ import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 
+buildscript {
+    repositories {
+        mavenCentral()
+        maven { url = uri('https://jitpack.io') }
+    }
+    dependencies {
+        classpath('com.github.VolmitSoftware.VolmLib:packaging:master-SNAPSHOT')
+    }
+}
+
 plugins {
     id 'java'
     id 'net.neoforged.moddev.legacyforge' version '2.0.148'
     id 'com.gradleup.shadow' version '9.5.1'
     id 'xyz.wagyourtail.jvmdowngrader' version '2.0.1'
 }
+
+apply plugin: 'art.arcane.volmit-packaging'
 
 Properties rootProperties = new Properties()
 file('../../gradle.properties').withInputStream { InputStream stream -> rootProperties.load(stream) }
@@ -242,7 +254,7 @@ tasks.matching { Task task -> task.name in ['runClient', 'runGameTestServer'] }.
 allprojects {
     tasks.withType(JavaCompile).configureEach {
         options.encoding = 'UTF-8'
-        options.compilerArgs.addAll(['-parameters', '-Xmaxerrs', '100000'])
+        options.compilerArgs.addAll(['-Xmaxerrs', '100000'])
     }
 }
 
@@ -312,6 +324,15 @@ TaskProvider<Jar> reobfShadowJar = obfuscation.reobfuscate(java17Jar, sourceSets
 
 tasks.named('reobfJar').configure {
     enabled = false
+}
+
+pluginPackaging {
+    artifacts {
+        create('distribution') {
+            modded = true
+            taskName = reobfShadowJar.name
+        }
+    }
 }
 
 tasks.named('assemble').configure {

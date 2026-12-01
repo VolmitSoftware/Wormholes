@@ -4,11 +4,23 @@ import org.gradle.api.tasks.compile.JavaCompile
 import org.gradle.jvm.toolchain.JavaLanguageVersion
 import net.minecraftforge.gradle.shadow.net.minecraftforge.gradleutils.shared.EnhancedPlugin
 
+buildscript {
+    repositories {
+        mavenCentral()
+        maven { url = uri('https://jitpack.io') }
+    }
+    dependencies {
+        classpath('com.github.VolmitSoftware.VolmLib:packaging:master-SNAPSHOT')
+    }
+}
+
 plugins {
     id 'java'
     id 'net.minecraftforge.gradle' version '7.0.40'
     id 'com.gradleup.shadow' version '9.5.1'
 }
+
+apply plugin: 'art.arcane.volmit-packaging'
 
 apply from: '../../gradle/modded-target.gradle'
 String minecraftVersion = project.ext.minecraftTargetVersion
@@ -123,7 +135,6 @@ minecraft {
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
     options.release.set(25)
-    options.compilerArgs.add('-parameters')
 }
 
 tasks.named('test', Test).configure {
@@ -179,6 +190,14 @@ tasks.named('assemble').configure {
 tasks.named('processResources').configure {
     from('../../src/main/resources/wormholes-pockets-pack') {
         include('data/**')
+    }
+}
+
+pluginPackaging {
+    artifacts {
+        create('distribution') {
+            modded = true
+        }
     }
 }
 

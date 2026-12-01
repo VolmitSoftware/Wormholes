@@ -36,7 +36,7 @@ public final class CommandDebug {
             @Param(name = "upload", defaultValue = "true", description = "Upload the report to mclo.gs", descriptionKey = "command.help.debug_dump_upload") boolean upload,
             @Param(name = "sender", contextual = true) CommandSender sender
     ) {
-        plugin.debugDump().request(sender, upload);
+        plugin.lifecycle().debugDump().request(sender, upload);
     }
 
     @Director(name = "toggle", sync = true, description = "Toggle verbose console logs and one-second telemetry", descriptionKey = "command.help.debug_toggle")

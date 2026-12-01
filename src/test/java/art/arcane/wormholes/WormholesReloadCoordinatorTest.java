@@ -55,7 +55,9 @@ final class WormholesReloadCoordinatorTest {
         when(plugin.getDataFolder()).thenReturn(dataFolder.toFile());
         when(plugin.getLogger()).thenReturn(Logger.getAnonymousLogger());
         languages = new WormholesLanguages(dataFolder, Logger.getAnonymousLogger());
-        when(plugin.getLanguages()).thenReturn(languages);
+        WormholesLifecycle lifecycle = mock(WormholesLifecycle.class);
+        when(plugin.lifecycle()).thenReturn(lifecycle);
+        when(lifecycle.getLanguages()).thenReturn(languages);
         coordinator = new WormholesReloadCoordinator(plugin, mock(WormholesDoorLifecycle.class),
             mock(WormholesNetworkRuntime.class), diagnostics);
         Wormholes.settings = settings(false);

@@ -80,9 +80,9 @@ public final class BukkitMenuHost implements MenuHost {
         this.portals = new BukkitPortalMenuHost(portalManager);
         this.chestRenderer = new BukkitChestRenderer(plugin, new BukkitMenuIcons(plugin.getLogger(), portals::template, Material::isItem), captures);
         this.transport = new BukkitMenuTransport(plugin, chestRenderer);
-        this.languages = new BukkitLanguageMenuHost(new BukkitLanguageMenuHost.Options(plugin.getLanguageService(), plugin.getLanguageEditor(),
-            locale -> plugin.getLanguages().displayName(locale),
-            player -> plugin.getLanguageSwitcher().command(player, new String[]{"server"}), plugin.getLogger()));
+        this.languages = new BukkitLanguageMenuHost(new BukkitLanguageMenuHost.Options(plugin.lifecycle().getLanguageService(), plugin.lifecycle().getLanguageEditor(),
+            locale -> plugin.lifecycle().getLanguages().displayName(locale),
+            player -> plugin.lifecycle().getLanguageSwitcher().command(player, new String[]{"server"}), plugin.getLogger()));
         BukkitExtensionsMenuHost extensions = new BukkitExtensionsMenuHost();
         List<MenuController> controllers = new ArrayList<>(16);
         controllers.add(new PortalMenuController(portals, new BukkitGatewayMenuHost(portalManager)));

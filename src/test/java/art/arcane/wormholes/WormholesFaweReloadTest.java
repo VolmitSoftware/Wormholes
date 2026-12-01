@@ -76,9 +76,13 @@ final class WormholesFaweReloadTest {
         doCallRealMethod().when(plugin).prepareReload(ReloadAware.PreUnloadReason.HOT_RELOAD);
         doCallRealMethod().when(plugin).prepareReload(ReloadAware.PreUnloadReason.HOT_UNLOAD);
         doCallRealMethod().when(plugin).cancelReload();
-        Field field = Wormholes.class.getDeclaredField("faweProjectionIntegration");
-        field.setAccessible(true);
-        field.set(plugin, integration);
+        WormholesLifecycle lifecycle = new WormholesLifecycle(plugin);
+        Field integrationField = WormholesLifecycle.class.getDeclaredField("faweProjectionIntegration");
+        integrationField.setAccessible(true);
+        integrationField.set(lifecycle, integration);
+        Field lifecycleField = Wormholes.class.getDeclaredField("lifecycle");
+        lifecycleField.setAccessible(true);
+        lifecycleField.set(plugin, lifecycle);
         return plugin;
     }
 }

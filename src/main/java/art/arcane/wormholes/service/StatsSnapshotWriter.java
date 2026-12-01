@@ -104,7 +104,7 @@ public final class StatsSnapshotWriter {
         if (!started.compareAndSet(false, true)) {
             return;
         }
-        SchedulerRuntime runtime = plugin.getSchedulerRuntime();
+        SchedulerRuntime runtime = plugin.lifecycle().getSchedulerRuntime();
         if (!schedulerAvailable(runtime, logger)) {
             started.set(false);
             return;
@@ -117,7 +117,7 @@ public final class StatsSnapshotWriter {
         if (!started.compareAndSet(true, false)) {
             return;
         }
-        SchedulerRuntime runtime = plugin.getSchedulerRuntime();
+        SchedulerRuntime runtime = plugin.lifecycle().getSchedulerRuntime();
         if (runtime != null && taskId != 0) {
             runtime.car(taskId);
             taskId = 0;

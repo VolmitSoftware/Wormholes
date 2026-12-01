@@ -56,7 +56,7 @@ public final class DebugTelemetryService {
         if (started) {
             return;
         }
-        SchedulerRuntime runtime = plugin.getSchedulerRuntime();
+        SchedulerRuntime runtime = plugin.lifecycle().getSchedulerRuntime();
         if (!schedulerAvailable(runtime, logger)) {
             return;
         }
@@ -73,7 +73,7 @@ public final class DebugTelemetryService {
         runtimeOverride = null;
         previous = null;
         reportedFailures.clear();
-        SchedulerRuntime runtime = plugin.getSchedulerRuntime();
+        SchedulerRuntime runtime = plugin.lifecycle().getSchedulerRuntime();
         if (runtime != null && taskId != 0) {
             runtime.car(taskId);
         }
@@ -176,7 +176,7 @@ public final class DebugTelemetryService {
             ? new TraversalService.Stats(0L, 0L, 0)
             : traversalService.statsSnapshot();
 
-        CaptureRuntime captureRuntime = plugin.getCaptureRuntime();
+        CaptureRuntime captureRuntime = plugin.lifecycle().getCaptureRuntime();
         RegionalDiffAccumulator.Stats capture = captureRuntime == null
             ? new RegionalDiffAccumulator.Stats(0L, 0L, 0L, 0L, 0L, 0L)
             : captureRuntime.statsSnapshot().accumulator();

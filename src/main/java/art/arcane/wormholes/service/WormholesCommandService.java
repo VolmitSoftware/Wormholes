@@ -204,7 +204,7 @@ public final class WormholesCommandService implements CommandExecutor, TabComple
             return "dump".equalsIgnoreCase(args[1]) ? runDirectorTab(sender, alias, args) : List.of();
         }
         if (args != null && args.length > 1 && "language".equalsIgnoreCase(args[0])) {
-            return plugin.getLanguageSwitcher().complete(sender, Arrays.copyOfRange(args, 1, args.length));
+            return plugin.lifecycle().getLanguageSwitcher().complete(sender, Arrays.copyOfRange(args, 1, args.length));
         }
         if (!hasAdminCommandAccess(sender)) {
             return publicTabCompletions(sender, args);

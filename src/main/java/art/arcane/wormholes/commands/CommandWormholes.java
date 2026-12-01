@@ -140,7 +140,7 @@ public class CommandWormholes {
             send(sender, WormholesMessages.COMMAND_NO_PERMISSION);
             return;
         }
-        StatsSnapshotWriter writer = plugin.getStatsSnapshotWriter();
+        StatsSnapshotWriter writer = plugin.lifecycle().getStatsSnapshotWriter();
         if (writer == null) {
             send(sender, WormholesMessages.COMMAND_STATS_UNAVAILABLE);
             return;
