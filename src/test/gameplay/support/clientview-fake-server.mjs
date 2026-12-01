@@ -42,7 +42,9 @@ export function goldenContent(projection = PROJECTION_GOLDENS, extensions = EXTE
     patch: read('plate_patch'),
     entityFrame: read('entity_frame'),
     fx: read('fx', extensions),
-    atmosphere: read('atmosphere')
+    atmosphere: read('atmosphere'),
+    meshEmpty: read('mesh_empty'),
+    contentReach: read('content_reach')
   }
 }
 

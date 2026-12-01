@@ -52,6 +52,7 @@ import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.intThat;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
@@ -174,7 +175,7 @@ public class MinecraftPortalProjectorTest extends MinecraftTestBase {
         RemoteViewCache.RemoteView<BlockState, SynchedEntityData.DataValue<?>, MinecraftPacketBlobs.Equipment> remote = mock(RemoteViewCache.RemoteView.class);
         RemoteViewCache.DecodedSlice<BlockState> slice = mock(RemoteViewCache.DecodedSlice.class);
         when(network.subscriptions()).thenReturn(subscriptions);
-        when(subscriptions.touch("example-peer", targetId, new ViewSubscriptionManager.Request(30, 0, ViewSide.BOTH))).thenReturn(remote);
+        when(subscriptions.touch(eq("example-peer"), eq(targetId), any(ViewSubscriptionManager.Request.class))).thenReturn(remote);
         when(remote.getBox()).thenReturn(BlockBox.spanning(-128, -64, -128, 128, 319, 128));
         when(remote.getRevision()).thenReturn(1L);
         when(remote.sliceAt(anyInt(), anyInt())).thenReturn(slice);
@@ -191,9 +192,12 @@ public class MinecraftPortalProjectorTest extends MinecraftTestBase {
                 }
             }
             assertTrue(remoteClaim);
-            verify(subscriptions).touch("example-peer", targetId, new ViewSubscriptionManager.Request(30, 0, ViewSide.BOTH));
+            verify(subscriptions).touch("example-peer", targetId, new ViewSubscriptionManager.Request(30, 0, ViewSide.BACK));
             projector.commit();
             assertEquals(MinecraftPortalProjector.Result.IDLE, projector.update(1L, Long.MAX_VALUE));
+            when(player.getEyePosition()).thenReturn(new Vec3(1.0D, 65.0D, -4.0D));
+            projector.update(2L, Long.MAX_VALUE);
+            verify(subscriptions).touch("example-peer", targetId, new ViewSubscriptionManager.Request(30, 0, ViewSide.FRONT));
         }
     }
 

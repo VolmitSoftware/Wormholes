@@ -40,6 +40,7 @@ import com.mojang.blaze3d.textures.AddressMode;
 import com.mojang.blaze3d.textures.FilterMode;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
@@ -100,9 +101,14 @@ public final class ClientPortalRenderer {
     private static final Vector4fc WHITE = new Vector4f(1.0f);
     private static final Matrix4fc IDENTITY_TEXTURE = new Matrix4f();
     private static final Comparator<Section> FARTHER_SECTION_FIRST = Comparator.comparingDouble((Section section) -> section.sortDistance).reversed();
+    static final int MESH_WORKERS = Math.max(1, Math.min(Runtime.getRuntime().availableProcessors() - 2, 6));
+    /** Completions are drained once a frame, so each worker keeps a second job queued behind the one it is meshing. */
+    static final int BUILD_SLOTS = MESH_WORKERS * 2;
     private static final ClientPortalRenderer INSTANCE = new ClientPortalRenderer();
     private final Int2ObjectOpenHashMap<Portal> portals = new Int2ObjectOpenHashMap<>();
-    private final ExecutorService compiler = Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().name("Wormholes portal mesher").factory());
+    private final ExecutorService compiler = Executors.newFixedThreadPool(MESH_WORKERS, Thread.ofPlatform().daemon()
+        .priority(Thread.NORM_PRIORITY - 1).name("Wormholes portal mesher ", 1).factory());
+    private final double[] candidateDistances = new double[BUILD_SLOTS];
     private final ConcurrentLinkedQueue<MeshCompletion> meshCompletions = new ConcurrentLinkedQueue<>();
     private final List<Portal> visible = new ArrayList<>();
     private final List<Portal> buildDemand = new ArrayList<>();
@@ -151,7 +157,7 @@ public final class ClientPortalRenderer {
     }
 
     static long retainedMeshBudget(long remainingNanos, int pendingBuilds) {
-        return pendingBuilds < 2 ? remainingNanos / 2 : remainingNanos;
+        return pendingBuilds < BUILD_SLOTS ? remainingNanos / 2 : remainingNanos;
     }
 
     public String debugLine() {
@@ -297,22 +303,30 @@ public final class ClientPortalRenderer {
         }
     }
 
+    /**
+     * Marks a section changed, or a neighbour whose mesh read the change. A neighbour without a mesh, built or building,
+     * is left alone: it reads current content whenever it is meshed.
+     */
     public void invalidate(int portalKey, long sectionKey, boolean changed) {
         Portal portal = portals.get(portalKey);
-        if (portal != null) {
-            if (changed && portal.failure == Failure.CONTENT) {
-                portal.active = true;
-            }
-            portal.evicted.remove(sectionKey);
-            Section displayed = portal.sections.get(sectionKey);
-            if (displayed != null) {
-                displayed.identity = null;
-            }
-            if (changed) {
-                portal.dirty.addAndMoveToFirst(sectionKey);
-            } else {
-                portal.dirty.add(sectionKey);
-            }
+        if (portal == null) {
+            return;
+        }
+        Section displayed = portal.sections.get(sectionKey);
+        if (!changed && displayed == null && !portal.building.contains(sectionKey)) {
+            return;
+        }
+        if (changed && portal.failure == Failure.CONTENT) {
+            portal.active = true;
+        }
+        portal.evicted.remove(sectionKey);
+        if (displayed != null) {
+            displayed.identity = null;
+        }
+        if (changed) {
+            portal.dirty.addAndMoveToFirst(sectionKey);
+        } else {
+            portal.dirty.add(sectionKey);
         }
     }
 
@@ -1099,12 +1113,17 @@ public final class ClientPortalRenderer {
         }
     }
 
+    /**
+     * Scans the dirty sections once for up to {@link #BUILD_SLOTS} rebuilds in queue order and the {@link #BUILD_SLOTS}
+     * nearest first builds, so a frame can fill every slot without rescanning.
+     */
     private boolean selectNextSection(Portal portal) {
-        long resident = 0L;
-        long initial = 0L;
-        double distance = Double.POSITIVE_INFINITY;
-        boolean foundResident = false;
-        boolean foundInitial = false;
+        LongArrayList resident = portal.residentQueue;
+        LongArrayList initial = portal.initialQueue;
+        resident.clear();
+        initial.clear();
+        portal.residentTruncated = false;
+        portal.initialTruncated = false;
         for (LongIterator iterator = portal.dirty.iterator(); iterator.hasNext();) {
             long key = iterator.nextLong();
             if (portal.scene.revision(key) < 0) {
@@ -1112,34 +1131,71 @@ public final class ClientPortalRenderer {
                     iterator.remove();
                 }
             } else if (!portal.building.contains(key) && visibleSection(portal, key)) {
-                if (portal.sections.containsKey(key)) {
-                    if (!foundResident) {
-                        resident = key;
-                        foundResident = true;
-                    }
+                if (!portal.sections.containsKey(key)) {
+                    portal.initialTruncated |= queueNearest(initial, key, distance(key));
+                } else if (resident.size() < BUILD_SLOTS) {
+                    resident.add(key);
                 } else {
-                    double candidate = distance(key);
-                    if (candidate < distance) {
-                        initial = key;
-                        distance = candidate;
-                        foundInitial = true;
-                    }
+                    portal.residentTruncated = true;
                 }
             }
         }
-        portal.hasResidentBuild = foundResident;
-        portal.residentSection = resident;
-        portal.hasInitialBuild = foundInitial;
-        portal.initialSection = initial;
-        if (foundResident && (!foundInitial || residentBuilds < 3)) {
-            portal.nextSection = resident;
+        return pickNextSection(portal);
+    }
+
+    /** Inserts a first build into the queue kept nearest first; true when the full queue dropped a candidate. */
+    private boolean queueNearest(LongArrayList queue, long key, double distance) {
+        boolean full = queue.size() == BUILD_SLOTS;
+        if (full) {
+            if (distance >= candidateDistances[BUILD_SLOTS - 1]) {
+                return true;
+            }
+            queue.removeLong(BUILD_SLOTS - 1);
+        }
+        int index = queue.size();
+        while (index > 0 && candidateDistances[index - 1] > distance) {
+            candidateDistances[index] = candidateDistances[index - 1];
+            index--;
+        }
+        candidateDistances[index] = distance;
+        queue.add(index, key);
+        return full;
+    }
+
+    private boolean pickNextSection(Portal portal) {
+        portal.hasResidentBuild = !portal.residentQueue.isEmpty();
+        portal.residentSection = portal.hasResidentBuild ? portal.residentQueue.getLong(0) : 0L;
+        portal.hasInitialBuild = !portal.initialQueue.isEmpty();
+        portal.initialSection = portal.hasInitialBuild ? portal.initialQueue.getLong(0) : 0L;
+        if (portal.hasResidentBuild && (!portal.hasInitialBuild || residentBuilds < 3)) {
+            portal.nextSection = portal.residentSection;
             return true;
         }
-        if (!foundInitial) {
+        if (!portal.hasInitialBuild) {
             return false;
         }
-        portal.nextSection = initial;
+        portal.nextSection = portal.initialSection;
         return true;
+    }
+
+    /** Moves past the sections scheduled since the last scan, scanning again once a queue that was cut short runs dry. */
+    private void advanceSelection(Portal portal) {
+        if (pruneQueue(portal, portal.residentQueue, true) && portal.residentTruncated
+            || pruneQueue(portal, portal.initialQueue, false) && portal.initialTruncated) {
+            selectNextSection(portal);
+        } else {
+            pickNextSection(portal);
+        }
+    }
+
+    private static boolean pruneQueue(Portal portal, LongArrayList queue, boolean resident) {
+        for (int index = queue.size() - 1; index >= 0; index--) {
+            long key = queue.getLong(index);
+            if (!portal.dirty.contains(key) || portal.building.contains(key) || portal.sections.containsKey(key) != resident) {
+                queue.removeLong(index);
+            }
+        }
+        return queue.isEmpty();
     }
 
     private void dispatchBuilds() {
@@ -1154,9 +1210,8 @@ public final class ClientPortalRenderer {
     private void dispatchBuilds(long deadline) {
         CameraRenderState previous = camera;
         try {
-            int submissions = 0;
             while (System.nanoTime() < deadline) {
-                boolean canCompile = pendingBuilds < 2 && submissions < 2;
+                boolean canCompile = pendingBuilds < BUILD_SLOTS;
                 boolean resident = residentBuilds < 3;
                 Portal portal = nextBuildPortal(resident, canCompile, deadline);
                 if (portal == null) {
@@ -1168,7 +1223,6 @@ public final class ClientPortalRenderer {
                 }
                 camera = portal.contentCamera;
                 portal.nextSection = resident ? portal.residentSection : portal.initialSection;
-                int before = pendingBuilds;
                 try {
                     schedule(portal, portal.nextSection);
                     if (portal.nextSection == portal.contentFailureSection) {
@@ -1179,11 +1233,8 @@ public final class ClientPortalRenderer {
                     fail(portal, Failure.CONTENT, failure);
                     continue;
                 }
-                if (pendingBuilds != before) {
-                    submissions++;
-                }
-                if (pendingBuilds < 2 && submissions < 2) {
-                    selectNextSection(portal);
+                if (pendingBuilds < BUILD_SLOTS) {
+                    advanceSelection(portal);
                 }
             }
         } finally {
@@ -1651,7 +1702,7 @@ public final class ClientPortalRenderer {
         if (portal.environment == null) {
             portal.environment = new PortalEnvironmentRenderer();
         }
-        portal.environment.prepare(portal.scene.environment(), camera);
+        portal.environment.prepare(portal.scene.environment(), portal.scene.contentReach(), camera);
         portal.drawSections.clear();
         for (Section section : orderedSections(portal)) {
             section.transform = null;
@@ -2234,6 +2285,10 @@ public final class ClientPortalRenderer {
         private long initialSection;
         private boolean hasResidentBuild;
         private boolean hasInitialBuild;
+        private final LongArrayList residentQueue = new LongArrayList(BUILD_SLOTS);
+        private final LongArrayList initialQueue = new LongArrayList(BUILD_SLOTS);
+        private boolean residentTruncated;
+        private boolean initialTruncated;
         private final LongOpenHashSet building = new LongOpenHashSet();
         private final LongOpenHashSet evicted = new LongOpenHashSet();
         private long cameraSection = Long.MIN_VALUE;

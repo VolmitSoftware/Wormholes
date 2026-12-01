@@ -1,5 +1,6 @@
 package art.arcane.wormholes.render.view;
 
+import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.entity.EntityProfile;
 import art.arcane.optics.stream.EnvironmentState;
 import art.arcane.optics.stream.BiomeVisual;
@@ -31,6 +32,7 @@ public class RemoteProjectionView<B, T, M, E> implements ContentView<B, T>, Proj
     private volatile ScopedRevision scopedRevision;
 
     private static final long HELD_REVISION_LIMIT_NANOS = 60_000_000_000L;
+    private static final int OPEN_HEIGHT = ApertureDescriptor.MAX_DEPTH_BLOCKS + 1;
 
     private record ScopedRevision(long content, long effective, long heldSinceNanos) {
     }
@@ -222,6 +224,22 @@ public class RemoteProjectionView<B, T, M, E> implements ContentView<B, T>, Proj
 
     public long contentRevision() {
         return view.getRevision();
+    }
+
+    /**
+     * The held box mapped back through {@code toward}, the source-to-destination transform of the view's sections. A
+     * side at the destination's build limit stays open, since nothing past it needs streaming.
+     */
+    public BlockBox contentBounds(OpticTransform toward) {
+        BlockBox box = view.getBox();
+        if (box == null) {
+            return BlockBox.EMPTY;
+        }
+        EnvironmentState environment = view.environment();
+        EnvironmentState.Dimension dimension = environment == null ? null : environment.dimension();
+        int minY = dimension == null || box.minY() <= dimension.minY() ? box.minY() - OPEN_HEIGHT : box.minY();
+        int maxY = dimension == null || box.maxY() >= dimension.minY() + dimension.height() - 1 ? box.maxY() + OPEN_HEIGHT : box.maxY();
+        return toward.inverse().box(BlockBox.spanning(box.minX(), minY, box.minZ(), box.maxX(), maxY, box.maxZ()), 0);
     }
 
     public int getStateVersion(UUID entityId) {

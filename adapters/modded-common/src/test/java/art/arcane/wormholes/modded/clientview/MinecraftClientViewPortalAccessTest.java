@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.clientview;
 
+import art.arcane.optics.client.MeshPlan;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.stream.ViewStreamEndpoints;
 import art.arcane.optics.stream.ViewStreamMessage;
@@ -713,6 +714,17 @@ public class MinecraftClientViewPortalAccessTest extends MinecraftTestBase {
         when(fixture.source().getTunnelType()).thenReturn("UNIVERSAL");
         assertTrue(portals.geometryMetadata(fixture.peer(), fixture.source().getId(),
             new ViewStreamEndpoints.GeometryMetadataContext(8, geometry, ClientViewExtensions.LOCAL_DESTINATION)).messages(3).isEmpty());
+    }
+
+    @Test
+    public void meshExtentFollowsTheDestinationWorldHeight() {
+        Fixture fixture = fixture(PortalType.PORTAL);
+        MinecraftClientViewPortalAccess portals = new MinecraftClientViewPortalAccess(fixture.runtime());
+        assertEquals(new MeshPlan.Extent(1, -64, 320), portals.meshExtent(fixture.peer(), fixture.source().getId()));
+        when(fixture.view().getMinHeight()).thenReturn(0);
+        when(fixture.view().getMaxHeight()).thenReturn(256);
+        assertEquals(new MeshPlan.Extent(1, 0, 256), portals.meshExtent(fixture.peer(), fixture.source().getId()));
+        assertEquals(MeshPlan.Extent.NONE, portals.meshExtent(fixture.peer(), UUID.randomUUID()));
     }
 
     private static Fixture fixture(PortalType type) {

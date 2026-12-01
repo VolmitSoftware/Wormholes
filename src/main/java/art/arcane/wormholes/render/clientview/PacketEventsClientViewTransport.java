@@ -5,10 +5,15 @@ import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.UUID;
 
+import org.bukkit.Bukkit;
+import org.bukkit.Server;
+import org.bukkit.configuration.file.YamlConfiguration;
+
 import com.github.retrooper.packetevents.event.PacketListenerAbstract;
 import com.github.retrooper.packetevents.event.PacketListenerPriority;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.event.UserDisconnectEvent;
+import com.github.retrooper.packetevents.netty.channel.ChannelHelper;
 import com.github.retrooper.packetevents.protocol.ConnectionState;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.packettype.PacketTypeCommon;
@@ -28,6 +33,7 @@ public final class PacketEventsClientViewTransport extends PacketListenerAbstrac
     public static final int PING_ID = 0x57484356;
     public static final String REGISTER_CHANNEL = "minecraft:register";
     public static final String BRAND_CHANNEL = "minecraft:brand";
+    private static final String COMPRESS_HANDLER = "compress";
     private static final int MAX_BRAND_BYTES = ViewStreamLimits.MAX_STRING_BYTES;
     private static final byte[] REGISTER_PAYLOAD = ClientViewChannel.CHANNEL.getBytes(StandardCharsets.UTF_8);
 
@@ -53,6 +59,13 @@ public final class PacketEventsClientViewTransport extends PacketListenerAbstrac
         if (user != null) {
             user.flushPackets();
         }
+    }
+
+    @Override
+    public boolean linkUncompressed(ClientViewObserver observer) {
+        User user = observer.user();
+        Object channel = user == null ? null : user.getChannel();
+        return channel != null && !ProxyLink.PROXIED && ChannelHelper.getPipelineHandler(channel, COMPRESS_HANDLER) == null;
     }
 
     public void register(ClientViewObserver observer) {
@@ -147,6 +160,41 @@ public final class PacketEventsClientViewTransport extends PacketListenerAbstrac
             return new WrapperConfigServerPluginMessage(channel, payload);
         }
         return new WrapperPlayServerPluginMessage(channel, payload);
+    }
+
+    /** A proxy in front compresses the link to the client even when this server's own connection to the proxy does not. */
+    private static final class ProxyLink {
+        private static final boolean PROXIED = proxied();
+
+        private static boolean proxied() {
+            Server.Spigot spigot;
+            try {
+                spigot = Bukkit.getServer().spigot();
+            } catch (RuntimeException unavailable) {
+                return false;
+            }
+            return enabled(spigot, "getConfig", "settings.bungeecord")
+                || enabled(spigot, "getSpigotConfig", "settings.bungeecord")
+                || enabled(spigot, "getPaperConfig", "proxies.velocity.enabled", "settings.velocity-support.enabled");
+        }
+
+        private static boolean enabled(Server.Spigot spigot, String accessor, String... paths) {
+            try {
+                Object loaded = spigot.getClass().getMethod(accessor).invoke(spigot);
+                if (!(loaded instanceof YamlConfiguration)) {
+                    return false;
+                }
+                YamlConfiguration config = (YamlConfiguration) loaded;
+                for (String path : paths) {
+                    if (config.getBoolean(path)) {
+                        return true;
+                    }
+                }
+            } catch (ReflectiveOperationException | RuntimeException unsupported) {
+                return false;
+            }
+            return false;
+        }
     }
 
     public interface Inbound {

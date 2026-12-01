@@ -1,5 +1,6 @@
 package art.arcane.wormholes.render.clientview;
 
+import art.arcane.optics.client.MeshPlan;
 import art.arcane.optics.frame.QuarterTurn;
 import art.arcane.optics.math.BlockBox;
 import art.arcane.optics.plate.PlateCaptureJob;
@@ -93,6 +94,18 @@ final class BukkitClientViewMeshQueueTest {
             assertNotEquals(fixture.jobs.get(0).key(), fixture.jobs.get(1).key());
             fixture.plates.invalidatePortal(portalId);
             assertFalse(access.meshSectionQueued(observer, portalId, CLIP));
+        }
+    }
+
+    @Test
+    void meshExtentCarriesTheDestinationHeightIntoViewCoordinates() {
+        try (ClientViewFixture fixture = new ClientViewFixture(ClientViewFixture.options(true, false, 100), ConnectionState.PLAY)) {
+            ClientViewObserver observer = observer(fixture, List.of(fixture.portal), 1L);
+            BukkitClientViewPortalAccess access = access(fixture);
+            MeshPlan.Extent extent = access.meshExtent(observer, fixture.portal.getId());
+            assertEquals(1, extent.axis());
+            assertEquals(384, extent.max() - extent.min());
+            assertEquals(MeshPlan.Extent.NONE, access.meshExtent(observer, UUID.randomUUID()));
         }
     }
 

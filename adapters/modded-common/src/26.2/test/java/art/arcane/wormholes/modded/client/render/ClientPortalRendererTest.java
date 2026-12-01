@@ -553,7 +553,7 @@ public class ClientPortalRendererTest extends MinecraftTestBase {
             set(renderer, "lastBuildPortal", 8);
             assertEquals(9, get(next.invoke(renderer, true, true, Long.MAX_VALUE), "key"));
             set(renderer, "lastBuildPortal", 9);
-            set(renderer, "pendingBuilds", 2);
+            set(renderer, "pendingBuilds", ClientPortalRenderer.BUILD_SLOTS);
             dispatch.invoke(renderer);
             for (Object portal : ((Map<?, ?>) get(renderer, "portals")).values()) {
                 assertTrue(((LongSet) get(portal, "building")).isEmpty());

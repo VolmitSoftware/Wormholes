@@ -15,6 +15,7 @@ import org.bukkit.World;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Player;
 
+import art.arcane.optics.client.MeshPlan;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.view.WorldChangeTracker;
 import art.arcane.wormholes.Wormholes;
@@ -163,9 +164,27 @@ public final class BukkitClientViewPortalAccess implements ViewStreamEndpoints<C
     }
 
     @Override
+    public MeshPlan.Extent meshExtent(ClientViewObserver observer, UUID portal) {
+        ClientViewPortalSource source = source(observer, portal);
+        return source == null ? MeshPlan.Extent.NONE : source.meshExtent();
+    }
+
+    @Override
+    public MeshPlan.Extent nestedMeshExtent(ClientViewObserver observer, UUID parent, UUID child) {
+        ClientViewPortalSource source = nestedSource(observer, parent, child);
+        return source == null ? MeshPlan.Extent.NONE : source.meshExtent();
+    }
+
+    @Override
     public boolean meshSectionQueued(ClientViewObserver observer, UUID portal, BlockBox clip) {
         ClientViewPortalSource source = source(observer, portal);
         return source != null && source.meshSectionQueued(clip);
+    }
+
+    @Override
+    public BlockBox contentBounds(ClientViewObserver observer, UUID portal) {
+        ClientViewPortalSource source = source(observer, portal);
+        return source == null ? null : source.contentBounds();
     }
 
     @Override
@@ -287,6 +306,12 @@ public final class BukkitClientViewPortalAccess implements ViewStreamEndpoints<C
     public boolean nestedMeshSectionQueued(ClientViewObserver observer, UUID parent, UUID child, BlockBox clip) {
         ClientViewPortalSource source = nestedSource(observer, parent, child);
         return source != null && source.meshSectionQueued(clip);
+    }
+
+    @Override
+    public BlockBox nestedContentBounds(ClientViewObserver observer, UUID parent, UUID child) {
+        ClientViewPortalSource source = nestedSource(observer, parent, child);
+        return source == null ? null : source.contentBounds();
     }
 
     @Override

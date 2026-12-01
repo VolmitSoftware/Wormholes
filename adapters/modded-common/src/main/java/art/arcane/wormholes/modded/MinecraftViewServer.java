@@ -21,6 +21,7 @@ import art.arcane.wormholes.network.view.BulkRetryCoordinator;
 import art.arcane.wormholes.network.view.InitialBulkWorkPump;
 import art.arcane.wormholes.network.view.InitialSubscriptionProgress;
 import art.arcane.optics.math.BlockBox;
+import art.arcane.wormholes.network.view.SessionDemand;
 import art.arcane.wormholes.network.view.ViewCaptureBounds;
 import art.arcane.wormholes.network.view.ViewSlice;
 import art.arcane.wormholes.network.view.ViewEntityAdmission;
@@ -114,9 +115,10 @@ public final class MinecraftViewServer implements AutoCloseable {
             if (session.level != level || session.peers.isEmpty()) {
                 continue;
             }
-            double dx = sound.x() - session.box.centerX();
-            double dy = sound.y() - session.box.centerY();
-            double dz = sound.z() - session.box.centerZ();
+            ViewEntityState.Center center = session.entities.center();
+            double dx = sound.x() - center.x();
+            double dy = sound.y() - center.y();
+            double dz = sound.z() - center.z();
             if (dx * dx + dy * dy + dz * dz > radius * radius) {
                 continue;
             }
@@ -145,7 +147,7 @@ public final class MinecraftViewServer implements AutoCloseable {
         }
     }
 
-    public void subscribe(String peer, UUID portalId, int meshDistance) {
+    public void subscribe(String peer, UUID portalId, SessionDemand demand) {
         runtime.requireServerThread();
         if (closed) {
             return;
@@ -156,27 +158,25 @@ public final class MinecraftViewServer implements AutoCloseable {
             return;
         }
         Session previous = sessions.get(portalId);
-        Map<String, Integer> demands = previous == null ? new HashMap<>() : new HashMap<>(previous.peerMeshDistances);
-        demands.put(peer, meshDistance);
-        int maximum = 0;
-        for (int requested : demands.values()) {
-            maximum = Math.max(maximum, requested);
-        }
+        Map<String, SessionDemand> demands = previous == null ? new HashMap<>() : new HashMap<>(previous.peerDemands);
+        demands.put(peer, demand.capMesh(server.getPlayerList().getViewDistance() * 16));
+        SessionDemand effective = SessionDemand.union(demands.values());
         List<String> retainedPeers = List.of();
-        if (previous != null && maximum != previous.meshDistance) {
+        if (previous != null && !effective.equals(previous.demand)) {
             retainedPeers = List.copyOf(previous.peers.keySet());
             retire(previous);
         }
         Session session = sessions.get(portalId);
         if (session == null) {
-            session = new Session(portal, level, maximum);
+            session = new Session(portal, level, effective);
             sessions.put(portalId, session);
         }
-        session.peerMeshDistances.putAll(demands);
+        session.peerDemands.putAll(demands);
         for (String retained : retainedPeers) {
             subscribe(retained, portalId, demands.get(retained));
         }
         entityInterests.activate(session);
+        announceBox(session, peer);
         Peer existing = session.peers.get(peer);
         if (existing != null) {
             if (existing.progress == null) {
@@ -198,7 +198,7 @@ public final class MinecraftViewServer implements AutoCloseable {
             return;
         }
         Peer state = session.peers.remove(peer);
-        session.peerMeshDistances.remove(peer);
+        session.peerDemands.remove(peer);
         if (state == null) {
             return;
         }
@@ -211,7 +211,7 @@ public final class MinecraftViewServer implements AutoCloseable {
             entityInterests.retire(session);
             session.close();
         } else {
-            Map.Entry<String, Integer> remaining = session.peerMeshDistances.entrySet().iterator().next();
+            Map.Entry<String, SessionDemand> remaining = session.peerDemands.entrySet().iterator().next();
             subscribe(remaining.getKey(), portalId, remaining.getValue());
         }
     }
@@ -228,9 +228,9 @@ public final class MinecraftViewServer implements AutoCloseable {
         if (session == null) {
             return;
         }
-        Map<String, Integer> demands = Map.copyOf(session.peerMeshDistances);
+        Map<String, SessionDemand> demands = Map.copyOf(session.peerDemands);
         retire(session);
-        for (Map.Entry<String, Integer> entry : demands.entrySet()) {
+        for (Map.Entry<String, SessionDemand> entry : demands.entrySet()) {
             subscribe(entry.getKey(), portalId, entry.getValue());
         }
     }
@@ -400,8 +400,9 @@ public final class MinecraftViewServer implements AutoCloseable {
             ViewEntityAdmission<Entity> admission = new ViewEntityAdmission<>(64);
             List<Entity> candidates = session.level.getEntities((Entity) null, session.bounds,
                 entity -> entity.isAlive() && (!(entity instanceof ServerPlayer player) || !player.isSpectator()));
+            ViewEntityState.Center center = session.entities.center();
             for (Entity entity : candidates) {
-                double distance = entity.distanceToSqr(session.box.centerX(), session.box.centerY(), session.box.centerZ());
+                double distance = entity.distanceToSqr(center.x(), center.y(), center.z());
                 admission.admit(new ViewEntityAdmission.EntityRank(entity.getUUID(), entity instanceof ServerPlayer, distance), entity);
             }
             Map<UUID, EntitySnapshot> captured = new HashMap<>();
@@ -552,7 +553,7 @@ public final class MinecraftViewServer implements AutoCloseable {
     }
 
     private void deliverTime(Session session, String peer, Peer state) {
-        if (session.meshDistance > 0 && ticks >= state.nextEnvironmentTick) {
+        if (session.demand.meshDistance() > 0 && ticks >= state.nextEnvironmentTick) {
             ViewEntityState.Center center = session.entities.center();
             EnvironmentState environment = MinecraftPortalEnvironment.capture(session.level,
                 new Vec3d(center.x(), center.y(), center.z()), OpticTransform.IDENTITY, session.level.isFlat());
@@ -569,6 +570,15 @@ public final class MinecraftViewServer implements AutoCloseable {
             && network.send(peer, new WireMessage.ViewWeather(session.portalId, (weather & 1) != 0, (weather & 2) != 0))) {
             state.weather = weather;
         }
+    }
+
+    /** Tells a subscriber the box its stream now covers so it can drop terrain it no longer receives. */
+    private void announceBox(Session session, String peer) {
+        if (!network.peerSupports(peer, WireCapability.VIEW_DEMAND) || !network.peerSupports(peer, WireCapability.VIEW_PERSONAL)) {
+            return;
+        }
+        ViewEntityState.Center center = session.entities.center();
+        network.send(peer, new WireMessage.ViewAnchor(session.portalId, true, center.x(), center.y(), center.z(), session.box));
     }
 
     private void completeBulk(Session session, String peer, Peer state) {
@@ -593,8 +603,8 @@ public final class MinecraftViewServer implements AutoCloseable {
         private final ServerLevel level;
         private final MinecraftProjectionWorldView view;
         private final BlockBox box;
-        private final int meshDistance;
-        private final Map<String, Integer> peerMeshDistances = new HashMap<>();
+        private final SessionDemand demand;
+        private final Map<String, SessionDemand> peerDemands = new HashMap<>();
         private final ProjectionRenderMode mode;
         private final ViewEntityState<Pose> entities;
         private final AABB bounds;
@@ -604,18 +614,18 @@ public final class MinecraftViewServer implements AutoCloseable {
         private final Map<Long, ChunkLease> leases = new HashMap<>();
         private final Map<String, Peer> peers = new HashMap<>();
 
-        private Session(MinecraftPortal portal, ServerLevel level, int meshDistance) {
-            this.meshDistance = meshDistance;
+        private Session(MinecraftPortal portal, ServerLevel level, SessionDemand demand) {
+            this.demand = demand;
             portalId = portal.getId();
             this.level = level;
             entities = new ViewEntityState<>(portalId, new ViewEntityState.Center(portal.getOrigin().x(), portal.getOrigin().y(), portal.getOrigin().z()));
             entityInterval = portal.getNetworkViewEntityIntervalTicks();
             view = MinecraftProjectionWorldView.uncached(runtime, level);
-            mode = meshDistance > 0 ? ProjectionRenderMode.PANOPTIC : portal.getRenderMode();
-            box = meshDistance > 0 ? ViewCaptureBounds.computeMesh(portal.getGeometry().getArea(), meshDistance, level.getMinY(), level.getMaxY()) : ViewCaptureBounds.compute(portal.getGeometry().getArea(), portal.getFrame().getNormal(),
+            mode = demand.meshDistance() > 0 ? ProjectionRenderMode.PANOPTIC : portal.getRenderMode();
+            box = ViewCaptureBounds.served(portal.getGeometry().getArea(), portal.getFrame().getNormal(), demand,
                 new ViewCaptureBounds.Options(portal.getNetworkViewDepth(), portal.getNetworkViewLateralPad(),
                     runtime.configuration().settings().getProjection().aperturePaddingBlocks,
-                    level.getMinY(), level.getMaxY()));
+                    level.getMinY(), level.getMaxY() + 1));
             bounds = new AABB(box.minX(), box.minY(), box.minZ(), box.maxX() + 1, box.maxY() + 1, box.maxZ() + 1);
             for (int x = box.minX() >> 4; x <= box.maxX() >> 4; x++) {
                 for (int z = box.minZ() >> 4; z <= box.maxZ() >> 4; z++) {

@@ -122,11 +122,11 @@ public final class MinecraftPortalProjector implements AutoCloseable {
             || !portals.eligible(portal) || observer.level() != portals.world(portal)) {
             return Result.CLOSED;
         }
-        Destination destination = resolveDestination();
+        Vec3d eye = eye();
+        Destination destination = resolveDestination(eye);
         if (destination == null) {
             return Result.CLOSED;
         }
-        Vec3d eye = eye();
         if (scan.hasPending() && !samePendingContext(destination, describePass(destination, eye))) {
             scan.cancelPending();
             schedule.invalidateDestination();
@@ -418,7 +418,8 @@ public final class MinecraftPortalProjector implements AutoCloseable {
         return flippedFrame;
     }
 
-    private Destination resolveDestination() {
+    /** Remote views ask only for the exit side this observer sees, at the aperture box the cell scan reads. */
+    private Destination resolveDestination(Vec3d eye) {
         ServerLevel sourceWorld = portals.world(portal);
         if (sourceWorld == null) {
             return null;
@@ -428,8 +429,12 @@ public final class MinecraftPortalProjector implements AutoCloseable {
             if (target == null) {
                 return null;
             }
+            Vec3d sourceOrigin = portal.getOrigin();
+            ViewSide side = ViewSide.seenFrom(ApertureSlab.side(portal.getFrame(), sourceOrigin.x(), sourceOrigin.y(), sourceOrigin.z(),
+                eye.x(), eye.y(), eye.z()));
             RemoteViewCache.RemoteView<BlockState, SynchedEntityData.DataValue<?>, MinecraftPacketBlobs.Equipment> source =
-                runtime.network().subscriptions().touch(portal.getDestinationServer(), target.getId(), new ViewSubscriptionManager.Request(portal.getNetworkViewUnsubscribeGraceSeconds(), 0, ViewSide.BOTH));
+                runtime.network().subscriptions().touch(portal.getDestinationServer(), target.getId(),
+                    new ViewSubscriptionManager.Request(portal.getNetworkViewUnsubscribeGraceSeconds(), 0, side));
             String fallback = portal.getNetworkViewFallbackBlock();
             MinecraftProjectionWorldView local = views.apply(sourceWorld);
             if (source != remoteSource || !Objects.equals(remoteFallbackState, fallback)) {

@@ -7,6 +7,8 @@ import art.arcane.optics.stream.EnvironmentState;
 import art.arcane.optics.stream.ViewStreamMessage;
 import art.arcane.optics.stream.Brick;
 import art.arcane.optics.stream.SectionBiomes;
+import art.arcane.optics.stream.ViewStreamLimits;
+import art.arcane.optics.stream.ViewStreamProtocolException;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.math.BlockBox;
 import art.arcane.optics.math.Face;
@@ -38,6 +40,7 @@ import org.mockito.MockedConstruction;
 import org.mockito.ArgumentCaptor;
 import java.util.List;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.lang.reflect.Field;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertEquals;
@@ -434,10 +437,11 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
     }
 
     @Test
-    public void retainedSceneAndSameRegistryRebindKeepNeighborInvalidationButNewRegistryReplacesIt() {
+    public void retainedSceneAndSameRegistryRebindKeepNeighborInvalidationButNewRegistryReplacesIt() throws Exception {
         Fixture fixture = new Fixture();
         LongLinkedOpenHashSet changed = new LongLinkedOpenHashSet();
         when(fixture.view.changed()).thenReturn(changed);
+        when(fixture.view.section(anyLong())).thenReturn(stone());
         ClientLevel retainedLevel = mock(ClientLevel.class);
         bindLevel(retainedLevel);
         when(retainedLevel.registryAccess()).thenReturn(RegistryAccess.EMPTY);
@@ -508,12 +512,13 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
     }
 
     @Test
-    public void overlappingChangesInvalidateNeighborsOnceInFirstSeenOrderBeforePrioritizingCenters() {
+    public void overlappingChangesInvalidateNeighborsOnceInFirstSeenOrderBeforePrioritizingCenters() throws Exception {
         Fixture fixture = new Fixture();
         long first = SectionPos.asLong(-1, -2, -3);
         long second = SectionPos.asLong(0, -2, -3);
         LongLinkedOpenHashSet changed = new LongLinkedOpenHashSet();
         when(fixture.view.changed()).thenReturn(changed);
+        when(fixture.view.section(anyLong())).thenReturn(stone());
         try (MockedStatic<ClientPortalRenderer> renderers = mockStatic(ClientPortalRenderer.class);
              MockedConstruction<ClientMeshEntities> features = mockConstruction(ClientMeshEntities.class)) {
             renderers.when(ClientPortalRenderer::instance).thenReturn(fixture.renderer);
@@ -547,12 +552,15 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
     }
 
     @Test
-    public void neighborDeduplicationRemainsIndependentForEachPortalView() {
+    public void neighborDeduplicationRemainsIndependentForEachPortalView() throws Exception {
         Fixture fixture = new Fixture();
         long first = SectionPos.asLong(-1, -2, -3);
         long second = SectionPos.asLong(0, -2, -3);
+        ClientMeshSections.Section stone = stone();
         when(fixture.view.changed()).thenReturn(new LongLinkedOpenHashSet());
+        when(fixture.view.section(anyLong())).thenReturn(stone);
         ClientMeshSections.View otherView = mock(ClientMeshSections.View.class);
+        when(otherView.section(anyLong())).thenReturn(stone);
         ClientPortal otherPortal = mock(ClientPortal.class);
         BlockBox bounds = fixture.view.bounds();
         ClientMeshSections.Identity identity = fixture.view.identity();
@@ -586,6 +594,134 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
             assertTrue(fixture.view.changed().isEmpty());
             assertTrue(otherView.changed().isEmpty());
         }
+    }
+
+    @Test
+    public void neighborsRebuildOnlyWhenTheCellsTheirMeshesReadChange() throws Exception {
+        Fixture fixture = new Fixture();
+        ClientPalette palette = new ClientPalette(BuiltInRegistries.BLOCK);
+        palette.apply(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:stone"),
+            new ViewStreamMessage.PaletteEntry(4, "minecraft:dirt"))));
+        ClientMeshSections store = new ClientMeshSections(palette, 1024 * 1024);
+        store.begin(7, 1, fixture.view.bounds(), 64);
+        store.bind(7, fixture.view.identity());
+        when(fixture.meshes.view(7)).thenReturn(store.view(7));
+        long west = SectionPos.asLong(-1, 0, 0);
+        long east = SectionPos.asLong(0, 0, 0);
+        long sky = SectionPos.asLong(1, 0, 0);
+        long above = SectionPos.asLong(0, 1, 0);
+        long south = SectionPos.asLong(-1, 0, 1);
+        byte[] bright = new byte[ViewStreamLimits.LIGHT_NIBBLE_BYTES];
+        Arrays.fill(bright, (byte) 0xFF);
+        try (MockedStatic<ClientPortalRenderer> renderers = mockStatic(ClientPortalRenderer.class);
+             MockedConstruction<ClientMeshEntities> features = mockConstruction(ClientMeshEntities.class)) {
+            renderers.when(ClientPortalRenderer::instance).thenReturn(fixture.renderer);
+            fixture.views.update(fixture.session, fixture.level);
+            ArgumentCaptor<PortalScene> scenes = ArgumentCaptor.forClass(PortalScene.class);
+            verify(fixture.renderer).replaceScene(eq(7), scenes.capture());
+
+            store.put(meshSection(west, 1, Brick.single(0, 3)));
+            store.put(meshSection(east, 1, Brick.single(0, 3)));
+            fixture.views.update(fixture.session, fixture.level);
+            verify(fixture.renderer).invalidate(7, west, false);
+            verify(fixture.renderer).invalidate(7, east, false);
+            verify(fixture.renderer, times(4)).invalidate(eq(7), anyLong(), anyBoolean());
+
+            store.put(meshSection(sky, 1, Brick.empty(0)));
+            fixture.views.update(fixture.session, fixture.level);
+            verify(fixture.renderer).invalidate(7, sky, true);
+            verify(fixture.renderer, times(5)).invalidate(eq(7), anyLong(), anyBoolean());
+            assertTrue(scenes.getValue().empty(sky));
+            assertFalse(scenes.getValue().empty(east));
+            assertFalse(scenes.getValue().empty(south));
+
+            store.put(meshSection(west, 2, cells(3, 4, 8, 8, 8)));
+            fixture.views.update(fixture.session, fixture.level);
+            verify(fixture.renderer, times(6)).invalidate(eq(7), anyLong(), anyBoolean());
+
+            store.put(meshSection(west, 3, cells(3, 4, 15, 8, 8)));
+            fixture.views.update(fixture.session, fixture.level);
+            verify(fixture.renderer, times(2)).invalidate(7, east, false);
+            verify(fixture.renderer, times(8)).invalidate(eq(7), anyLong(), anyBoolean());
+
+            store.put(meshSection(above, 1, Brick.empty(0).withLight(new byte[ViewStreamLimits.LIGHT_NIBBLE_BYTES], bright)));
+            fixture.views.update(fixture.session, fixture.level);
+            verify(fixture.renderer, times(3)).invalidate(7, east, false);
+            verify(fixture.renderer, times(2)).invalidate(7, west, false);
+            verify(fixture.renderer, never()).invalidate(7, sky, false);
+            verify(fixture.renderer, times(11)).invalidate(eq(7), anyLong(), anyBoolean());
+
+            store.put(meshSection(south, 1, cells(0, 3, 8, 8, 8)));
+            fixture.views.update(fixture.session, fixture.level);
+            verify(fixture.renderer, times(12)).invalidate(eq(7), anyLong(), anyBoolean());
+
+            store.put(meshSection(west, 4, cells(3, 4, 15, 8, 8, 8, 8, 15)));
+            fixture.views.update(fixture.session, fixture.level);
+            verify(fixture.renderer, never()).invalidate(7, south, false);
+            verify(fixture.renderer, times(13)).invalidate(eq(7), anyLong(), anyBoolean());
+        }
+    }
+
+    @Test
+    public void batchedEmptySectionsDirtyBuiltNeighborsOnlyWhenLit() throws Exception {
+        Fixture fixture = new Fixture();
+        ClientPalette palette = new ClientPalette(BuiltInRegistries.BLOCK);
+        palette.apply(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:stone"))));
+        ClientMeshSections store = new ClientMeshSections(palette, 1024 * 1024);
+        store.begin(7, 1, fixture.view.bounds(), 64);
+        store.bind(7, fixture.view.identity());
+        when(fixture.meshes.view(7)).thenReturn(store.view(7));
+        long built = SectionPos.asLong(0, 0, 0);
+        long dark = SectionPos.asLong(1, 0, 0);
+        long open = SectionPos.asLong(0, 1, 0);
+        try (MockedStatic<ClientPortalRenderer> renderers = mockStatic(ClientPortalRenderer.class);
+             MockedConstruction<ClientMeshEntities> features = mockConstruction(ClientMeshEntities.class)) {
+            renderers.when(ClientPortalRenderer::instance).thenReturn(fixture.renderer);
+            fixture.views.update(fixture.session, fixture.level);
+            ArgumentCaptor<PortalScene> scenes = ArgumentCaptor.forClass(PortalScene.class);
+            verify(fixture.renderer).replaceScene(eq(7), scenes.capture());
+
+            store.put(meshSection(built, 1, Brick.single(0, 3)));
+            fixture.views.update(fixture.session, fixture.level);
+            verify(fixture.renderer, times(1)).invalidate(eq(7), anyLong(), anyBoolean());
+
+            store.put(new ViewStreamMessage.EmptySection(1, 0, 0, 1, 0, 0).section(7, 1));
+            fixture.views.update(fixture.session, fixture.level);
+            verify(fixture.renderer).invalidate(7, dark, true);
+            verify(fixture.renderer, never()).invalidate(7, built, false);
+            verify(fixture.renderer, times(2)).invalidate(eq(7), anyLong(), anyBoolean());
+
+            store.put(new ViewStreamMessage.EmptySection(0, 1, 0, 1, 0, 15).section(7, 1));
+            fixture.views.update(fixture.session, fixture.level);
+            verify(fixture.renderer).invalidate(7, open, true);
+            verify(fixture.renderer).invalidate(7, built, false);
+            verify(fixture.renderer, never()).invalidate(7, dark, false);
+            verify(fixture.renderer, times(4)).invalidate(eq(7), anyLong(), anyBoolean());
+            assertTrue(scenes.getValue().empty(dark));
+            assertTrue(scenes.getValue().empty(open));
+            assertFalse(scenes.getValue().empty(built));
+        }
+    }
+
+    private static ViewStreamMessage.MeshSection meshSection(long key, int revision, Brick brick) {
+        return new ViewStreamMessage.MeshSection(7, 1, SectionPos.x(key), SectionPos.y(key), SectionPos.z(key), revision, 3, brick,
+            SectionBiomes.NONE);
+    }
+
+    private static Brick cells(int background, int block, int... coordinates) {
+        long[] indices = new long[Brick.packedLongs(1)];
+        for (int index = 0; index < coordinates.length; index += 3) {
+            int cell = coordinates[index + 1] << 8 | coordinates[index + 2] << 4 | coordinates[index];
+            indices[cell >>> 6] |= 1L << (cell & 63);
+        }
+        return new Brick(0, Brick.Encoding.PALETTED, 1, 0, 0, new int[] {background, block}, indices, null, null, null);
+    }
+
+    private static ClientMeshSections.Section stone() throws ViewStreamProtocolException {
+        ClientPalette palette = new ClientPalette(BuiltInRegistries.BLOCK);
+        palette.apply(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:stone"))));
+        return new ClientMeshSections(palette, 1024 * 1024).localSection(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 1, 3,
+            Brick.single(0, 3), SectionBiomes.NONE));
     }
 
     private static List<Long> neighbors(long center) {

@@ -93,6 +93,7 @@ final class PacketEventsClientViewTransportTest {
         transport.flush(observer);
         transport.register(observer);
         assertFalse(transport.ping(observer));
+        assertFalse(transport.linkUncompressed(observer));
     }
 
     private static byte[] encode(String value) {

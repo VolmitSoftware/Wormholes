@@ -75,7 +75,7 @@ public class ClientTravelMeshReuseTest extends MinecraftTestBase {
             long neighbor = SectionPos.asLong(1, 0, 0);
             Object second = fixture.cache(neighbor);
             fixture.reopen();
-            set(fixture.renderer, "pendingBuilds", 2);
+            set(fixture.renderer, "pendingBuilds", ClientPortalRenderer.BUILD_SLOTS);
             set(fixture.renderer, "buildBudgetNanos", 60_000_000_000L);
             fixture.restore();
             assertSame(first, fixture.sections().get(0L));
@@ -83,7 +83,7 @@ public class ClientTravelMeshReuseTest extends MinecraftTestBase {
             assertTrue(fixture.retained().isEmpty());
             assertTrue(((Map<?, ?>) field(fixture.renderer, "retainedMeshOrder")).isEmpty());
             assertEquals(0L, field(fixture.renderer, "retainedProofBytes"));
-            assertEquals(2, field(fixture.renderer, "pendingBuilds"));
+            assertEquals(ClientPortalRenderer.BUILD_SLOTS, field(fixture.renderer, "pendingBuilds"));
             assertTrue(((LongSet) field(fixture.portal, "building")).isEmpty());
             assertTrue(((LongSet) field(fixture.portal, "dirty")).isEmpty());
             Method ordered = ClientPortalRenderer.class.getDeclaredMethod("orderedSections", fixture.portal.getClass());
@@ -187,7 +187,7 @@ public class ClientTravelMeshReuseTest extends MinecraftTestBase {
                 return compatible;
             });
             when(fixture.scene.meshContext()).thenReturn(context);
-            set(fixture.renderer, "pendingBuilds", 2);
+            set(fixture.renderer, "pendingBuilds", ClientPortalRenderer.BUILD_SLOTS);
             assertEquals(2048, fixture.retained().size());
             int frames = 0;
             while (fixture.sections().isEmpty() && frames++ < 4096) {
@@ -255,12 +255,12 @@ public class ClientTravelMeshReuseTest extends MinecraftTestBase {
     @Test
     public void availableCompilerSlotsReserveDispatchBudgetDuringBulkAdoption() {
         assertEquals(50_000_000L, ClientPortalRenderer.retainedMeshBudget(100_000_001L, 0));
-        assertEquals(50_000_000L, ClientPortalRenderer.retainedMeshBudget(100_000_001L, 1));
-        assertEquals(100_000_001L, ClientPortalRenderer.retainedMeshBudget(100_000_001L, 2));
+        assertEquals(50_000_000L, ClientPortalRenderer.retainedMeshBudget(100_000_001L, ClientPortalRenderer.BUILD_SLOTS - 1));
+        assertEquals(100_000_001L, ClientPortalRenderer.retainedMeshBudget(100_000_001L, ClientPortalRenderer.BUILD_SLOTS));
         assertEquals(0L, ClientPortalRenderer.retainedMeshBudget(1L, 0));
-        assertEquals(1L, ClientPortalRenderer.retainedMeshBudget(1L, 2));
+        assertEquals(1L, ClientPortalRenderer.retainedMeshBudget(1L, ClientPortalRenderer.BUILD_SLOTS));
         assertEquals(0L, ClientPortalRenderer.retainedMeshBudget(0L, 0));
-        assertEquals(0L, ClientPortalRenderer.retainedMeshBudget(0L, 2));
+        assertEquals(0L, ClientPortalRenderer.retainedMeshBudget(0L, ClientPortalRenderer.BUILD_SLOTS));
     }
 
     @Test

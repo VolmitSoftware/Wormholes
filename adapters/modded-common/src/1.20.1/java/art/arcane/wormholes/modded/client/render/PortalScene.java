@@ -36,6 +36,11 @@ public interface PortalScene {
         return null;
     }
 
+    /** Blocks past the aperture that hold real content, or {@link Integer#MAX_VALUE} when the whole view does. */
+    default int contentReach() {
+        return Integer.MAX_VALUE;
+    }
+
     BlockAndTintGetter world(long sectionKey);
 
     default MeshIdentity meshContext() {

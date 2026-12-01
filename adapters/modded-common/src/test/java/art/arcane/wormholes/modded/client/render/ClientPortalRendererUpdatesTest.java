@@ -7,10 +7,18 @@ import art.arcane.optics.shape.ShapeDescriptor;
 import art.arcane.wormholes.portal.ApertureKind;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.culling.Frustum;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.junit.Test;
+import org.mockito.MockedStatic;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.core.LogEvent;
 import org.apache.logging.log4j.core.Logger;
@@ -23,6 +31,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
@@ -30,7 +39,11 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -180,6 +193,86 @@ public class ClientPortalRendererUpdatesTest extends MinecraftTestBase {
             assertTrue(sections.isEmpty());
             verify(inactive).close();
         } finally {
+            renderer.clear();
+        }
+    }
+
+    @Test
+    public void neighborInvalidationLeavesSectionsWithoutAMeshAlone() throws Exception {
+        ClientPortalRenderer renderer = ClientPortalRenderer.instance();
+        renderer.clear();
+        try {
+            renderer.replaceScene(7, scene());
+            Object portal = ((Int2ObjectMap<?>) field(renderer, "portals")).get(7);
+            LongSet dirty = (LongSet) field(portal, "dirty");
+            LongSet evicted = (LongSet) field(portal, "evicted");
+            long unbuilt = SectionPos.asLong(1, 4, 0);
+            long far = SectionPos.asLong(2, 4, 0);
+            evicted.add(far);
+            renderer.invalidate(7, unbuilt, false);
+            renderer.invalidate(7, far, false);
+            assertTrue(dirty.isEmpty());
+            assertTrue(evicted.contains(far));
+            ((LongOpenHashSet) field(portal, "building")).add(SECTION);
+            renderer.invalidate(7, SECTION, false);
+            assertTrue(dirty.contains(SECTION));
+            renderer.invalidate(7, unbuilt, true);
+            assertTrue(dirty.contains(unbuilt));
+        } finally {
+            renderer.clear();
+        }
+    }
+
+    @Test
+    public void oneDispatchFillsEveryBuildSlotNearestFirstFromOneScan() throws Exception {
+        ClientPortalRenderer renderer = ClientPortalRenderer.instance();
+        renderer.clear();
+        ExecutorService originalCompiler = (ExecutorService) field(renderer, "compiler");
+        set(renderer, "compiler", mock(ExecutorService.class));
+        CameraRenderState camera = new CameraRenderState();
+        camera.pos = Vec3.ZERO;
+        camera.blockPos = BlockPos.ZERO;
+        set(renderer, "camera", camera);
+        int slots = ClientPortalRenderer.BUILD_SLOTS;
+        LongArrayList keys = new LongArrayList();
+        for (int index = slots * 3 - 1; index >= 0; index--) {
+            keys.add(SectionPos.asLong(index, 0, 0));
+        }
+        PortalScene scene = scene();
+        when(scene.sectionKeys()).thenReturn(keys);
+        when(scene.revision(anyLong())).thenReturn(1L);
+        Minecraft minecraft = mock(Minecraft.class, RETURNS_DEEP_STUBS);
+        try (MockedStatic<Minecraft> game = mockStatic(Minecraft.class)) {
+            game.when(Minecraft::getInstance).thenReturn(minecraft);
+            renderer.replaceScene(7, scene);
+            Object portal = ((Int2ObjectMap<?>) field(renderer, "portals")).get(7);
+            Frustum frustum = mock(Frustum.class);
+            when(frustum.isVisible(any(AABB.class))).thenReturn(true);
+            set(portal, "camera", camera);
+            set(portal, "contentCamera", camera);
+            set(portal, "cullFrustum", frustum);
+            Method maintain = ClientPortalRenderer.class.getDeclaredMethod("maintain", portal.getClass());
+            maintain.setAccessible(true);
+            Method dispatch = ClientPortalRenderer.class.getDeclaredMethod("dispatchBuilds", long.class);
+            dispatch.setAccessible(true);
+            LongSet building = (LongSet) field(portal, "building");
+            set(renderer, "pendingBuilds", slots - 1);
+            maintain.invoke(renderer, portal);
+            dispatch.invoke(renderer, Long.MAX_VALUE);
+            assertEquals(1, building.size());
+            assertTrue(building.contains(SectionPos.asLong(0, 0, 0)));
+            set(renderer, "pendingBuilds", 1);
+            ((List<?>) field(renderer, "buildDemand")).clear();
+            maintain.invoke(renderer, portal);
+            dispatch.invoke(renderer, Long.MAX_VALUE);
+            assertEquals(slots, field(renderer, "pendingBuilds"));
+            assertEquals(slots, building.size());
+            for (int index = 0; index < slots; index++) {
+                assertTrue(building.contains(SectionPos.asLong(index, 0, 0)));
+            }
+        } finally {
+            set(renderer, "pendingBuilds", 0);
+            set(renderer, "compiler", originalCompiler);
             renderer.clear();
         }
     }

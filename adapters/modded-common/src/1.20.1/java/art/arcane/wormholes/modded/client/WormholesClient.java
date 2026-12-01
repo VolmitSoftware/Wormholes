@@ -14,6 +14,8 @@ import net.minecraft.SharedConstants;
 import net.minecraft.client.Camera;
 import net.minecraft.client.ClientBrandRetriever;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import art.arcane.wormholes.modded.MinecraftConnections;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -377,6 +379,7 @@ public final class WormholesClient {
         localMeshes.clear();
         ClientViewSession next = new ClientViewSession(config, new ClientPalette(BuiltInRegistries.BLOCK.asLookup()), dataVersion, brandTag);
         next.meshes().otherMemory(() -> next.plates().bytes() + localMeshes.bytes());
+        next.link(WormholesClient::uncompressedLink);
         ClientViewReceiver nextReceiver = new ClientViewReceiver(next);
         nextReceiver.travel(seamlessTravel::deliver);
         nextReceiver.arrivals(arrivals::deliver);
@@ -391,6 +394,12 @@ public final class WormholesClient {
         receiver = nextReceiver;
         tick = nextTick;
         stats.reset();
+    }
+
+    private static boolean uncompressedLink() {
+        Minecraft minecraft = Minecraft.getInstance();
+        ClientPacketListener listener = minecraft == null ? null : minecraft.getConnection();
+        return listener != null && MinecraftConnections.uncompressed(listener.getConnection());
     }
 
     private void send(ViewStreamMessage message) {

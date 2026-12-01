@@ -21,6 +21,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import java.util.Objects;
 import java.util.List;
 import java.util.ArrayList;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,6 +44,7 @@ public final class ClientViewSession {
     private final Int2ObjectOpenHashMap<EnvironmentState> environments = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<SideEnvironment> otherSides = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<ViewStreamMessage.PortalAffine> affinePortals = new Int2ObjectOpenHashMap<>();
+    private final Int2ObjectOpenHashMap<ViewStreamMessage.ContentReach> contentReaches = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<RootSource> rootSources = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<LocalDestination> localDestinations = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<String> localRootSources = new Int2ObjectOpenHashMap<>();
@@ -57,6 +59,7 @@ public final class ClientViewSession {
     private volatile boolean nativeSelected;
     private final Int2ObjectOpenHashMap<MeshFailure> meshFailures = new Int2ObjectOpenHashMap<>();
     private volatile long caps;
+    private BooleanSupplier uncompressedLink = () -> false;
     private volatile ViewStreamMessage.Offer offer;
     private volatile ViewStreamMessage.Accept accept;
     private volatile ViewStreamMessage.DeclineReason declineReason;
@@ -88,11 +91,15 @@ public final class ClientViewSession {
         }
         long capabilities = ViewStreamCapability.of(ViewStreamCapability.PLATES, ViewStreamCapability.BRICK_CACHE, ViewStreamCapability.DEST_LIGHT,
             ViewStreamCapability.ENTITY_FRAMES, ViewStreamCapability.ENTITY_EVENTS, ViewStreamCapability.ATMOSPHERE, ViewStreamCapability.ZERO_COPY,
-            ViewStreamCapability.CONFIG_PHASE, ViewStreamCapability.LINK_UNCOMPRESSED, ViewStreamCapability.VIEW_STATS, ViewStreamCapability.MESH_RENDER,
-            ViewStreamCapability.LOCAL_MESH, ViewStreamCapability.MESH_REUSE, ViewStreamCapability.AFFINE_PORTALS)
+            ViewStreamCapability.CONFIG_PHASE, ViewStreamCapability.VIEW_STATS, ViewStreamCapability.MESH_RENDER,
+            ViewStreamCapability.LOCAL_MESH, ViewStreamCapability.MESH_REUSE, ViewStreamCapability.AFFINE_PORTALS, ViewStreamCapability.MESH_EMPTY,
+            ViewStreamCapability.CONTENT_REACH)
             | ClientViewExtensions.FX_EMITTERS
             | ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL | ClientViewExtensions.ROOT_SOURCE
             | ClientViewExtensions.LOCAL_DESTINATION | ClientViewExtensions.ARRIVAL_PREPARATION;
+        if (uncompressedLink.getAsBoolean()) {
+            capabilities |= ViewStreamCapability.LINK_UNCOMPRESSED.mask();
+        }
         if (config.clientMirror) {
             capabilities |= ViewStreamCapability.CLIENT_MIRROR.mask();
         }
@@ -100,6 +107,11 @@ public final class ClientViewSession {
             capabilities |= ViewStreamCapability.CLIENT_RECURSION.mask();
         }
         return capabilities;
+    }
+
+    /** Supplies whether the connection to the server carries frames uncompressed; until set, the link counts as compressed. */
+    public void link(BooleanSupplier uncompressed) {
+        uncompressedLink = Objects.requireNonNull(uncompressed, "uncompressed");
     }
 
     public ViewStreamMessage.Hello offer(ViewStreamMessage.Offer received) {
@@ -199,7 +211,9 @@ public final class ClientViewSession {
                 case ViewStreamMessage.MeshBegin begin -> meshBegin(begin, sink);
                 case ViewStreamMessage.MeshSection section -> meshSection(section, sink);
                 case ViewStreamMessage.MeshReuse reuse -> meshReuse(reuse, sink);
+                case ViewStreamMessage.MeshEmpty empty -> meshEmpty(empty, sink);
                 case ViewStreamMessage.MeshDrop drop -> meshes.drop(drop.portalKey(), drop.generation(), drop.sectionX(), drop.sectionY(), drop.sectionZ());
+                case ViewStreamMessage.ContentReach reach -> contentReach(reach);
                 case ViewStreamMessage.Environment environment -> {
                     if (portals.containsKey(environment.portalKey())) {
                         environment(environment.portalKey(), environment.environment());
@@ -286,6 +300,7 @@ public final class ClientViewSession {
         environments.clear();
         otherSides.clear();
         affinePortals.clear();
+        contentReaches.clear();
         portals.clear();
         plates.clear();
         meshes.clear();
@@ -450,6 +465,13 @@ public final class ClientViewSession {
         return affinePortals.get(portalKey);
     }
 
+    /** Blocks past the aperture the current mesh generation holds real content for, or {@link Integer#MAX_VALUE} when unknown. */
+    public int contentReach(int portalKey) {
+        ViewStreamMessage.ContentReach reach = contentReaches.get(portalKey);
+        ClientMeshSections.View view = meshes.view(portalKey);
+        return reach == null || view == null || view.generation() != reach.generation() ? Integer.MAX_VALUE : reach.blocks();
+    }
+
     public void bindSourceWorld(String sourceWorld) {
         localSourceWorld = Objects.requireNonNull(sourceWorld, "sourceWorld");
         if (!has(ClientViewExtensions.ROOT_SOURCE)) {
@@ -533,6 +555,17 @@ public final class ClientViewSession {
         }
     }
 
+    private void contentReach(ViewStreamMessage.ContentReach reach) throws ViewStreamProtocolException {
+        if (!has(ViewStreamCapability.CONTENT_REACH)) {
+            throw new ViewStreamProtocolException("Content reach was not negotiated");
+        }
+        if (portals.containsKey(reach.portalKey())) {
+            contentReaches.put(reach.portalKey(), reach);
+        } else {
+            ignoredSceneMessages++;
+        }
+    }
+
     private void portal(ViewStreamMessage.Portal message) throws ViewStreamProtocolException {
         if (!message.geometry().valid()) {
             throw new ViewStreamProtocolException("invalid geometry for portal " + message.portalKey());
@@ -563,6 +596,7 @@ public final class ClientViewSession {
         environments.remove(portalKey);
         otherSides.remove(portalKey);
         affinePortals.remove(portalKey);
+        contentReaches.remove(portalKey);
         ClientPortal portal = portals.remove(portalKey);
         plates.drop(portalKey);
         meshes.remove(portalKey);
@@ -679,6 +713,22 @@ public final class ClientViewSession {
         } else if (result == ClientMeshSections.Result.APPLIED || result == ClientMeshSections.Result.DUPLICATE) {
             sink.meshAck(new ViewStreamMessage.MeshAck(message.portalKey(), message.generation(), message.sectionX(), message.sectionY(),
                 message.sectionZ(), message.revision()));
+        }
+    }
+
+    private void meshEmpty(ViewStreamMessage.MeshEmpty message, Sink sink) throws ViewStreamProtocolException {
+        if (!has(ViewStreamCapability.MESH_EMPTY)) {
+            throw new ViewStreamProtocolException("Empty mesh sections were not negotiated");
+        }
+        ClientMeshSections.View view = meshes.view(message.portalKey());
+        if (view == null || view.generation() != message.generation()) {
+            return;
+        }
+        for (ViewStreamMessage.EmptySection section : message.sections()) {
+            if (meshes.put(section.section(message.portalKey(), message.generation())) == ClientMeshSections.Result.REFUSED) {
+                refuseMesh(message.portalKey(), message.generation(), sink);
+                return;
+            }
         }
     }
 

@@ -26,12 +26,19 @@ import net.minecraft.world.level.block.state.BlockState;
 import java.io.IOException;
 import java.util.Objects;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.LongSupplier;
 
 public final class ClientMeshSections {
+    /** Every neighbour of a section as bit {@code (y + 1) * 9 + (z + 1) * 3 + (x + 1)}, the order of ClientMeshWorld's 27 inputs. */
+    public static final int NEIGHBORS = (1 << 27) - 1 & ~(1 << 13);
+    /** Vanilla smooth lighting samples a cell two steps along a full face's normal, so meshing reads two cells into a neighbour. */
+    private static final int REACH = 2;
+    private static final int[] SHELL;
+    private static final int[] SHELL_NEIGHBORS;
     private final ClientPalette palette;
     private final long budget;
     private final Int2ObjectOpenHashMap<View> views = new Int2ObjectOpenHashMap<>();
@@ -43,6 +50,22 @@ public final class ClientMeshSections {
     private long historyBytes;
     private long epoch;
     private boolean epochKnown;
+
+    static {
+        int[] cells = new int[ViewStreamLimits.BRICK_CELLS];
+        int[] neighbors = new int[ViewStreamLimits.BRICK_CELLS];
+        int count = 0;
+        for (int cell = 0; cell < ViewStreamLimits.BRICK_CELLS; cell++) {
+            int reached = reachedNeighbors(cell & 15, cell >>> 8, cell >>> 4 & 15);
+            if (reached != 0) {
+                cells[count] = cell;
+                neighbors[count] = reached;
+                count++;
+            }
+        }
+        SHELL = Arrays.copyOf(cells, count);
+        SHELL_NEIGHBORS = Arrays.copyOf(neighbors, count);
+    }
 
     public ClientMeshSections(ClientPalette palette, long budget) {
         this.palette = Objects.requireNonNull(palette);
@@ -123,13 +146,13 @@ public final class ClientMeshSections {
         if (!admitAuthoritative(view, key)) {
             return Result.REFUSED;
         }
+        if (!view.localSections.containsKey(key)) {
+            view.contentRevision++;
+            view.change(key, previous);
+        }
         view.sections.put(key, next);
         view.wireRevisions.put(key, revision);
         view.keys.add(key);
-        if (!view.localSections.containsKey(key)) {
-            view.contentRevision++;
-            view.changed.add(key);
-        }
         view.bytes += delta;
         bytes += delta;
         remember(view, key, next);
@@ -151,7 +174,7 @@ public final class ClientMeshSections {
         if (!view.localSections.containsKey(key)) {
             view.keys.remove(key);
             view.contentRevision++;
-            view.changed.add(key);
+            view.change(key, removed);
         }
         view.bytes -= removed.bytes;
         bytes -= removed.bytes;
@@ -180,11 +203,11 @@ public final class ClientMeshSections {
         }
         if (section == null) {
             if (view.identity == null) {
+                view.change(key, previous);
                 view.localSections.remove(key);
                 if (!view.sections.containsKey(key)) {
                     view.keys.remove(key);
                 }
-                view.changed.add(key);
                 view.contentRevision++;
                 view.bytes -= previous.bytes;
                 bytes -= previous.bytes;
@@ -206,12 +229,12 @@ public final class ClientMeshSections {
             || !view.keys.contains(key) && view.keys.size() >= view.maxSections) {
             return false;
         }
-        view.localSections.put(key, section);
-        view.keys.add(key);
         if (visible != section) {
-            view.changed.add(key);
+            view.change(key, visible);
             view.contentRevision++;
         }
+        view.localSections.put(key, section);
+        view.keys.add(key);
         view.bytes += delta;
         bytes += delta;
         remember(view, key, section);
@@ -241,12 +264,12 @@ public final class ClientMeshSections {
             return false;
         }
         for (long candidate : candidates) {
+            view.change(candidate, view.section(candidate));
             Section wire = view.sections.remove(candidate);
             Section local = view.localSections.remove(candidate);
             long removedBytes = (wire == null ? 0L : wire.bytes) + (local == null ? 0L : local.bytes);
             view.claimed.remove(candidate);
             view.keys.remove(candidate);
-            view.changed.add(candidate);
             view.contentRevision++;
             view.bytes -= removedBytes;
             bytes -= removedBytes;
@@ -274,7 +297,7 @@ public final class ClientMeshSections {
             Section removed = view.sections.remove(candidate.longValue());
             view.claimed.remove(candidate.longValue());
             view.keys.remove(candidate.longValue());
-            view.changed.add(candidate.longValue());
+            view.change(candidate.longValue(), removed);
             view.contentRevision++;
             view.bytes -= removed.bytes;
             bytes -= removed.bytes;
@@ -324,20 +347,20 @@ public final class ClientMeshSections {
         }
         if (view.identity != null && !sameIdentity) {
             for (long key : view.sections.keySet()) {
+                view.change(key, view.section(key));
                 Section removed = view.sections.get(key);
                 view.bytes -= removed.bytes;
                 bytes -= removed.bytes;
                 if (!view.localSections.containsKey(key)) {
                     view.keys.remove(key);
                 }
-                view.changed.add(key);
             }
             for (long key : view.localSections.keySet()) {
+                view.change(key, view.section(key));
                 Section removed = view.localSections.get(key);
                 view.bytes -= removed.bytes;
                 bytes -= removed.bytes;
                 view.keys.remove(key);
-                view.changed.add(key);
             }
             view.localSections.clear();
             view.sections.clear();
@@ -360,12 +383,12 @@ public final class ClientMeshSections {
                 if (section.bytes > budget - bytes - historyBytes - otherMemory.getAsLong()) {
                     break;
                 }
-                view.sections.put(key, section);
-                view.keys.add(key);
                 if (!view.localSections.containsKey(key)) {
-                    view.changed.add(key);
+                    view.change(key, view.section(key));
                     view.contentRevision++;
                 }
+                view.sections.put(key, section);
+                view.keys.add(key);
                 view.bytes += section.bytes;
                 bytes += section.bytes;
                 view.claimed.put(key, Long.valueOf(section.hash));
@@ -394,9 +417,9 @@ public final class ClientMeshSections {
             || section.bytes > budget - bytes - historyBytes - otherMemory.getAsLong()) {
             return null;
         }
+        view.change(key, view.section(key));
         view.sections.put(key, section);
         view.keys.add(key);
-        view.changed.add(key);
         view.contentRevision++;
         view.bytes += section.bytes;
         bytes += section.bytes;
@@ -519,6 +542,66 @@ public final class ClientMeshSections {
         }
     }
 
+    /**
+     * The neighbours among {@code readers} that read a cell differing between two versions of one section. A missing
+     * section reads as air without light, as it does in ClientMeshWorld.
+     */
+    public static int neighborChanges(Section before, Section after, int readers) {
+        if (readers == 0 || before == after) {
+            return 0;
+        }
+        if (uniform(before) && uniform(after)) {
+            return sameCell(before, after, 0) ? 0 : readers;
+        }
+        int changed = 0;
+        for (int index = 0; index < SHELL.length; index++) {
+            int neighbors = SHELL_NEIGHBORS[index] & readers;
+            if ((neighbors & ~changed) != 0 && !sameCell(before, after, SHELL[index])) {
+                changed |= neighbors;
+                if (changed == readers) {
+                    return changed;
+                }
+            }
+        }
+        return changed;
+    }
+
+    private static int reachedNeighbors(int x, int y, int z) {
+        int reached = 0;
+        for (int dy = -1; dy <= 1; dy++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    if (reaches(x, dx) && reaches(y, dy) && reaches(z, dz)) {
+                        reached |= 1 << (dy + 1) * 9 + (dz + 1) * 3 + dx + 1;
+                    }
+                }
+            }
+        }
+        return reached & NEIGHBORS;
+    }
+
+    private static boolean reaches(int coordinate, int side) {
+        return side < 0 ? coordinate < REACH : side == 0 || coordinate >= 16 - REACH;
+    }
+
+    private static boolean uniform(Section section) {
+        return section == null || section.bitsPerIndex == 0 && (section.blockLight == null
+            || section.blockLight.length == 1 && section.skyLight.length == 1);
+    }
+
+    private static boolean sameCell(Section before, Section after, int cell) {
+        BlockState first = before == null ? null : before.state(cell);
+        BlockState second = after == null ? null : after.state(cell);
+        if (first != second && !((first == null || first.isAir()) && (second == null || second.isAir()))) {
+            return false;
+        }
+        return light(before, false, cell) == light(after, false, cell) && light(before, true, cell) == light(after, true, cell);
+    }
+
+    private static int light(Section section, boolean sky, int cell) {
+        return section == null ? 0 : Math.max(0, section.light(sky, cell));
+    }
+
     private static long sectionKey(int x, int y, int z) throws ViewStreamProtocolException {
         long key = SectionPos.asLong(x, y, z);
         if (SectionPos.x(key) != x || SectionPos.y(key) != y || SectionPos.z(key) != z) {
@@ -538,7 +621,7 @@ public final class ClientMeshSections {
         private final Long2ObjectOpenHashMap<Section> sections = new Long2ObjectOpenHashMap<>();
         private final Long2ObjectOpenHashMap<Section> localSections = new Long2ObjectOpenHashMap<>();
         private final LongOpenHashSet keys = new LongOpenHashSet();
-        private final LongOpenHashSet changed = new LongOpenHashSet();
+        private final Long2ObjectOpenHashMap<Section> changed = new Long2ObjectOpenHashMap<>();
         private long bytes;
         private long contentRevision;
         private Identity identity;
@@ -553,7 +636,18 @@ public final class ClientMeshSections {
         }
 
         public LongSet changed() {
-            return changed;
+            return changed.keySet();
+        }
+
+        /** What a changed section showed before its first change since {@link #changed()} was cleared; null when it was missing. */
+        public Section previous(long key) {
+            return changed.get(key);
+        }
+
+        private void change(long key, Section before) {
+            if (!changed.containsKey(key)) {
+                changed.put(key, before);
+            }
         }
 
         Identity identity() {
@@ -602,6 +696,8 @@ public final class ClientMeshSections {
         private final Int2ObjectOpenHashMap<BlockEntitySample> blockEntities;
         private final long bytes;
         private final SectionBiomes biomes;
+        private final boolean empty;
+        private int reach = -1;
 
         private Section(ViewStreamMessage.MeshSection message, ClientPalette palette, int revision, long epoch) throws ViewStreamProtocolException {
             Brick brick = message.brick();
@@ -624,6 +720,11 @@ public final class ClientMeshSections {
                 }
                 states[index] = palette.state(id);
             }
+            boolean air = true;
+            for (BlockState state : states) {
+                air &= state.isAir();
+            }
+            this.empty = air;
             if (bitsPerIndex != 0) {
                 for (int cell = 0; cell < ViewStreamLimits.BRICK_CELLS; cell++) {
                     if (localIndex(cell) >= states.length) {
@@ -664,6 +765,29 @@ public final class ClientMeshSections {
 
         public int revision() {
             return revision;
+        }
+
+        /** Whether every cell is air, so the section meshes to nothing whatever surrounds it. */
+        public boolean empty() {
+            return empty;
+        }
+
+        /** The neighbours this section reads when meshed: those within reach of one of its non-air cells. */
+        public int reach() {
+            if (reach < 0) {
+                reach = empty ? 0 : bitsPerIndex == 0 ? NEIGHBORS : scanReach();
+            }
+            return reach;
+        }
+
+        private int scanReach() {
+            int reached = 0;
+            for (int index = 0; index < SHELL.length && reached != NEIGHBORS; index++) {
+                if ((SHELL_NEIGHBORS[index] & ~reached) != 0 && !state(SHELL[index]).isAir()) {
+                    reached |= SHELL_NEIGHBORS[index];
+                }
+            }
+            return reached;
         }
 
         public BlockState state(int cell) {

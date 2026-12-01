@@ -38,17 +38,24 @@ public final class ViewServerProjectionBoxTest {
             assertEquals(ViewServer.computeBox(portal, 64), full);
             for (ViewSide side : new ViewSide[]{ViewSide.FRONT, ViewSide.BACK}) {
                 BlockBox cut = ViewServer.computeBox(portal, source, new SessionDemand(0, side, 255));
-                assertEquals(ViewCaptureBounds.clip(full, area, normal, side, ViewServer.SIDE_MARGIN_BLOCKS), cut);
+                assertEquals(ViewCaptureBounds.clip(full, area, normal, side, ViewCaptureBounds.SIDE_MARGIN_BLOCKS), cut);
                 assertTrue(cut.cells() < full.cells(), normal + " " + side);
             }
             BlockBox shallow = ViewServer.computeBox(portal, source, new SessionDemand(0, ViewSide.BOTH, 51));
             assertEquals(ViewServer.computeBox(portal, 16), shallow, normal.name());
         }
-        assertEquals(new SessionDemand(96, ViewSide.BOTH, 204),
-            SessionDemand.union(List.of(new SessionDemand(0, ViewSide.FRONT, 51), new SessionDemand(96, ViewSide.BACK, 204))));
-        assertEquals(new SessionDemand(0, ViewSide.BACK, 51), SessionDemand.union(List.of(new SessionDemand(0, ViewSide.BACK, 51))));
-        assertEquals(SessionDemand.FULL, SessionDemand.union(List.of()));
-        assertEquals(SessionDemand.FULL, SessionDemand.of(0, null));
+    }
+
+    @Test
+    public void personalSessionStaysAnApertureBoxForAnyMeshDemand() {
+        ILocalPortal portal = portal(Face.S, 12);
+        Box area = portal.getStructure().getArea();
+        ViewAnchorSource personal = new ViewAnchorSource(UUID.fromString("00000000-0000-0000-0000-000000000202"), portal,
+            portal.getStructure().getWorld(), area, area.center());
+        ViewAnchorSource shared = new ViewAnchorSource(PORTAL_ID, portal, portal.getStructure().getWorld(), area, area.center());
+        SessionDemand mesh = new SessionDemand(96, ViewSide.BOTH, 255);
+        assertEquals(ViewServer.computeBox(portal, 64), ViewServer.computeBox(portal, personal, mesh));
+        assertEquals(ViewCaptureBounds.computeMesh(area, 96, 0, 128), ViewServer.computeBox(portal, shared, mesh));
     }
     @Test
     public void horizontalPortalUsesDepthOnlyAlongItsNormal() {

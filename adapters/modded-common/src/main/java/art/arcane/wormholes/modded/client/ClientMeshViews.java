@@ -83,30 +83,42 @@ public final class ClientMeshViews {
                     continue;
                 }
             }
-            changedNeighbors.clear();
-            boolean singleChange = view.changed().size() <= 1;
-            for (LongIterator iterator = view.changed().iterator(); iterator.hasNext();) {
-                long section = iterator.nextLong();
-                for (int y = -1; y <= 1; y++) {
-                    for (int z = -1; z <= 1; z++) {
-                        for (int x = -1; x <= 1; x++) {
-                            if (x == 0 && y == 0 && z == 0) {
-                                continue;
-                            }
-                            long neighbor = SectionPos.asLong(SectionPos.x(section) + x,
-                                SectionPos.y(section) + y, SectionPos.z(section) + z);
-                            if (singleChange || changedNeighbors.add(neighbor)) {
-                                renderer.invalidate(portal.portalKey(), neighbor, false);
-                            }
-                        }
-                    }
-                }
-            }
+            invalidateNeighbors(renderer, portal.portalKey(), view);
             for (LongIterator iterator = view.changed().iterator(); iterator.hasNext();) {
                 renderer.invalidate(portal.portalKey(), iterator.nextLong(), true);
             }
             view.changed().clear();
         }
+    }
+
+    /**
+     * Invalidates each neighbour whose mesh read a cell the change altered: one with a non-air cell within reach of the
+     * changed section, where that section's facing cells now differ in block or light.
+     */
+    private void invalidateNeighbors(ClientPortalRenderer renderer, int portalKey, ClientMeshSections.View view) {
+        changedNeighbors.clear();
+        for (LongIterator iterator = view.changed().iterator(); iterator.hasNext();) {
+            long section = iterator.nextLong();
+            int readers = 0;
+            for (int index = 0; index < 27; index++) {
+                ClientMeshSections.Section neighbor = index == 13 ? null : view.section(neighbor(section, index));
+                if (neighbor != null && (neighbor.reach() & 1 << 26 - index) != 0) {
+                    readers |= 1 << index;
+                }
+            }
+            int stale = ClientMeshSections.neighborChanges(view.previous(section), view.section(section), readers);
+            for (int index = 0; index < 27; index++) {
+                long neighbor = neighbor(section, index);
+                if ((stale & 1 << index) != 0 && changedNeighbors.add(neighbor)) {
+                    renderer.invalidate(portalKey, neighbor, false);
+                }
+            }
+        }
+    }
+
+    private static long neighbor(long section, int index) {
+        return SectionPos.asLong(SectionPos.x(section) + index % 3 - 1, SectionPos.y(section) + index / 9 - 1,
+            SectionPos.z(section) + index / 3 % 3 - 1);
     }
 
     public boolean tickEntity(int portalKey, Entity entity) {
@@ -185,6 +197,11 @@ public final class ClientMeshViews {
         }
 
         @Override
+        public int contentReach() {
+            return session.contentReach(portalKey);
+        }
+
+        @Override
         public List<BlockEntityRenderState> blockEntities() {
             return features.blockEntities();
         }
@@ -197,6 +214,12 @@ public final class ClientMeshViews {
         @Override
         public Predicate<EntityRenderState> entityVisibility(CameraRenderState camera, Frustum frustum) {
             return features.entityVisibility(camera, frustum, transform);
+        }
+
+        @Override
+        public boolean empty(long sectionKey) {
+            ClientMeshSections.Section section = view.section(sectionKey);
+            return section != null && section.empty();
         }
 
         @Override

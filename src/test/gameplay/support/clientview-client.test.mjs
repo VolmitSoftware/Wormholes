@@ -113,6 +113,31 @@ describe('ClientViewPeer', () => {
     assert.ok(messages(peer).some((message) => /Affine portal capability was not negotiated/.test(message)))
   })
 
+  it('records negotiated empty mesh sections and content reach without violations', (t) => {
+    const caps = CAPS | capabilitySet('MESH_RENDER', 'MESH_EMPTY', 'CONTENT_REACH')
+    const { peer, frame, accept } = harness(t, { caps })
+    accept(caps)
+    frame(CONTENT.palette)
+    frame(CONTENT.portal)
+    frame(CONTENT.meshEmpty)
+    frame(CONTENT.contentReach, FLAG_LAST)
+    assert.deepEqual(messages(peer), [])
+    assert.deepEqual(peer.log.filter((entry) => entry.type === 'MESH_EMPTY' || entry.type === 'CONTENT_REACH').map((entry) => [entry.type, entry.summary]), [
+      ['MESH_EMPTY', { portalKey: 7, generation: 12, sections: 3 }],
+      ['CONTENT_REACH', { portalKey: 7, generation: 12, blocks: 96 }]
+    ])
+  })
+
+  for (const [name, content] of [['MESH_EMPTY', 'meshEmpty'], ['CONTENT_REACH', 'contentReach']]) {
+    it(`flags ${name} without the ${name} capability`, (t) => {
+      const caps = (CAPS | capabilitySet('MESH_RENDER', 'MESH_EMPTY', 'CONTENT_REACH')) & ~capabilitySet(name)
+      const { peer, frame, accept } = harness(t, { caps })
+      accept(caps)
+      frame(CONTENT[content], FLAG_LAST)
+      assert.deepEqual(messages(peer), [`${name} sent without the ${name} capability`])
+    })
+  }
+
   it('accepts a clean golden stream and requests only uncached bricks', (t) => {
     const { peer, sent, frame, accept } = harness(t)
     accept()

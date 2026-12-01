@@ -66,7 +66,7 @@ final class PortalEnvironment {
     }
 
     /** The destination's fog for a camera looking along {@code viewRotation}, blended toward sunrise and sky colour like the game's. */
-    static Fog fog(EnvironmentState environment, Matrix4f viewRotation, int renderDistanceChunks) {
+    static Fog fog(EnvironmentState environment, Matrix4f viewRotation, float renderDistanceChunks) {
         EnvironmentState.Fog source = environment.fog();
         EnvironmentState.Sky sky = environment.sky();
         Vector3f color = new Vector3f(source.color().red(), source.color().green(), source.color().blue());

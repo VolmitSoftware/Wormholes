@@ -1,6 +1,7 @@
 package art.arcane.wormholes.modded.clientview;
 
 import art.arcane.optics.stream.ViewStreamTransport;
+import art.arcane.wormholes.modded.MinecraftConnections;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 
@@ -26,5 +27,10 @@ public final class MinecraftClientViewTransport implements ViewStreamTransport<M
     @Override
     public void flush(MinecraftClientViewPeer peer) {
         peer.connection().flushChannel();
+    }
+
+    @Override
+    public boolean linkUncompressed(MinecraftClientViewPeer peer) {
+        return MinecraftConnections.uncompressed(peer.connection());
     }
 }

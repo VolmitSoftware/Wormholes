@@ -1,7 +1,6 @@
 package art.arcane.wormholes.network.view;
 
 import art.arcane.optics.math.BlockBox;
-import art.arcane.optics.math.Box;
 import art.arcane.optics.math.CellKeys;
 
 import art.arcane.optics.stream.EnvironmentState;
@@ -67,7 +66,6 @@ public final class ViewServer implements Listener {
     static final long MAX_BULK_RETRY_DELAY_TICKS = 40L;
     static final long BULK_COMPLETE_RETRY_DELAY_TICKS = 5L;
     static final long VIEW_TIME_RETRY_DELAY_TICKS = 5L;
-    static final int SIDE_MARGIN_BLOCKS = 4;
 
     private final ViewSessionRegistry registry;
     private final ViewTicketRegistry tickets;
@@ -330,31 +328,19 @@ public final class ViewServer implements Listener {
     }
 
     public static BlockBox computeBox(ILocalPortal portal, int radius) {
-        return computeBox(portal, portal.getStructure().getWorld(), portal.getStructure().getArea(), radius);
+        return ViewCaptureBounds.compute(portal.getStructure().getArea(), portal.getFrame().getNormal(),
+            captureOptions(portal, portal.getStructure().getWorld(), radius));
     }
 
-    static BlockBox computeBox(ILocalPortal portal, World world, Box area, int radius) {
-        return computeBox(portal, world, area, radius, portal.getNetworkViewLateralPad());
-    }
-
-    private static BlockBox computeBox(ILocalPortal portal, World world, Box area, int radius, int lateralPad) {
-        return ViewCaptureBounds.compute(area, portal.getFrame().getNormal(),
-            new ViewCaptureBounds.Options(radius, lateralPad,
-                Settings.PROJECTION_APERTURE_PADDING_BLOCKS, world.getMinHeight(), world.getMaxHeight()));
-    }
-
-    /**
-     * The box a session streams: the mesh cube or the aperture box at the requested reach, cut to the
-     * exit half-space its subscribers see.
-     */
+    /** The box a session streams; a personal view is always an aperture box. */
     static BlockBox computeBox(ILocalPortal portal, ViewAnchorSource source, SessionDemand demand) {
-        World world = source.world();
-        BlockBox box = demand.meshDistance() > 0 && !source.personal()
-            ? ViewCaptureBounds.computeMesh(source.area(), demand.meshDistance(), world.getMinHeight(), world.getMaxHeight())
-            : computeBox(portal, world, source.area(),
-                ViewCaptureBounds.scaledReach(portal.getNetworkViewDepth(), demand.reach()),
-                ViewCaptureBounds.scaledReach(portal.getNetworkViewLateralPad(), demand.reach()));
-        return ViewCaptureBounds.clip(box, source.area(), portal.getFrame().getNormal(), demand.side(), SIDE_MARGIN_BLOCKS);
+        return ViewCaptureBounds.served(source.area(), portal.getFrame().getNormal(), source.personal() ? demand.capMesh(0) : demand,
+            captureOptions(portal, source.world(), portal.getNetworkViewDepth()));
+    }
+
+    private static ViewCaptureBounds.Options captureOptions(ILocalPortal portal, World world, int depth) {
+        return new ViewCaptureBounds.Options(depth, portal.getNetworkViewLateralPad(),
+            Settings.PROJECTION_APERTURE_PADDING_BLOCKS, world.getMinHeight(), world.getMaxHeight());
     }
 
     static int currentCaptureApertureGuard() {

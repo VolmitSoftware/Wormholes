@@ -25,11 +25,13 @@ import art.arcane.optics.fidelity.AcousticsBridge;
 import art.arcane.optics.fidelity.AcousticsProfile;
 import art.arcane.optics.fidelity.AtmosphereMode;
 import art.arcane.optics.aperture.ApertureDescriptor;
+import art.arcane.optics.client.MeshPlan;
 import art.arcane.optics.plate.ViewPlate;
 import art.arcane.optics.math.BlockBox;
 import art.arcane.optics.plate.ViewPlateCache;
 import art.arcane.wormholes.render.view.ProjectionWorldView;
 import art.arcane.wormholes.render.view.ProjectionWorldViewProvider;
+import art.arcane.wormholes.render.view.RemoteProjectionView;
 import art.arcane.optics.math.Box;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.claim.BlockClaim;
@@ -181,6 +183,13 @@ public final class ClientViewPortalSource {
             && ProjectorPlates.sectionQueued(plates, plateTarget, clip);
     }
 
+    /** The box of real content in mesh section coordinates, or null when the destination is a live world that serves all of it. */
+    public BlockBox contentBounds() {
+        ViewWindow window = transformFrame();
+        return window != null && destination.destView instanceof RemoteProjectionView<?, ?, ?, ?> remote
+            ? remote.contentBounds(window.toward()) : null;
+    }
+
     public long geometryRevision() {
         return geometryRevision;
     }
@@ -193,6 +202,13 @@ public final class ClientViewPortalSource {
         Vec3d localOrigin = new Vec3d(target.localOriginX(), target.localOriginY(), target.localOriginZ());
         return ViewWindow.of(target.mirrorMode(), QuarterTurn.of(target.quarterTurns()), localOrigin, target.localFrame(),
             new Vec3d(target.remoteOriginX(), target.remoteOriginY(), target.remoteOriginZ()), target.remoteFrame(), frontSide, target.depth());
+    }
+
+    public MeshPlan.Extent meshExtent() {
+        ViewWindow window = transformFrame();
+        ProjectionWorldView view = destinationView();
+        return window == null || view == null ? MeshPlan.Extent.NONE
+            : MeshPlan.Extent.vertical(window.toward(), view.getMinHeight(), view.getMaxHeight());
     }
 
     public World destinationWorld() {

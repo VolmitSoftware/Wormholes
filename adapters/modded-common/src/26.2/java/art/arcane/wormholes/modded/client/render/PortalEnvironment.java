@@ -59,7 +59,7 @@ final class PortalEnvironment {
         return state;
     }
 
-    static FogData fog(EnvironmentState environment, CameraRenderState camera, int distance, int cloudDistance) {
+    static FogData fog(EnvironmentState environment, CameraRenderState camera, float distance, int cloudDistance) {
         EnvironmentState.Fog source = environment.fog();
         EnvironmentState.Sky sky = environment.sky();
         int color = color(source.color());

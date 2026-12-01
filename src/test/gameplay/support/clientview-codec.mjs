@@ -67,6 +67,8 @@ export const TRANSFORM_BYTES = 25
 export const MAX_MESH_LOCAL_SECTIONS = 512
 export const MAX_MESH_LOCAL_ENTITIES = 256
 export const MAX_MESH_CLAIMS = 512
+export const MAX_MESH_EMPTY_SECTIONS = 1024
+export const MAX_DEPTH_BLOCKS = 0xffff
 export const TRAVEL_FRAGMENT_BYTES = 48 * 1024
 
 export const MESSAGE_TYPES = Object.freeze({
@@ -91,6 +93,8 @@ export const MESSAGE_TYPES = Object.freeze({
   ENVIRONMENT: { id: 19, direction: 'S2C' },
   ENTITY_EVENT: { id: 20, direction: 'S2C' },
   PORTAL_AFFINE: { id: 21, direction: 'S2C' },
+  MESH_EMPTY: { id: 22, direction: 'S2C' },
+  CONTENT_REACH: { id: 23, direction: 'S2C' },
   HELLO: { id: 32, direction: 'C2S' },
   BRICK_MISS: { id: 33, direction: 'C2S' },
   ACK: { id: 34, direction: 'C2S' },
@@ -130,6 +134,8 @@ export const CAPABILITIES = Object.freeze({
   LOCAL_MESH: 14,
   MESH_REUSE: 15,
   AFFINE_PORTALS: 16,
+  MESH_EMPTY: 17,
+  CONTENT_REACH: 18,
   FX_EMITTERS: 32,
   REMOTE_VIEW: 35,
   SEAMLESS_TRAVEL: 36
@@ -1253,6 +1259,88 @@ function readMeshCount(reader, max, label) {
   return count
 }
 
+function int32(value) {
+  return Number.isInteger(value) && value >= -0x80000000 && value <= 0x7fffffff
+}
+
+function positiveInt32(value) {
+  return Number.isInteger(value) && value > 0 && value <= 0x7fffffff
+}
+
+function lightLevel(value) {
+  return Number.isInteger(value) && value >= 0 && value <= 15
+}
+
+function emptySectionCoordinate(base, offset) {
+  const value = base + offset
+  if (value > 0x7fffffff) throw new ClientViewProtocolError('empty mesh section coordinate overflows')
+  return value
+}
+
+function emptySectionOffset(value, base) {
+  const offset = value - base
+  if (offset > 0x7fffffff) throw new ClientViewProtocolError('empty mesh sections span more than 2147483647 sections')
+  return offset
+}
+
+function readMeshEmpty(reader, type) {
+  const portalKey = reader.varint()
+  const generation = reader.i32()
+  const baseX = reader.i32()
+  const baseY = reader.i32()
+  const baseZ = reader.i32()
+  const count = reader.checkedCount(reader.varint(), MAX_MESH_EMPTY_SECTIONS, 5)
+  if (generation <= 0 || count === 0) throw new ClientViewProtocolError('invalid empty mesh sections')
+  const sections = []
+  for (let i = 0; i < count; i++) {
+    const x = emptySectionCoordinate(baseX, reader.varint())
+    const y = emptySectionCoordinate(baseY, reader.varint())
+    const z = emptySectionCoordinate(baseZ, reader.varint())
+    const revision = reader.varint()
+    const light = reader.u8()
+    if (revision === 0) throw new ClientViewProtocolError('invalid empty mesh section revision')
+    sections.push({ x, y, z, revision, blockLight: light & 0x0f, skyLight: light >>> 4 })
+  }
+  return { type, portalKey, generation, sections }
+}
+
+function writeMeshEmpty(writer, message) {
+  const sections = message.sections
+  if (!positiveInt32(message.generation) || !Array.isArray(sections) || sections.length === 0 || sections.length > MAX_MESH_EMPTY_SECTIONS) {
+    throw new ClientViewProtocolError('invalid empty mesh sections')
+  }
+  let baseX = 0x7fffffff
+  let baseY = 0x7fffffff
+  let baseZ = 0x7fffffff
+  for (const section of sections) {
+    if (!int32(section.x) || !int32(section.y) || !int32(section.z) || !positiveInt32(section.revision) || !lightLevel(section.blockLight) || !lightLevel(section.skyLight)) {
+      throw new ClientViewProtocolError('invalid empty mesh section')
+    }
+    baseX = Math.min(baseX, section.x)
+    baseY = Math.min(baseY, section.y)
+    baseZ = Math.min(baseZ, section.z)
+  }
+  writer.varint(message.portalKey)
+  writer.i32(message.generation)
+  writer.i32(baseX)
+  writer.i32(baseY)
+  writer.i32(baseZ)
+  writer.varint(sections.length)
+  for (const section of sections) {
+    writer.varint(emptySectionOffset(section.x, baseX))
+    writer.varint(emptySectionOffset(section.y, baseY))
+    writer.varint(emptySectionOffset(section.z, baseZ))
+    writer.varint(section.revision)
+    writer.u8(section.blockLight | section.skyLight << 4)
+  }
+}
+
+function validateContentReach(message) {
+  if (!positiveInt32(message.generation) || !Number.isInteger(message.blocks) || message.blocks < 0 || message.blocks > MAX_DEPTH_BLOCKS) {
+    throw new ClientViewProtocolError(`content reach ${message.blocks} for generation ${message.generation}`)
+  }
+}
+
 const GRAVITY_ORIENTATIONS = Object.freeze([0, 3, 5, 6, 9, 10, 12, 15, 17, 18, 20, 23, 24, 27, 29, 30, 32, 35, 37, 38, 41, 42, 44, 47])
 
 function gravityOrientation(value) {
@@ -1518,6 +1606,13 @@ export function readBody(reader, type, caps) {
       const message = { type, portalKey: reader.varint(), generation: reader.i32(), sectionX: reader.i32(), sectionY: reader.i32(), sectionZ: reader.i32(),
         revision: reader.i32(), hash: reader.i64() }
       if (message.generation <= 0 || message.revision <= 0) throw new ClientViewProtocolError('invalid mesh reuse acknowledgment')
+      return message
+    }
+    case 'MESH_EMPTY':
+      return readMeshEmpty(reader, type)
+    case 'CONTENT_REACH': {
+      const message = { type, portalKey: reader.varint(), generation: reader.i32(), blocks: reader.varint(MAX_DEPTH_BLOCKS) }
+      if (message.generation <= 0) throw new ClientViewProtocolError('invalid content reach')
       return message
     }
     case 'TRAVEL_BEGIN':
@@ -1797,6 +1892,15 @@ export function writeBody(writer, message) {
       writer.i32(message.revision)
       writer.i64(message.hash)
       return
+    case 'MESH_EMPTY':
+      writeMeshEmpty(writer, message)
+      return
+    case 'CONTENT_REACH':
+      validateContentReach(message)
+      writer.varint(message.portalKey)
+      writer.i32(message.generation)
+      writer.varint(message.blocks)
+      return
     case 'TRAVEL_BEGIN':
     case 'TRAVEL_CANCEL':
     case 'TRAVEL_CROSS':
@@ -2027,6 +2131,10 @@ export function summarize(message) {
       return { portalKey: message.portalKey, generation: message.generation, claims: message.claims.length }
     case 'MESH_REUSE':
       return { portalKey: message.portalKey, generation: message.generation, section: [message.sectionX, message.sectionY, message.sectionZ], revision: message.revision }
+    case 'MESH_EMPTY':
+      return { portalKey: message.portalKey, generation: message.generation, sections: message.sections.length }
+    case 'CONTENT_REACH':
+      return { portalKey: message.portalKey, generation: message.generation, blocks: message.blocks }
     case 'TRAVEL_BEGIN':
       return { token: message.token, generation: Number(message.generation), sourceWorld: message.sourceWorld, destination: message.world.dimension, resident: message.resident }
     case 'TRAVEL_CANCEL':

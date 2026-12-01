@@ -4,6 +4,7 @@ import art.arcane.optics.entity.EntityAnimation;
 import art.arcane.optics.fidelity.AcousticsBridge;
 
 import art.arcane.wormholes.network.view.RemoteViewCache;
+import art.arcane.wormholes.network.view.SessionDemand;
 import art.arcane.wormholes.network.view.ViewSubscriptionManager;
 import art.arcane.wormholes.network.replication.RemoteChunkStore;
 import art.arcane.wormholes.network.replication.ChunkResyncRequest;
@@ -358,7 +359,8 @@ public final class MinecraftNetworkService implements AutoCloseable {
             case WireMessage.ViewEnvironment environment -> views.applyEnvironment(peer, environment.portalId(), environment.environment());
             case WireMessage.ViewTime time -> views.applyTime(peer, time.portalId(), time.skyDarken());
             case WireMessage.ViewWeather weather -> views.applyWeather(peer, weather.portalId(), weather.storm(), weather.thunder());
-            case WireMessage.ViewSubscribe subscribe -> viewServer.subscribe(peer, subscribe.portalId(), subscribe.meshDistance());
+            case WireMessage.ViewSubscribe subscribe -> viewServer.subscribe(peer, subscribe.portalId(),
+                SessionDemand.of(subscribe.meshDistance(), subscribe.demand()));
             case WireMessage.ViewUnsubscribe unsubscribe -> viewServer.unsubscribe(peer, unsubscribe.portalId());
             case WireMessage.ViewSubscribePersonal personal -> network.send(peer, WireMessage.ViewAnchor.missing(personal.viewId()));
             case WireMessage.ViewAnchor anchor -> subscriptions.onAnchor(peer, anchor);

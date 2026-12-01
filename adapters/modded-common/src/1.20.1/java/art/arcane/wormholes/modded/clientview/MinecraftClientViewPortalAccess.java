@@ -22,6 +22,8 @@ import art.arcane.wormholes.portal.AmbientParticleStyle;
 import art.arcane.optics.frame.Frame;
 import art.arcane.optics.frame.OpticTransform;
 import art.arcane.optics.frame.QuarterTurn;
+import art.arcane.optics.frame.ViewWindow;
+import art.arcane.optics.client.MeshPlan;
 import art.arcane.optics.frame.Similarity;
 import art.arcane.wormholes.portal.PortalType;
 import art.arcane.wormholes.render.FidelitySettings;
@@ -263,6 +265,31 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
         MinecraftViewPlates.Target target = portal == null || player == null ? null : target(peer, portal, front(player, portal));
         MinecraftViewPlates.Resolved resolved = target == null ? null : MinecraftViewPlates.resolve(runtime, target);
         return resolved == null ? null : MinecraftViewPlates.acquireSection(runtime, runtime.projections().plates(), target, resolved, clip, distance);
+    }
+
+    @Override
+    public MeshPlan.Extent meshExtent(MinecraftClientViewPeer peer, UUID portalId) {
+        MinecraftPortal portal = portal(peer, portalId);
+        ServerPlayer player = peer.player();
+        return portal == null || player == null ? MeshPlan.Extent.NONE : extent(target(peer, portal, front(player, portal)));
+    }
+
+    @Override
+    public MeshPlan.Extent nestedMeshExtent(MinecraftClientViewPeer peer, UUID parent, UUID child) {
+        MinecraftPortal portal = portal(peer, child);
+        ServerPlayer player = peer.player();
+        return portal == null || player == null ? MeshPlan.Extent.NONE
+            : extent(target(peer, portal, reflectedFront(peer, player, parent, portal)));
+    }
+
+    private static MeshPlan.Extent extent(MinecraftViewPlates.Target target) {
+        if (target == null) {
+            return MeshPlan.Extent.NONE;
+        }
+        MinecraftPortal portal = target.portal();
+        OpticTransform viewToSource = ViewWindow.of(target.mirrorMode(), QuarterTurn.of(target.mirrorQuarterTurns()), portal.getOrigin(),
+            portal.getFrame(), new Vec3d(target.originX(), target.originY(), target.originZ()), target.remoteFrame(), target.front(), 0.0D).toward();
+        return MeshPlan.Extent.vertical(viewToSource, target.destView().getMinHeight(), target.destView().getMaxHeight());
     }
 
     @Override

@@ -10,6 +10,8 @@ import {
   ClientViewProtocolError,
   FLAG_DEFLATED,
   FLAG_LAST,
+  MAX_DEPTH_BLOCKS,
+  MAX_MESH_EMPTY_SECTIONS,
   PALETTE_BACKING,
   PALETTE_OCCLUDED,
   apertureOpenCells,
@@ -293,8 +295,8 @@ describe('ClientView golden vectors', () => {
     assert.throws(() => decodeS2C(Buffer.concat([entry.bytes, Buffer.from([0])]), ALL_CAPS), /trailing/)
     assert.throws(() => decodeC2S(entry.bytes), /unknown serverbound message type 21/)
     const unknownOpcode = Buffer.from(entry.bytes)
-    unknownOpcode[0] = 22
-    assert.throws(() => decodeS2C(unknownOpcode, ALL_CAPS), /unknown clientbound message type 22/)
+    unknownOpcode[0] = 24
+    assert.throws(() => decodeS2C(unknownOpcode, ALL_CAPS), /unknown clientbound message type 24/)
   })
 
   it('settles affine capabilities only with both plates and mesh rendering', () => {
@@ -398,6 +400,88 @@ describe('ClientView golden vectors', () => {
     assert.deepEqual(decodeVector(vector('mesh_local')), { type: 'MESH_LOCAL', portalKey: 7, generation: 12, sequence: 1, available: true, sections: [{ x: -32, y: 4, z: -10 }], entities: [TEST_UUID] })
     assert.deepEqual(decodeVector(vector('mesh_cached')), { type: 'MESH_CACHED', portalKey: 7, generation: 12, sequence: 1, available: true, claims: [{ x: -32, y: 4, z: -10, hash: 0x1122334455667788n }] })
     assert.deepEqual(decodeVector(vector('mesh_reuse')), { type: 'MESH_REUSE', portalKey: 7, generation: 12, sectionX: -32, sectionY: 4, sectionZ: -10, revision: 2, hash: 0x1122334455667788n })
+    assert.deepEqual(decodeVector(vector('mesh_empty')), { type: 'MESH_EMPTY', portalKey: 7, generation: 12, sections: [
+      { x: -32, y: 4, z: -10, revision: 3, blockLight: 0, skyLight: 15 },
+      { x: -31, y: 5, z: -10, revision: 300, blockLight: 7, skyLight: 9 },
+      { x: -33, y: -4, z: 2, revision: 1, blockLight: 15, skyLight: 0 }
+    ] })
+    assert.deepEqual(decodeVector(vector('content_reach')), { type: 'CONTENT_REACH', portalKey: 7, generation: 12, blocks: 96 })
+  })
+
+  it('round-trips empty mesh sections as small offsets from the lowest corner', () => {
+    const sections = Array.from({ length: 64 }, (_, index) => ({ x: -1200 + index % 4, y: -4 + Math.floor(index / 16), z: 300 + Math.floor(index / 4) % 4,
+      revision: 1 + index, blockLight: index % 16, skyLight: 15 - index % 16 }))
+    const message = { type: 'MESH_EMPTY', portalKey: 7, generation: 12, sections }
+    const frame = encodeS2C(message, 9)
+    assert.deepEqual(decodeS2C(frame, ALL_CAPS).message, message)
+    assert.equal(frame.length, 24 + sections.length * 5)
+    assert.deepEqual([frame.readInt32LE(11), frame.readInt32LE(15), frame.readInt32LE(19)], [-1200, -4, 300])
+    const full = Array.from({ length: MAX_MESH_EMPTY_SECTIONS }, (_, index) => ({ x: index, y: 512 - index, z: 0, revision: 0x7fffffff, blockLight: 15, skyLight: 15 }))
+    const largest = { ...message, generation: 0x7fffffff, sections: full }
+    assert.deepEqual(decodeS2C(encodeS2C(largest, 9), ALL_CAPS).message, largest)
+    const extremes = { ...message, sections: [{ x: 0x7fffffff, y: 0, z: -0x80000000, revision: 1, blockLight: 0, skyLight: 0 }, { x: 0, y: 0x7fffffff, z: -1, revision: 1, blockLight: 0, skyLight: 0 }] }
+    assert.deepEqual(decodeS2C(encodeS2C(extremes, 9), ALL_CAPS).message, extremes)
+  })
+
+  it('rejects malformed empty mesh sections', () => {
+    const entry = vector('mesh_empty')
+    const message = decodeVector(entry)
+    const withCount = (count, body = Buffer.alloc(0)) => {
+      const writer = new ByteWriter()
+      writer.bytes(entry.bytes.subarray(0, 23))
+      writer.varint(count)
+      writer.bytes(body)
+      return writer.toBuffer()
+    }
+    const zeroRevision = Buffer.from(entry.bytes)
+    zeroRevision[entry.bytes.length - 2] = 0
+    assert.throws(() => decodeS2C(zeroRevision, ALL_CAPS), /invalid empty mesh section revision/)
+    assert.throws(() => decodeS2C(withCount(0), ALL_CAPS), /invalid empty mesh sections/)
+    assert.throws(() => decodeS2C(withCount(MAX_MESH_EMPTY_SECTIONS + 1, Buffer.alloc((MAX_MESH_EMPTY_SECTIONS + 1) * 5, 1)), ALL_CAPS), /exceeds 1024/)
+    assert.throws(() => decodeS2C(withCount(4, entry.bytes.subarray(24)), ALL_CAPS), /does not fit/)
+    for (const generation of [0, -1]) {
+      const invalid = Buffer.from(entry.bytes)
+      invalid.writeInt32LE(generation, 7)
+      assert.throws(() => decodeS2C(invalid, ALL_CAPS), /invalid empty mesh sections/)
+    }
+    const overflow = encodeS2C({ ...message, sections: [{ x: 0x7fffffff, y: 0, z: 0, revision: 1, blockLight: 0, skyLight: 0 }] }, 0)
+    overflow[overflow.length - 5] = 1
+    assert.throws(() => decodeS2C(overflow, ALL_CAPS), /coordinate overflows/)
+    for (let length = 0; length < entry.bytes.length; length++) assert.throws(() => decodeS2C(entry.bytes.subarray(0, length), ALL_CAPS), ClientViewProtocolError)
+    const section = message.sections[0]
+    for (const sections of [[], new Array(MAX_MESH_EMPTY_SECTIONS + 1).fill(section), undefined]) {
+      assert.throws(() => encodeS2C({ ...message, sections }, 0), /invalid empty mesh sections/)
+    }
+    for (const generation of [0, -1, 0x80000000, 1.5]) assert.throws(() => encodeS2C({ ...message, generation }, 0), /invalid empty mesh sections/)
+    for (const field of [{ revision: 0 }, { revision: 0x80000000 }, { blockLight: 16 }, { skyLight: -1 }, { blockLight: 1.5 }, { x: 0.5 }, { y: 0x80000000 }, { z: -0x80000001 }]) {
+      assert.throws(() => encodeS2C({ ...message, sections: [{ ...section, ...field }] }, 0), /invalid empty mesh section$/, JSON.stringify(field))
+    }
+    const span = [{ ...section, x: -0x80000000 }, { ...section, x: 0x7fffffff }]
+    assert.throws(() => encodeS2C({ ...message, sections: span }, 0), /span more than 2147483647 sections/)
+  })
+
+  it('round-trips content reach across the depth range and rejects malformed reaches', () => {
+    const entry = vector('content_reach')
+    const reach = decodeVector(entry)
+    for (const blocks of [0, 1, 127, 128, MAX_DEPTH_BLOCKS]) {
+      const message = { ...reach, blocks }
+      const frame = encodeS2C(message, 19)
+      assert.deepEqual(decodeS2C(frame, ALL_CAPS).message, message)
+      assert.deepEqual(encodeS2C(decodeS2C(frame, 0n).message, 19), frame)
+    }
+    for (const generation of [0, -1]) {
+      const invalid = Buffer.from(entry.bytes)
+      invalid.writeInt32LE(generation, 7)
+      assert.throws(() => decodeS2C(invalid, ALL_CAPS), /invalid content reach/)
+    }
+    const deep = new ByteWriter()
+    deep.bytes(entry.bytes.subarray(0, 11))
+    deep.varint(MAX_DEPTH_BLOCKS + 1)
+    assert.throws(() => decodeS2C(deep.toBuffer(), ALL_CAPS), /exceeds 65535/)
+    for (let length = 0; length < entry.bytes.length; length++) assert.throws(() => decodeS2C(entry.bytes.subarray(0, length), ALL_CAPS), ClientViewProtocolError)
+    for (const blocks of [-1, MAX_DEPTH_BLOCKS + 1, 1.5]) assert.throws(() => encodeS2C({ ...reach, blocks }, 0), /content reach/)
+    for (const generation of [0, -1, 0x80000000]) assert.throws(() => encodeS2C({ ...reach, generation }, 0), /content reach/)
+    assert.throws(() => decodeC2S(entry.bytes), /unknown serverbound message type 23/)
   })
 
   it('decodes travel messages', () => {
@@ -508,7 +592,9 @@ describe('ClientView golden vectors', () => {
   it('names the extension capabilities at the bits the server offers', () => {
     assert.deepEqual(capabilityNames(decodeVector(vector('offer')).serverCaps), ['PLATES', 'BRICK_CACHE', 'DEST_LIGHT', 'ENTITY_FRAMES', 'ATMOSPHERE', 'ZERO_COPY', 'CLIENT_RECURSION',
       'CLIENT_MIRROR', 'CONFIG_PHASE', 'LINK_UNCOMPRESSED', 'VIEW_STATS', 'MESH_RENDER', 'ENTITY_EVENTS', 'LOCAL_MESH', 'MESH_REUSE', 'AFFINE_PORTALS',
-      'FX_EMITTERS', 'REMOTE_VIEW', 'SEAMLESS_TRAVEL'])
+      'MESH_EMPTY', 'CONTENT_REACH', 'FX_EMITTERS', 'REMOTE_VIEW', 'SEAMLESS_TRAVEL'])
+    assert.equal(capabilitySet('MESH_EMPTY'), 1n << 17n)
+    assert.equal(capabilitySet('CONTENT_REACH'), 1n << 18n)
     assert.equal(capabilitySet('FX_EMITTERS'), 1n << 32n)
     assert.equal(capabilitySet('SEAMLESS_TRAVEL'), 1n << 36n)
   })

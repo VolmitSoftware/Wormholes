@@ -8,8 +8,22 @@ import art.arcane.wormholes.network.WireMessage;
 
 public final class ViewCaptureBounds {
     public static final int MIN_REACH_BLOCKS = 16;
+    /** How far a one-sided stream reaches across the aperture plane so the frame surround still renders. */
+    public static final int SIDE_MARGIN_BLOCKS = 4;
 
     private ViewCaptureBounds() {
+    }
+
+    /**
+     * The box a stream serves: the mesh cube, or the aperture box with depth and pad cut to the demanded
+     * reach, then cut to the exit half-space its subscribers see. Options hold the portal's full depth and pad.
+     */
+    public static BlockBox served(Box area, Face normal, SessionDemand demand, Options options) {
+        BlockBox box = demand.meshDistance() > 0
+            ? computeMesh(area, demand.meshDistance(), options.minHeight(), options.maxHeight())
+            : compute(area, normal, new Options(scaledReach(options.depth(), demand.reach()),
+                scaledReach(options.lateralPad(), demand.reach()), options.aperturePadding(), options.minHeight(), options.maxHeight()));
+        return clip(box, area, normal, demand.side(), SIDE_MARGIN_BLOCKS);
     }
 
     public static BlockBox compute(Box area, Face normal, Options options) {

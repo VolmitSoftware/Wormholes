@@ -19,6 +19,7 @@ final class PortalEnvironmentRenderer implements AutoCloseable {
     private final DynamicTexture lightmap = new DynamicTexture(16, 16, false);
     private final Matrix4f view = new Matrix4f();
     private final PortalCloudRenderer clouds = new PortalCloudRenderer();
+    private final PortalFogReach fogReach = new PortalFogReach();
     private EnvironmentState previous;
     private long receivedTime;
     private float previousSun;
@@ -34,7 +35,7 @@ final class PortalEnvironmentRenderer implements AutoCloseable {
     private Vec3d eye;
     private float partialTicks;
 
-    void prepare(EnvironmentState environment, PortalViewCamera camera) {
+    void prepare(EnvironmentState environment, int contentReach, PortalViewCamera camera) {
         Minecraft minecraft = Minecraft.getInstance();
         long now = minecraft.level == null ? 0L : minecraft.level.getGameTime();
         boolean changed = environment != previous;
@@ -62,7 +63,8 @@ final class PortalEnvironmentRenderer implements AutoCloseable {
         float blend = blendTicks == 0 ? 1 : Math.clamp((now - receivedTime + camera.partialTicks()) / blendTicks, 0.0F, 1.0F);
         sunAngle = PortalEnvironment.angle(previousSun, environment.sky().sunAngle(), blend);
         starAngle = PortalEnvironment.angle(previousStar, environment.sky().starAngle(), blend);
-        fog = PortalEnvironment.fog(environment, camera.viewRotation(), minecraft.options.getEffectiveRenderDistance());
+        fog = PortalEnvironment.fog(environment, camera.viewRotation(), fogReach.distance(minecraft.options.getEffectiveRenderDistance(),
+            contentReach, System.nanoTime()));
         view.set(camera.viewRotation()).mul(PortalProjection.rotation(environment.transform()));
         previous = environment;
     }
