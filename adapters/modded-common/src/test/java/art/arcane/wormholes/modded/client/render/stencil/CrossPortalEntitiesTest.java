@@ -1,12 +1,14 @@
 package art.arcane.wormholes.modded.client.render.stencil;
 
+import art.arcane.optics.gravity.client.GravityRenderTransform;
+import org.joml.Quaternionf;
 import art.arcane.optics.crossing.GravityFrame;
 import art.arcane.optics.frame.AxisPermutation;
 import art.arcane.optics.frame.OpticTransform;
 import art.arcane.optics.frame.Similarity;
 import art.arcane.optics.math.Face;
 import art.arcane.wormholes.modded.MinecraftTestBase;
-import art.arcane.wormholes.modded.client.GravityRenderState;
+import art.arcane.optics.gravity.client.GravityRenderState;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.world.phys.Vec3;
@@ -31,12 +33,12 @@ public class CrossPortalEntitiesTest extends MinecraftTestBase {
         GravityFrame initial = new GravityFrame(AxisPermutation.of(Face.E, Face.D, Face.N));
         LivingEntityRenderState copy = mock(LivingEntityRenderState.class, withSettings().useConstructor().extraInterfaces(GravityRenderState.class));
         GravityRenderState gravity = (GravityRenderState) copy;
-        AtomicReference<GravityFrame> basis = new AtomicReference<>(initial);
-        when(gravity.wormholes$gravity()).thenAnswer(invocation -> basis.get());
+        AtomicReference<Quaternionf> basis = new AtomicReference<>(GravityRenderTransform.orientation(initial));
+        when(gravity.opticsModelRotation()).thenAnswer(invocation -> basis.get());
         doAnswer(invocation -> {
-            basis.set(invocation.getArgument(0, GravityFrame.class));
+            basis.set(invocation.getArgument(0, Quaternionf.class));
             return null;
-        }).when(gravity).wormholes$gravity(any(GravityFrame.class));
+        }).when(gravity).opticsModelRotation(any(Quaternionf.class));
         copy.bodyRot = 37.0F;
         copy.yRot = -12.0F;
         copy.xRot = 28.0F;
@@ -48,7 +50,7 @@ public class CrossPortalEntitiesTest extends MinecraftTestBase {
         copy.passengerOffset = new Vec3(0.0D, 1.0D, 0.0D);
         Similarity toward = Similarity.of(OpticTransform.of(quarter, 20.0D, 30.0D, 40.0D), 0.5D);
         assertTrue(CrossPortalEntities.transform(copy, toward));
-        assertEquals(initial.transformed(quarter), basis.get());
+        assertRotation(GravityRenderTransform.orientation(initial.transformed(quarter)), basis.get());
         assertEquals(37.0F, copy.bodyRot, 0.0F);
         assertEquals(-12.0F, copy.yRot, 0.0F);
         assertEquals(28.0F, copy.xRot, 0.0F);
@@ -59,7 +61,7 @@ public class CrossPortalEntitiesTest extends MinecraftTestBase {
         assertVector(new Vec3(1.0D, 0.0D, 0.0D), copy.nameTagAttachment);
         assertVector(new Vec3(0.5D, 0.0D, 0.0D), copy.passengerOffset);
         assertTrue(CrossPortalEntities.transform(copy, toward.inverse()));
-        assertEquals(initial, basis.get());
+        assertRotation(GravityRenderTransform.orientation(initial), basis.get());
         assertEquals(1.0F, copy.scale, 0.0F);
         assertVector(new Vec3(0.0D, 2.0D, 0.0D), copy.nameTagAttachment);
     }
@@ -90,7 +92,6 @@ public class CrossPortalEntitiesTest extends MinecraftTestBase {
         for (Similarity transform : transforms) {
             LivingEntityRenderState copy = mock(LivingEntityRenderState.class,
                 withSettings().useConstructor().extraInterfaces(GravityRenderState.class));
-            when(((GravityRenderState) copy).wormholes$gravity()).thenReturn(GravityFrame.WORLD);
             copy.shadowRadius = 0.5F;
             copy.shadowPieces.add(mock(EntityRenderState.ShadowPiece.class));
 
@@ -113,5 +114,9 @@ public class CrossPortalEntitiesTest extends MinecraftTestBase {
         assertEquals(0.5F, copy.shadowRadius, 0.0F);
         assertEquals(1, copy.shadowPieces.size());
         assertSame(shadow, copy.shadowPieces.getFirst());
+    }
+
+    private static void assertRotation(Quaternionf expected, Quaternionf actual) {
+        assertEquals(1.0D, Math.abs(expected.dot(actual)), 1.0E-5D);
     }
 }

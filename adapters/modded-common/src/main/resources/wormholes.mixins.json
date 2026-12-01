@@ -70,14 +70,8 @@
     "StraddlePoseMixin",
     "StraddleServerMovementMixin",
     "StraddleSuffocationMixin",
-    "GravityEntityMixin",
     "ScaleEntityMixin",
-    "ScaleServerPlayerMixin",
-    "GravityLivingEntityMixin",
-    "GravityPlayerMixin",
-    "GravityServerPlayerMixin",
-    "GravityServerMovementMixin",
-    "GravityEntityTrackingMixin"
+    "ScaleServerPlayerMixin"
   ],
   "client": [
     "client.ClientLevelMixin",
@@ -234,12 +228,7 @@
     "client.VanillaTerrainExtractorMixin",
     "client.VanillaTerrainRendererAccess",
     "client.VanillaTerrainRendererMixin",
-    "client.GravityCameraMixin",
-    "client.GravityRenderStateMixin",
-    "client.GravityEntityRendererMixin",
-    "client.GravityLivingRendererMixin",
-    "client.GravityAvatarRendererMixin",
-    "client.GravityLocalPlayerMixin",
+    "client.CameraOrientationMixin",
     "client.ViewerRecipesMixin"
   ],
   "injectors": {

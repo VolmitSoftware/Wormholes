@@ -2,6 +2,7 @@ package art.arcane.wormholes.neoforge;
 
 import net.neoforged.neoforge.registries.RegisterEvent;
 import net.minecraft.core.registries.Registries;
+import art.arcane.optics.gravity.neoforge.GravityNeoForge;
 import art.arcane.wormholes.modded.MinecraftRecipeSerializers;
 import art.arcane.wormholes.modded.MinecraftProxyPayload;
 import art.arcane.wormholes.modded.clientview.ClientViewPayload;
@@ -37,6 +38,7 @@ public final class WormholesNeoForge {
         recipeSync.install();
         runtime.recipeBook().clientSync(recipeSync);
         bus.addListener(this::registerPayloads);
+        GravityNeoForge.initialize(bus);
         bus.addListener(this::configurationTasks);
         NeoForge.EVENT_BUS.addListener(this::registerCommands);
         NeoForge.EVENT_BUS.addListener(this::start);

@@ -6,7 +6,7 @@ import org.joml.Quaternionfc;
 
 /**
  * Converts between the camera quaternion Minecraft 1.20.1 stores (forward +Z) and the 26.x convention (forward -Z) that
- * {@link GravityRenderTransform} and {@link GravityCameraAccess#wormholes$orientation(Quaternionf)} use. The two differ
+ * {@link art.arcane.optics.gravity.client.GravityRenderTransform} and {@link CameraOrientationAccess#wormholes$orientation(Quaternionf)} use. The two differ
  * by a half turn about the local Y axis, and the 1.20.1 view rotation is the conjugate of the 26.x quaternion.
  */
 public final class CameraOrientation {
@@ -35,7 +35,7 @@ public final class CameraOrientation {
         return camera instanceof Holder holder && holder.wormholes$oriented();
     }
 
-    /** Implemented on {@link Camera} by the gravity camera mixin. */
+    /** Implemented on {@link Camera} by the camera orientation mixin. */
     public interface Holder {
         boolean wormholes$oriented();
     }

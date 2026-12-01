@@ -67,7 +67,9 @@ abstract class VerifyModdedArtifact extends DefaultTask {
                                     'wormholes-language-source.properties', 'art/arcane/wormholes/modded/WormholesModRuntime.class',
                                     'art/arcane/wormholes/network/WireCodec.class',
                                     'art/arcane/optics/frame/Frame.class',
-                                    'art/arcane/optics/spi/OpticsMetrics.class']) {
+                                    'art/arcane/optics/spi/OpticsMetrics.class',
+                                    'optics_gravity.mixins.json', 'art/arcane/optics/gravity/GravityMixinPlugin.class',
+                                    'art/arcane/optics/shared/SharedRuntime.class']) {
                 if (archive.getEntry(required) == null) {
                     throw new GradleException("${artifact.name} is missing ${required}")
                 }

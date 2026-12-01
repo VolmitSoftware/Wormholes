@@ -1,9 +1,10 @@
 package art.arcane.wormholes.portal.rtp;
 
+import art.arcane.wormholes.modded.gravity.PortalGravity;
 import art.arcane.optics.crossing.Pose;
 import art.arcane.optics.crossing.PoseTransform;
 import art.arcane.optics.crossing.GravityFrame;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.MinecraftGravity;
 import art.arcane.wormholes.modded.gravity.MinecraftGravityTransit;
 import art.arcane.wormholes.transit.TransitOrientation;
 import art.arcane.optics.crossing.ScaleRule;
@@ -488,7 +489,7 @@ public final class MinecraftRtpRuntime implements AutoCloseable {
                 return;
             }
             for (Entity member : arrived.getSelfAndPassengers().toList()) {
-                MinecraftGravity.set(member, GravityFrame.WORLD);
+                PortalGravity.clear(member, 0);
                 Pose memberPose = arrivalPoses.get(member.getUUID());
                 if (memberPose != null) {
                     MinecraftArrivalPose.apply(member, memberPose);

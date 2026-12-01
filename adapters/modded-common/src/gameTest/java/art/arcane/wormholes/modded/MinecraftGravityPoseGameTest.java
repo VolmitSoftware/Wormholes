@@ -1,8 +1,9 @@
 package art.arcane.wormholes.modded;
 
+import art.arcane.wormholes.modded.gravity.PortalGravity;
 import art.arcane.optics.crossing.GravityFrame;
 import art.arcane.optics.frame.AxisPermutation;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.MinecraftGravity;
 import com.mojang.authlib.GameProfile;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -40,7 +41,7 @@ public final class MinecraftGravityPoseGameTest {
             PosePlayer player = new PosePlayer(level, cookie);
             Map<BlockPos, BlockState> replaced = new LinkedHashMap<>();
             try {
-                MinecraftGravity.set(player, frame);
+                PortalGravity.align(player, frame);
                 verifyWorldUpObstruction(helper, player, origin, frame, replaced);
                 verifyLanding(helper, player, origin, frame, replaced);
                 verifyClearance(helper, player, origin, frame, replaced);

@@ -1,12 +1,14 @@
 package art.arcane.wormholes.modded.client;
 
+import art.arcane.optics.gravity.GravityRuntime;
+import art.arcane.wormholes.modded.gravity.PortalGravity;
 import art.arcane.optics.aperture.Aperture;
 import art.arcane.optics.aperture.ApertureCells;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.aperture.SizeRatio;
 import art.arcane.optics.crossing.Pose;
 import art.arcane.optics.crossing.GravityFrame;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.MinecraftGravity;
 import art.arcane.optics.crossing.ScaleRule;
 import art.arcane.optics.frame.Frame;
 import art.arcane.optics.frame.Similarity;
@@ -251,7 +253,7 @@ public final class ClientSeamlessTravel {
         straddling = false;
         LocalPlayer player = Minecraft.getInstance().player;
         if (player != null) {
-            MinecraftGravity.reset(player);
+            PortalGravity.present(player, GravityFrame.WORLD, GravityRuntime.KEEP_LOOK);
             StraddleTracker.clear(player);
         }
     }
@@ -388,7 +390,7 @@ public final class ClientSeamlessTravel {
                 TRAVELLER_SCALE.cross(player, rule, new SizeRatio(arm.scale(), true));
             }
             if (arm.rules().rotateGravity()) {
-                MinecraftGravity.set(player, gravityBefore.transformed(toward.rigid().permutation()));
+                PortalGravity.present(player, gravityBefore.transformed(toward.rigid().permutation()), 0);
                 cameraRoll.cancel();
             }
             ClientTravelMotion.Carry carried = carry.moved(before, after, toward);
@@ -402,7 +404,7 @@ public final class ClientSeamlessTravel {
         } catch (RuntimeException failure) {
             LOGGER.warn("Unable to predict seamless portal crossing", failure);
             TRAVELLER_SCALE.set(player, scaleBefore);
-            MinecraftGravity.set(player, gravityBefore);
+            PortalGravity.present(player, gravityBefore, 0);
             return null;
         }
         crossedView(arm, source, target);
@@ -563,7 +565,7 @@ public final class ClientSeamlessTravel {
 
     private void authoritativeTraveller(LocalPlayer player, TravelMessage.TravelAccept accept) {
         TRAVELLER_SCALE.set(player, accept.entityScale());
-        MinecraftGravity.set(player, accept.gravity());
+        PortalGravity.present(player, accept.gravity(), 0);
         gravity.discard(player.getUUID());
     }
 
@@ -606,7 +608,7 @@ public final class ClientSeamlessTravel {
         }
         StraddleTracker.clear(player);
         cameraRoll.cancel();
-        MinecraftGravity.set(player, from.gravityBefore());
+        PortalGravity.present(player, from.gravityBefore(), 0);
         if (TRAVELLER_SCALE.factor(player) != from.scaleBefore()) {
             TRAVELLER_SCALE.set(player, from.scaleBefore());
         }
@@ -720,7 +722,7 @@ public final class ClientSeamlessTravel {
             gravity = gravity.transformed(arm.sourceToDestination().rigid().permutation());
         }
         double scale = arm.rules().scale().entityFactor(TRAVELLER_SCALE.factor(player), new SizeRatio(arm.scale(), true));
-        return MinecraftGravity.arrivalBounds(player, new Vec3(feet.x(), feet.y(), feet.z()), gravity, scale);
+        return PortalGravity.arrivalBounds(player, new Vec3(feet.x(), feet.y(), feet.z()), gravity, scale);
     }
 
     private static boolean arrivalLoaded(ClientLevel level, Vec3d feet) {

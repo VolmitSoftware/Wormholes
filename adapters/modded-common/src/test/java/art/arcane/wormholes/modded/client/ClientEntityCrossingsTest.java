@@ -7,7 +7,7 @@ import art.arcane.optics.math.Angles;
 import art.arcane.optics.math.Face;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.modded.MinecraftTestBase;
-import art.arcane.wormholes.modded.gravity.GravityHolder;
+import art.arcane.optics.gravity.GravityHolder;
 import art.arcane.wormholes.network.client.TravelMessage;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.entity.Entity;
@@ -198,11 +198,11 @@ public class ClientEntityCrossingsTest extends MinecraftTestBase {
             when(entity.getDeltaMovement()).thenReturn(Vec3.ZERO);
             when(entity.getDimensions(any())).thenReturn(EntityDimensions.scalable(0.6F, 1.8F));
             GravityHolder gravityHolder = (GravityHolder) entity;
-            when(gravityHolder.wormholesGravity()).thenAnswer(invocation -> gravity.get());
+            when(gravityHolder.opticsGravity()).thenAnswer(invocation -> gravity.get());
             doAnswer(invocation -> {
                 gravity.set(invocation.getArgument(0));
                 return null;
-            }).when(gravityHolder).wormholesGravity(any());
+            }).when(gravityHolder).opticsGravity(any());
             entity.yRotO = 90.0F;
             entity.xRotO = 10.0F;
             when(level.getEntity(42)).thenReturn(entity);

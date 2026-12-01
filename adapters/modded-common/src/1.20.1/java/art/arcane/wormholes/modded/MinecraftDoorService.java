@@ -3,7 +3,7 @@ package art.arcane.wormholes.modded;
 import art.arcane.wormholes.modded.clientview.MinecraftClientViewService;
 
 import art.arcane.optics.math.Vec3d;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.MinecraftGravity;
 import art.arcane.optics.plate.ChunkLease;
 import art.arcane.wormholes.config.toml.MainConfig;
 import art.arcane.wormholes.config.toml.PocketsConfig;

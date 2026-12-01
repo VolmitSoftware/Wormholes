@@ -1,10 +1,12 @@
 package art.arcane.wormholes.clientgametest;
 
+import art.arcane.optics.gravity.GravityRuntime;
+import art.arcane.wormholes.modded.gravity.PortalGravity;
 import art.arcane.optics.crossing.GravityFrame;
 import art.arcane.optics.frame.AxisPermutation;
 import art.arcane.optics.math.Face;
 import art.arcane.wormholes.modded.MinecraftScaleAccess;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.MinecraftGravity;
 import com.google.gson.GsonBuilder;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
@@ -335,7 +337,7 @@ public final class GravityMovementClientGameTest {
     private static void place(MinecraftServer server, ServerPlayer player, Pod pod, double height, boolean flying) {
         player.setGameMode(GameType.CREATIVE);
         MinecraftScaleAccess.scaleAttribute().reset(player);
-        MinecraftGravity.set(player, pod.gravity());
+        PortalGravity.align(player, pod.gravity());
         player.getAbilities().setFlyingSpeed(0.05F);
         player.getAbilities().setWalkingSpeed(0.1F);
         player.getAbilities().flying = flying;
@@ -366,7 +368,7 @@ public final class GravityMovementClientGameTest {
     }
 
     private static void cleanup(MinecraftServer server, ServerPlayer player, List<Pod> pods) {
-        MinecraftGravity.set(player, GravityFrame.WORLD);
+        GravityRuntime.clearAll(player, "test");
         MinecraftScaleAccess.scaleAttribute().reset(player);
         player.getAbilities().flying = true;
         player.onUpdateAbilities();

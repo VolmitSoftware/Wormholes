@@ -32,7 +32,7 @@ public class MinecraftGravityArrivalBoundsTest extends MinecraftTestBase {
         when(entity.getPose()).thenReturn(Pose.STANDING);
         when(entity.getDimensions(Pose.STANDING)).thenReturn(EntityDimensions.scalable((float) (0.6D * current), (float) (1.8D * current)));
         GravityFrame gravity = new GravityFrame(AxisPermutation.of(Face.D, Face.E, Face.S));
-        AABB arrival = MinecraftGravity.arrivalBounds(entity, new Vec3(5.0D, 6.0D, 7.0D), gravity, 0.5D);
+        AABB arrival = PortalGravity.arrivalBounds(entity, new Vec3(5.0D, 6.0D, 7.0D), gravity, 0.5D);
         double target = Attributes.SCALE.value().sanitizeValue(4.0D);
         assertEquals(5.0D, arrival.minX, 1.0E-5D);
         assertEquals(5.0D + 1.8D * target, arrival.maxX, 1.0E-5D);

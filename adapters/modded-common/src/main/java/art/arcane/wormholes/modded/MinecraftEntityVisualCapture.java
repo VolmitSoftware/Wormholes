@@ -1,7 +1,7 @@
 package art.arcane.wormholes.modded;
 
 import art.arcane.optics.entity.EntityVisualMetadata;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.MinecraftGravity;
 import art.arcane.wormholes.modded.mixin.MapDataAccess;
 import art.arcane.wormholes.modded.mixin.EntityDataAccess;
 import art.arcane.optics.entity.EntitySnapshot;

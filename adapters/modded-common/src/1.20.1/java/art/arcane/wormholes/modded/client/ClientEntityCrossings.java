@@ -1,9 +1,10 @@
 package art.arcane.wormholes.modded.client;
 
+import art.arcane.wormholes.modded.gravity.PortalGravity;
 import art.arcane.optics.frame.OpticTransform;
 import art.arcane.optics.crossing.Pose;
 import art.arcane.optics.crossing.PoseTransform;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.MinecraftGravity;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.modded.mixin.client.EntityCrossingLerpAccess;
 import art.arcane.wormholes.network.client.TravelMessage;
@@ -82,7 +83,7 @@ final class ClientEntityCrossings {
         if (entity instanceof EntityCrossingLerpAccess interpolation) {
             carry(interpolation, toward.isTranslation() ? position.subtract(entity.position()) : null);
         }
-        MinecraftGravity.set(entity, crossing.destinationGravity());
+        PortalGravity.present(entity, crossing.destinationGravity(), 0);
         entity.setYRot(pose.yaw());
         entity.setXRot(pose.pitch());
         entity.setYHeadRot(pose.headYaw());

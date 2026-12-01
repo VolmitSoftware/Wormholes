@@ -1,8 +1,9 @@
 package art.arcane.wormholes.network;
 
+import art.arcane.wormholes.modded.gravity.PortalGravity;
 import art.arcane.optics.crossing.Pose;
 import art.arcane.optics.crossing.GravityFrame;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.MinecraftGravity;
 import art.arcane.wormholes.transit.TransitOrientation;
 import art.arcane.optics.crossing.ScaleRule;
 import art.arcane.optics.frame.Similarity;
@@ -516,7 +517,7 @@ public final class MinecraftPlayerHandoffs implements AutoCloseable {
                 finish(reservation, false, "destination teleport was rejected");
                 return;
             }
-            MinecraftGravity.set(placed, GravityFrame.WORLD);
+            PortalGravity.clear(placed, 0);
             MinecraftArrivalPose.apply(placed, landed);
             MinecraftTraversalCues.arrival(runtime, exit, player, false);
             MinecraftTransit.arrived(runtime, exit, player, true, ticket);

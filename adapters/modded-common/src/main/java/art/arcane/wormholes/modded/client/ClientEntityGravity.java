@@ -1,6 +1,7 @@
 package art.arcane.wormholes.modded.client;
 
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.GravityRuntime;
+import art.arcane.wormholes.modded.gravity.PortalGravity;
 import art.arcane.wormholes.network.client.TravelMessage;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
@@ -61,10 +62,7 @@ public final class ClientEntityGravity {
         if (entity instanceof CrossingEntity holder && holder.wormholes$crossing() != null && !holder.wormholes$crossing().crossed()) {
             return false;
         }
-        if (message.restoreWorldOrientation()) {
-            MinecraftGravity.reset(entity);
-        }
-        MinecraftGravity.set(entity, message.frame());
+        PortalGravity.present(entity, message.frame(), message.restoreWorldOrientation() ? GravityRuntime.KEEP_LOOK : 0);
         return true;
     }
 

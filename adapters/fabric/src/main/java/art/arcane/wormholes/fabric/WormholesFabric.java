@@ -2,6 +2,7 @@ package art.arcane.wormholes.fabric;
 
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.Registry;
+import art.arcane.optics.gravity.fabric.GravityFabric;
 import art.arcane.wormholes.modded.MinecraftRecipeSerializers;
 import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.clientview.ClientViewPayload;
@@ -38,6 +39,7 @@ public final class WormholesFabric implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        GravityFabric.initialize();
         runtime.seamlessEvents(new FabricSeamlessEvents());
         MinecraftRecipeSerializers.register((id, serializer) -> Registry.register(BuiltInRegistries.RECIPE_SERIALIZER, id, serializer));
         FabricRecipeSync recipeSync = new FabricRecipeSync();

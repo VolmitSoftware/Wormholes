@@ -4,7 +4,7 @@ import art.arcane.optics.crossing.GravityFrame;
 import art.arcane.optics.entity.EntityVisualMetadata;
 import art.arcane.optics.frame.AxisPermutation;
 import art.arcane.optics.math.Face;
-import art.arcane.wormholes.modded.gravity.GravityHolder;
+import art.arcane.optics.gravity.GravityHolder;
 import art.arcane.wormholes.modded.mixin.EntityDataAccess;
 import art.arcane.optics.entity.EntityDeltaCodec;
 import net.minecraft.core.RegistryAccess;
@@ -123,7 +123,7 @@ public class MinecraftEntityVisualCaptureTest extends MinecraftTestBase {
         when(animal.getPose()).thenReturn(Pose.STANDING);
         when(animal.getHeadLookAngle()).thenReturn(new Vec3(0, 0, 1));
         when(animal.getScale()).thenReturn(1.0F);
-        when(((GravityHolder) animal).wormholesGravity()).thenReturn(GravityFrame.WORLD);
+        when(((GravityHolder) animal).opticsGravity()).thenReturn(GravityFrame.WORLD);
         SynchedEntityData data = mock(SynchedEntityData.class, withSettings().extraInterfaces(EntityDataRevision.class, EntityDataAccess.class));
         when(animal.getEntityData()).thenReturn(data);
         when(((EntityDataAccess) data).wormholesItems()).thenReturn(new SynchedEntityData.DataItem<?>[0]);
@@ -131,7 +131,7 @@ public class MinecraftEntityVisualCaptureTest extends MinecraftTestBase {
         MinecraftEntityVisualCapture capture = new MinecraftEntityVisualCapture(new MinecraftPacketBlobs(RegistryAccess.EMPTY));
         EntitySnapshot initial = capture.capture(animal, state, 1);
         GravityFrame sideways = new GravityFrame(AxisPermutation.of(Face.D, Face.E, Face.S));
-        when(((GravityHolder) animal).wormholesGravity()).thenReturn(sideways);
+        when(((GravityHolder) animal).opticsGravity()).thenReturn(sideways);
         EntitySnapshot rotated = capture.capture(animal, state, 2);
         assertEquals(sideways, EntityVisualMetadata.decode(rotated.metadata()).gravity());
         assertTrue((EntityDeltaCodec.computeMask(rotated, initial) & EntitySnapshot.FIELD_METADATA) != 0);

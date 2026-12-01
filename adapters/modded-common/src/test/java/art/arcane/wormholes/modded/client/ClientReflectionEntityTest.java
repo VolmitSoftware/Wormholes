@@ -1,10 +1,11 @@
 package art.arcane.wormholes.modded.client;
 
+import art.arcane.wormholes.modded.gravity.PortalGravity;
 import art.arcane.wormholes.modded.MinecraftTestBase;
 import art.arcane.optics.crossing.GravityFrame;
 import art.arcane.optics.frame.AxisPermutation;
 import art.arcane.optics.math.Face;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.MinecraftGravity;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
@@ -67,10 +68,11 @@ public class ClientReflectionEntityTest extends MinecraftTestBase {
         player.yHeadRotO = 34.0F;
         player.yHeadRot = 42.0F;
         when(player.getMainArm()).thenReturn(HumanoidArm.RIGHT);
-        try (MockedStatic<MinecraftGravity> gravity = mockStatic(MinecraftGravity.class)) {
+        try (MockedStatic<MinecraftGravity> gravity = mockStatic(MinecraftGravity.class);
+             MockedStatic<PortalGravity> portal = mockStatic(PortalGravity.class)) {
             gravity.when(() -> MinecraftGravity.frame(player)).thenReturn(sideways);
             ClientReflectionEntity.followNativePose(reflection, player);
-            gravity.verify(() -> MinecraftGravity.set(reflection, sideways));
+            portal.verify(() -> PortalGravity.present(reflection, sideways, 0));
         }
         assertEquals(22.0F, reflection.yBodyRotO, 0.0F);
         assertEquals(29.0F, reflection.yBodyRot, 0.0F);

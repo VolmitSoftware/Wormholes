@@ -7,7 +7,7 @@ import art.arcane.wormholes.modded.MinecraftScaleAccess;
 import art.arcane.optics.crossing.PlaneCrossing;
 import art.arcane.optics.crossing.Pose;
 import art.arcane.optics.crossing.GravityFrame;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.MinecraftGravity;
 import art.arcane.wormholes.modded.gravity.MinecraftGravityTransit;
 import art.arcane.wormholes.transit.TransitOrientation;
 import art.arcane.optics.frame.Frame;

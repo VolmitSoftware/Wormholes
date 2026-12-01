@@ -1,5 +1,7 @@
 package art.arcane.wormholes.modded.gravity;
 
+import art.arcane.optics.gravity.GravityHolder;
+import art.arcane.optics.gravity.MinecraftGravity;
 import art.arcane.optics.crossing.GravityFrame;
 import art.arcane.optics.frame.AxisPermutation;
 import art.arcane.optics.math.Angles;
@@ -29,7 +31,7 @@ public class MinecraftGravityDoorOrientationTest extends MinecraftTestBase {
             }
             GravityFrame frame = MinecraftGravity.fromIndex(index);
             Entity entity = mock(Entity.class, withSettings().extraInterfaces(GravityHolder.class));
-            when(((GravityHolder) entity).wormholesGravity()).thenReturn(frame);
+            when(((GravityHolder) entity).opticsGravity()).thenReturn(frame);
             when(entity.getYRot()).thenReturn(34.0F);
             when(entity.getXRot()).thenReturn(-12.0F);
             Angles.Look world = MinecraftGravity.worldLook(entity);

@@ -1,11 +1,13 @@
 package art.arcane.wormholes.network;
 
+import art.arcane.optics.crossing.GravityLedger;
+import art.arcane.optics.gravity.GravityPersistence;
 import art.arcane.optics.crossing.GravityFrame;
 import art.arcane.optics.frame.AxisPermutation;
 import art.arcane.optics.math.Angles;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.modded.MinecraftTestBase;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.MinecraftGravity;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.FloatTag;
 import net.minecraft.nbt.ListTag;
@@ -34,15 +36,15 @@ public class MinecraftEntitySnapshotGravityTest extends MinecraftTestBase {
             assertWorldRotation(transfer, frame.toWorld(Angles.direction(32.0F, -19.0F)));
             assertWorldRotation((CompoundTag) transfer.getListOrEmpty("Passengers").get(0),
                 frame.toWorld(Angles.direction(-75.0F, 27.0F)));
-            assertTrue(source.contains("wormholesGravity"));
-            assertTrue(((CompoundTag) source.getListOrEmpty("Passengers").get(0)).contains("wormholesGravity"));
+            assertTrue(source.contains(GravityPersistence.KEY));
+            assertTrue(((CompoundTag) source.getListOrEmpty("Passengers").get(0)).contains(GravityPersistence.KEY));
             assertEquals(32.0F, source.getListOrEmpty("Rotation").getFloatOr(0, 0.0F), 0.0F);
         }
     }
 
     private static CompoundTag actor(GravityFrame frame, float yaw, float pitch) {
         CompoundTag tag = new CompoundTag();
-        tag.putInt("wormholesGravity", frame.orientation().index());
+        tag.putString(GravityPersistence.KEY, GravityLedger.EMPTY.turn("wormholes:portal", GravityLedger.WORLD, frame.orientation()).encode());
         ListTag rotation = new ListTag();
         rotation.add(FloatTag.valueOf(yaw));
         rotation.add(FloatTag.valueOf(pitch));
@@ -51,7 +53,7 @@ public class MinecraftEntitySnapshotGravityTest extends MinecraftTestBase {
     }
 
     private static void assertWorldRotation(CompoundTag tag, Vec3d expected) {
-        assertFalse(tag.contains("wormholesGravity"));
+        assertFalse(tag.contains(GravityPersistence.KEY));
         ListTag rotation = tag.getListOrEmpty("Rotation");
         Vec3d actual = Angles.direction(rotation.getFloatOr(0, 0.0F), rotation.getFloatOr(1, 0.0F));
         assertEquals(expected.x(), actual.x(), 1.0E-5D);

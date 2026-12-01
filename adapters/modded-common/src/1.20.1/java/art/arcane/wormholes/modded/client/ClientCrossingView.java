@@ -5,6 +5,7 @@
  */
 package art.arcane.wormholes.modded.client;
 
+import art.arcane.optics.gravity.client.GravityRenderTransform;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.crossing.GravityFrame;
 import art.arcane.optics.crossing.LookTransfer;
@@ -17,7 +18,7 @@ import art.arcane.wormholes.modded.client.render.stencil.PortalSurface;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import art.arcane.wormholes.modded.client.render.stencil.PortalViews;
 import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.MinecraftGravity;
 import art.arcane.wormholes.modded.mixin.client.CameraPoseAccess;
 import art.arcane.wormholes.network.client.TravelMessage;
 import net.minecraft.client.Camera;
@@ -130,7 +131,7 @@ public final class ClientCrossingView {
         applied = null;
         CameraPoseAccess access = (CameraPoseAccess) camera;
         access.wormholes$rotation(current.yaw(), current.pitch());
-        ((GravityCameraAccess) camera).wormholes$orientation(current.orientation());
+        ((CameraOrientationAccess) camera).wormholes$orientation(current.orientation());
         access.wormholes$position(current.position());
     }
 
@@ -199,7 +200,7 @@ public final class ClientCrossingView {
             Quaternionf orientation = GravityRenderTransform.through(toward.rigid().permutation(), originalOrientation);
             Angles.Look look = mappedLook(toward.rigid().permutation(), MinecraftGravity.frame(player), camera.getYRot(), camera.getXRot());
             access.wormholes$rotation(look.yaw(), look.pitch());
-            ((GravityCameraAccess) camera).wormholes$orientation(orientation);
+            ((CameraOrientationAccess) camera).wormholes$orientation(orientation);
         }
     }
 

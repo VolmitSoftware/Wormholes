@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client;
 
+import art.arcane.optics.gravity.client.GravityRenderTransform;
 import art.arcane.optics.crossing.GravityFrame;
 import art.arcane.optics.frame.AxisPermutation;
 import art.arcane.optics.frame.Frame;
@@ -11,7 +12,7 @@ import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.modded.MinecraftTestBase;
 import art.arcane.wormholes.modded.client.render.stencil.PortalSurface;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
-import art.arcane.wormholes.modded.gravity.GravityHolder;
+import art.arcane.optics.gravity.GravityHolder;
 import art.arcane.wormholes.modded.mixin.client.CameraPoseAccess;
 import art.arcane.wormholes.network.client.TravelMessage;
 import net.minecraft.client.Camera;
@@ -129,7 +130,7 @@ public class ClientCrossingViewTest extends MinecraftTestBase {
         OpticTransform toward = OpticTransform.between(Frame.canonical(Face.N), Vec3d.ZERO, Frame.canonical(Face.U), Vec3d.ZERO);
         TravelMessage.TravelBegin arm = ClientTravelMotionTest.begin(toward.inverse());
         try (Scene scene = new Scene(new Vec3(0.5D, 1.62D, 0.7D))) {
-            when(((GravityHolder) scene.player).wormholesGravity()).thenReturn(gravity);
+            when(((GravityHolder) scene.player).opticsGravity()).thenReturn(gravity);
             scene.rotation.set(GravityRenderTransform.camera(gravity, 30.0F, 10.0F));
             scene.view.update(scene.camera, scene.tracker, List.of(arm), null);
             assertTrue(scene.view.active());
@@ -319,7 +320,7 @@ public class ClientCrossingViewTest extends MinecraftTestBase {
         private final Minecraft minecraft = mock(Minecraft.class);
         private final LocalPlayer player = mock(LocalPlayer.class, withSettings().extraInterfaces(GravityHolder.class));
         private final ClientLevel level = mock(ClientLevel.class);
-        private final Camera camera = mock(Camera.class, withSettings().extraInterfaces(CameraPoseAccess.class, GravityCameraAccess.class));
+        private final Camera camera = mock(Camera.class, withSettings().extraInterfaces(CameraPoseAccess.class, CameraOrientationAccess.class));
         private final CameraPoseAccess pose = (CameraPoseAccess) camera;
         private final DeltaTracker tracker = mock(DeltaTracker.class);
         private final Quaternionf rotation = GravityRenderTransform.camera(GravityFrame.WORLD, 30.0F, 10.0F);
@@ -335,7 +336,7 @@ public class ClientCrossingViewTest extends MinecraftTestBase {
         private Scene(Vec3 cameraPosition) {
             minecraft.player = player;
             minecraft.level = level;
-            when(((GravityHolder) player).wormholesGravity()).thenReturn(GravityFrame.WORLD);
+            when(((GravityHolder) player).opticsGravity()).thenReturn(GravityFrame.WORLD);
             position = cameraPosition;
             when(level.dimension()).thenReturn(Level.OVERWORLD);
             when(player.getEyePosition(1.0F)).thenReturn(EYE);
@@ -360,7 +361,7 @@ public class ClientCrossingViewTest extends MinecraftTestBase {
                 up.set(0.0F, 1.0F, 0.0F).rotate(rotation);
                 left.set(-1.0F, 0.0F, 0.0F).rotate(rotation);
                 return null;
-            }).when((GravityCameraAccess) camera).wormholes$orientation(any(Quaternionf.class));
+            }).when((CameraOrientationAccess) camera).wormholes$orientation(any(Quaternionf.class));
             doAnswer(invocation -> {
                 position = invocation.getArgument(0);
                 return null;
@@ -384,7 +385,7 @@ public class ClientCrossingViewTest extends MinecraftTestBase {
         }
 
         private void orient(GravityFrame gravity, float cameraYaw, float cameraPitch, float roll) {
-            when(((GravityHolder) player).wormholesGravity()).thenReturn(gravity);
+            when(((GravityHolder) player).opticsGravity()).thenReturn(gravity);
             yaw = cameraYaw;
             pitch = cameraPitch;
             rotation.set(GravityRenderTransform.camera(gravity, yaw, pitch)).rotateZ((float) Math.toRadians(roll));

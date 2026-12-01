@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client;
 
+import art.arcane.wormholes.modded.gravity.PortalGravity;
 import art.arcane.optics.crossing.GravityFrame;
 import art.arcane.optics.crossing.ScaleRule;
 import art.arcane.optics.frame.AxisPermutation;
@@ -9,7 +10,7 @@ import art.arcane.optics.math.Face;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.modded.MinecraftScaleAccess;
 import art.arcane.wormholes.modded.MinecraftTestBase;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.MinecraftGravity;
 import art.arcane.wormholes.network.client.TravelMessage;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -24,6 +25,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
@@ -34,13 +36,14 @@ public class ClientSeamlessTravelGravityTest extends MinecraftTestBase {
     @Test
     public void gravityAuthorityBeforeServerCrossingCannotApplyThePortalTurnTwice() throws ReflectiveOperationException {
         try (ClientSeamlessTravelTest.Crossing crossing = new ClientSeamlessTravelTest.Crossing(false);
-             MockedStatic<MinecraftGravity> gravity = mockStatic(MinecraftGravity.class)) {
+             MockedStatic<MinecraftGravity> gravity = mockStatic(MinecraftGravity.class);
+             MockedStatic<PortalGravity> portal = mockStatic(PortalGravity.class)) {
             GravityFrame destination = GravityFrame.WORLD.transformed(QUARTER_TURN);
             AtomicReference<GravityFrame> current = new AtomicReference<>(GravityFrame.WORLD);
             gravity.when(() -> MinecraftGravity.frame(any(Entity.class))).thenAnswer(call -> current.get());
-            gravity.when(() -> MinecraftGravity.set(any(Entity.class), any(GravityFrame.class))).thenAnswer(call -> {
+            portal.when(() -> PortalGravity.present(any(Entity.class), any(GravityFrame.class), anyInt())).thenAnswer(call -> {
                 current.set(call.getArgument(1, GravityFrame.class));
-                return null;
+                return true;
             });
             when(crossing.player.getUUID()).thenReturn(PLAYER);
             when(crossing.source.getEntity(42)).thenReturn(crossing.player);
@@ -62,13 +65,14 @@ public class ClientSeamlessTravelGravityTest extends MinecraftTestBase {
     @Test
     public void finalPredictionConfirmationUsesTheAcceptedBasisAndAbsoluteScale() throws ReflectiveOperationException {
         try (ClientSeamlessTravelTest.Crossing crossing = new ClientSeamlessTravelTest.Crossing(true);
-             MockedStatic<MinecraftGravity> gravity = mockStatic(MinecraftGravity.class)) {
+             MockedStatic<MinecraftGravity> gravity = mockStatic(MinecraftGravity.class);
+             MockedStatic<PortalGravity> portal = mockStatic(PortalGravity.class)) {
             GravityFrame accepted = GravityFrame.WORLD.transformed(QUARTER_TURN);
             AtomicReference<GravityFrame> current = new AtomicReference<>(GravityFrame.WORLD);
             gravity.when(() -> MinecraftGravity.frame(any(Entity.class))).thenAnswer(call -> current.get());
-            gravity.when(() -> MinecraftGravity.set(any(Entity.class), any(GravityFrame.class))).thenAnswer(call -> {
+            portal.when(() -> PortalGravity.present(any(Entity.class), any(GravityFrame.class), anyInt())).thenAnswer(call -> {
                 current.set(call.getArgument(1, GravityFrame.class));
-                return null;
+                return true;
             });
             when(crossing.player.getUUID()).thenReturn(PLAYER);
             AttributeInstance scale = new AttributeInstance(Attributes.SCALE, ignored -> { });

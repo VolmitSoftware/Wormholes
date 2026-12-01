@@ -176,7 +176,7 @@ tasks.named('runGameTestServer').configure {
     }
 }
 
-List<String> mixinConfigs = ['wormholes.mixins.json'] + ['a', 'b', 'c', 'd', 'e'].collect { String lane -> "wormholes.client-${lane}.mixins.json".toString() }
+List<String> mixinConfigs = ['wormholes.mixins.json'] + ['a', 'b', 'c', 'd', 'e'].collect { String lane -> "wormholes.client-${lane}.mixins.json".toString() } + ['optics_gravity.mixins.json']
 
 mixin {
     add(sourceSets.main, 'wormholes.refmap.json')

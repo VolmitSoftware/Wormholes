@@ -16,12 +16,7 @@
     "client.CrossingWorldPacketsMixin",
     "client.EntityCrossingLerpAccess",
     "client.EntityCrossingMixin",
-    "client.GravityAvatarRendererMixin",
-    "client.GravityCameraMixin",
-    "client.GravityCapeLayerMixin",
-    "client.GravityEntityRendererMixin",
-    "client.GravityLivingRendererMixin",
-    "client.GravityLocalPlayerMixin",
+    "client.CameraOrientationMixin",
     "client.StraddleLocalPlayerMixin",
     "client.StraddleOverlayForgeMixin",
     "client.StraddleOverlayMixin"

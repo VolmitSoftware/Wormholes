@@ -1,8 +1,9 @@
 package art.arcane.wormholes.modded;
 
+import art.arcane.wormholes.modded.gravity.PortalGravity;
 import art.arcane.optics.crossing.GravityFrame;
 import art.arcane.optics.frame.AxisPermutation;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.MinecraftGravity;
 import com.mojang.authlib.GameProfile;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -38,7 +39,7 @@ public final class MinecraftTravellerPersistenceGameTest {
             }
             GravityFrame frame = MinecraftGravity.fromIndex(index);
             ServerPlayer original = player(level);
-            MinecraftGravity.set(original, frame);
+            PortalGravity.align(original, frame);
             scale.scale(original, 2.0D);
             original.setYRot(35.0F);
             original.setXRot(-20.0F);

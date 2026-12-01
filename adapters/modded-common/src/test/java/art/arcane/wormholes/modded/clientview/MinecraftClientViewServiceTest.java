@@ -1,5 +1,7 @@
 package art.arcane.wormholes.modded.clientview;
 
+import art.arcane.optics.gravity.GravityRuntime;
+import art.arcane.wormholes.modded.gravity.PortalGravity;
 import art.arcane.wormholes.modded.seamless.RemoteRoutes;
 
 import art.arcane.wormholes.modded.MinecraftTestSettings;
@@ -8,7 +10,7 @@ import art.arcane.wormholes.modded.MinecraftTestBase;
 import art.arcane.wormholes.modded.MinecraftProjectionService;
 import art.arcane.wormholes.modded.WormholesModConfiguration;
 import art.arcane.wormholes.modded.WormholesModRuntime;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.MinecraftGravity;
 import art.arcane.optics.crossing.GravityFrame;
 import art.arcane.optics.frame.AxisPermutation;
 import art.arcane.optics.math.Face;
@@ -211,13 +213,13 @@ public class MinecraftClientViewServiceTest extends MinecraftTestBase {
         GravityFrame sideways = new GravityFrame(AxisPermutation.of(Face.D, Face.E, Face.S));
         AtomicReference<GravityFrame> gravity = new AtomicReference<>(sideways);
         List<Boolean> selectedWhenReset = new ArrayList<>();
-        try (MockedStatic<MinecraftGravity> access = mockStatic(MinecraftGravity.class)) {
-            access.when(() -> MinecraftGravity.reset(player)).thenAnswer(call -> {
+        try (MockedStatic<PortalGravity> access = mockStatic(PortalGravity.class)) {
+            access.when(() -> PortalGravity.clear(player, GravityRuntime.KEEP_LOOK)).thenAnswer(call -> {
                 if (!gravity.get().equals(GravityFrame.WORLD)) {
                     selectedWhenReset.add(service.nativeMesh(player));
                     gravity.set(GravityFrame.WORLD);
                 }
-                return null;
+                return true;
             });
             int mark = sent.size();
             options = options(false);

@@ -159,7 +159,7 @@ tasks.named('shadowJar', ShadowJar).configure {
     String displayVersion = loaderVersion.startsWith(minecraftVersion + '-') ? loaderVersion.substring(minecraftVersion.length() + 1) : loaderVersion
     archiveFileName.set("Wormholes v${project.version} [Forge] ${minecraftVersion}+${displayVersion}.jar")
     configurations = [project.configurations.bundle]
-    manifest.attributes('MixinConfigs': 'wormholes.mixins.json')
+    manifest.attributes('MixinConfigs': 'wormholes.mixins.json,optics_gravity.mixins.json')
     filesMatching('META-INF/services/**') {
         duplicatesStrategy = DuplicatesStrategy.INCLUDE
     }

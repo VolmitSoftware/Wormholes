@@ -1,5 +1,6 @@
 package art.arcane.wormholes.forge;
 
+import art.arcane.optics.gravity.forge.GravityForge;
 import net.minecraftforge.registries.RegisterEvent;
 import net.minecraft.core.registries.Registries;
 import art.arcane.wormholes.modded.MinecraftRecipeSerializers;
@@ -39,6 +40,7 @@ public final class WormholesForge {
     private final BiConsumer<ClientViewPayload, CustomPayloadEvent.Context> clientReceiver = clientViewReceiver();
 
     public WormholesForge(FMLJavaModLoadingContext context) {
+        GravityForge.initialize();
         runtime.seamlessEvents(new ForgeSeamlessEvents());
         RegisterEvent.getBus(context.getModBusGroup()).addListener(event -> event.register(Registries.RECIPE_SERIALIZER,
             helper -> MinecraftRecipeSerializers.register(helper::register)));

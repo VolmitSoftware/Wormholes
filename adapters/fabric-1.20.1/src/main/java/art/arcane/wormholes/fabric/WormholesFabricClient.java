@@ -1,5 +1,6 @@
 package art.arcane.wormholes.fabric;
 
+import art.arcane.optics.gravity.fabric.GravityFabricClient;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.menu.ClientMenuSession;
 import art.arcane.wormholes.modded.client.menu.ClientMenus;
@@ -21,6 +22,7 @@ import net.minecraft.network.FriendlyByteBuf;
 public final class WormholesFabricClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
+        GravityFabricClient.initialize();
         WormholesClient client = WormholesClient.initialize(FabricLoader.getInstance().getConfigDir(), WormholesFabricClient::send);
         ClientPlayNetworking.registerGlobalReceiver(ClientViewPayload.ID, (minecraft, handler, buffer, sender) -> {
             byte[] data = ClientViewPayload.read(buffer).data();

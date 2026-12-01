@@ -1,9 +1,10 @@
 package art.arcane.wormholes.modded.client;
 
+import art.arcane.wormholes.modded.gravity.PortalGravity;
 import art.arcane.optics.frame.OpticTransform;
 import art.arcane.optics.frame.AxisPermutation;
 import art.arcane.optics.crossing.LookTransfer;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.MinecraftGravity;
 import art.arcane.optics.math.Angles;
 import art.arcane.optics.math.Face;
 import art.arcane.optics.math.Vec3d;
@@ -55,11 +56,11 @@ public final class ClientEntityCrossing {
     }
 
     void prepare(Entity entity) {
-        MinecraftGravity.set(entity, crossing.sourceGravity());
+        PortalGravity.present(entity, crossing.sourceGravity(), 0);
     }
 
     public void route(Entity entity, PositionPath position, float yRot, float xRot, boolean hasRotation) {
-        MinecraftGravity.set(entity, crossing.sourceGravity());
+        PortalGravity.present(entity, crossing.sourceGravity(), 0);
         PositionPath mapped = position == null ? null : back(position);
         if (!hasRotation || localRotation == AxisPermutation.IDENTITY) {
             entity.moveOrInterpolateTo(mapped, yRot, xRot, hasRotation);

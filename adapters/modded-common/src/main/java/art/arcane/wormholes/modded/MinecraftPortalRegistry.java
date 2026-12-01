@@ -1,11 +1,12 @@
 package art.arcane.wormholes.modded;
 
+import art.arcane.wormholes.modded.gravity.PortalGravity;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.wormholes.menu.MenuScope;
 import art.arcane.optics.aperture.SizeRatio;
 import art.arcane.optics.crossing.Pose;
 import art.arcane.optics.crossing.GravityFrame;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.MinecraftGravity;
 import art.arcane.wormholes.modded.gravity.MinecraftGravityTransit;
 import art.arcane.wormholes.transit.TransitOrientation;
 import art.arcane.wormholes.localization.TransitMessages;
@@ -837,7 +838,7 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
             gravity = gravity.transformed(passage.toward().rigid().permutation());
         }
         double scale = passage.rule().entityFactor(TRAVELLER_SCALE.factor(entity), passage.ratio());
-        return MinecraftGravity.arrivalBounds(entity, vector(target), gravity, scale);
+        return PortalGravity.arrivalBounds(entity, vector(target), gravity, scale);
     }
 
     private boolean screenRules(Entity entity, MinecraftPortal source) {
@@ -947,7 +948,7 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
                 GravityFrame frame = MinecraftGravity.frame(member);
                 departureGravity.add(frame);
                 if (rules.rotateGravity()) {
-                    MinecraftGravity.set(member, frame.transformed(passage.toward().rigid().permutation()));
+                    PortalGravity.turn(member, passage.toward().rigid().permutation());
                 }
             }
             try (WormholesModRuntime.TeleportScope scope = runtime.beginTeleport(entity)) {
@@ -969,7 +970,7 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
             rollback(preSend);
             return;
         }
-        MinecraftGravity.set(arrived, arrival.gravity());
+        PortalGravity.align(arrived, arrival.gravity());
         MinecraftArrivalPose.apply(arrived, landed);
         if (arrived instanceof ServerPlayer player) {
             runtime.clientViews().crossed(player, originLevel, targetLevel, seamless != null);
@@ -1043,7 +1044,7 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
 
     private static void restoreGravity(List<Entity> rig, List<GravityFrame> frames) {
         for (int index = 0; index < frames.size(); index++) {
-            MinecraftGravity.set(rig.get(index), frames.get(index));
+            PortalGravity.align(rig.get(index), frames.get(index));
         }
     }
 

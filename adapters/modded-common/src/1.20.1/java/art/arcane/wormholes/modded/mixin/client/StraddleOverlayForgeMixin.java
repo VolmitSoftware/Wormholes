@@ -1,8 +1,8 @@
 package art.arcane.wormholes.modded.mixin.client;
 
 import art.arcane.optics.crossing.GravityFrame;
-import art.arcane.wormholes.modded.client.GravityOverlay;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.client.GravityOverlay;
+import art.arcane.optics.gravity.MinecraftGravity;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;

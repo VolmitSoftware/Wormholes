@@ -1,5 +1,6 @@
 package art.arcane.wormholes.forge;
 
+import art.arcane.optics.gravity.forge.GravityForge;
 import art.arcane.wormholes.modded.MinecraftRecipeSerializers;
 import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.clientview.ClientViewPayload;
@@ -39,6 +40,7 @@ public final class WormholesForge {
     private final EventNetworkChannel menus = channel(MenuPayload.ID);
 
     public WormholesForge() {
+        GravityForge.initialize();
         loadRandomGenerators();
         runtime.seamlessEvents(new ForgeSeamlessEvents());
         clientView.addListener(this::clientViewPayload);

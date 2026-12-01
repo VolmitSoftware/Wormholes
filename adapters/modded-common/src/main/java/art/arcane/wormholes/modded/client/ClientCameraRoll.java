@@ -68,6 +68,6 @@ public final class ClientCameraRoll {
         if (degrees == 0.0F) {
             return;
         }
-        ((GravityCameraAccess) camera).wormholes$orientation(new Quaternionf(camera.rotation()).rotateZ((float) Math.toRadians(degrees)));
+        ((CameraOrientationAccess) camera).wormholes$orientation(new Quaternionf(camera.rotation()).rotateZ((float) Math.toRadians(degrees)));
     }
 }

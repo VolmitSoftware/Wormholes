@@ -1,5 +1,7 @@
 package art.arcane.wormholes.clientgametest;
 
+import art.arcane.optics.gravity.GravityRuntime;
+import art.arcane.wormholes.modded.gravity.PortalGravity;
 import art.arcane.optics.crossing.GravityFrame;
 import art.arcane.optics.crossing.ScaleRule;
 import art.arcane.optics.frame.AxisPermutation;
@@ -11,10 +13,10 @@ import art.arcane.wormholes.modded.MinecraftTravelCosts;
 import art.arcane.wormholes.modded.MinecraftTraversalCompletion;
 import art.arcane.wormholes.modded.MinecraftTraversalContext;
 import art.arcane.wormholes.modded.WormholesModRuntime;
-import art.arcane.wormholes.modded.client.GravityRenderState;
-import art.arcane.wormholes.modded.client.GravityRenderTransform;
+import art.arcane.optics.gravity.client.GravityRenderState;
+import art.arcane.optics.gravity.client.GravityRenderTransform;
 import art.arcane.wormholes.modded.client.WormholesClient;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.MinecraftGravity;
 import art.arcane.wormholes.modded.mixin.SeamlessListenerAccess;
 import art.arcane.wormholes.modded.seamless.StraddleTracker;
 import art.arcane.wormholes.network.client.TravelMessage;
@@ -568,7 +570,7 @@ public final class GravityPortalClientGameTest {
         assertTrue(observer instanceof ArmorStand && gravity.equals(MinecraftGravity.frame(observer)), "Observer entity gravity did not synchronize");
         for (Entity entity : List.of(minecraft.player, observer)) {
             EntityRenderState state = minecraft.getEntityRenderDispatcher().extractEntity(entity, 1.0F);
-            assertTrue(state instanceof LivingEntityRenderState && gravity.equals(((GravityRenderState) state).wormholes$gravity()),
+            assertTrue(state instanceof LivingEntityRenderState && GravityRenderTransform.orientation(gravity).equals(((GravityRenderState) state).opticsModelRotation(), 1.0E-5F),
                 "Living model extraction lost the gravity basis for " + entity.getType());
         }
     }
@@ -600,7 +602,7 @@ public final class GravityPortalClientGameTest {
         GravityFrame gravity = GravityFrame.WORLD.transformed(AxisPermutation.between(source.getFrame(), destination.getFrame()));
         ArmorStand observer = new ArmorStand(level, DESTINATION.getX(), DESTINATION.getY() + 3.0D, DESTINATION.getZ() - 3.0D);
         observer.setNoGravity(true);
-        MinecraftGravity.set(observer, gravity);
+        PortalGravity.align(observer, gravity);
         assertTrue(level.addFreshEntity(observer), "Gravity observer spawn rejected");
         player.setGameMode(GameType.CREATIVE);
         player.getAbilities().flying = true;
@@ -631,7 +633,7 @@ public final class GravityPortalClientGameTest {
         } catch (Exception error) {
             throw new IllegalStateException("Could not close gravity traversal subscription", error);
         }
-        MinecraftGravity.set(player, GravityFrame.WORLD);
+        GravityRuntime.clearAll(player, "test");
         MinecraftScaleAccess.scaleAttribute().reset(player);
         player.teleportTo(player.level(), APPROACH.x, APPROACH.y, APPROACH.z, Set.of(), YAW, 0.0F, false);
         runtime(server).portals().remove(player, scene.source());

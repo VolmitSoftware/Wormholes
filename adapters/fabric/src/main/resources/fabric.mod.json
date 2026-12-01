@@ -67,6 +67,7 @@
     "iris": "<${irisMinimum}"
   },
   "mixins": [
-    "wormholes.mixins.json"
+    "wormholes.mixins.json",
+    "optics_gravity.mixins.json"
   ]
 }

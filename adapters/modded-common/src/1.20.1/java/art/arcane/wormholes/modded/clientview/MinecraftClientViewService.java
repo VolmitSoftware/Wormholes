@@ -1,9 +1,11 @@
 package art.arcane.wormholes.modded.clientview;
 
+import art.arcane.optics.gravity.GravityRuntime;
+import art.arcane.wormholes.modded.gravity.PortalGravity;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.crossing.PlaneCrossing;
 import art.arcane.optics.crossing.GravityFrame;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.MinecraftGravity;
 import art.arcane.optics.frame.OpticTransform;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.modded.MinecraftPortal;
@@ -116,7 +118,7 @@ public final class MinecraftClientViewService implements AutoCloseable {
         if (!options.equals(applied)) {
             if (!options.enabled() && active.enabled()) {
                 for (ServerPlayer player : players) {
-                    MinecraftGravity.reset(player);
+                    PortalGravity.clear(player, GravityRuntime.KEEP_LOOK);
                 }
             }
             applied = options;
@@ -131,7 +133,7 @@ public final class MinecraftClientViewService implements AutoCloseable {
         }
         if (active.sessions().isEmpty()) {
             for (ServerPlayer player : players) {
-                MinecraftGravity.reset(player);
+                PortalGravity.clear(player, GravityRuntime.KEEP_LOOK);
             }
             return;
         }
@@ -140,7 +142,7 @@ public final class MinecraftClientViewService implements AutoCloseable {
             ServerPlayer player = players.get(i);
             ViewStreamSession<MinecraftClientViewPeer, BlockState> session = active.session(player.getUUID());
             if (session == null) {
-                MinecraftGravity.reset(player);
+                PortalGravity.clear(player, GravityRuntime.KEEP_LOOK);
                 continue;
             }
             try {
@@ -154,7 +156,7 @@ public final class MinecraftClientViewService implements AutoCloseable {
                     ? Math.clamp(MinecraftClientViewPortalAccess.requestedViewDistance(player), 2, 32) * 16 : 0);
                 session.tick(serverTick);
                 if (!travel.remoteViewSelected() && session.state() != ViewStreamSessionState.PENDING) {
-                    MinecraftGravity.reset(player);
+                    PortalGravity.clear(player, GravityRuntime.KEEP_LOOK);
                 }
                 if (travel.remoteViewSelected()) {
                     if (gravitySessions.put(player.getUUID(), session) != session) {
@@ -178,7 +180,7 @@ public final class MinecraftClientViewService implements AutoCloseable {
         MinecraftClientViewNegotiator current = negotiator;
         if (!enabled && active != null) {
             for (ServerPlayer player : runtime.server().getPlayerList().getPlayers()) {
-                MinecraftGravity.reset(player);
+                PortalGravity.clear(player, GravityRuntime.KEEP_LOOK);
             }
         }
         if (active != null && current != null && active.runtimeEnabled(enabled)) {
@@ -450,7 +452,7 @@ public final class MinecraftClientViewService implements AutoCloseable {
         if (channelPresent) {
             channelRegistered(player);
         } else {
-            MinecraftGravity.reset(player);
+            PortalGravity.clear(player, GravityRuntime.KEEP_LOOK);
         }
     }
 

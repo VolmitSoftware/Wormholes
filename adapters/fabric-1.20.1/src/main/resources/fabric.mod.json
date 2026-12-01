@@ -41,6 +41,7 @@
     "wormholes.client-b.mixins.json",
     "wormholes.client-c.mixins.json",
     "wormholes.client-d.mixins.json",
-    "wormholes.client-e.mixins.json"
+    "wormholes.client-e.mixins.json",
+    "optics_gravity.mixins.json"
   ]
 }

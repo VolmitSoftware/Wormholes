@@ -2,7 +2,17 @@ import org.gradle.api.file.SourceDirectorySet
 import java.nio.file.Path
 
 List<String> overlays = (List<String>) (project.ext.minecraftTarget['overlays'] ?: [project.ext.minecraftTargetVersion])
-List<File> versionRoots = overlays.collectMany { String overlay -> [file("../modded-common/src/${overlay}"), file("src/${overlay}")] }
+String loader = projectDir.name.replaceFirst(/-.*$/, '')
+File gravityRoot = file('../../optics-gravity/src')
+sourceSets.main.java.srcDir(new File(gravityRoot, 'main/java'))
+sourceSets.main.java.srcDir(new File(gravityRoot, "${loader}/java"))
+sourceSets.main.resources.srcDir(new File(gravityRoot, 'main/resources'))
+if (sourceSets.findByName('test') != null && sourceSets.test.java.srcDirs.any { File directory -> directory.path.contains('modded-common') }) {
+    sourceSets.test.java.srcDir(new File(gravityRoot, 'test/java'))
+}
+List<File> versionRoots = overlays.collectMany { String overlay ->
+    [file("../modded-common/src/${overlay}"), file("src/${overlay}"), new File(gravityRoot, overlay), new File(gravityRoot, "${loader}-${overlay}")]
+}
 Map<String, String> sourcePaths = [main: '', test: 'test/', gameTest: 'gameTest/', clientGameTest: 'clientGameTest/']
 sourceSets.configureEach { SourceSet sourceSet ->
     String sourcePath = sourcePaths[sourceSet.name]

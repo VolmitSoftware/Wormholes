@@ -1,11 +1,13 @@
 package art.arcane.wormholes.modded;
 
+import art.arcane.optics.gravity.GravityRuntime;
+import art.arcane.wormholes.modded.gravity.PortalGravity;
 import art.arcane.wormholes.menu.MenuScope;
 import art.arcane.wormholes.menu.destination.DestinationRoutes;
 import art.arcane.wormholes.menu.portal.PortalRoutes;
 import art.arcane.optics.crossing.ScaleRule;
 import art.arcane.optics.crossing.GravityFrame;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.MinecraftGravity;
 import art.arcane.optics.shape.Shapes;
 import art.arcane.volmlib.util.localization.MessageArgs;
 import art.arcane.volmlib.util.localization.TextKey;
@@ -455,7 +457,7 @@ public final class MinecraftPortalTools implements AutoCloseable {
             source.sendFailure(Component.literal("No online player with that name."));
             return 0;
         }
-        MinecraftGravity.reset(target);
+        PortalGravity.clear(target, GravityRuntime.KEEP_LOOK);
         source.sendSuccess(() -> runtime.localization().text(source.getPlayer(), TransitMessages.GRAVITY_RESET,
             Map.of("name", target.getScoreboardName())), true);
         return 1;

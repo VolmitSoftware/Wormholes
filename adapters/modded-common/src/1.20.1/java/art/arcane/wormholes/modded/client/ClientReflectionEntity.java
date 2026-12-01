@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client;
 
+import art.arcane.wormholes.modded.gravity.PortalGravity;
 import art.arcane.wormholes.modded.mixin.client.AvatarDataAccessor;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.client.ClientSweep;
@@ -7,7 +8,7 @@ import art.arcane.optics.frame.OpticTransform;
 import art.arcane.optics.entity.EntityProjection;
 import art.arcane.optics.math.Angles.Look;
 import art.arcane.optics.math.Face;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.MinecraftGravity;
 import art.arcane.wormholes.modded.client.render.stencil.PortalSurface;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
@@ -234,7 +235,7 @@ public final class ClientReflectionEntity {
     }
 
     static void followNativePose(Player entity, LocalPlayer player) {
-        MinecraftGravity.set(entity, MinecraftGravity.frame(player));
+        PortalGravity.present(entity, MinecraftGravity.frame(player), 0);
         setOldPosAndRot(entity, new Vec3(player.xOld, player.yOld, player.zOld), player.yRotO, player.xRotO);
         entity.setPos(player.getX(), player.getY(), player.getZ());
         entity.setYRot(player.getYRot());

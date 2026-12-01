@@ -10,8 +10,8 @@ import art.arcane.optics.math.Angles;
 import art.arcane.optics.math.Face;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.modded.MinecraftTestBase;
-import art.arcane.wormholes.modded.gravity.GravityHolder;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.GravityHolder;
+import art.arcane.optics.gravity.MinecraftGravity;
 import art.arcane.wormholes.modded.gravity.MinecraftGravityTransit;
 import art.arcane.wormholes.network.client.TravelMessage;
 import art.arcane.wormholes.transit.MomentumPolicy;
@@ -40,7 +40,7 @@ public class MinecraftRtpGravityArrivalTest extends MinecraftTestBase {
             }
             GravityFrame gravity = MinecraftGravity.fromIndex(index);
             Entity entity = mock(Entity.class, withSettings().extraInterfaces(GravityHolder.class));
-            when(((GravityHolder) entity).wormholesGravity()).thenReturn(gravity);
+            when(((GravityHolder) entity).opticsGravity()).thenReturn(gravity);
             when(entity.getYRot()).thenReturn(37.0F);
             when(entity.getXRot()).thenReturn(-21.0F);
             when(entity.position()).thenReturn(new Vec3(10.0D, 64.0D, 20.0D));
@@ -66,7 +66,7 @@ public class MinecraftRtpGravityArrivalTest extends MinecraftTestBase {
             assertEquals(0.6D, envelope.maximumXOffset(), 1.0E-5D);
             assertEquals(0.0D, envelope.minimumYOffset(), 0.0D);
             assertEquals(3.6D, envelope.maximumYOffset(), 1.0E-5D);
-            verify((GravityHolder) entity, never()).wormholesGravity(any(GravityFrame.class));
+            verify((GravityHolder) entity, never()).opticsGravity(any(GravityFrame.class));
         }
     }
 }

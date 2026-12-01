@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client;
 
+import art.arcane.wormholes.modded.gravity.PortalGravity;
 import art.arcane.wormholes.WormholesBuild;
 import art.arcane.wormholes.modded.client.menu.ClientMenus;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
@@ -93,6 +94,10 @@ public final class WormholesClient {
     public static WormholesClient initialize(Path configDirectory, Consumer<byte[]> sender) {
         WormholesClient client = new WormholesClient(WormholesClientConfig.load(configDirectory), configDirectory, sender);
         instance = client;
+        PortalGravity.hold(entity -> {
+            WormholesClient current = instance;
+            return current != null && current.seamlessTravel().holdsGravity(entity);
+        });
         LOGGER.info("Wormholes ClientView client ready (renderer={}, plate budget {} MiB, bulk writes {})",
             client.config.renderer, client.config.maxPlateMemoryMb, client.config.bulkWrite);
         return client;

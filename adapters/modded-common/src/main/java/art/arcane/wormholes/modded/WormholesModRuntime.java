@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded;
 
+import art.arcane.wormholes.modded.gravity.PortalGravity;
 import art.arcane.optics.plate.ChunkLeaseRegistry;
 import art.arcane.wormholes.menu.MenuController;
 import art.arcane.wormholes.menu.MenuRegistry;
@@ -129,6 +130,7 @@ public final class WormholesModRuntime {
         }
         this.server = Objects.requireNonNull(server, "server");
         requireServerThread();
+        PortalGravity.listen();
         try {
             configuration = new WormholesModConfiguration(MinecraftStorePaths.configDirectory(server.getServerDirectory()),
                 new WormholesModConfiguration.Execution(server::execute, this::requireServerThread));

@@ -1,5 +1,6 @@
 package art.arcane.wormholes.clientgametest;
 
+import art.arcane.optics.gravity.GravityRuntime;
 import art.arcane.optics.crossing.GravityFrame;
 import art.arcane.optics.crossing.ScaleRule;
 import art.arcane.optics.frame.AxisPermutation;
@@ -17,7 +18,7 @@ import art.arcane.wormholes.modded.client.ClientPortal;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.MinecraftGravity;
 import art.arcane.wormholes.network.client.TravelMessage;
 import art.arcane.wormholes.transit.OrientationPolicy;
 import art.arcane.wormholes.transit.ScaleRuleSettings;
@@ -454,7 +455,7 @@ public final class RotatedNetherPairClientGameTest implements FabricClientGameTe
 
     private static void cleanup(MinecraftServer server, ServerPlayer player, Pair pair) {
         try {
-            MinecraftGravity.set(player, GravityFrame.WORLD);
+            GravityRuntime.clearAll(player, "test");
             MinecraftScaleAccess.scaleAttribute().reset(player);
             for (Endpoint endpoint : List.of(pair.source(), pair.destination())) {
                 if (runtime(server).portals().get(endpoint.id()) != null) {

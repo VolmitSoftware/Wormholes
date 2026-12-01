@@ -4,8 +4,8 @@ import art.arcane.optics.crossing.GravityFrame;
 import art.arcane.optics.frame.AxisPermutation;
 import art.arcane.optics.math.Face;
 import art.arcane.wormholes.modded.MinecraftTestBase;
-import art.arcane.wormholes.modded.gravity.GravityHolder;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.GravityHolder;
+import art.arcane.optics.gravity.MinecraftGravity;
 import art.arcane.wormholes.network.client.TravelMessage;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
@@ -37,10 +37,10 @@ public class ClientEntityGravityTest extends MinecraftTestBase {
         Entity entity = entity(level, ID);
         ClientEntityGravity gravity = new ClientEntityGravity();
         gravity.receive(level, null, false, new TravelMessage.EntityGravity(3, 42, ID, SIDEWAYS, false), 10L);
-        verify((GravityHolder) entity, never()).wormholesGravity(any(GravityFrame.class));
+        verify((GravityHolder) entity, never()).opticsGravity(any(GravityFrame.class));
         when(level.getEntity(42)).thenReturn(entity);
         gravity.tick(handle -> handle == 3 ? level : null, null, false, 11L);
-        verify((GravityHolder) entity).wormholesGravity(SIDEWAYS);
+        verify((GravityHolder) entity).opticsGravity(SIDEWAYS);
     }
 
     @Test
@@ -52,7 +52,7 @@ public class ClientEntityGravityTest extends MinecraftTestBase {
         gravity.receive(level, null, false, new TravelMessage.EntityGravity(0, 42, ID, SIDEWAYS, false), 10L);
         when(entity.getUUID()).thenReturn(ID);
         gravity.tick(handle -> level, null, false, 11L);
-        verify((GravityHolder) entity, never()).wormholesGravity(any(GravityFrame.class));
+        verify((GravityHolder) entity, never()).opticsGravity(any(GravityFrame.class));
     }
 
     @Test
@@ -63,9 +63,9 @@ public class ClientEntityGravityTest extends MinecraftTestBase {
         ClientEntityGravity gravity = new ClientEntityGravity();
         gravity.receive(level, player, true, new TravelMessage.EntityGravity(0, 42, ID, SIDEWAYS, false), 10L);
         gravity.tick(handle -> level, player, true, 11L);
-        verify((GravityHolder) player, never()).wormholesGravity(any(GravityFrame.class));
+        verify((GravityHolder) player, never()).opticsGravity(any(GravityFrame.class));
         gravity.tick(handle -> level, player, false, 12L);
-        verify((GravityHolder) player).wormholesGravity(SIDEWAYS);
+        verify((GravityHolder) player).opticsGravity(SIDEWAYS);
     }
 
     @Test
@@ -76,13 +76,13 @@ public class ClientEntityGravityTest extends MinecraftTestBase {
         gravity.receive(level, null, false, new TravelMessage.EntityGravity(0, 42, ID, SIDEWAYS, false), 10L);
         when(level.getEntity(42)).thenReturn(entity);
         gravity.tick(handle -> level, null, false, 10_010L);
-        verify((GravityHolder) entity, never()).wormholesGravity(any(GravityFrame.class));
+        verify((GravityHolder) entity, never()).opticsGravity(any(GravityFrame.class));
         when(level.getEntity(42)).thenReturn(null);
         gravity.receive(level, null, false, new TravelMessage.EntityGravity(0, 42, ID, SIDEWAYS, false), 20L);
         gravity.clear();
         when(level.getEntity(42)).thenReturn(entity);
         gravity.tick(handle -> level, null, false, 21L);
-        verify((GravityHolder) entity, never()).wormholesGravity(any(GravityFrame.class));
+        verify((GravityHolder) entity, never()).opticsGravity(any(GravityFrame.class));
     }
 
     @Test
@@ -99,8 +99,8 @@ public class ClientEntityGravityTest extends MinecraftTestBase {
         gravity.receive(null, player, false, new TravelMessage.EntityGravity(3, 43, observerId, SIDEWAYS, false), 12L);
         gravity.discard(ID);
         gravity.tick(handle -> level, player, false, 13L);
-        verify((GravityHolder) player, never()).wormholesGravity(any(GravityFrame.class));
-        verify((GravityHolder) observer).wormholesGravity(SIDEWAYS);
+        verify((GravityHolder) player, never()).opticsGravity(any(GravityFrame.class));
+        verify((GravityHolder) observer).opticsGravity(SIDEWAYS);
     }
 
     @Test
@@ -113,17 +113,17 @@ public class ClientEntityGravityTest extends MinecraftTestBase {
         ClientEntityGravity gravity = new ClientEntityGravity();
         gravity.receive(level, null, false, new TravelMessage.EntityGravity(0, 42, ID, SIDEWAYS, false), 10L);
         gravity.tick(handle -> level, null, false, 11L);
-        verify((GravityHolder) entity, never()).wormholesGravity(any(GravityFrame.class));
+        verify((GravityHolder) entity, never()).opticsGravity(any(GravityFrame.class));
         when(crossing.crossed()).thenReturn(true);
         gravity.tick(handle -> level, null, false, 12L);
-        verify((GravityHolder) entity).wormholesGravity(SIDEWAYS);
+        verify((GravityHolder) entity).opticsGravity(SIDEWAYS);
     }
 
     @Test
     public void worldOrientationResetMapsTheCurrentViewOnceBeforeRestoringItsBasis() {
         Level level = mock(Level.class);
         Entity player = entity(level, ID);
-        ((GravityHolder) player).wormholesGravity(SIDEWAYS);
+        ((GravityHolder) player).opticsGravity(SIDEWAYS);
         when(player.getYRot()).thenReturn(30.0F);
         when(player.getXRot()).thenReturn(-15.0F);
         when(level.getEntity(42)).thenReturn(player);
@@ -140,17 +140,17 @@ public class ClientEntityGravityTest extends MinecraftTestBase {
         assertEquals(expected.x, actual.x, 1.0E-4D);
         assertEquals(expected.y, actual.y, 1.0E-4D);
         assertEquals(expected.z, actual.z, 1.0E-4D);
-        verify((GravityHolder) player).wormholesGravity(GravityFrame.WORLD);
+        verify((GravityHolder) player).opticsGravity(GravityFrame.WORLD);
     }
 
     private static Entity entity(Level level, UUID uuid) {
         Entity entity = mock(Entity.class, withSettings().extraInterfaces(GravityHolder.class, CrossingEntity.class));
         AtomicReference<GravityFrame> frame = new AtomicReference<>(GravityFrame.WORLD);
-        when(((GravityHolder) entity).wormholesGravity()).thenAnswer(call -> frame.get());
+        when(((GravityHolder) entity).opticsGravity()).thenAnswer(call -> frame.get());
         doAnswer(call -> {
             frame.set(call.getArgument(0, GravityFrame.class));
             return null;
-        }).when((GravityHolder) entity).wormholesGravity(any(GravityFrame.class));
+        }).when((GravityHolder) entity).opticsGravity(any(GravityFrame.class));
         when(entity.level()).thenReturn(level);
         when(entity.getUUID()).thenReturn(uuid);
         when(entity.position()).thenReturn(Vec3.ZERO);

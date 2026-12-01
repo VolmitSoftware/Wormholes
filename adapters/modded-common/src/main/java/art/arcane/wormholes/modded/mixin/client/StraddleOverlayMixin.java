@@ -2,8 +2,8 @@ package art.arcane.wormholes.modded.mixin.client;
 
 import art.arcane.optics.crossing.GravityFrame;
 import art.arcane.wormholes.modded.client.ClientStraddles;
-import art.arcane.wormholes.modded.client.GravityOverlay;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.client.GravityOverlay;
+import art.arcane.optics.gravity.MinecraftGravity;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;

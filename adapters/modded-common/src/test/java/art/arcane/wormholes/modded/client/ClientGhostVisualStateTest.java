@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client;
 
+import art.arcane.wormholes.modded.gravity.PortalGravity;
 import art.arcane.optics.crossing.GravityFrame;
 import art.arcane.optics.entity.EntitySnapshot;
 import art.arcane.optics.entity.EntityVisualMetadata;
@@ -8,7 +9,7 @@ import art.arcane.optics.math.Angles;
 import art.arcane.optics.math.Face;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.modded.MinecraftTestBase;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.MinecraftGravity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -41,11 +42,12 @@ public class ClientGhostVisualStateTest extends MinecraftTestBase {
             applied.add("pose");
             return null;
         }).when(ghost).setYRot(23.0F);
-        try (MockedStatic<MinecraftGravity> gravity = mockStatic(MinecraftGravity.class)) {
-            gravity.when(() -> MinecraftGravity.set(ghost, sideways)).thenAnswer(call -> {
+        try (MockedStatic<MinecraftGravity> gravity = mockStatic(MinecraftGravity.class);
+             MockedStatic<PortalGravity> portal = mockStatic(PortalGravity.class)) {
+            portal.when(() -> PortalGravity.present(ghost, sideways, 0)).thenAnswer(call -> {
                 assertEquals(2.0D, scale.getValue(), 0.0D);
                 applied.add("frame");
-                return null;
+                return true;
             });
             ClientLevelScene.initialize(ghost, visual);
             assertEquals(List.of("frame", "pose"), applied);
@@ -66,9 +68,10 @@ public class ClientGhostVisualStateTest extends MinecraftTestBase {
         Vec3d worldLook = sideways.toWorld(Angles.direction(67.0F, -15.0F));
         EntitySnapshot before = visual(GravityFrame.WORLD, 1.0D, worldLook);
         EntitySnapshot after = visual(sideways, 0.5D, worldLook);
-        try (MockedStatic<MinecraftGravity> gravity = mockStatic(MinecraftGravity.class)) {
+        try (MockedStatic<MinecraftGravity> gravity = mockStatic(MinecraftGravity.class);
+             MockedStatic<PortalGravity> portal = mockStatic(PortalGravity.class)) {
             ClientLevelScene.move(ghost, after, before);
-            gravity.verify(() -> MinecraftGravity.set(ghost, sideways));
+            portal.verify(() -> PortalGravity.present(ghost, sideways, 0));
             assertEquals(0.5D, scale.getValue(), 0.0D);
             verify(ghost).lerpHeadTo(ClientLevelScene.headYaw(after), 3);
             assertEquals(67.0F, ClientLevelScene.headYaw(after), 1.0E-4F);
@@ -79,7 +82,8 @@ public class ClientGhostVisualStateTest extends MinecraftTestBase {
     public void anUnchangedCachedVisualDoesNotMutateTheGhostFrameOrHead() {
         LivingEntity ghost = mock(LivingEntity.class);
         EntitySnapshot cached = visual(GravityFrame.WORLD, 1.0D, Angles.direction(23.0F, -15.0F));
-        try (MockedStatic<MinecraftGravity> gravity = mockStatic(MinecraftGravity.class)) {
+        try (MockedStatic<MinecraftGravity> gravity = mockStatic(MinecraftGravity.class);
+             MockedStatic<PortalGravity> portal = mockStatic(PortalGravity.class)) {
             ClientLevelScene.move(ghost, cached, cached);
             gravity.verifyNoInteractions();
             verifyNoInteractions(ghost);

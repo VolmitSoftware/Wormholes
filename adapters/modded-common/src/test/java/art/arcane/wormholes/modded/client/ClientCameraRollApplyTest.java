@@ -25,7 +25,7 @@ public class ClientCameraRollApplyTest extends MinecraftTestBase {
     public void applyingTheRollReorientsTheWholeCameraAndItsCullingView() {
         Quaternionf rotation = new Quaternionf().rotationYXZ((float) Math.toRadians(150.0F), (float) Math.toRadians(-20.0F), 0.0F);
         Quaternionf level = new Quaternionf(rotation);
-        Camera camera = mock(Camera.class, withSettings().extraInterfaces(CameraPoseAccess.class, GravityCameraAccess.class));
+        Camera camera = mock(Camera.class, withSettings().extraInterfaces(CameraPoseAccess.class, CameraOrientationAccess.class));
         CameraPoseAccess pose = (CameraPoseAccess) camera;
         Matrix4f projection = new Matrix4f().perspective(1.2F, 16.0F / 9.0F, 0.05F, 512.0F);
         Vec3 position = new Vec3(3.0D, 70.0D, -4.0D);
@@ -37,7 +37,7 @@ public class ClientCameraRollApplyTest extends MinecraftTestBase {
         doAnswer(invocation -> {
             rotation.set(invocation.<Quaternionf>getArgument(0));
             return null;
-        }).when((GravityCameraAccess) camera).wormholes$orientation(any(Quaternionf.class));
+        }).when((CameraOrientationAccess) camera).wormholes$orientation(any(Quaternionf.class));
         ClientCameraRoll roll = new ClientCameraRoll();
         roll.start(90.0F, 0.35D, 1_000L);
 

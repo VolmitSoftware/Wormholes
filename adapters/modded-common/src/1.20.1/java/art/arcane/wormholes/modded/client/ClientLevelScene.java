@@ -1,8 +1,9 @@
 package art.arcane.wormholes.modded.client;
 
+import art.arcane.wormholes.modded.gravity.PortalGravity;
 import art.arcane.optics.crossing.GravityFrame;
 import art.arcane.optics.entity.EntityVisualMetadata;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.MinecraftGravity;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.math.Angles;
 import art.arcane.wormholes.modded.MinecraftAcoustics;
@@ -185,7 +186,7 @@ public final class ClientLevelScene implements ClientSceneWorld {
     }
 
     static void visualState(Entity entity, EntityVisualMetadata visual) {
-        MinecraftGravity.set(entity, visual.gravity());
+        PortalGravity.present(entity, visual.gravity(), 0);
     }
 
     static float headYaw(EntitySnapshot visual) {

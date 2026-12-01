@@ -3,7 +3,7 @@ package art.arcane.wormholes.network;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import art.arcane.optics.crossing.GravityFrame;
 import art.arcane.optics.math.Angles;
-import art.arcane.wormholes.modded.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.GravityPersistence;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.FloatTag;
@@ -73,14 +73,15 @@ final class MinecraftEntitySnapshots {
     }
 
     static void normalizeGravity(CompoundTag tag) {
-        GravityFrame frame = MinecraftGravity.fromIndex(tag.getIntOr("wormholesGravity", GravityFrame.WORLD.orientation().index()));
+        GravityFrame frame = GravityPersistence.read(tag.getStringOr(GravityPersistence.KEY, ""), tag.getIntOr(GravityPersistence.LEGACY_KEY, -1)).frame();
         ListTag rotation = tag.getListOrEmpty("Rotation");
         if (!frame.equals(GravityFrame.WORLD) && rotation.size() == 2) {
             Angles.Look world = frame.look(rotation.getFloatOr(0, 0.0F), rotation.getFloatOr(1, 0.0F)).look();
             rotation.set(0, FloatTag.valueOf(world.yaw()));
             rotation.set(1, FloatTag.valueOf(world.pitch()));
         }
-        tag.remove("wormholesGravity");
+        tag.remove(GravityPersistence.KEY);
+        tag.remove(GravityPersistence.LEGACY_KEY);
         for (Tag passenger : tag.getListOrEmpty("Passengers")) {
             if (passenger instanceof CompoundTag child) {
                 normalizeGravity(child);

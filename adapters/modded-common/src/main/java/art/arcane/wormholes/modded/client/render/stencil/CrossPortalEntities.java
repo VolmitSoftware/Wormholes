@@ -6,11 +6,13 @@
  */
 package art.arcane.wormholes.modded.client.render.stencil;
 
+import org.joml.Quaternionf;
 import art.arcane.optics.frame.Similarity;
 import art.arcane.optics.math.Box;
 import art.arcane.optics.math.Face;
 import art.arcane.optics.math.Vec3d;
-import art.arcane.wormholes.modded.client.GravityRenderState;
+import art.arcane.optics.gravity.GravityRuntime;
+import art.arcane.optics.gravity.client.GravityRenderTransform;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
@@ -88,8 +90,9 @@ final class CrossPortalEntities {
             return false;
         }
         if (copy instanceof LivingEntityRenderState living) {
-            GravityRenderState gravity = (GravityRenderState) copy;
-            gravity.wormholes$gravity(gravity.wormholes$gravity().transformed(transform.rigid().permutation()));
+            Quaternionf model = (Quaternionf) GravityRuntime.modelRotation(copy);
+            Quaternionf portal = GravityRenderTransform.rotation(transform.rigid().permutation());
+            GravityRuntime.modelRotation(copy, model == null ? portal : portal.mul(model));
             living.scale *= (float) transform.scale();
         } else if (!transform.isRigid() || transform.rigid().permutation().face(Face.U) != Face.U) {
             return false;

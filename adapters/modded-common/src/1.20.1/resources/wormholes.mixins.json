@@ -62,14 +62,8 @@
     "StraddlePoseMixin",
     "StraddleServerMovementMixin",
     "StraddleSuffocationMixin",
-    "GravityEntityMixin",
     "ScaleEntityMixin",
-    "ScaleServerPlayerMixin",
-    "GravityLivingEntityMixin",
-    "GravityPlayerMixin",
-    "GravityServerPlayerMixin",
-    "GravityServerMovementMixin",
-    "GravityEntityTrackingMixin"
+    "ScaleServerPlayerMixin"
   ],
   "client": [
     "client.ViewerRecipesMixin"

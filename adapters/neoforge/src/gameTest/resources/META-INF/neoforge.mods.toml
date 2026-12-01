@@ -25,3 +25,6 @@ side = "BOTH"
 
 [[mixins]]
 config = "wormholes.mixins.json"
+
+[[mixins]]
+config = "optics_gravity.mixins.json"

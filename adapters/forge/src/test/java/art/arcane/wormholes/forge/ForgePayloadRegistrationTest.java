@@ -1,5 +1,7 @@
 package art.arcane.wormholes.forge;
 
+import art.arcane.optics.gravity.GravityPayload;
+import art.arcane.optics.gravity.GravitySync;
 import art.arcane.wormholes.menu.MenuLimits;
 import art.arcane.wormholes.menu.protocol.MenuCodec;
 import art.arcane.wormholes.menu.protocol.MenuProtocolException;
@@ -143,7 +145,9 @@ public class ForgePayloadRegistrationTest {
         private static Registration start(MinecraftMenuTransport transport) {
             Chain clientView = Chain.create();
             Chain menus = Chain.create();
+            Chain gravity = Chain.create();
             MockedStatic<ChannelBuilder> builders = mockStatic(ChannelBuilder.class);
+            builders.when(() -> ChannelBuilder.named(GravityPayload.ID)).thenReturn(gravity.builder());
             builders.when(() -> ChannelBuilder.named(ClientViewPayload.ID)).thenReturn(clientView.builder());
             builders.when(() -> ChannelBuilder.named(MenuPayload.ID)).thenReturn(menus.builder());
             MockedConstruction<WormholesModRuntime> runtimes = mockConstruction(WormholesModRuntime.class, (runtime, construction) -> {
@@ -171,6 +175,7 @@ public class ForgePayloadRegistrationTest {
 
         @Override
         public void close() {
+            GravitySync.platform(null);
             runtimes.close();
             builders.close();
         }
