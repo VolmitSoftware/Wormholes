@@ -522,7 +522,6 @@ pluginPackaging {
             packed = true
             taskName = 'universalJar'
             policyName = 'Wormholes'
-            packedCompactPayload = true
             packedMaximumBootstrapClasses = 147
             packedPayloadOnlyPrefixes = ['assets/mappings/']
             forbiddenPrefixes = forbiddenPrefixes + ['com/velocitypowered/', 'net/md_5/bungee/', 'com/google/inject/']
