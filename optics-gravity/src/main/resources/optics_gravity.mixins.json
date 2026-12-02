@@ -20,6 +20,7 @@
     "client.GravityLivingRendererMixin",
     "client.GravityAvatarRendererMixin",
     "client.GravityLocalPlayerMixin",
+    "client.GravityViewBlockingMixin",
     "client.GravityClientTickMixin"
   ],
   "injectors": {
