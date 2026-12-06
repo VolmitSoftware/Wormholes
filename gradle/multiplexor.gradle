@@ -60,8 +60,8 @@ gradle.projectsEvaluated {
             ])
         }
     }
-    [[loader: 'fabric', label: 'Fabric', pin: '0.16.14', platforms: ['fabric']],
-        [loader: 'forge', label: 'Forge', pin: '47.4.5', platforms: ['forge', 'neoforge']]].each { Map<String, Object> legacy ->
+    [[loader: 'fabric', label: 'Fabric', pin: '0.20.1', platforms: ['fabric']],
+        [loader: 'forge', label: 'Forge', pin: '47.4.28', platforms: ['forge', 'neoforge']]].each { Map<String, Object> legacy ->
         String directory = "adapters/${legacy.loader}-1.20.1"
         buildTargets.add([
             id: "${legacy.loader}-1.20.1".toString(),

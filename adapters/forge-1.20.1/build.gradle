@@ -14,7 +14,7 @@ buildscript {
 
 plugins {
     id 'java'
-    id 'net.neoforged.moddev.legacyforge' version '2.0.148'
+    id 'net.neoforged.moddev.legacyforge' version '2.0.149'
     id 'com.gradleup.shadow' version '9.5.1'
     id 'xyz.wagyourtail.jvmdowngrader' version '2.0.1'
 }
@@ -24,7 +24,7 @@ apply plugin: 'art.arcane.volmit-packaging'
 Properties rootProperties = new Properties()
 file('../../gradle.properties').withInputStream { InputStream stream -> rootProperties.load(stream) }
 String minecraftVersion = '1.20.1'
-String forgeVersion = '47.4.5'
+String forgeVersion = '47.4.28'
 // Dev client runs can target NeoForge's 1.20.1 fork instead with -PqaLoader=neoforge; the shipped jar always builds against Forge.
 String qaLoader = (String) project.findProperty('qaLoader') ?: 'forge'
 String neoForgeVersion = '47.1.106'

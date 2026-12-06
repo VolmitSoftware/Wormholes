@@ -22,8 +22,8 @@ apply plugin: 'art.arcane.volmit-packaging'
 Properties rootProperties = new Properties()
 file('../../gradle.properties').withInputStream { InputStream stream -> rootProperties.load(stream) }
 String minecraftVersion = '1.20.1'
-String loaderVersion = '0.16.14'
-String fabricApiVersion = '0.92.6+1.20.1'
+String loaderVersion = '0.20.1'
+String fabricApiVersion = '0.92.13+1.20.1'
 
 project(':core') {
     layout.buildDirectory.set(rootProject.layout.buildDirectory.dir('core'))
