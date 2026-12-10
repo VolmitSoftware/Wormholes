@@ -34,20 +34,26 @@ final class RelayRouter {
         routes.entrySet().removeIf(entry -> entry.getValue().equals(peerName));
     }
 
-    boolean handleRouted(String inboundPeer, WireMessage.Routed routed) {
+    void forgetPeer(String peerName) {
+        relayedPortalAnnouncements.remove(peerName);
+        routes.remove(peerName);
+        forgetVia(peerName);
+    }
+
+    Outcome handleRouted(String inboundPeer, WireMessage.Routed routed) {
         if (routed.sourceServer() == null || routed.sourceServer().isBlank() || routed.targetServer() == null || routed.targetServer().isBlank()) {
-            return false;
+            return Outcome.REJECTED;
         }
         if (routed.sourceServer().equals(network.getLocalName())) {
-            return false;
+            return Outcome.REJECTED;
         }
         PublicKey trustedKey = network.trust().publicKey(routed.sourceServer());
         if (trustedKey == null) {
             return handleIntroduction(inboundPeer, routed);
         }
         if (!routed.authenticates(trustedKey)) {
-            logger.warning("net: rejected routed message claiming origin " + routed.sourceServer() + " via " + inboundPeer + " because origin authentication failed");
-            return false;
+            reportOriginFailure(inboundPeer, routed);
+            return Outcome.REJECTED;
         }
         learnRoute(routed.sourceServer(), inboundPeer);
         if (routed.targetServer().equals(network.getLocalName())) {
@@ -58,13 +64,14 @@ final class RelayRouter {
                 network.deliverMessage(routed.sourceServer(), inner);
             } catch (IOException e) {
                 logger.warning("net: dropped routed message from " + routed.sourceServer() + ": " + e.getMessage());
+                return Outcome.REJECTED;
             }
-            return true;
+            return Outcome.ACCEPTED;
         }
         if (routed.ttl() <= 0) {
-            return true;
+            return Outcome.REJECTED;
         }
-        return forwardRouted(inboundPeer, routed.withTtl(routed.ttl() - 1));
+        return forwardRouted(inboundPeer, routed.withTtl(routed.ttl() - 1)) ? Outcome.ACCEPTED : Outcome.UNROUTED;
     }
 
     /**
@@ -73,15 +80,18 @@ final class RelayRouter {
      * must be a trusted peer (the introducer). Delivery names the introducer so the mesh handler can
      * apply the introduction policy; the announce is only relayed further once the origin is trusted.
      */
-    private boolean handleIntroduction(String inboundPeer, WireMessage.Routed routed) {
+    private Outcome handleIntroduction(String inboundPeer, WireMessage.Routed routed) {
         String origin = routed.sourceServer();
+        if (echoesLocalIdentity(routed)) {
+            return Outcome.REJECTED;
+        }
         if (routed.innerType() != WireMessageType.PEER_ANNOUNCE || !routed.targetServer().equals(network.getLocalName())) {
             logger.warning("net: rejected routed message claiming origin " + origin + " via " + inboundPeer + " because origin authentication failed");
-            return false;
+            return Outcome.REJECTED;
         }
         if (network.trust().publicKey(inboundPeer) == null) {
             logger.warning("net: rejected peer announce for " + origin + " via " + inboundPeer + " because the introducer is not trusted");
-            return false;
+            return Outcome.REJECTED;
         }
         WireMessage inner;
         PublicKey originKey;
@@ -90,16 +100,16 @@ final class RelayRouter {
             if (!(inner instanceof WireMessage.PeerAnnounceMessage message) || !origin.equals(message.announce().name())
                 || !message.announce().verify()) {
                 logger.warning("net: rejected peer announce for " + origin + " via " + inboundPeer + " because the announce signature failed");
-                return false;
+                return Outcome.REJECTED;
             }
             originKey = Ed25519.decodePublicKey(message.announce().publicKey());
         } catch (Exception e) {
             logger.warning("net: dropped peer announce for " + origin + " via " + inboundPeer + ": " + e.getMessage());
-            return false;
+            return Outcome.REJECTED;
         }
         if (!routed.authenticates(originKey)) {
             logger.warning("net: rejected peer announce for " + origin + " via " + inboundPeer + " because origin authentication failed");
-            return false;
+            return Outcome.REJECTED;
         }
         network.deliverMessage(inboundPeer, inner);
         if (network.trust().publicKey(origin) != null) {
@@ -107,7 +117,23 @@ final class RelayRouter {
             cacheAnnouncement(routed, inner);
             relayAnnouncement(routed, inboundPeer, inner);
         }
-        return true;
+        return Outcome.ACCEPTED;
+    }
+
+    private void reportOriginFailure(String inboundPeer, WireMessage.Routed routed) {
+        if (echoesLocalIdentity(routed)) {
+            return;
+        }
+        logger.warning("net: rejected routed message claiming origin " + routed.sourceServer() + " via " + inboundPeer + " because origin authentication failed");
+    }
+
+    private boolean echoesLocalIdentity(WireMessage.Routed routed) {
+        PublicKey localKey = network.identityPublicKey();
+        return localKey != null && routed.authenticates(localKey);
+    }
+
+    private boolean sameIdentity(byte[] key, String peerName) {
+        return Ed25519.sameKey(key, network.trust().key(peerName));
     }
 
     boolean sendRouted(PeerConnection connection, String targetServer, int ttl, WireMessage message) {
@@ -157,9 +183,11 @@ final class RelayRouter {
             return;
         }
         String sourceServer = routed.sourceServer();
+        byte[] sourceKey = network.trust().key(sourceServer);
         for (NetworkConfig.PeerEntry peer : network.directory().known()) {
             String target = peer.name;
-            if (target.equals(inboundPeer) || target.equals(sourceServer) || target.equals(network.getLocalName())) {
+            if (target.equals(inboundPeer) || target.equals(sourceServer) || target.equals(network.getLocalName())
+                || sameIdentity(sourceKey, target)) {
                 continue;
             }
             WireMessage.Routed forwarded = routed.withTarget(target).withTtl(ttl);
@@ -180,9 +208,15 @@ final class RelayRouter {
         if (connection == null && !network.canQueueStatusBridge(targetPeer)) {
             return;
         }
+        byte[] targetKey = network.trust().key(targetServer);
         for (Map.Entry<String, RelayedPortalAnnouncements> entry : relayedPortalAnnouncements.entrySet()) {
             String sourceServer = entry.getKey();
             if (sourceServer.equals(targetServer) || sourceServer.equals(network.getLocalName())) {
+                continue;
+            }
+            if (sameIdentity(targetKey, sourceServer)) {
+                relayedPortalAnnouncements.remove(sourceServer, entry.getValue());
+                routes.remove(sourceServer);
                 continue;
             }
             for (WireMessage.Routed announcement : entry.getValue().snapshot()) {
@@ -241,6 +275,12 @@ final class RelayRouter {
             return;
         }
         routes.put(sourceServer, inboundPeer);
+    }
+
+    enum Outcome {
+        ACCEPTED,
+        REJECTED,
+        UNROUTED
     }
 
     private static final class RelayedPortalAnnouncements {

@@ -95,6 +95,32 @@ class StatusSidebandReliabilityTest {
     }
 
     @Test
+    void rejectedRoutedMessageIsConsumedInsteadOfHoldingBackTheBatch() throws Exception {
+        NetworkManager alpha = manager(ALPHA);
+        NetworkManager beta = manager(BETA);
+        AtomicInteger pings = new AtomicInteger();
+        beta.setMessageSink((peerName, message) -> {
+            if (message instanceof WireMessage.Ping) {
+                pings.incrementAndGet();
+            }
+        });
+        WireMessage.Routed unauthenticated = WireMessage.Routed.sign("gamma", BETA, RelayRouter.ROUTE_TTL,
+            new WireMessage.PortalDirectory(List.of()), alpha.identityPrivateKey());
+        MinecraftStatusBridge.StatusPacket request = alpha.createStatusBridgePacket(
+            BETA,
+            List.of(encoded(unauthenticated), encoded(new WireMessage.Ping(7L)))
+        );
+
+        MinecraftStatusBridge.StatusPacket response = beta.handleStatusBridgeRequest(request);
+        MinecraftStatusBridge.StatusPacket replay = beta.handleStatusBridgeRequest(request);
+
+        assertNotNull(response);
+        assertEquals(request.nonce(), response.ackNonce());
+        assertNotNull(replay);
+        assertEquals(1, pings.get());
+    }
+
+    @Test
     void expiredResponseBatchReturnsToTheOutboxAndCanBeReplayed() throws Exception {
         NetworkManager alpha = manager(ALPHA);
         NetworkManager beta = manager(BETA);

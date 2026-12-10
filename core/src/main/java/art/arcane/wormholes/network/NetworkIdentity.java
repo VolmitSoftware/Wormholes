@@ -4,6 +4,7 @@ import art.arcane.volmlib.util.crypto.Ed25519;
 import art.arcane.wormholes.config.toml.NetworkConfig;
 
 import java.security.PrivateKey;
+import java.security.PublicKey;
 import java.util.logging.Logger;
 
 final class NetworkIdentity {
@@ -39,6 +40,10 @@ final class NetworkIdentity {
 
     PrivateKey privateKey() {
         return identityStore.privateKey();
+    }
+
+    PublicKey verificationKey() {
+        return identityStore.publicKey();
     }
 
     String publicKey() {

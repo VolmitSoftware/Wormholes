@@ -24,6 +24,7 @@ import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.nio.file.Path;
 import java.security.PrivateKey;
+import java.security.PublicKey;
 import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.HashSet;
@@ -326,6 +327,10 @@ public class NetworkManager implements PeerConnection.Listener, PeerConnection.C
         return identity.privateKey();
     }
 
+    PublicKey identityPublicKey() {
+        return identity.verificationKey();
+    }
+
     public String getPublicKey() {
         return identity.publicKey();
     }
@@ -376,6 +381,7 @@ public class NetworkManager implements PeerConnection.Listener, PeerConnection.C
         dialer.resetDialState(name);
         mesh.forget(name);
         loads.forget(name);
+        relay.forgetPeer(name);
         return removed;
     }
 
@@ -1343,7 +1349,7 @@ public class NetworkManager implements PeerConnection.Listener, PeerConnection.C
         }
         boolean accepted;
         if (message instanceof WireMessage.Routed routed) {
-            accepted = relay.handleRouted(peerName, routed);
+            accepted = relay.handleRouted(peerName, routed) != RelayRouter.Outcome.UNROUTED;
         } else {
             deliverMessage(peerName, message);
             accepted = true;

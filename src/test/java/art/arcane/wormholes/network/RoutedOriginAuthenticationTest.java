@@ -14,6 +14,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -30,12 +33,81 @@ class RoutedOriginAuthenticationTest {
     Path tempDir;
 
     private final List<NetworkManager> managers = new ArrayList<>();
+    private final WarningRecorder warnings = new WarningRecorder();
 
     @AfterEach
     void tearDown() {
+        LOGGER.removeHandler(warnings);
         for (NetworkManager manager : managers) {
             manager.stop();
         }
+    }
+
+    @Test
+    void ownAnnouncementEchoedUnderAnEarlierNameIsConsumedWithoutAWarning() throws IOException {
+        NetworkManager lobby = manager("lobby");
+        NetworkManager stranger = manager("stranger");
+        LOGGER.addHandler(warnings);
+        WireMessage.Routed echo = WireMessage.Routed.sign("wh-earlier", "lobby", RelayRouter.ROUTE_TTL,
+            new WireMessage.PortalDirectory(List.of()), lobby.identityPrivateKey());
+        WireMessage.Routed foreign = WireMessage.Routed.sign("wh-earlier", "lobby", RelayRouter.ROUTE_TTL,
+            new WireMessage.PortalDirectory(List.of()), stranger.identityPrivateKey());
+
+        assertEquals(RelayRouter.Outcome.REJECTED, lobby.relay().handleRouted("survival", echo));
+        assertTrue(warnings.messages().isEmpty());
+        assertEquals(RelayRouter.Outcome.REJECTED, lobby.relay().handleRouted("survival", foreign));
+        assertEquals(1, warnings.messages().size());
+    }
+
+    @Test
+    void cachedAnnouncementsFromAnEarlierNameOfThePeerAreDroppedInsteadOfReplayedToIt() throws IOException {
+        NetworkManager survival = manager("survival");
+        NetworkManager lobby = manager("lobby");
+        NetworkManager gamma = manager("gamma");
+        survival.trustPeer("wh-earlier", lobby.getPublicKey());
+        survival.trustPeer("gamma", gamma.getPublicKey());
+        WireMessage.Routed earlier = WireMessage.Routed.sign("wh-earlier", "survival", RelayRouter.ROUTE_TTL,
+            new WireMessage.PortalDirectory(List.of()), lobby.identityPrivateKey());
+        assertEquals(RelayRouter.Outcome.ACCEPTED, survival.relay().handleRouted("wh-earlier", earlier));
+        assertEquals(RelayRouter.Outcome.ACCEPTED, survival.relay().handleRouted("gamma",
+            gamma.relay().createRouted("survival", RelayRouter.ROUTE_TTL, new WireMessage.PortalDirectory(List.of()))));
+
+        survival.trustPeer("lobby", lobby.getPublicKey());
+        survival.savePeer(statusRoute("lobby"));
+        survival.relay().sendRelayedDirectoriesTo("lobby");
+
+        assertEquals(List.of("gamma"), queuedOrigins(survival, "lobby"));
+    }
+
+    @Test
+    void freshAnnouncementIsNotRelayedToAnotherNameOfItsOwnOrigin() throws IOException {
+        NetworkManager survival = manager("survival");
+        NetworkManager lobby = manager("lobby");
+        survival.trustPeer("wh-earlier", lobby.getPublicKey());
+        survival.trustPeer("lobby", lobby.getPublicKey());
+        survival.savePeer(statusRoute("wh-earlier"));
+
+        assertEquals(RelayRouter.Outcome.ACCEPTED, survival.relay().handleRouted("lobby",
+            lobby.relay().createRouted("survival", RelayRouter.ROUTE_TTL, new WireMessage.PortalDirectory(List.of()))));
+
+        assertTrue(queuedOrigins(survival, "wh-earlier").isEmpty());
+    }
+
+    @Test
+    void removingAPeerForgetsTheAnnouncementsRelayedFromIt() throws IOException {
+        NetworkManager survival = manager("survival");
+        NetworkManager lobby = manager("lobby");
+        NetworkManager gamma = manager("gamma");
+        survival.trustPeer("gamma", gamma.getPublicKey());
+        assertEquals(RelayRouter.Outcome.ACCEPTED, survival.relay().handleRouted("gamma",
+            gamma.relay().createRouted("survival", RelayRouter.ROUTE_TTL, new WireMessage.PortalDirectory(List.of()))));
+
+        survival.removePeer("gamma");
+        survival.trustPeer("lobby", lobby.getPublicKey());
+        survival.savePeer(statusRoute("lobby"));
+        survival.relay().sendRelayedDirectoriesTo("lobby");
+
+        assertTrue(queuedOrigins(survival, "lobby").isEmpty());
     }
 
     @Test
@@ -51,7 +123,7 @@ class RoutedOriginAuthenticationTest {
             new WireMessage.ViewTime(UUID.randomUUID(), 7)
         );
 
-        assertTrue(destination.relay().handleRouted("trusted-relay", routed.withTtl(2)));
+        assertEquals(RelayRouter.Outcome.ACCEPTED, destination.relay().handleRouted("trusted-relay", routed.withTtl(2)));
         assertEquals(List.of("origin:VIEW_TIME"), delivered);
         assertEquals("trusted-relay", destination.relay().nextHop("origin"));
     }
@@ -79,7 +151,7 @@ class RoutedOriginAuthenticationTest {
             relayMessage.signature()
         );
 
-        assertFalse(destination.relay().handleRouted("trusted-relay", forged));
+        assertEquals(RelayRouter.Outcome.REJECTED, destination.relay().handleRouted("trusted-relay", forged));
         assertTrue(delivered.isEmpty());
         assertNull(destination.relay().nextHop("origin"));
     }
@@ -94,7 +166,7 @@ class RoutedOriginAuthenticationTest {
             new WireMessage.ViewTime(UUID.randomUUID(), 7)
         );
 
-        assertFalse(destination.relay().handleRouted("trusted-relay", routed));
+        assertEquals(RelayRouter.Outcome.REJECTED, destination.relay().handleRouted("trusted-relay", routed));
         assertNull(destination.relay().nextHop("origin"));
     }
 
@@ -119,7 +191,7 @@ class RoutedOriginAuthenticationTest {
             routed.signature()
         );
 
-        assertFalse(destination.relay().handleRouted("trusted-relay", payloadTampered));
+        assertEquals(RelayRouter.Outcome.REJECTED, destination.relay().handleRouted("trusted-relay", payloadTampered));
         assertFalse(routed.withTarget("another-destination").authenticates(destination.trust().publicKey("origin")));
     }
 
@@ -157,7 +229,7 @@ class RoutedOriginAuthenticationTest {
             new WireMessage.PeerAnnounceMessage(origin.buildAnnounce(3L, 1_000L))
         );
 
-        assertTrue(destination.relay().handleRouted("trusted-relay", routed));
+        assertEquals(RelayRouter.Outcome.ACCEPTED, destination.relay().handleRouted("trusted-relay", routed));
         assertTrue(delivered.isEmpty());
         art.arcane.wormholes.network.mesh.PeerQuarantineStore.Entry entry = destination.quarantine().get("origin");
         assertEquals("trusted-relay", entry.introducer());
@@ -185,7 +257,7 @@ class RoutedOriginAuthenticationTest {
             new WireMessage.PeerAnnounceMessage(origin.buildAnnounce(3L, 1_000L))
         );
 
-        assertTrue(destination.relay().handleRouted("trusted-relay", routed));
+        assertEquals(RelayRouter.Outcome.ACCEPTED, destination.relay().handleRouted("trusted-relay", routed));
         assertArrayEquals(Handshake.decodePublicKeyText(origin.getPublicKey()), destination.trust().key("origin"));
         assertEquals(8901, destination.getPeer("origin").port);
         assertEquals("trusted-relay", destination.relay().nextHop("origin"));
@@ -201,7 +273,7 @@ class RoutedOriginAuthenticationTest {
             RelayRouter.ROUTE_TTL,
             new WireMessage.PeerAnnounceMessage(origin.buildAnnounce(3L, 1_000L))
         );
-        assertFalse(destination.relay().handleRouted("untrusted-relay", announce));
+        assertEquals(RelayRouter.Outcome.REJECTED, destination.relay().handleRouted("untrusted-relay", announce));
         assertNull(destination.quarantine().get("origin"));
 
         NetworkManager relay = manager("trusted-relay");
@@ -211,7 +283,7 @@ class RoutedOriginAuthenticationTest {
             RelayRouter.ROUTE_TTL,
             new WireMessage.PortalDirectory(List.of())
         );
-        assertFalse(destination.relay().handleRouted("trusted-relay", foreign));
+        assertEquals(RelayRouter.Outcome.REJECTED, destination.relay().handleRouted("trusted-relay", foreign));
         assertNull(destination.relay().nextHop("origin"));
     }
 
@@ -227,13 +299,13 @@ class RoutedOriginAuthenticationTest {
         route.host = "127.0.0.1";
         route.port = 8901;
         destination.savePeer(route);
-        assertTrue(destination.relay().handleRouted("origin", origin.relay().createRouted("destination", RelayRouter.ROUTE_TTL,
+        assertEquals(RelayRouter.Outcome.ACCEPTED, destination.relay().handleRouted("origin", origin.relay().createRouted("destination", RelayRouter.ROUTE_TTL,
             new WireMessage.PeerAnnounceMessage(origin.buildAnnounce(7L, 1_000L)))));
         assertEquals(7L, destination.members().epochOf("origin", 0L));
 
         art.arcane.wormholes.network.mesh.PeerTombstone tombstone = issuer.buildTombstone("origin", 7L,
             Handshake.decodePublicKeyText(origin.getPublicKey()), 2_000L);
-        assertTrue(destination.relay().handleRouted("issuer", issuer.relay().createRouted("destination", RelayRouter.ROUTE_TTL,
+        assertEquals(RelayRouter.Outcome.ACCEPTED, destination.relay().handleRouted("issuer", issuer.relay().createRouted("destination", RelayRouter.ROUTE_TTL,
             new WireMessage.PeerTombstoneMessage(tombstone))));
         assertNull(destination.trust().key("origin"));
         assertNull(destination.getPeer("origin"));
@@ -241,10 +313,10 @@ class RoutedOriginAuthenticationTest {
 
         NetworkManager relay = manager("trusted-relay");
         destination.trustPeer("trusted-relay", relay.getPublicKey());
-        assertTrue(destination.relay().handleRouted("trusted-relay", origin.relay().createRouted("destination", RelayRouter.ROUTE_TTL,
+        assertEquals(RelayRouter.Outcome.ACCEPTED, destination.relay().handleRouted("trusted-relay", origin.relay().createRouted("destination", RelayRouter.ROUTE_TTL,
             new WireMessage.PeerAnnounceMessage(origin.buildAnnounce(7L, 3_000L)))));
         assertNull(destination.quarantine().get("origin"));
-        assertTrue(destination.relay().handleRouted("trusted-relay", origin.relay().createRouted("destination", RelayRouter.ROUTE_TTL,
+        assertEquals(RelayRouter.Outcome.ACCEPTED, destination.relay().handleRouted("trusted-relay", origin.relay().createRouted("destination", RelayRouter.ROUTE_TTL,
             new WireMessage.PeerAnnounceMessage(origin.buildAnnounce(8L, 4_000L)))));
         assertEquals("trusted-relay", destination.quarantine().get("origin").introducer());
     }
@@ -257,5 +329,48 @@ class RoutedOriginAuthenticationTest {
         NetworkManager manager = new NetworkManager(LOGGER, new NetworkManager.Options( config, "26.2", "test", 25565, tempDir.resolve(name), BukkitJsonDocuments.INSTANCE, ClientVersion.getLatest().getProtocolVersion()));
         managers.add(manager);
         return manager;
+    }
+
+    private static NetworkConfig.PeerEntry statusRoute(String peerName) {
+        NetworkConfig.PeerEntry peer = new NetworkConfig.PeerEntry();
+        peer.name = peerName;
+        peer.publicHost = "127.0.0.1";
+        peer.publicPort = 25565;
+        return peer;
+    }
+
+    private static List<String> queuedOrigins(NetworkManager manager, String peerName) {
+        SidebandOutbox.DrainBatch batch = manager.sideband().drain(peerName, Integer.MAX_VALUE);
+        List<String> origins = new ArrayList<>();
+        for (MinecraftStatusBridge.EncodedMessage message : batch.messages()) {
+            if (message.message() instanceof WireMessage.Routed routed) {
+                origins.add(routed.sourceServer());
+            }
+        }
+        batch.requeue();
+        return origins;
+    }
+
+    private static final class WarningRecorder extends Handler {
+        private final List<String> messages = new ArrayList<>();
+
+        @Override
+        public synchronized void publish(LogRecord record) {
+            if (record.getLevel().intValue() >= Level.WARNING.intValue()) {
+                messages.add(record.getMessage());
+            }
+        }
+
+        @Override
+        public void flush() {
+        }
+
+        @Override
+        public void close() {
+        }
+
+        synchronized List<String> messages() {
+            return List.copyOf(messages);
+        }
     }
 }

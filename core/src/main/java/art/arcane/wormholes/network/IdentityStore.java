@@ -14,6 +14,7 @@ import java.nio.file.attribute.PosixFilePermission;
 import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 import java.security.PrivateKey;
+import java.security.PublicKey;
 import java.util.Arrays;
 import java.util.Set;
 
@@ -58,6 +59,10 @@ public final class IdentityStore {
 
     public byte[] publicKeyBytes() {
         return keyPair.getPublic().getEncoded();
+    }
+
+    public PublicKey publicKey() {
+        return keyPair.getPublic();
     }
 
     public PrivateKey privateKey() {
