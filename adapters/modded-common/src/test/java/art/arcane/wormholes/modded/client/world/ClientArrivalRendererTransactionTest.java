@@ -9,6 +9,7 @@ import art.arcane.wormholes.modded.mixin.client.ClientWorldLevelRendererAccess;
 import art.arcane.wormholes.modded.mixin.client.ClientWorldMinecraftAccess;
 import art.arcane.wormholes.modded.mixin.client.PreparedLevelAccess;
 import com.mojang.blaze3d.pipeline.RenderTarget;
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -50,8 +51,10 @@ public class ClientArrivalRendererTransactionTest extends MinecraftTestBase {
         worlds.put(prepared, preparedWorld);
         main.set(null, source);
         try (MockedStatic<Minecraft> singleton = mockStatic(Minecraft.class);
-             MockedStatic<SodiumSectionDiscovery> discovery = mockStatic(SodiumSectionDiscovery.class)) {
+             MockedStatic<SodiumSectionDiscovery> discovery = mockStatic(SodiumSectionDiscovery.class);
+             MockedStatic<ClientRenderAccess> render = mockStatic(ClientRenderAccess.class)) {
             singleton.when(Minecraft::getInstance).thenReturn(minecraft);
+            render.when(() -> ClientRenderAccess.mainCamera(minecraft)).thenReturn(mock(Camera.class));
             ClientWorldLoader.withWorldRenderer(prepared, () -> ClientWorldLoader.prepareArrivalTerrain(prepared, Vec3.ZERO, true));
             discovery.verify(() -> SodiumSectionDiscovery.prepareArrival(incoming, Vec3.ZERO, true));
         } finally {

@@ -27,8 +27,15 @@ public final class HiddenRenderer implements PreLaunchEntrypoint {
             | SDLVideo.SDL_WINDOW_HIDDEN | SDLVideo.SDL_WINDOW_NOT_FOCUSABLE;
     }
 
+    public static void requireQuietAgent() {
+        if (enabled() && !Boolean.getBoolean("automator.quietAgent")) {
+            throw new IllegalStateException("A hidden client must start with -javaagent:build/client-automator/quiet-agent.jar");
+        }
+    }
+
     @Override
     public void onPreLaunch() {
+        requireQuietAgent();
         if (enabled()) {
             SDLHints.SDL_SetHint(SDLHints.SDL_HINT_MAC_BACKGROUND_APP, "1");
             SDLHints.SDL_SetHint(SDLHints.SDL_HINT_MOUSE_AUTO_CAPTURE, "0");

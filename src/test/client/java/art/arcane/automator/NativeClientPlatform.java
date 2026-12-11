@@ -1,7 +1,13 @@
 package art.arcane.automator;
 
+import art.arcane.automator.mixin.SignEditScreenAccessor;
 import com.google.gson.JsonObject;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.textures.GpuTexture;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import org.lwjgl.sdl.SDLKeycode;
 import org.lwjgl.sdl.SDLMouse;
@@ -9,7 +15,21 @@ import org.lwjgl.sdl.SDLScancode;
 import org.lwjgl.sdl.SDLVideo;
 
 final class NativeClientPlatform {
+    static final String NEXT_SIGN_LINE_KEY = "down";
+
     private NativeClientPlatform() {
+    }
+
+    static boolean visible(AbstractWidget widget) {
+        return widget.visible;
+    }
+
+    static int signLine(Screen screen) {
+        return ((SignEditScreenAccessor) screen).automatorLine();
+    }
+
+    static void copyTextureToBuffer(GpuTexture texture, GpuBuffer buffer, Runnable done) {
+        RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(texture, buffer, 0L, done, 0);
     }
 
     static KeyEvent keyEvent(String key) {

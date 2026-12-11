@@ -22,7 +22,10 @@ import art.arcane.wormholes.modded.mixin.client.PreparedLevelAccess;
 import art.arcane.wormholes.modded.client.ClientRenderAccess;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.logging.LogUtils;
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Options;
+import net.minecraft.client.color.block.BlockColors;
 import net.minecraft.client.multiplayer.ClientChunkCache;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -299,8 +302,31 @@ public final class ClientWorldLoader {
             return;
         }
         WorldRenderer world = worldRenderer(level);
-        withWorldRenderer(level, world, () -> SodiumSectionDiscovery.prepareArrival(world.renderer, camera, fullColumns));
+        Minecraft minecraft = Minecraft.getInstance();
+        withWorldRenderer(level, world, () -> {
+            settlePendingTerrain(world.extractor, world.renderer, level, minecraft.options, ClientRenderAccess.mainCamera(minecraft),
+                minecraft.getBlockColors());
+            SodiumSectionDiscovery.prepareArrival(world.renderer, camera, fullColumns);
+        });
         world.rendered();
+    }
+
+    /**
+     * Runs the level reset and geometry invalidation the extractor still holds, in the order its next extract would. Sodium
+     * replaces its terrain store there and waits on the fences of its staging uploads, so a resident renderer has to do it
+     * before the arrival build uploads into the current submit, not at its first extract after the level swap.
+     */
+    static void settlePendingTerrain(LevelExtractor extractor, LevelRenderer renderer, ClientLevel level, Options options, Camera camera,
+                                     BlockColors colors) {
+        ArrivalExtractorAccess pending = (ArrivalExtractorAccess) extractor;
+        if (pending.wormholes$arrivalLevelPending()) {
+            renderer.resetLevelRenderData();
+            pending.wormholes$arrivalLevelReset(false);
+        }
+        if (pending.wormholes$arrivalGeometryPending()) {
+            renderer.invalidateCompiledGeometry(level, options, camera, colors);
+            pending.wormholes$arrivalGeometryReset(false);
+        }
     }
 
     public static void beforeExtract(LevelExtractor extractor) {

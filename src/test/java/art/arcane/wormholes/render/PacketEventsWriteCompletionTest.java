@@ -15,6 +15,7 @@ import com.github.retrooper.packetevents.event.PacketSendEvent;
 import com.github.retrooper.packetevents.exception.InvalidDisconnectPacketSend;
 import com.github.retrooper.packetevents.protocol.player.User;
 import com.github.retrooper.packetevents.util.PacketEventsImplHelper;
+import io.github.retrooper.packetevents.injector.SpigotChannelInjector.PreViaState;
 import io.github.retrooper.packetevents.injector.handlers.PacketEventsEncoder;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -164,7 +165,7 @@ final class PacketEventsWriteCompletionTest {
                     public void exceptionCaught(ChannelHandlerContext context, Throwable cause) {
                         diagnostics.add(cause);
                     }
-                }, new PacketEventsEncoder(user));
+                }, new PacketEventsEncoder(user, PreViaState.NORMAL));
             } catch (RuntimeException | Error exception) {
                 helper.close();
                 throw exception;

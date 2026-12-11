@@ -1,0 +1,28 @@
+{
+  "required": true,
+  "plugin": "art.arcane.optics.gravity.GravityMixinPlugin",
+  "minVersion": "0.8",
+  "package": "art.arcane.optics.gravity.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "GravityEntityMixin",
+    "GravityLivingEntityMixin",
+    "GravityPlayerMixin",
+    "GravityServerPlayerMixin",
+    "GravityServerMovementMixin",
+    "GravityEntityTrackingMixin",
+    "GravityChunkMapAccess"
+  ],
+  "client": [
+    "client.GravityCameraMixin",
+    "client.GravityRenderStateMixin",
+    "client.GravityEntityRendererMixin",
+    "client.GravityLivingRendererMixin",
+    "client.GravityAvatarRendererMixin",
+    "client.GravityLocalPlayerMixin",
+    "client.GravityClientTickMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

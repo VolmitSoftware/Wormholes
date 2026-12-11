@@ -1,0 +1,59 @@
+{
+  "minecraft": "26.4",
+  "fabricApi": "0.169.3+26.4",
+  "fabricModules": {
+    "fabric-api-base": "2.1.2+59cb0b3b72",
+    "fabric-command-api-v2": "4.0.4+0d7d78ed72",
+    "fabric-entity-events-v1": "6.0.11+766e951b72",
+    "fabric-events-interaction-v0": "5.3.22+766e951b72",
+    "fabric-lifecycle-events-v1": "4.1.15+766e951b72",
+    "fabric-networking-api-v1": "6.4.9+baf6b6fc72",
+    "fabric-recipe-api-v1": "10.0.24+766e951b72",
+    "fabric-registry-sync-v0": "8.1.13+e21f894972",
+    "fabric-resource-loader-v1": "3.1.8+3a27814372"
+  },
+  "fabricClientGameTest": "6.0.25+fae1020b72",
+  "loaders": {
+    "fabric": "0.20.1",
+    "forge": "26.4-67.0.0",
+    "neoforge": "26.4.0.4-beta"
+  },
+  "forgeLoaderRange": "[67,68)",
+  "neoForgeRange": "[26.4,26.5)",
+  "renderDependencies": {
+    "fabric": {
+      "iris": "maven.modrinth:iris:ZPKMScvh",
+      "sodium": "maven.modrinth:sodium:Q5eO2uNw",
+      "distantHorizons": "maven.modrinth:distanthorizons:6z84fgxm"
+    },
+    "forge": {
+      "iris": "maven.modrinth:iris:ZPKMScvh",
+      "sodium": "maven.modrinth:sodium:Q5eO2uNw",
+      "distantHorizons": "maven.modrinth:distanthorizons:6z84fgxm"
+    },
+    "neoforge": {
+      "iris": "maven.modrinth:iris:ZPKMScvh",
+      "sodium": "maven.modrinth:sodium:dlZOrj9H",
+      "distantHorizons": "maven.modrinth:distanthorizons:6z84fgxm"
+    }
+  },
+  "renderRuntimeLoaders": [
+    "fabric"
+  ],
+  "neoForgeSodiumJar": "META-INF/jarjar/net.caffeinemc.sodium-neoforge-0.9.4+mc26.4-mod.jar",
+  "neoForgeIrisNestedJars": "META-INF/jars",
+  "neoForgeRenderValidationProperty": "neoforge.disableBlaze3DValidation",
+  "recipeViewers": {
+    "fabric": {
+      "jei": [
+        "mezz.jei:jei-26.4-common-api:32.2.0.2"
+      ]
+    },
+    "forge": {},
+    "neoforge": {
+      "jei": [
+        "mezz.jei:jei-26.4-common-api:32.2.0.2"
+      ]
+    }
+  }
+}

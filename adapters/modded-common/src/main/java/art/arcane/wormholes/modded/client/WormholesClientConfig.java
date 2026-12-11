@@ -26,6 +26,7 @@ public class WormholesClientConfig {
     public static final int MAX_PORTAL_SHAPE_SUBDIVISIONS = 16;
     public static final double MAX_PORTAL_EDGE_FEATHER = 2.0D;
     public static final double DEFAULT_CAMERA_ROLL_EASE_SECONDS = 0.35D;
+    public static final StreamedViewPath DEFAULT_STREAMED_VIEW_PATH = StreamedViewPath.PER_PROJECTION;
     public static final double MAX_CAMERA_ROLL_EASE_SECONDS = 2.0D;
 
     @ConfigDescription("Portal renderer: native uses ClientView; block-packets uses the server's standard block and entity packets. Restart the game after changing it.")
@@ -60,6 +61,8 @@ public class WormholesClientConfig {
     public double shadedViewScale = ViewResolution.DEFAULT_SHADED_SCALE;
     @ConfigDescription("Resolution of a portal or mirror seen through another, as a fraction of the view it is seen through, 0.25 to 1. Each level of nesting scales again, so deeper views cost less.")
     public double nestedViewScale = ViewResolution.DEFAULT_NESTED_SCALE;
+    @ConfigDescription("Streamed view path on Minecraft 26.4: merged draws every projection's terrain in place with one draw per layer; projection-table reads every projection from one shared table; per-projection gives each projection its own uniform blocks. Shader packs use per-projection.")
+    public String streamedViewPath = DEFAULT_STREAMED_VIEW_PATH.key();
 
     public static WormholesClientConfig load(Path configDirectory) {
         WormholesClientConfig loaded = TomlCodec.loadOrCreate(configDirectory.resolve(FILE_NAME).toFile(), WormholesClientConfig.class);
@@ -73,6 +76,7 @@ public class WormholesClientConfig {
 
         public void normalize() {
         renderer = rendererMode().key();
+        streamedViewPath = streamedViewPathMode().key();
         maxPlateMemoryMb = Math.max(MIN_PLATE_MEMORY_MB, Math.min(MAX_PLATE_MEMORY_MB, maxPlateMemoryMb));
         residentLevelMemoryMb = Math.max(MIN_RESIDENT_LEVEL_MEMORY_MB, Math.min(MAX_RESIDENT_LEVEL_MEMORY_MB, residentLevelMemoryMb));
         if (!Double.isFinite(hysteresisBlocks) || hysteresisBlocks < 0.0D) {
@@ -104,6 +108,10 @@ public class WormholesClientConfig {
 
     public Renderer rendererMode() {
         return Renderer.parse(renderer);
+    }
+
+    public StreamedViewPath streamedViewPathMode() {
+        return StreamedViewPath.parse(streamedViewPath);
     }
 
     public long plateMemoryBytes() {
@@ -141,6 +149,31 @@ public class WormholesClientConfig {
                 case "native" -> NATIVE;
                 case "block-packets" -> BLOCK_PACKETS;
                 case null, default -> throw new IllegalArgumentException("renderer must be native or block-packets");
+            };
+        }
+    }
+
+    public enum StreamedViewPath {
+        PER_PROJECTION("per-projection"),
+        PROJECTION_TABLE("projection-table"),
+        MERGED("merged");
+
+        private final String key;
+
+        StreamedViewPath(String key) {
+            this.key = key;
+        }
+
+        public String key() {
+            return key;
+        }
+
+        public static StreamedViewPath parse(String key) {
+            return switch (key) {
+                case "per-projection" -> PER_PROJECTION;
+                case "projection-table" -> PROJECTION_TABLE;
+                case "merged" -> MERGED;
+                case null, default -> throw new IllegalArgumentException("streamed-view-path must be per-projection, projection-table or merged");
             };
         }
     }

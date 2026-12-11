@@ -42,5 +42,9 @@ final class ClientLevelSwitch {
         ((PreparedChunkColumns) destination.getChunkSource()).wormholes$announceColumns();
         destination.addEntity(player);
         minecraft.setCameraEntity(player);
+        WormholesClient client = WormholesClient.instance();
+        if (client != null) {
+            client.attach(destination);
+        }
     }
 }

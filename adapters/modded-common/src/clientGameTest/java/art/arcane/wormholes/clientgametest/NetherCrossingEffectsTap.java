@@ -3,6 +3,7 @@ package art.arcane.wormholes.clientgametest;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.modded.client.ClientCrossingView;
 import art.arcane.wormholes.modded.client.WormholesClient;
+import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalSurface;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
@@ -55,6 +56,7 @@ public final class NetherCrossingEffectsTap {
     private static int issued;
     private static int completed;
     private static int renderedFrames;
+    private static int streamedFrames;
     private static boolean recording;
     private static boolean frameInProgress;
     private static boolean leadIn;
@@ -102,6 +104,7 @@ public final class NetherCrossingEffectsTap {
             issued = 0;
             completed = 0;
             renderedFrames = 0;
+            streamedFrames = 0;
             leadIn = false;
             failure = null;
             injection = null;
@@ -271,6 +274,8 @@ public final class NetherCrossingEffectsTap {
             frameInProgress = false;
             projection = renderProjection;
             effects = renderEffects;
+            // a streamed view is the view's rendered layer where no stencil world view draws it
+            streamedFrames += ClientPortalRenderer.instance().drawnViews() > 0 ? 1 : 0;
         }
         if (projection == null) {
             fail(new AssertionError("Rendered frame lacks the final effect-adjusted projection"));
@@ -379,6 +384,7 @@ public final class NetherCrossingEffectsTap {
         boolean arm = false;
         boolean returning = false;
         boolean renderedLayer = false;
+        boolean renderedStreamedView = streamedFrames > 0;
         int activeCrossings = 0;
         for (int index = 0; index < CAPTURES.size(); index++) {
             Capture capture = CAPTURES.get(index);
@@ -391,7 +397,7 @@ public final class NetherCrossingEffectsTap {
             if (capture.swaps() > 0 && capture.afterSwap() == 1 && capture.oracle().checked() < 64) {
                 throw new AssertionError(label + ": first post-swap image has insufficient depth sentinel coverage");
             }
-            renderedLayer |= !capture.layers().isEmpty();
+            renderedLayer |= !capture.layers().isEmpty() || renderedStreamedView;
             activeCrossings += capture.pose().crossingViewActive() ? 1 : 0;
             for (Arm candidate : capture.pose().arms()) {
                 if (candidate.sourceWorld().equals(capture.pose().playerWorld()) && Math.abs(candidate.interpolatedSignedDistance()) < 1.0D

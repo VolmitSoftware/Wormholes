@@ -7,11 +7,13 @@
   "client": [
     "MinecraftMixin",
     "MouseHandlerMixin",
+    "MouseInputTypeMixin",
     "ScreenMixin",
     "ContainerScreenAccessor",
     "KeyMappingAccessor",
     "DefaultPlayerSkinAccessor",
     "WindowMixin",
+    "WindowShowMixin",
     "WindowMixin$NeoForgeEarlyWindowHandoff",
     "InputConstantsMixin",
     "FramerateLimitTrackerMixin",

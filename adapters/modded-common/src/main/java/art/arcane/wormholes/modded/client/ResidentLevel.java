@@ -106,7 +106,7 @@ final class ResidentLevel {
     }
 
     boolean overlaps(TravelMessage.RemoteLevelOpen open) {
-        if (!world.equals(open.world())) {
+        if (!ClientArrivalPreparation.matchesWorld(open.world(), world)) {
             return false;
         }
         int radius = open.viewRadius();

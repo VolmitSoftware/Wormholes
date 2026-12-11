@@ -64,6 +64,7 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
     private final long identitySecret;
     private final MinecraftClientViewScene scene;
     private List<MinecraftPortal> candidates;
+    private MinecraftSeamlessTravel returns;
 
     public MinecraftClientViewPortalAccess(WormholesModRuntime runtime) {
         this.runtime = Objects.requireNonNull(runtime, "runtime");
@@ -74,6 +75,43 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
 
     public MinecraftClientViewScene scene() {
         return scene;
+    }
+
+    void returns(MinecraftSeamlessTravel travel) {
+        returns = travel;
+    }
+
+    /**
+     * The eye a root view through {@code portal} is seen from: the player's in its own level, or, for a return view of a
+     * crossing into another level, the eye that crossing carries to the side it arrives on. Null for any other portal.
+     */
+    Vec3d viewEye(MinecraftClientViewPeer peer, ServerPlayer player, MinecraftPortal portal) {
+        MinecraftProjectorPortalAccess access = peer.portals();
+        if (access == null) {
+            return null;
+        }
+        if (access.world(portal) == player.level()) {
+            Vec3 eye = player.getEyePosition();
+            return new Vec3d(eye.x, eye.y, eye.z);
+        }
+        return returns == null || peer.meshDepth() == 0 ? null : returns.returnEye(peer, player, portal);
+    }
+
+    /** Whether the root view through {@code portal} is seen from its front side. */
+    boolean viewFront(MinecraftClientViewPeer peer, ServerPlayer player, MinecraftPortal portal) {
+        Vec3d eye = viewEye(peer, player, portal);
+        return eye == null ? front(player, portal) : front(eye.x(), eye.y(), eye.z(), portal);
+    }
+
+    /**
+     * Whether {@code portalId} is a root view in another level than the player's, a return view: its effects, sounds and
+     * entities do not belong in the level the client shows.
+     */
+    boolean elsewhere(MinecraftClientViewPeer peer, UUID portalId) {
+        ServerPlayer player = peer.player();
+        MinecraftProjectorPortalAccess access = peer.portals();
+        MinecraftPortal portal = peer.nestedContext(portalId) == null ? portal(peer, portalId) : null;
+        return portal != null && player != null && access != null && access.world(portal) != player.level();
     }
 
     public void frame(List<MinecraftPortal> portals) {
@@ -122,6 +160,15 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
 
     @Override
     public void interested(MinecraftClientViewPeer peer, List<UUID> out) {
+        attended(peer, out);
+        ServerPlayer player = peer.player();
+        if (player != null && peer.portals() != null && returns != null && peer.meshDepth() > 0) {
+            returns.returnViews(peer, player, out);
+        }
+    }
+
+    /** The portals the player can travel through from where it stands, without the return views of {@link #interested}. */
+    void attended(MinecraftClientViewPeer peer, List<UUID> out) {
         ServerPlayer player = peer.player();
         MinecraftProjectorPortalAccess portals = peer.portals();
         if (player == null || portals == null) {
@@ -145,7 +192,7 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
         if (portal == null || player == null) {
             return 0L;
         }
-        return revision(peer, player, portal, front(player, portal));
+        return revision(peer, player, portal, viewFront(peer, player, portal));
     }
 
     @Override
@@ -153,8 +200,8 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
         MinecraftPortal portal = portal(peer, portalId);
         ServerPlayer player = peer.player();
         MinecraftProjectorPortalAccess access = peer.portals();
-        return portal == null || player == null || access == null || access.world(portal) != player.level()
-            ? null : geometry(peer, player, portal, palette, front(player, portal));
+        return portal == null || player == null || access == null || viewEye(peer, player, portal) == null
+            ? null : geometry(peer, player, portal, palette, viewFront(peer, player, portal));
     }
 
     @Override
@@ -183,7 +230,7 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
     public ViewPlate<BlockState> plate(MinecraftClientViewPeer peer, UUID portalId, boolean firstAttendance) {
         MinecraftPortal portal = portal(peer, portalId);
         ServerPlayer player = peer.player();
-        return portal == null || player == null ? null : plate(peer, portal, front(player, portal), firstAttendance);
+        return portal == null || player == null ? null : plate(peer, portal, viewFront(peer, player, portal), firstAttendance);
     }
 
     @Override
@@ -200,6 +247,14 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
         }
         Vec3 eye = player.getEyePosition();
         return new Vec3d(eye.x, eye.y, eye.z);
+    }
+
+    @Override
+    public Vec3d meshEye(MinecraftClientViewPeer peer, UUID portalId) {
+        MinecraftPortal portal = portal(peer, portalId);
+        ServerPlayer player = peer.player();
+        Vec3d eye = portal == null || player == null ? null : viewEye(peer, player, portal);
+        return eye == null ? meshEye(peer) : eye;
     }
 
     @Override
@@ -225,7 +280,7 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
     public ViewPlate<BlockState> meshSection(MinecraftClientViewPeer peer, UUID portalId, BlockBox clip, int distance) {
         MinecraftPortal portal = portal(peer, portalId);
         ServerPlayer player = peer.player();
-        MinecraftViewPlates.Target target = portal == null || player == null ? null : target(peer, portal, front(player, portal));
+        MinecraftViewPlates.Target target = portal == null || player == null ? null : target(peer, portal, viewFront(peer, player, portal));
         MinecraftViewPlates.Resolved resolved = target == null ? null : MinecraftViewPlates.resolve(runtime, target);
         return resolved == null ? null : MinecraftViewPlates.acquireSection(runtime, runtime.projections().plates(), target, resolved, clip, distance);
     }
@@ -234,7 +289,7 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
     public MeshPlan.Extent meshExtent(MinecraftClientViewPeer peer, UUID portalId) {
         MinecraftPortal portal = portal(peer, portalId);
         ServerPlayer player = peer.player();
-        return portal == null || player == null ? MeshPlan.Extent.NONE : extent(target(peer, portal, front(player, portal)));
+        return portal == null || player == null ? MeshPlan.Extent.NONE : extent(target(peer, portal, viewFront(peer, player, portal)));
     }
 
     @Override
@@ -259,7 +314,7 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
     public boolean meshSectionQueued(MinecraftClientViewPeer peer, UUID portalId, BlockBox clip) {
         MinecraftPortal portal = portal(peer, portalId);
         ServerPlayer player = peer.player();
-        return portal != null && player != null && sectionQueued(peer, portal, clip, front(player, portal));
+        return portal != null && player != null && sectionQueued(peer, portal, clip, viewFront(peer, player, portal));
     }
 
     @Override
@@ -278,7 +333,7 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
     @Override
     public void prepareNested(MinecraftClientViewPeer peer, UUID context, UUID parentContext, UUID portalId) {
         MinecraftClientViewPeer.NestedContext parent = parentContext == null ? null : peer.nestedContext(parentContext);
-        Vec3d eye = parentContext == null ? meshEye(peer) : parent == null ? null : parent.destinationEye();
+        Vec3d eye = parentContext == null ? meshEye(peer, portalId) : parent == null ? null : parent.destinationEye();
         MinecraftPortal portal = portal(peer, portalId);
         if (eye == null || portal == null || parent != null && peer.portals().world(portal) != parent.destinationWorld()) {
             peer.nestedContext(context, null);
@@ -522,7 +577,7 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
             return true;
         }
         ServerPlayer player = peer.player();
-        MinecraftViewPlates.Target target = player == null ? null : target(peer, portal, front(player, portal));
+        MinecraftViewPlates.Target target = player == null ? null : target(peer, portal, viewFront(peer, player, portal));
         MinecraftViewPlates.Resolved resolved = target == null ? null : MinecraftViewPlates.resolve(runtime, target);
         return resolved != null && runtime.projections().plates().isRefused(resolved.key(), resolved.transformRevision());
     }

@@ -1,11 +1,15 @@
 package art.arcane.wormholes.clientgametest;
 
+import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.stream.ViewStreamLimits;
 import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.client.ClientMeshSections;
 import art.arcane.wormholes.modded.client.ClientPortal;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalBackends;
+import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.MinecraftServer;
@@ -40,6 +44,15 @@ final class NativeClientViewAssertions {
 
     static boolean ready(int key) {
         return key != 0 && sections(key) > 0 && ClientPortalRenderer.instance().available(key);
+    }
+
+    static boolean drawn(PortalView view) {
+        ApertureDescriptor geometry = view.surface().geometry();
+        if (PortalBackends.decision().stencilViews()) {
+            return PortalStencilRenderer.instance().claims(geometry);
+        }
+        return ready(portalKey(new BlockPos(geometry.originX(), geometry.originY(), geometry.originZ())))
+            && ClientPortalRenderer.instance().drawnViews() > 0;
     }
 
     static BlockPos display(int key, BlockPos destination) {

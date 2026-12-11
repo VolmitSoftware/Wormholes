@@ -1,6 +1,6 @@
 --- a/com/github/retrooper/packetevents/event/PacketSendEvent.java
 +++ b/com/github/retrooper/packetevents/event/PacketSendEvent.java
-@@ -30,11 +30,13 @@
+@@ -31,11 +31,13 @@
  
  import java.util.ArrayList;
  import java.util.List;
@@ -14,7 +14,7 @@
  
      protected PacketSendEvent(
              Object channel, User user,
-@@ -69,6 +71,17 @@
+@@ -78,6 +80,17 @@
          return tasksAfterSend != null && !tasksAfterSend.isEmpty();
      }
  
@@ -40,12 +40,12 @@
  import java.util.Queue;
 +import java.util.function.BiConsumer;
  
+ @ApiStatus.Internal
  public class PacketEventsEncoder extends ChannelOutboundHandlerAdapter {
- 
-@@ -100,10 +101,23 @@
- 
-     private @Nullable PacketSendEvent handleClientBoundPacket(Channel channel, User user, Object player, ByteBuf buffer, ChannelPromise promise) throws Exception {
-         PacketSendEvent packetSendEvent = PacketEventsImplHelper.handleClientBoundPacket(channel, user, player, buffer, true);
+@@ -111,11 +112,24 @@
+     ) throws Exception {
+         PacketSendEvent packetSendEvent = PacketEventsImplHelper.handleClientBoundPacket(
+                 channel, user, player, buffer, autoProtocolTranslation, connectionState, clientListeners);
 -        if (packetSendEvent != null && packetSendEvent.hasTasksAfterSend()) {
 +        if (packetSendEvent != null
 +                && (packetSendEvent.hasTasksAfterSend() || packetSendEvent.hasTasksOnWriteCompletion())) {
@@ -61,58 +61,26 @@
 +                            channel.pipeline().fireExceptionCaught(exception);
 +                        }
 +                    }
-+                }
+                 }
 +                if (packetSendEvent.hasTasksAfterSend()) {
 +                    for (Runnable task : packetSendEvent.getTasksAfterSend()) {
 +                        task.run();
 +                    }
-                 }
++                }
              });
          }
-@@ -129,23 +143,29 @@
-         promise.addListener(p -> this.promise = oldPromise);
-         this.promise = promise;
+         return packetSendEvent;
+@@ -178,6 +192,13 @@
  
--        if (msg instanceof ByteBuf) {
--            boolean needsRecompression = !this.handledCompression && this.handleCompression(ctx, (ByteBuf) msg);
--            this.handleClientBoundPacket(ctx.channel(), this.user, this.player, (ByteBuf) msg, this.promise);
--
--            // check if the packet got cancelled
--            if (!((ByteBuf) msg).isReadable()) {
--                ReferenceCountUtil.release(msg);
--                promise.trySuccess(); // TODO how to properly handle this?
--                return; // abort handling
--            }
--
--            if (needsRecompression) {
--                this.compress(ctx, (ByteBuf) msg);
--            }
--        }
--
--        ctx.write(msg, promise);
-+        try {
-+            if (msg instanceof ByteBuf) {
-+                boolean needsRecompression = !this.handledCompression && this.handleCompression(ctx, (ByteBuf) msg);
-+                this.handleClientBoundPacket(ctx.channel(), this.user, this.player, (ByteBuf) msg, this.promise);
-+
-+                // check if the packet got cancelled
-+                if (!((ByteBuf) msg).isReadable()) {
+                 ctx.write(msg, promise);
+                 handled = true;
++            } catch (Exception exception) {
++                if (!handled) {
++                    handled = true;
 +                    ReferenceCountUtil.release(msg);
-+                    promise.trySuccess(); // TODO how to properly handle this?
-+                    return; // abort handling
 +                }
-+
-+                if (needsRecompression) {
-+                    this.compress(ctx, (ByteBuf) msg);
-+                }
-+            }
-+        } catch (Exception exception) {
-+            ReferenceCountUtil.release(msg);
-+            promise.tryFailure(exception);
-+            return;
-+        }
-+
-+        ctx.write(msg, promise);
-     }
- 
-     @Override
++                promise.tryFailure(exception);
++                return;
+             } finally {
+                 if (!handled) {
+                     ReferenceCountUtil.release(msg);

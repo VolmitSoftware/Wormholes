@@ -20,7 +20,27 @@ if platform not in ('fabric', 'forge', 'neoforge'):
 target_manifest: pathlib.Path = project / 'gradle/minecraft-versions' / (game_version + '.json')
 if not target_manifest.is_file():
     raise SystemExit('Unsupported client game version: ' + game_version)
-overlays: list[str] = json.loads(target_manifest.read_text()).get('overlays', [game_version])
+target_document: dict = json.loads(target_manifest.read_text())
+overlays: list[str] = target_document.get('overlays', [game_version])
+fabric_loader: str = target_document['loaders']['fabric']
+java_home: str | None = os.environ.get('JAVA_HOME')
+javac: str = str(pathlib.Path(java_home) / 'bin/javac') if java_home else 'javac'
+jar: str = str(pathlib.Path(java_home) / 'bin/jar') if java_home else 'jar'
+agent_output: pathlib.Path = project / 'build' / 'client-automator'
+agent_output.mkdir(parents=True, exist_ok=True)
+agent_artifact: pathlib.Path = agent_output / 'quiet-agent.jar'
+agent_workspace: pathlib.Path = pathlib.Path(tempfile.mkdtemp(prefix='.agent-', dir=agent_output))
+try:
+    agent_classes: pathlib.Path = agent_workspace / 'classes'
+    subprocess.run([javac, '--release', '25', '-proc:none', '-d', str(agent_classes),
+                    *map(str, sorted((source / 'agent' / 'java').rglob('*.java')))], check=True)
+    agent_staged: pathlib.Path = agent_workspace / (agent_artifact.name + '.tmp')
+    subprocess.run([jar, '--create', '--file', str(agent_staged), '--manifest', str(source / 'agent' / 'MANIFEST.MF'),
+                    '-C', str(agent_classes), '.'], check=True)
+    os.replace(agent_staged, agent_artifact)
+finally:
+    shutil.rmtree(agent_workspace, ignore_errors=True)
+print(agent_artifact)
 output: pathlib.Path = project / 'build' / 'client-automator'
 if game_version != '26.3':
     output = output / game_version
@@ -28,16 +48,33 @@ if platform != 'fabric':
     output = output / platform
 libraries: pathlib.Path = pathlib.Path(os.environ.get('PRISM_LIBRARIES', str(pathlib.Path.home() / 'Library/Application Support/PrismLauncher/libraries')))
 metadata: pathlib.Path = pathlib.Path(os.environ.get('PRISM_META', str(libraries.parent / 'meta')))
-game_metadata: dict = json.loads((metadata / 'net.minecraft' / (game_version + '.json')).read_text())
-lwjgl_version: str = next(entry['suggests'] for entry in game_metadata['requires'] if entry['uid'] == 'org.lwjgl3')
-components: list[tuple[str, str]] = [('net.minecraft', game_version), ('net.fabricmc.fabric-loader', '0.19.5'), ('org.lwjgl3', lwjgl_version)]
 dependencies: dict[tuple[str, str, str], pathlib.Path] = {}
-for component, version in components:
-    document: pathlib.Path = metadata / component / f'{version}.json'
-    if not document.is_file():
-        raise SystemExit(f'Missing cached client metadata: {document}')
-    data: dict = json.loads(document.read_text())
-    entries: list[dict] = ([data['mainJar']] if 'mainJar' in data else []) + data['libraries']
+game_document: pathlib.Path = metadata / 'net.minecraft' / (game_version + '.json')
+components: list[tuple[str, str]] = [('net.minecraft', game_version), ('net.fabricmc.fabric-loader', fabric_loader)]
+prism_components: list[tuple[str, str]] = [('net.fabricmc.fabric-loader', fabric_loader)]
+loom_entries: list[dict] = []
+if game_document.is_file():
+    game_metadata: dict = json.loads(game_document.read_text())
+    lwjgl_version: str = next(entry['suggests'] for entry in game_metadata['requires'] if entry['uid'] == 'org.lwjgl3')
+    components.append(('org.lwjgl3', lwjgl_version))
+    prism_components = [('net.minecraft', game_version)] + prism_components + [('org.lwjgl3', lwjgl_version)]
+else:
+    loom_cache: pathlib.Path = pathlib.Path.home() / '.gradle/caches/fabric-loom' / game_version
+    loom_client: pathlib.Path = loom_cache / 'minecraft-client.jar'
+    loom_metadata: pathlib.Path = loom_cache / 'mojang_minecraft_info.json'
+    if not loom_client.is_file() or not loom_metadata.is_file():
+        raise SystemExit(f'Missing cached client metadata: {game_document} (no Loom cache at {loom_cache} either)')
+    dependencies[('net.minecraft', 'minecraft-client', '')] = loom_client
+    loom_entries = [entry for entry in json.loads(loom_metadata.read_text())['libraries'] if 'artifact' in entry.get('downloads', {})]
+for component, version in prism_components + [('loom', game_version)]:
+    if component == 'loom':
+        entries: list[dict] = loom_entries
+    else:
+        document: pathlib.Path = metadata / component / f'{version}.json'
+        if not document.is_file():
+            raise SystemExit(f'Missing cached client metadata: {document}')
+        data: dict = json.loads(document.read_text())
+        entries = ([data['mainJar']] if 'mainJar' in data else []) + data['libraries']
     for entry in entries:
         coordinate: str = entry['name']
         parts: list[str] = coordinate.split(':')
@@ -81,9 +118,6 @@ if platform != 'fabric':
 output.mkdir(parents=True, exist_ok=True)
 classpath: str = os.pathsep.join(str(path) for path in dependencies.values())
 (output / 'compile-classpath.json').write_text(json.dumps({'components': dict(components), 'classpath': classpath}, indent=2) + '\n')
-java_home: str | None = os.environ.get('JAVA_HOME')
-javac: str = str(pathlib.Path(java_home) / 'bin/javac') if java_home else 'javac'
-jar: str = str(pathlib.Path(java_home) / 'bin/jar') if java_home else 'jar'
 artifact: pathlib.Path = output / 'InstanceAutomator.jar'
 workspace: pathlib.Path = pathlib.Path(tempfile.mkdtemp(prefix='.build-', dir=output))
 try:

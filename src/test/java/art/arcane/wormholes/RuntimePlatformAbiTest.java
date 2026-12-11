@@ -38,7 +38,7 @@ final class RuntimePlatformAbiTest
 		try(JarFile jar = new JarFile(runtimeJar.toFile()))
 		{
 			assertNotNull(jar.getEntry("art/arcane/volmlib/nativelib/item/ItemStackAccess.class"));
-			for(String binding : List.of("v26_2_R1", "v26_3_R1"))
+			for(String binding : List.of("v26_2_R1", "v26_3_R1", "v26_4_R1"))
 			{
 				assertNotNull(jar.getEntry("art/arcane/volmlib/nativelib/" + binding + "/item/ItemStackAccessImpl.class"), binding);
 			}

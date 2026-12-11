@@ -1,6 +1,7 @@
 package art.arcane.wormholes.clientgametest.mixin;
 
 import art.arcane.wormholes.clientgametest.DistantHorizonsTap;
+import art.arcane.wormholes.clientgametest.IrisTextureNames;
 import net.irisshaders.iris.targets.RenderTarget;
 import net.irisshaders.iris.targets.RenderTargets;
 import net.irisshaders.iris.uniforms.SystemTimeUniforms;
@@ -23,7 +24,7 @@ public abstract class DistantHorizonsPipelineTap {
     private void wormholesTest$history(CallbackInfo callback) {
         RenderTarget history = renderTargets.get(5);
         if (history != null) {
-            DistantHorizonsTap.history(this, history.getMainTexture(), history.getAltTexture(), SystemTimeUniforms.COUNTER.getAsInt());
+            DistantHorizonsTap.history(this, IrisTextureNames.main(history), IrisTextureNames.alternate(history), SystemTimeUniforms.COUNTER.getAsInt());
         }
     }
 }

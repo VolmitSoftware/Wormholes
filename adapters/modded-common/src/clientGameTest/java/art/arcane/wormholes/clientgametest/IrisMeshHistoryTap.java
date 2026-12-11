@@ -97,8 +97,8 @@ public final class IrisMeshHistoryTap {
             fail("Complementary Unbound did not allocate colortex5 in a finalized camera");
             return;
         }
-        int primary = history.getMainTexture();
-        int alternate = history.getAltTexture();
+        int primary = IrisTextureNames.main(history);
+        int alternate = IrisTextureNames.alternate(history);
         if (primary <= 0 || alternate <= 0 || primary == alternate || !GL11C.glIsTexture(primary) || !GL11C.glIsTexture(alternate)) {
             fail("Finalized colortex5 does not contain two distinct live GPU textures");
         }

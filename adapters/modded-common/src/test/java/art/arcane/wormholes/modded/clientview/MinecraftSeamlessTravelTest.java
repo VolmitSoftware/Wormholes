@@ -7,6 +7,9 @@ import art.arcane.optics.aperture.ApertureCells;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.crossing.PlaneCrossing;
 import art.arcane.optics.frame.Frame;
+import art.arcane.optics.frame.OpticTransform;
+import art.arcane.optics.frame.Similarity;
+import art.arcane.optics.math.Box;
 import art.arcane.optics.math.Angles;
 import art.arcane.optics.math.Face;
 import art.arcane.optics.math.Vec3d;
@@ -414,6 +417,93 @@ public class MinecraftSeamlessTravelTest extends MinecraftTestBase {
         assertTrue(fixture.matches(fixture.target));
     }
 
+    @Test
+    public void aReturnEyeStandsOnTheSideTheCrossingArrivesOnAtTheSameDistance() {
+        MinecraftPortal source = facing(new Vec3d(0.0D, 70.0D, -40.0D));
+        MinecraftPortal arrival = facing(new Vec3d(-1.0D, 70.0D, -5.0D));
+        Similarity toward = Similarity.of(OpticTransform.translation(-1.0D, 0.0D, 35.0D), 1.0D);
+
+        Vec3d approaching = MinecraftSeamlessTravel.returnEye(toward, source, false, arrival, new Vec3d(0.5D, 71.6D, -38.0D));
+        assertEquals(new Vec3d(-0.5D, 71.6D, -7.0D), approaching);
+        assertTrue(MinecraftClientViewPortalAccess.front(approaching.x(), approaching.y(), approaching.z(), arrival));
+
+        Vec3d back = MinecraftSeamlessTravel.arrivalEye(toward.inverse(), source, false, new Vec3d(-0.5D, 71.6D, -6.0D));
+        assertEquals(new Vec3d(0.5D, 71.6D, -39.0D), back);
+        Vec3d onPlane = MinecraftSeamlessTravel.arrivalEye(toward.inverse(), source, false, new Vec3d(-0.5D, 71.6D, -5.0D));
+        assertFalse(MinecraftClientViewPortalAccess.front(onPlane.x(), onPlane.y(), onPlane.z(), source));
+    }
+
+    @Test
+    public void anArmedCrossingIntoAnotherLevelHoldsItsReturnViewUntilTheTravellerLeavesItsArrival() throws ReflectiveOperationException {
+        Fixture fixture = new Fixture();
+        ServerLevel nether = mock(ServerLevel.class);
+        MinecraftProjectorPortalAccess projector = mock(MinecraftProjectorPortalAccess.class);
+        when(fixture.peer.portals()).thenReturn(projector);
+        MinecraftPortal source = fixture.portal();
+        MinecraftPortal arrival = fixture.portal();
+        for (MinecraftPortal portal : List.of(source, arrival)) {
+            when(portal.getType()).thenReturn(PortalType.PORTAL);
+            when(projector.eligible(portal)).thenReturn(true);
+            when(projector.hasDestination(portal)).thenReturn(true);
+        }
+        when(source.getFrame()).thenReturn(Frame.canonical(Face.N));
+        when(source.getOrigin()).thenReturn(new Vec3d(0.0D, 70.0D, -40.0D));
+        when(arrival.getFrame()).thenReturn(Frame.canonical(Face.N));
+        when(arrival.getOrigin()).thenReturn(new Vec3d(-1.0D, 70.0D, -5.0D));
+        when(fixture.registry.resolveLevel(source)).thenReturn(fixture.level);
+        when(fixture.registry.resolveLevel(arrival)).thenReturn(nether);
+        TravelMessage.TravelBegin begin = mock(TravelMessage.TravelBegin.class);
+        when(begin.resident()).thenReturn(true);
+        when(begin.sourceToDestination()).thenReturn(Similarity.of(OpticTransform.translation(-1.0D, 0.0D, 35.0D), 1.0D));
+        Object arm = fixture.arm(source, arrival, nether, false, begin);
+        when(fixture.player.getEyePosition()).thenReturn(new Vec3(0.5D, 71.6D, -38.0D));
+
+        List<UUID> views = new ArrayList<>();
+        fixture.seamless.returnViews(fixture.peer, fixture.player, views);
+        assertEquals(List.of(arrival.getId()), views);
+        assertEquals(new Vec3d(-0.5D, 71.6D, -7.0D), fixture.seamless.returnEye(fixture.peer, fixture.player, arrival));
+        assertNull(fixture.seamless.returnEye(fixture.peer, fixture.player, source));
+
+        fixture.land(arm);
+        when(fixture.player.level()).thenReturn(nether);
+        when(fixture.player.getEyePosition()).thenReturn(new Vec3(-0.5D, 71.6D, -6.0D));
+        when(projector.view(arrival)).thenReturn(new Box(-20.0D, 20.0D, 50.0D, 90.0D, -25.0D, 15.0D));
+        when(fixture.player.getX()).thenReturn(-0.5D);
+        when(fixture.player.getY()).thenReturn(70.0D);
+        when(fixture.player.getZ()).thenReturn(-6.0D);
+        views.clear();
+        fixture.seamless.returnViews(fixture.peer, fixture.player, views);
+        assertEquals(List.of(source.getId()), views);
+        assertEquals(new Vec3d(0.5D, 71.6D, -39.0D), fixture.seamless.returnEye(fixture.peer, fixture.player, source));
+
+        when(fixture.player.getZ()).thenReturn(-60.0D);
+        views.clear();
+        fixture.seamless.returnViews(fixture.peer, fixture.player, views);
+        assertTrue(views.isEmpty());
+        assertNull(fixture.seamless.returnEye(fixture.peer, fixture.player, source));
+    }
+
+    @Test
+    public void aCrossingWithinTheTravellersLevelHoldsNoReturnView() throws ReflectiveOperationException {
+        Fixture fixture = new Fixture();
+        Pair pair = fixture.pair();
+        TravelMessage.TravelBegin begin = mock(TravelMessage.TravelBegin.class);
+        when(begin.resident()).thenReturn(true);
+        fixture.arm(pair.source(), pair.destination(), fixture.level, false, begin);
+
+        List<UUID> views = new ArrayList<>();
+        fixture.seamless.returnViews(fixture.peer, fixture.player, views);
+        assertTrue(views.isEmpty());
+        assertNull(fixture.seamless.returnEye(fixture.peer, fixture.player, pair.destination()));
+    }
+
+    private static MinecraftPortal facing(Vec3d origin) {
+        MinecraftPortal portal = mock(MinecraftPortal.class);
+        when(portal.getFrame()).thenReturn(Frame.canonical(Face.N));
+        when(portal.getOrigin()).thenReturn(origin);
+        return portal;
+    }
+
     private static MinecraftPortal floor(DimensionalPortalKind kind, int y) {
         List<Vec3d> cells = new ArrayList<>(9);
         for (int x = 10; x <= 12; x++) {
@@ -631,6 +721,47 @@ public class MinecraftSeamlessTravelTest extends MinecraftTestBase {
             Field travelers = MinecraftSeamlessTravel.class.getDeclaredField("travelers");
             travelers.setAccessible(true);
             ((Map<UUID, Object>) travelers.get(seamless)).put(player.getUUID(), traveler);
+        }
+
+        @SuppressWarnings("unchecked")
+        private Object arm(MinecraftPortal source, MinecraftPortal destination, ServerLevel world, boolean front,
+                           TravelMessage.TravelBegin begin) throws ReflectiveOperationException {
+            Class<?> stateType = Class.forName(MinecraftSeamlessTravel.class.getName() + "$PortalState");
+            Class<?> armType = Class.forName(MinecraftSeamlessTravel.class.getName() + "$Arm");
+            Constructor<?> armConstructor = armType.getDeclaredConstructor(MinecraftPortal.class, MinecraftPortal.class, ServerLevel.class,
+                boolean.class, long.class, int.class, TravelMessage.TravelBegin.class, stateType, stateType);
+            armConstructor.setAccessible(true);
+            Object arm = armConstructor.newInstance(source, destination, world, front, 7L, 3, begin, null, null);
+            Class<?> travelerType = Class.forName(MinecraftSeamlessTravel.class.getName() + "$Traveler");
+            Constructor<?> travelerConstructor = travelerType.getDeclaredConstructor();
+            travelerConstructor.setAccessible(true);
+            Object traveler = travelerConstructor.newInstance();
+            Field arms = travelerType.getDeclaredField("arms");
+            arms.setAccessible(true);
+            ((Map<UUID, Object>) arms.get(traveler)).put(source.getId(), arm);
+            Field travelers = MinecraftSeamlessTravel.class.getDeclaredField("travelers");
+            travelers.setAccessible(true);
+            ((Map<UUID, Object>) travelers.get(seamless)).put(player.getUUID(), traveler);
+            return arm;
+        }
+
+        @SuppressWarnings("unchecked")
+        private void land(Object arm) throws ReflectiveOperationException {
+            Class<?> armType = Class.forName(MinecraftSeamlessTravel.class.getName() + "$Arm");
+            Class<?> flightType = Class.forName(MinecraftSeamlessTravel.class.getName() + "$Flight");
+            Constructor<?> flightConstructor = flightType.getDeclaredConstructor(armType, TravelMessage.TravelCross.class, PlaneCrossing.class,
+                long.class);
+            flightConstructor.setAccessible(true);
+            Field travelers = MinecraftSeamlessTravel.class.getDeclaredField("travelers");
+            travelers.setAccessible(true);
+            Object traveler = ((Map<UUID, Object>) travelers.get(seamless)).get(player.getUUID());
+            Field flight = traveler.getClass().getDeclaredField("flight");
+            flight.setAccessible(true);
+            flight.set(traveler, flightConstructor.newInstance(arm, mock(TravelMessage.TravelCross.class), null, 20L));
+            seamless.moved(player, true);
+            Field arms = traveler.getClass().getDeclaredField("arms");
+            arms.setAccessible(true);
+            ((Map<UUID, Object>) arms.get(traveler)).clear();
         }
 
         private Pair pair() {

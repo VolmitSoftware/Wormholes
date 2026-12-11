@@ -6,6 +6,7 @@ import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.client.ClientPortal;
 import art.arcane.wormholes.modded.client.ClientRenderAccess;
 import art.arcane.wormholes.modded.client.WormholesClient;
+import art.arcane.wormholes.modded.client.render.stencil.PortalBackends;
 import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
 import art.arcane.wormholes.portal.PortalType;
 import art.arcane.wormholes.portal.ProjectionMode;
@@ -193,9 +194,12 @@ public final class ProjectionOcclusionClientGameTest implements FabricClientGame
             if (!mirror) {
                 assertTrue(!PortalStencilRenderer.instance().claims(portal.geometry()),
                     "linked portal used a resident destination view instead of streamed projection");
-            } else {
+            } else if (PortalBackends.decision().stencilViews()) {
                 assertTrue(PortalStencilRenderer.instance().claims(portal.geometry()),
                     "mirror used streamed projection instead of its native stencil view");
+            } else {
+                assertTrue(!PortalStencilRenderer.instance().claims(portal.geometry()),
+                    "mirror claimed a stencil view on a streamed-only device: " + PortalBackends.decision().describe());
             }
         });
     }

@@ -151,6 +151,7 @@ public final class NestedEntityFixture extends JavaPlugin {
                     }
                 }
             }
+            markChanged(world, offset, offset + 16, -12, 16);
         }
         LocalPortal source = portal(owner, 0, 8, "source");
         LocalPortal target = portal(owner, 96, 8, "target");
@@ -183,6 +184,15 @@ public final class NestedEntityFixture extends JavaPlugin {
                 for (int index = 0; index < materials.length; index++) {
                     world.getBlockAt(offset + 7 + index, 191, z).setType(materials[index], false);
                 }
+            }
+            markChanged(world, offset + 7, offset + 7 + materials.length - 1, 5, 12);
+        }
+    }
+
+    static void markChanged(World world, int minX, int maxX, int minZ, int maxZ) {
+        for (int chunkX = minX >> 4; chunkX <= maxX >> 4; chunkX++) {
+            for (int chunkZ = minZ >> 4; chunkZ <= maxZ >> 4; chunkZ++) {
+                Wormholes.projectionChangeTracker.markChanged(world.getUID(), chunkX << 4, chunkZ << 4);
             }
         }
     }

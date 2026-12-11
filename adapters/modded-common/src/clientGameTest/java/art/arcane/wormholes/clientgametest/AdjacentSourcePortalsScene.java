@@ -71,7 +71,7 @@ record AdjacentSourcePortalsScene(List<Endpoint> endpoints, List<Wall> walls, Li
                 continue;
             }
             double distance = (endpoint.origin().z() - eye.z()) / ray.z();
-            if (distance <= 0.001D || distance >= portalDistance) {
+            if (distance <= (depth == 0 ? 0.0D : 0.001D) || distance >= portalDistance) {
                 continue;
             }
             Vec3d hit = eye.add(ray.multiply(distance));

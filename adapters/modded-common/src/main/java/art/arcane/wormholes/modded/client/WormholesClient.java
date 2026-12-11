@@ -255,12 +255,7 @@ public final class WormholesClient {
             tick.tick(0.0D, 0.0D, 0.0D, 0.0D, 0.0D, 0.0D, System.currentTimeMillis());
             return;
         }
-        if (attachedLevel != level) {
-            ClientLevelSurface surface = new ClientLevelSurface(level, config.bulkWrite);
-            tick.attach(level, surface, new ClientLevelScene(level, minecraft::getConnection));
-            attachedLevel = level;
-            attachedSurface = surface;
-        }
+        attach(level);
         attachedSurface.refreshLight();
         registerDebugEntry(minecraft);
         LocalPlayer player = minecraft.player;
@@ -273,9 +268,23 @@ public final class WormholesClient {
         } catch (ViewStreamProtocolException failure) {
             LOGGER.warn("Unable to capture local mirror sections", failure);
         }
-        meshViews.update(session, level);
+        meshViews.update(session, level, seamlessTravel::landing);
         reflections.tick(level, player, minecraft.getConnection(), session, tick,
             config.selfReflection && session.active() && session.has(ViewStreamCapability.CLIENT_MIRROR));
+    }
+
+    /**
+     * Attaches the views to {@code level}. A seamless switch calls this as it changes the level, so views rooted there draw
+     * from the first frame after the switch instead of the first tick.
+     */
+    void attach(ClientLevel level) {
+        if (attachedLevel != level) {
+            Minecraft minecraft = Minecraft.getInstance();
+            ClientLevelSurface surface = new ClientLevelSurface(level, config.bulkWrite);
+            tick.attach(level, surface, new ClientLevelScene(level, minecraft::getConnection));
+            attachedLevel = level;
+            attachedSurface = surface;
+        }
     }
 
     public String debugLine() {

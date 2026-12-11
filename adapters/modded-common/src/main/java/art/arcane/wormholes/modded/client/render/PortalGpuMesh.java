@@ -20,12 +20,15 @@ public final class PortalGpuMesh implements AutoCloseable {
     private float sortX = Float.NaN;
     private float sortY;
     private float sortZ;
+    private int sortRevision;
+    private final boolean quadPattern;
 
     PortalGpuMesh(MeshData mesh, MeshData.SortState sorting) {
-        vertices = RenderSystem.getDevice().createBuffer(() -> "Portal vertices", GpuBuffer.USAGE_VERTEX, mesh.vertexBuffer());
+        vertices = RenderSystem.getDevice().createBuffer(() -> "Portal vertices", GpuBuffer.USAGE_VERTEX | GpuBuffer.USAGE_COPY_SRC, mesh.vertexBuffer());
         indexCount = mesh.drawState().indexCount();
         this.sorting = sorting;
         indexType = mesh.drawState().indexType();
+        quadPattern = mesh.indexBuffer() == null;
         try {
             if (mesh.indexBuffer() != null) {
                 indices = uploadIndices(mesh.indexBuffer());
@@ -53,10 +56,11 @@ public final class PortalGpuMesh implements AutoCloseable {
     }
 
     PortalGpuMesh(ByteBuffer vertexData, ByteBuffer indexData, IndexType indexType, int indexCount) {
-        vertices = RenderSystem.getDevice().createBuffer(() -> "Portal vertices", GpuBuffer.USAGE_VERTEX, vertexData);
+        vertices = RenderSystem.getDevice().createBuffer(() -> "Portal vertices", GpuBuffer.USAGE_VERTEX | GpuBuffer.USAGE_COPY_SRC, vertexData);
         this.indexCount = indexCount;
         this.indexType = indexType;
         sorting = null;
+        quadPattern = false;
         try {
             indices = uploadIndices(indexData);
         } catch (RuntimeException | Error failure) {
@@ -66,7 +70,7 @@ public final class PortalGpuMesh implements AutoCloseable {
     }
 
     private static GpuBuffer uploadIndices(ByteBuffer data) {
-        return RenderSystem.getDevice().createBuffer(() -> "Portal indices", GpuBuffer.USAGE_INDEX | GpuBuffer.USAGE_COPY_DST, data);
+        return RenderSystem.getDevice().createBuffer(() -> "Portal indices", GpuBuffer.USAGE_INDEX | GpuBuffer.USAGE_COPY_DST | GpuBuffer.USAGE_COPY_SRC, data);
     }
 
     private void putIndex(ByteBuffer data, int index) {
@@ -93,6 +97,33 @@ public final class PortalGpuMesh implements AutoCloseable {
         sortX = x;
         sortY = y;
         sortZ = z;
+        sortRevision++;
+    }
+
+    GpuBuffer vertexBuffer() {
+        return vertices;
+    }
+
+    GpuBuffer indexBuffer() {
+        return indices;
+    }
+
+    IndexType indexType() {
+        return indexType;
+    }
+
+    int indexCount() {
+        return indexCount;
+    }
+
+    /** Whether the index buffer still holds the sequential quad pattern: built without indices and never sorted. */
+    boolean quadPattern() {
+        return quadPattern && sortRevision == 0;
+    }
+
+    /** Counts the sorts that rewrote the index buffer, so a copy of it can tell it is stale. */
+    int sortRevision() {
+        return sortRevision;
     }
 
     public void draw(RenderPass pass) {

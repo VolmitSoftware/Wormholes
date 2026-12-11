@@ -367,8 +367,10 @@ dependencies {
     implementation("com.github.VolmitSoftware.VolmLib:native-common:${volmLibCoordinate.tokenize(':').last()}")
     implementation("com.github.VolmitSoftware.VolmLib:native-v26_2_R1:${volmLibCoordinate.tokenize(':').last()}")
     implementation("com.github.VolmitSoftware.VolmLib:native-v26_3_R1:${volmLibCoordinate.tokenize(':').last()}")
+    implementation("com.github.VolmitSoftware.VolmLib:native-v26_4_R1:${volmLibCoordinate.tokenize(':').last()}")
     nativeShrinkLibraries("com.github.VolmitSoftware.VolmLib:native-v26_2_R1:${volmLibCoordinate.tokenize(':').last()}")
     nativeShrinkLibraries("com.github.VolmitSoftware.VolmLib:native-v26_3_R1:${volmLibCoordinate.tokenize(':').last()}")
+    nativeShrinkLibraries("com.github.VolmitSoftware.VolmLib:native-v26_4_R1:${volmLibCoordinate.tokenize(':').last()}")
     implementation("com.github.VolmitSoftware.VolmLib:volmlib-localization:${volmLibCoordinate.tokenize(':').last()}") {
         transitive = false
     }
@@ -487,7 +489,8 @@ tasks.register('verifyPacketEventsPackaging') {
                 }
             }
             for (String mapping : ['assets/mappings/data/block_state/V_26_1.nbt', 'assets/mappings/data/block_state/V_26_2.nbt',
-                                   'assets/mappings/data/block_state/V_26_3.nbt', 'assets/mappings/registries/item.nbt']) {
+                                   'assets/mappings/data/block_state/V_26_3.nbt', 'assets/mappings/data/block_state/V_26_4.nbt',
+                                   'assets/mappings/registries/item.nbt']) {
                 if (archive.getJarEntry(mapping) == null) {
                     throw new GradleException("Wormholes must bundle PacketEvents mappings: ${mapping}")
                 }
@@ -538,16 +541,19 @@ pluginPackaging {
                 'art/arcane/volmlib/nativelib/terrain/NativeGenerationRegistry.class',
                 'art/arcane/volmlib/nativelib/v26_2_R1/terrain/NativeGenerationRegistryImpl.class',
                 'art/arcane/volmlib/nativelib/v26_3_R1/terrain/NativeGenerationRegistryImpl.class',
+                'art/arcane/volmlib/nativelib/v26_4_R1/terrain/NativeGenerationRegistryImpl.class',
                 'art/arcane/volmlib/nativelib/entity/EntityMetadataAccess.class',
                 'art/arcane/volmlib/nativelib/common/entity/NativeEntityMetadataAccess.class',
                 'art/arcane/volmlib/nativelib/v26_2_R1/entity/NativeEntityMetadataAccess.class',
                 'art/arcane/volmlib/nativelib/v26_3_R1/entity/NativeEntityMetadataAccess.class',
+                'art/arcane/volmlib/nativelib/v26_4_R1/entity/NativeEntityMetadataAccess.class',
                 'art/arcane/volmlib/nativelib/environment/WorldEnvironmentAccess.class',
                 'art/arcane/volmlib/nativelib/environment/WorldEnvironmentAccess$Position.class',
                 'art/arcane/volmlib/nativelib/environment/WorldEnvironment.class',
                 'art/arcane/volmlib/nativelib/environment/WorldEnvironment$EyeMedium.class',
                 'art/arcane/volmlib/nativelib/v26_2_R1/environment/NativeWorldEnvironmentAccess.class',
-                'art/arcane/volmlib/nativelib/v26_3_R1/environment/NativeWorldEnvironmentAccess.class'
+                'art/arcane/volmlib/nativelib/v26_3_R1/environment/NativeWorldEnvironmentAccess.class',
+                'art/arcane/volmlib/nativelib/v26_4_R1/environment/NativeWorldEnvironmentAccess.class'
             ]
             prunePrefixes = ['art/arcane/volmlib/']
             keepPrefixes = ['art/arcane/volmlib/util/matter/slices/', 'art/arcane/volmlib/nativelib/']

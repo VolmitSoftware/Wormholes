@@ -102,7 +102,7 @@ public final class MinecraftClientViewScene implements EntityScenes<MinecraftCli
     public List<EntitySnapshot> capture(MinecraftClientViewPeer peer, UUID portalId, long tick) {
         Destination destination = destination(peer, portalId);
         ServerPlayer player = peer.player();
-        if (destination == null || player == null) {
+        if (destination == null || player == null || portals.elsewhere(peer, portalId)) {
             return List.of();
         }
         RenderConfig render = runtime.configuration().settings().getRender();
@@ -184,7 +184,7 @@ public final class MinecraftClientViewScene implements EntityScenes<MinecraftCli
     public List<FxMessage.FxEmitter> emitters(MinecraftClientViewPeer peer, UUID portalId, long tick) {
         MinecraftPortal portal = portals.portal(peer, portalId);
         ServerPlayer player = peer.player();
-        if (portal == null || player == null) {
+        if (portal == null || player == null || portals.elsewhere(peer, portalId)) {
             return List.of();
         }
         AcousticsBridge.Playback bed = bed(peer, player, portal);
@@ -254,9 +254,14 @@ public final class MinecraftClientViewScene implements EntityScenes<MinecraftCli
         }
         OpticTransform affine = destination.frame().transform().normalized();
         float scale = portals.viewScale(peer, portalId);
-        Vec3 eye = player.getEyePosition();
+        MinecraftPortal portal = portals.portal(peer, portalId);
+        Vec3d eye = portal == null ? null : portals.viewEye(peer, player, portal);
+        if (eye == null) {
+            Vec3 position = player.getEyePosition();
+            eye = new Vec3d(position.x, position.y, position.z);
+        }
         EnvironmentState captured = environments.capture(new MinecraftEnvironmentCapture.Request(peer.id(), null, portalId, destination.world(),
-            destinationEye(destination.frame(), scale, new Vec3d(eye.x, eye.y, eye.z)), affine, tick));
+            destinationEye(destination.frame(), scale, eye), affine, tick));
         return captured == null || scale == 1.0F ? captured : captured.withScale(scale);
     }
 
@@ -326,7 +331,7 @@ public final class MinecraftClientViewScene implements EntityScenes<MinecraftCli
         }
         MinecraftClientViewPeer.NestedContext context = peer.nestedContext(portalId);
         Vec3d eye = context == null ? null : context.sourceEye();
-        boolean front = eye == null ? MinecraftClientViewPortalAccess.front(player, portal)
+        boolean front = eye == null ? portals.viewFront(peer, player, portal)
             : MinecraftClientViewPortalAccess.front(eye.x(), eye.y(), eye.z(), portal);
         return destination(peer, portalId, front);
     }

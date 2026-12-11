@@ -32,7 +32,9 @@
       "art.arcane.wormholes.clientgametest.AdjacentSourcePortalsClientGameTest",
       "art.arcane.wormholes.clientgametest.EndReturnPortalClientGameTest",
       "art.arcane.wormholes.clientgametest.PortalRemovalProjectionClientGameTest",
-      "art.arcane.wormholes.clientgametest.StackedEndArrivalsClientGameTest"
+      "art.arcane.wormholes.clientgametest.StackedEndArrivalsClientGameTest",
+      "art.arcane.wormholes.clientgametest.PortalLayerOrderClientGameTest",
+      "art.arcane.wormholes.clientgametest.CommandTreeCompletionClientGameTest"
     ],
     "wormholes-gravity-movement-gametest": [
       "art.arcane.wormholes.clientgametest.GravityMovementAcceptanceClientGameTest"
@@ -61,6 +63,11 @@
     ],
     "wormholes-crossbench-gametest": [
       "art.arcane.wormholes.clientgametest.CrossingBenchClientGameTest"
+    ],
+    "wormholes-streamed-bench-gametest": [
+      "art.arcane.wormholes.clientgametest.StreamedProjectionBenchClientGameTest",
+      "art.arcane.wormholes.clientgametest.StreamedPathVariantsClientGameTest",
+      "art.arcane.wormholes.clientgametest.StreamedPathOverlapClientGameTest"
     ],
     "wormholes-dh-gametest": [
       "art.arcane.wormholes.clientgametest.DistantHorizonsClientGameTest"

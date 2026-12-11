@@ -26,7 +26,7 @@ import art.arcane.wormholes.platform.QueuedOpticsScheduler;
 
 final class ProjectedEntityAnimationTest {
     @ParameterizedTest
-    @EnumSource(value = ServerVersion.class, names = {"V_26_1_2", "V_26_2", "V_26_3"})
+    @EnumSource(value = ServerVersion.class, names = {"V_26_1_2", "V_26_2", "V_26_3", "V_26_4"})
     void bothHandsAndHurtSerializeForProjectedPlayersAndMobs(ServerVersion version) {
         ProjectedEntityPacketRecorder recorder = ProjectedEntityPacketRecorder.install();
         recorder.serverVersion(version);
@@ -56,7 +56,7 @@ final class ProjectedEntityAnimationTest {
                         packet.setBuffer(buffer);
                         packet.write();
                         assertEquals(entity.fakeId(), packet.readVarInt());
-                        if (index < 2 && version == ServerVersion.V_26_3) {
+                        if (index < 2 && version.isNewerThanOrEquals(ServerVersion.V_26_3)) {
                             assertInstanceOf(WrapperPlayServerSwingAnimation.class, packet);
                             assertEquals(index, packet.readVarInt());
                             assertEquals(1, packet.readVarInt());
@@ -67,7 +67,7 @@ final class ProjectedEntityAnimationTest {
                         } else {
                             assertInstanceOf(WrapperPlayServerEntityAnimation.class, packet);
                             int expectedId = index == 0 ? 0 : index == 1 ? 3
-                                : version == ServerVersion.V_26_3 ? 1 : 4;
+                                : version.isNewerThanOrEquals(ServerVersion.V_26_3) ? 1 : 4;
                             assertEquals(expectedId, packet.readUnsignedByte());
                         }
                         assertEquals(0, buffer.readableBytes());
@@ -82,7 +82,7 @@ final class ProjectedEntityAnimationTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = ServerVersion.class, names = {"V_26_1_2", "V_26_2", "V_26_3"})
+    @EnumSource(value = ServerVersion.class, names = {"V_26_1_2", "V_26_2", "V_26_3", "V_26_4"})
     void nonLivingProjectionsDoNotReceiveLivingAnimations(ServerVersion version) {
         ProjectedEntityPacketRecorder recorder = ProjectedEntityPacketRecorder.install();
         recorder.serverVersion(version);

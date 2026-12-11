@@ -2,6 +2,11 @@ import org.gradle.api.tasks.TaskProvider
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 import org.gradle.api.tasks.compile.JavaCompile
 import org.gradle.jvm.toolchain.JavaLanguageVersion
+import net.fabricmc.loom.configuration.providers.minecraft.library.LibraryContext
+import net.fabricmc.loom.configuration.providers.minecraft.library.LibraryProcessor
+import net.fabricmc.loom.configuration.providers.minecraft.library.LibraryProcessorManager
+import net.fabricmc.loom.configuration.providers.minecraft.library.processors.LWJGL3UpgradeLibraryProcessor
+import net.fabricmc.loom.util.Platform
 
 buildscript {
     repositories {
@@ -223,6 +228,20 @@ project.extensions.getByName('fabricApi').configureTests {
     enableClientGameTests = true
     eula = true
 }
+
+// Loom 1.17 cannot parse Mojang's patched LWJGL versions (3.4.3-mojang, Minecraft 26.4) in its Java 19 LWJGL
+// upgrade check. Every target already ships LWJGL 3.3+, so the upgrade never applies.
+loom.libraryProcessors.set(LibraryProcessorManager.DEFAULT_LIBRARY_PROCESSORS.collect { LibraryProcessorManager.LibraryProcessorFactory factory ->
+    return { Platform platform, LibraryContext context ->
+        LibraryProcessor processor = factory.apply(platform, context)
+        return processor instanceof LWJGL3UpgradeLibraryProcessor ? new LibraryProcessor(platform, context) {
+            @Override
+            LibraryProcessor.ApplicationResult getApplicationResult() {
+                return LibraryProcessor.ApplicationResult.DONT_APPLY
+            }
+        } : processor
+    } as LibraryProcessorManager.LibraryProcessorFactory
+})
 
 loom {
     mods {

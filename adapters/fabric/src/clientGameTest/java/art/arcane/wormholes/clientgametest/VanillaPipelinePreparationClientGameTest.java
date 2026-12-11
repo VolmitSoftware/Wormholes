@@ -24,6 +24,10 @@ public final class VanillaPipelinePreparationClientGameTest implements FabricCli
             client.options.maxAnisotropyBit().get(), client.options.ambientOcclusion().get()));
         try {
             context.waitFor(client -> VanillaPipelinePreparationTap.ready(), TIMEOUT_TICKS);
+            if (context.computeOnClient(client -> VanillaPipelinePreparationTap.otherBackend())) {
+                System.out.println("WORMHOLES_VANILLA_PREPARATION_SKIPPED fixed bank runs on a non-OpenGL backend");
+                return;
+            }
             awaitFrames(context, "initial-native-resource-warm");
             Snapshot initial = context.computeOnClient(VanillaPipelinePreparationTap::initialSnapshot);
             context.runOnClient(client -> VanillaPipelinePreparationTap.verifyGetters(initial, "initial-native-resource-warm"));

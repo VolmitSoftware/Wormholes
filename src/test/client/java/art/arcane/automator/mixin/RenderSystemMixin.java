@@ -1,5 +1,6 @@
 package art.arcane.automator.mixin;
 
+import art.arcane.automator.HiddenRenderer;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.util.TimeSource;
 import org.lwjgl.sdl.SDLError;
@@ -17,6 +18,7 @@ public abstract class RenderSystemMixin {
 
     @Inject(method = "initBackendSystem", at = @At(value = "INVOKE", target = "Lorg/lwjgl/sdl/SDLInit;SDL_Init(I)Z"))
     private static void beforeVideoInit(CallbackInfoReturnable<TimeSource.NanoTimeSource> callback) {
+        HiddenRenderer.requireQuietAgent();
         if (!HIDDEN) {
             return;
         }

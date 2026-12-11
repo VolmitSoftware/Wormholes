@@ -16,7 +16,6 @@ import art.arcane.wormholes.modded.MinecraftPortalRegistry;
 import art.arcane.wormholes.modded.MinecraftScaleAccess;
 import art.arcane.wormholes.modded.client.ClientPortal;
 import art.arcane.wormholes.modded.client.WormholesClient;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import art.arcane.optics.gravity.MinecraftGravity;
 import art.arcane.wormholes.network.client.TravelMessage;
@@ -358,7 +357,7 @@ public final class RotatedNetherPairClientGameTest implements FabricClientGameTe
                 && view.toDestination().rigid().normalized().equals(route.toward().rigid().normalized())
                 && Math.abs(view.toDestination().scale() - route.toward().scale()) < 1.0E-6D
                 && view.destination().dimension().identifier().toString().equals(route.destinationWorld())
-                && PortalStencilRenderer.instance().claims(view.surface().geometry())) {
+                && NativeClientViewAssertions.drawn(view)) {
                 return true;
             }
         }

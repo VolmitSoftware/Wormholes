@@ -124,11 +124,11 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
                  (entities, context) -> doThrow(failure).when(entities).extract(eq(7), any(Camera.class), anyFloat(), any()))) {
             renderers.when(ClientPortalRenderer::instance).thenReturn(renderer);
             ClientMeshViews views = new ClientMeshViews();
-            views.update(session, level);
+            views.update(session, level, world -> null);
             views.extract(camera, 0.5F);
             verify(renderer).featureFailed(7, failure);
             when(renderer.available(7)).thenReturn(false);
-            views.update(session, level);
+            views.update(session, level, world -> null);
             views.extract(camera, 0.5F);
             verify(features.constructed().getFirst(), times(1)).extract(eq(7), any(Camera.class), anyFloat(), any());
             verify(renderer, times(1)).replaceScene(eq(7), any(PortalScene.class));
@@ -161,7 +161,7 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
              MockedConstruction<ClientMeshEntities> features = mockConstruction(ClientMeshEntities.class)) {
             renderers.when(ClientPortalRenderer::instance).thenReturn(renderer);
             ClientMeshViews views = new ClientMeshViews();
-            views.update(session, level);
+            views.update(session, level, world -> null);
             ArgumentCaptor<PortalScene> scene = ArgumentCaptor.forClass(PortalScene.class);
             verify(renderer).replaceScene(eq(7), scene.capture());
             ApertureDescriptor first = base.withParent(7);
@@ -171,20 +171,20 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
                 base.withNested(List.of(second, first)), base);
             for (ApertureDescriptor geometry : changes) {
                 when(portal.geometry()).thenReturn(geometry);
-                views.update(session, level);
+                views.update(session, level, world -> null);
                 assertSame(geometry, scene.getValue().geometry());
             }
             verify(renderer, times(1)).replaceScene(eq(7), any(PortalScene.class));
             assertEquals(1, features.constructed().size());
             when(portal.geometry()).thenReturn(surface(base, 1, base.targetIdentity()));
-            views.update(session, level);
+            views.update(session, level, world -> null);
             verify(renderer, times(2)).replaceScene(eq(7), any(PortalScene.class));
             when(portal.geometry()).thenReturn(surface(base, 1, 99L));
-            views.update(session, level);
+            views.update(session, level, world -> null);
             verify(renderer, times(3)).replaceScene(eq(7), any(PortalScene.class));
             ClientLevel refreshed = mock(ClientLevel.class);
             bindLevel(refreshed);
-            views.update(session, refreshed);
+            views.update(session, refreshed, world -> null);
             verify(renderer, times(4)).replaceScene(eq(7), any(PortalScene.class));
         }
     }
@@ -216,15 +216,15 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
         try (MockedStatic<ClientPortalRenderer> renderers = mockStatic(ClientPortalRenderer.class)) {
             renderers.when(ClientPortalRenderer::instance).thenReturn(renderer);
             ClientMeshViews views = new ClientMeshViews();
-            views.update(session, level);
-            views.update(session, level);
+            views.update(session, level, world -> null);
+            views.update(session, level, world -> null);
             verify(renderer, times(1)).replaceScene(eq(7), any(PortalScene.class));
             when(environment.transform()).thenReturn(OpticTransform.of(AxisPermutation.of(Face.U, Face.W, Face.S), 0, 0, 0));
-            views.update(session, level);
-            views.update(session, level);
+            views.update(session, level, world -> null);
+            views.update(session, level, world -> null);
             verify(renderer, times(2)).replaceScene(eq(7), any(PortalScene.class));
             when(session.environment(7)).thenReturn(null);
-            views.update(session, level);
+            views.update(session, level, world -> null);
             verify(renderer, times(3)).replaceScene(eq(7), any(PortalScene.class));
         }
     }
@@ -240,12 +240,12 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
              MockedConstruction<ClientMeshEntities> features = mockConstruction(ClientMeshEntities.class,
                  (entities, context) -> featureLevels.add((ClientLevel) context.arguments().get(1)))) {
             renderers.when(ClientPortalRenderer::instance).thenReturn(fixture.renderer);
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             ClientMeshSections.Identity sameIdentity = new ClientMeshSections.Identity(fixture.environment, 1, 1);
             when(fixture.view.identity()).thenReturn(sameIdentity);
             minecraft.level = destination;
-            fixture.views.update(fixture.session, destination);
-            fixture.views.update(fixture.session, destination);
+            fixture.views.update(fixture.session, destination, world -> null);
+            fixture.views.update(fixture.session, destination, world -> null);
             ArgumentCaptor<PortalScene> scene = ArgumentCaptor.forClass(PortalScene.class);
             verify(fixture.renderer).replaceScene(eq(7), any(PortalScene.class));
             verify(fixture.renderer).refreshScene(eq(7), scene.capture(), eq(true));
@@ -268,22 +268,22 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
         try (MockedStatic<ClientPortalRenderer> renderers = mockStatic(ClientPortalRenderer.class);
              MockedConstruction<ClientMeshEntities> features = mockConstruction(ClientMeshEntities.class)) {
             renderers.when(ClientPortalRenderer::instance).thenReturn(fixture.renderer);
-            fixture.views.update(fixture.session, fixture.level);
-            fixture.views.update(fixture.session, foreignRegistry);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
+            fixture.views.update(fixture.session, foreignRegistry, world -> null);
             ClientMeshSections.Identity replacementIdentity = new ClientMeshSections.Identity(fixture.environment, 1, 2);
             when(fixture.view.identity()).thenReturn(replacementIdentity);
-            fixture.views.update(fixture.session, foreignRegistry);
+            fixture.views.update(fixture.session, foreignRegistry, world -> null);
             when(fixture.world.dimensionKey()).thenReturn("minecraft:the_nether");
             ClientMeshSections.Identity worldIdentity = new ClientMeshSections.Identity(fixture.environment, 1, 2);
             when(fixture.view.identity()).thenReturn(worldIdentity);
-            fixture.views.update(fixture.session, foreignRegistry);
+            fixture.views.update(fixture.session, foreignRegistry, world -> null);
             when(fixture.environment.dimension()).thenReturn(new EnvironmentState.Dimension(-64, 384, true,
                 EnvironmentState.CardinalLighting.NETHER, 63, false));
-            fixture.views.update(fixture.session, foreignRegistry);
+            fixture.views.update(fixture.session, foreignRegistry, world -> null);
             ClientMeshSections.View replacement = mock(ClientMeshSections.View.class);
             when(replacement.changed()).thenReturn(new LongOpenHashSet());
             when(fixture.meshes.view(7)).thenReturn(replacement);
-            fixture.views.update(fixture.session, foreignRegistry);
+            fixture.views.update(fixture.session, foreignRegistry, world -> null);
             verify(fixture.renderer, times(6)).replaceScene(eq(7), any(PortalScene.class));
             verify(fixture.renderer, never()).refreshScene(eq(7), any(PortalScene.class), anyBoolean());
             assertEquals(6, features.constructed().size());
@@ -300,8 +300,8 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
         try (MockedStatic<ClientPortalRenderer> renderers = mockStatic(ClientPortalRenderer.class);
              MockedConstruction<ClientMeshEntities> features = mockConstruction(ClientMeshEntities.class)) {
             renderers.when(ClientPortalRenderer::instance).thenReturn(fixture.renderer);
-            fixture.views.update(fixture.session, fixture.level);
-            fixture.views.update(fixture.session, destination);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
+            fixture.views.update(fixture.session, destination, world -> null);
             verify(fixture.renderer, times(2)).replaceScene(eq(7), any(PortalScene.class));
             verify(fixture.renderer, never()).refreshScene(eq(7), any(PortalScene.class), anyBoolean());
             assertEquals(2, features.constructed().size());
@@ -322,9 +322,9 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
              MockedConstruction<ClientMeshWorld> worlds = mockConstruction(ClientMeshWorld.class,
                  (world, context) -> snapshotRadii.add(((ClientMeshWorld.Snapshot) context.arguments().getFirst()).blendRadius()))) {
             renderers.when(ClientPortalRenderer::instance).thenReturn(fixture.renderer);
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             when(blendRadius.get()).thenReturn(2);
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             ArgumentCaptor<PortalScene> scenes = ArgumentCaptor.forClass(PortalScene.class);
             verify(fixture.renderer, times(2)).replaceScene(eq(7), scenes.capture());
             scenes.getAllValues().get(0).world(0L);
@@ -342,7 +342,7 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
              MockedConstruction<ClientMeshEntities> features = mockConstruction(ClientMeshEntities.class);
              MockedStatic<ClientMeshWorld> worlds = mockStatic(ClientMeshWorld.class, CALLS_REAL_METHODS)) {
             renderers.when(ClientPortalRenderer::instance).thenReturn(fixture.renderer);
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             ArgumentCaptor<PortalScene> captured = ArgumentCaptor.forClass(PortalScene.class);
             verify(fixture.renderer).replaceScene(eq(7), captured.capture());
             PortalScene scene = captured.getValue();
@@ -355,7 +355,7 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
             }
             worlds.verify(() -> ClientMeshWorld.meshIdentity(any(ClientMeshWorld.Snapshot.class)), times(1));
             when(fixture.environment.gameTime()).thenReturn(200L);
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             assertSame(context, scene.meshContext());
             worlds.verify(() -> ClientMeshWorld.meshContext(any(ClientMeshWorld.Snapshot.class)), times(1));
             verify(fixture.renderer, times(1)).replaceScene(eq(7), any(PortalScene.class));
@@ -369,7 +369,7 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
              MockedConstruction<ClientMeshEntities> features = mockConstruction(ClientMeshEntities.class)) {
             renderers.when(ClientPortalRenderer::instance).thenReturn(fixture.renderer);
             ArgumentCaptor<PortalScene> captured = ArgumentCaptor.forClass(PortalScene.class);
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             verify(fixture.renderer).replaceScene(eq(7), captured.capture());
             PortalScene first = captured.getValue();
             PortalScene.MeshIdentity firstContext = first.meshContext();
@@ -378,7 +378,7 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
             when(fixture.view.bounds()).thenReturn(new BlockBox(-16, -32, -16, 48, 256, 48));
             assertNull(first.meshContext());
             assertFalse(first.matchesMeshIdentity(0L, firstProof));
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             verify(fixture.renderer, times(2)).replaceScene(eq(7), captured.capture());
             PortalScene second = captured.getValue();
             assertNotNull(second.meshContext());
@@ -388,7 +388,7 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
             when(fixture.view.identity()).thenReturn(rebound);
             assertNull(second.meshContext());
             assertFalse(second.matchesMeshIdentity(0L, firstProof));
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             verify(fixture.renderer, times(3)).replaceScene(eq(7), captured.capture());
             PortalScene third = captured.getValue();
             assertNotNull(third.meshContext());
@@ -396,20 +396,20 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
                 EnvironmentState.CardinalLighting.NETHER, 63, false));
             assertNull(third.meshContext());
             assertFalse(third.matchesMeshIdentity(0L, firstProof));
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             verify(fixture.renderer, times(4)).replaceScene(eq(7), captured.capture());
             PortalScene fourth = captured.getValue();
             assertNotNull(fourth.meshContext());
             when(fixture.environment.transform()).thenReturn(OpticTransform.of(AxisPermutation.of(Face.E, Face.U, Face.S), 16, 0, 0));
             assertNull(fourth.meshContext());
             assertFalse(fourth.matchesMeshIdentity(0L, firstProof));
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             verify(fixture.renderer, times(5)).replaceScene(eq(7), captured.capture());
             PortalScene awaitingBinding = captured.getValue();
             assertNull(awaitingBinding.meshContext());
             rebound = new ClientMeshSections.Identity(fixture.environment, 1, 2);
             when(fixture.view.identity()).thenReturn(rebound);
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             verify(fixture.renderer, times(6)).replaceScene(eq(7), captured.capture());
             assertNotNull(captured.getValue().meshContext());
             when(fixture.world.dimensionKey()).thenReturn("minecraft:the_nether");
@@ -427,11 +427,11 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
         try (MockedStatic<ClientPortalRenderer> renderers = mockStatic(ClientPortalRenderer.class);
              MockedConstruction<ClientMeshEntities> features = mockConstruction(ClientMeshEntities.class)) {
             renderers.when(ClientPortalRenderer::instance).thenReturn(fixture.renderer);
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             verify(fixture.renderer).replaceScene(eq(7), any(PortalScene.class));
             verify(fixture.renderer, never()).invalidate(eq(7), anyLong(), anyBoolean());
             assertTrue(changed.isEmpty());
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             verify(fixture.renderer, never()).invalidate(eq(7), anyLong(), anyBoolean());
         }
     }
@@ -452,21 +452,21 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
         try (MockedStatic<ClientPortalRenderer> renderers = mockStatic(ClientPortalRenderer.class);
              MockedConstruction<ClientMeshEntities> features = mockConstruction(ClientMeshEntities.class)) {
             renderers.when(ClientPortalRenderer::instance).thenReturn(fixture.renderer);
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             changed.add(0L);
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             verify(fixture.renderer, times(27)).invalidate(eq(7), anyLong(), anyBoolean());
             verify(fixture.renderer).invalidate(7, 0L, true);
             assertTrue(changed.isEmpty());
             long next = SectionPos.asLong(1, 0, 0);
             changed.add(next);
-            fixture.views.update(fixture.session, retainedLevel);
+            fixture.views.update(fixture.session, retainedLevel, world -> null);
             verify(fixture.renderer).refreshScene(eq(7), any(PortalScene.class), eq(true));
             verify(fixture.renderer, times(54)).invalidate(eq(7), anyLong(), anyBoolean());
             verify(fixture.renderer).invalidate(7, next, true);
             assertTrue(changed.isEmpty());
             changed.add(SectionPos.asLong(2, 0, 0));
-            fixture.views.update(fixture.session, changedRegistry);
+            fixture.views.update(fixture.session, changedRegistry, world -> null);
             verify(fixture.renderer, times(2)).replaceScene(eq(7), any(PortalScene.class));
             verify(fixture.renderer, times(54)).invalidate(eq(7), anyLong(), anyBoolean());
             assertTrue(changed.isEmpty());
@@ -500,7 +500,7 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
         try (MockedStatic<ClientPortalRenderer> renderers = mockStatic(ClientPortalRenderer.class);
              MockedConstruction<ClientMeshEntities> features = mockConstruction(ClientMeshEntities.class)) {
             renderers.when(ClientPortalRenderer::instance).thenReturn(fixture.renderer);
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             ArgumentCaptor<PortalScene> scenes = ArgumentCaptor.forClass(PortalScene.class);
             verify(fixture.renderer).replaceScene(eq(7), scenes.capture());
             verify(fixture.renderer, never()).invalidate(eq(7), anyLong(), anyBoolean());
@@ -522,10 +522,10 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
         try (MockedStatic<ClientPortalRenderer> renderers = mockStatic(ClientPortalRenderer.class);
              MockedConstruction<ClientMeshEntities> features = mockConstruction(ClientMeshEntities.class)) {
             renderers.when(ClientPortalRenderer::instance).thenReturn(fixture.renderer);
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             changed.add(first);
             changed.add(second);
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             ArgumentCaptor<Long> coordinates = ArgumentCaptor.forClass(Long.class);
             ArgumentCaptor<Boolean> priorities = ArgumentCaptor.forClass(Boolean.class);
             verify(fixture.renderer, times(38)).invalidate(eq(7), coordinates.capture(), priorities.capture());
@@ -543,10 +543,10 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
             assertEquals(List.of(true, true), priorities.getAllValues().subList(36, 38));
             assertEquals(SectionPos.asLong(-2, -3, -4), coordinates.getAllValues().getFirst().longValue());
             assertTrue(changed.isEmpty());
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             verify(fixture.renderer, times(38)).invalidate(eq(7), anyLong(), anyBoolean());
             changed.add(first);
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             verify(fixture.renderer, times(65)).invalidate(eq(7), anyLong(), anyBoolean());
         }
     }
@@ -577,12 +577,12 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
         try (MockedStatic<ClientPortalRenderer> renderers = mockStatic(ClientPortalRenderer.class);
              MockedConstruction<ClientMeshEntities> features = mockConstruction(ClientMeshEntities.class)) {
             renderers.when(ClientPortalRenderer::instance).thenReturn(fixture.renderer);
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             fixture.view.changed().add(first);
             fixture.view.changed().add(second);
             otherView.changed().add(first);
             otherView.changed().add(second);
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             ArgumentCaptor<Long> firstCoordinates = ArgumentCaptor.forClass(Long.class);
             ArgumentCaptor<Long> secondCoordinates = ArgumentCaptor.forClass(Long.class);
             ArgumentCaptor<Boolean> firstPriorities = ArgumentCaptor.forClass(Boolean.class);
@@ -616,19 +616,19 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
         try (MockedStatic<ClientPortalRenderer> renderers = mockStatic(ClientPortalRenderer.class);
              MockedConstruction<ClientMeshEntities> features = mockConstruction(ClientMeshEntities.class)) {
             renderers.when(ClientPortalRenderer::instance).thenReturn(fixture.renderer);
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             ArgumentCaptor<PortalScene> scenes = ArgumentCaptor.forClass(PortalScene.class);
             verify(fixture.renderer).replaceScene(eq(7), scenes.capture());
 
             store.put(meshSection(west, 1, Brick.single(0, 3)));
             store.put(meshSection(east, 1, Brick.single(0, 3)));
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             verify(fixture.renderer).invalidate(7, west, false);
             verify(fixture.renderer).invalidate(7, east, false);
             verify(fixture.renderer, times(4)).invalidate(eq(7), anyLong(), anyBoolean());
 
             store.put(meshSection(sky, 1, Brick.empty(0)));
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             verify(fixture.renderer).invalidate(7, sky, true);
             verify(fixture.renderer, times(5)).invalidate(eq(7), anyLong(), anyBoolean());
             assertTrue(scenes.getValue().empty(sky));
@@ -636,27 +636,27 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
             assertFalse(scenes.getValue().empty(south));
 
             store.put(meshSection(west, 2, cells(3, 4, 8, 8, 8)));
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             verify(fixture.renderer, times(6)).invalidate(eq(7), anyLong(), anyBoolean());
 
             store.put(meshSection(west, 3, cells(3, 4, 15, 8, 8)));
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             verify(fixture.renderer, times(2)).invalidate(7, east, false);
             verify(fixture.renderer, times(8)).invalidate(eq(7), anyLong(), anyBoolean());
 
             store.put(meshSection(above, 1, Brick.empty(0).withLight(new byte[ViewStreamLimits.LIGHT_NIBBLE_BYTES], bright)));
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             verify(fixture.renderer, times(3)).invalidate(7, east, false);
             verify(fixture.renderer, times(2)).invalidate(7, west, false);
             verify(fixture.renderer, never()).invalidate(7, sky, false);
             verify(fixture.renderer, times(11)).invalidate(eq(7), anyLong(), anyBoolean());
 
             store.put(meshSection(south, 1, cells(0, 3, 8, 8, 8)));
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             verify(fixture.renderer, times(12)).invalidate(eq(7), anyLong(), anyBoolean());
 
             store.put(meshSection(west, 4, cells(3, 4, 15, 8, 8, 8, 8, 15)));
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             verify(fixture.renderer, never()).invalidate(7, south, false);
             verify(fixture.renderer, times(13)).invalidate(eq(7), anyLong(), anyBoolean());
         }
@@ -677,22 +677,22 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
         try (MockedStatic<ClientPortalRenderer> renderers = mockStatic(ClientPortalRenderer.class);
              MockedConstruction<ClientMeshEntities> features = mockConstruction(ClientMeshEntities.class)) {
             renderers.when(ClientPortalRenderer::instance).thenReturn(fixture.renderer);
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             ArgumentCaptor<PortalScene> scenes = ArgumentCaptor.forClass(PortalScene.class);
             verify(fixture.renderer).replaceScene(eq(7), scenes.capture());
 
             store.put(meshSection(built, 1, Brick.single(0, 3)));
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             verify(fixture.renderer, times(1)).invalidate(eq(7), anyLong(), anyBoolean());
 
             store.put(new ViewStreamMessage.EmptySection(1, 0, 0, 1, 0, 0).section(7, 1));
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             verify(fixture.renderer).invalidate(7, dark, true);
             verify(fixture.renderer, never()).invalidate(7, built, false);
             verify(fixture.renderer, times(2)).invalidate(eq(7), anyLong(), anyBoolean());
 
             store.put(new ViewStreamMessage.EmptySection(0, 1, 0, 1, 0, 15).section(7, 1));
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             verify(fixture.renderer).invalidate(7, open, true);
             verify(fixture.renderer).invalidate(7, built, false);
             verify(fixture.renderer, never()).invalidate(7, dark, false);
@@ -756,14 +756,14 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
         try (MockedStatic<ClientPortalRenderer> renderers = mockStatic(ClientPortalRenderer.class);
              MockedConstruction<ClientMeshEntities> features = mockConstruction(ClientMeshEntities.class)) {
             renderers.when(ClientPortalRenderer::instance).thenReturn(fixture.renderer);
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             ArgumentCaptor<PortalScene> scene = ArgumentCaptor.forClass(PortalScene.class);
             verify(fixture.renderer).replaceScene(eq(7), scene.capture());
             assertSame(fixture.level, scene.getValue().sourceLevel());
             minecraft.level = nether;
             fixture.views.extract(camera, 0.5F);
-            fixture.views.update(fixture.session, nether);
-            fixture.views.update(fixture.session, nether);
+            fixture.views.update(fixture.session, nether, world -> null);
+            fixture.views.update(fixture.session, nether, world -> null);
             fixture.views.extract(camera, 0.5F);
             assertEquals(1, features.constructed().size());
             verify(features.constructed().getFirst(), never()).extract(eq(7), any(Camera.class), anyFloat(), any());
@@ -771,7 +771,7 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
             verify(fixture.renderer, never()).remove(7);
             assertSame(fixture.level, scene.getValue().sourceLevel());
             minecraft.level = fixture.level;
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             fixture.views.extract(camera, 0.5F);
             verify(features.constructed().getFirst()).extract(7, camera, 0.5F, OpticTransform.IDENTITY);
             verify(fixture.renderer, times(1)).replaceScene(eq(7), any());
@@ -788,13 +788,13 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
         try (MockedStatic<ClientPortalRenderer> renderers = mockStatic(ClientPortalRenderer.class);
              MockedConstruction<ClientMeshEntities> features = mockConstruction(ClientMeshEntities.class)) {
             renderers.when(ClientPortalRenderer::instance).thenReturn(fixture.renderer);
-            fixture.views.update(fixture.session, nether);
+            fixture.views.update(fixture.session, nether, world -> null);
             when(fixture.session.rootSourceWorld(7)).thenReturn("minecraft:overworld");
-            fixture.views.update(fixture.session, nether);
+            fixture.views.update(fixture.session, nether, world -> null);
             assertTrue(features.constructed().isEmpty());
             verify(fixture.renderer, never()).replaceScene(eq(7), any());
             minecraft.level = fixture.level;
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             assertEquals(1, features.constructed().size());
         }
     }
@@ -807,9 +807,9 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
         try (MockedStatic<ClientPortalRenderer> renderers = mockStatic(ClientPortalRenderer.class);
              MockedConstruction<ClientMeshEntities> features = mockConstruction(ClientMeshEntities.class)) {
             renderers.when(ClientPortalRenderer::instance).thenReturn(fixture.renderer);
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             minecraft.level = nether;
-            fixture.views.update(fixture.session, nether);
+            fixture.views.update(fixture.session, nether, world -> null);
             verify(fixture.renderer, times(1)).replaceScene(eq(7), any());
             verify(fixture.renderer, never()).refreshScene(eq(7), any(), anyBoolean());
             assertEquals(1, features.constructed().size());
@@ -824,7 +824,7 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
         try (MockedStatic<ClientPortalRenderer> renderers = mockStatic(ClientPortalRenderer.class);
              MockedConstruction<ClientMeshEntities> features = mockConstruction(ClientMeshEntities.class)) {
             renderers.when(ClientPortalRenderer::instance).thenReturn(fixture.renderer);
-            fixture.views.update(fixture.session, fixture.level);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
             ArgumentCaptor<PortalScene> scene = ArgumentCaptor.forClass(PortalScene.class);
             verify(fixture.renderer).replaceScene(eq(7), scene.capture());
             assertFalse(scene.getValue().sourceExpired());
@@ -832,6 +832,34 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
             assertTrue(scene.getValue().sourceExpired());
             fixture.views.extract(mock(Camera.class), 0.5F);
             verify(features.constructed().getFirst(), never()).extract(eq(7), any(Camera.class), anyFloat(), any());
+        }
+    }
+
+    @Test
+    public void aViewRootedWhereAnArmedCrossingLandsIsMeshedThereAndKeptAcrossTheSwap() {
+        Fixture fixture = new Fixture();
+        ClientLevel nether = mock(ClientLevel.class);
+        when(nether.dimension()).thenReturn(Level.NETHER);
+        when(nether.registryAccess()).thenReturn(RegistryAccess.EMPTY);
+        when(fixture.session.has(ClientViewExtensions.ROOT_SOURCE)).thenReturn(true);
+        when(fixture.session.rootSourceWorld(7)).thenReturn("minecraft:the_nether");
+        try (MockedStatic<ClientPortalRenderer> renderers = mockStatic(ClientPortalRenderer.class);
+             MockedConstruction<ClientMeshEntities> features = mockConstruction(ClientMeshEntities.class)) {
+            renderers.when(ClientPortalRenderer::instance).thenReturn(fixture.renderer);
+            fixture.views.update(fixture.session, fixture.level, world -> null);
+            verify(fixture.renderer, never()).replaceScene(eq(7), any());
+
+            fixture.views.update(fixture.session, fixture.level, world -> "minecraft:the_nether".equals(world) ? nether : null);
+            ArgumentCaptor<PortalScene> scene = ArgumentCaptor.forClass(PortalScene.class);
+            verify(fixture.renderer).replaceScene(eq(7), scene.capture());
+            assertSame(nether, scene.getValue().sourceLevel());
+
+            minecraft.level = nether;
+            fixture.views.update(fixture.session, nether, world -> null);
+            verify(fixture.renderer, times(1)).replaceScene(eq(7), any());
+            verify(fixture.renderer, never()).refreshScene(eq(7), any(), anyBoolean());
+            verify(fixture.renderer, never()).remove(7);
+            assertEquals(1, features.constructed().size());
         }
     }
 

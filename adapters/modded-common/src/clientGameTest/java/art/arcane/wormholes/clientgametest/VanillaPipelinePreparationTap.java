@@ -30,6 +30,7 @@ public final class VanillaPipelinePreparationTap {
     private static BankAccess readyBank;
     private static BankAccess assignedBank;
     private static long resourceCompletions;
+    private static boolean otherBackend;
 
     private VanillaPipelinePreparationTap() {
     }
@@ -88,7 +89,15 @@ public final class VanillaPipelinePreparationTap {
         event.commit();
     }
 
+    public static synchronized boolean otherBackend() {
+        return otherBackend;
+    }
+
     public static synchronized void prepared(BankAccess bank, Counts before, long started, long finished) {
+        if (!bank.openGl()) {
+            otherBackend = true;
+            return;
+        }
         Snapshot snapshot = snapshot(bank);
         for (Product product : snapshot.products()) {
             WATCHED_PROGRAMS.putIfAbsent(product.program(), new NativeClosure(0L, false));
@@ -270,6 +279,10 @@ public final class VanillaPipelinePreparationTap {
     }
 
     public interface BankAccess {
+        default boolean openGl() {
+            return true;
+        }
+
         boolean prepared();
 
         boolean closed();

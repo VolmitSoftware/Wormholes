@@ -653,7 +653,8 @@ public final class RemoteRoutes implements AutoCloseable {
         for (int index = 0; index < plan.size() && budget.chunks > 0 && budget.bytes > 0; index++) {
             long key = plan.getLong(index);
             LevelChunk chunk = level.getChunkSource().getChunkNow(ChunkPos.getX(key), ChunkPos.getZ(key));
-            if (chunk == null) {
+            if (chunk == null || !route.stream().lightSettled(key, pending -> level.getChunkSource().getLightEngine()
+                .waitForPendingTasks(ChunkPos.getX(pending), ChunkPos.getZ(pending)))) {
                 continue;
             }
             int bytes = state.sends.send(route, new ClientboundLevelChunkWithLightPacket(chunk, level.getLightEngine(), null, null));

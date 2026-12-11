@@ -1,12 +1,25 @@
 package art.arcane.automator;
 
+import art.arcane.automator.mixin.SignEditScreenAccessor;
 import com.google.gson.JsonObject;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import org.lwjgl.glfw.GLFW;
 
 final class NativeClientPlatform {
+    static final String NEXT_SIGN_LINE_KEY = "down";
+
     private NativeClientPlatform() {
+    }
+
+    static boolean visible(AbstractWidget widget) {
+        return widget.visible;
+    }
+
+    static int signLine(Screen screen) {
+        return ((SignEditScreenAccessor) screen).automatorLine();
     }
 
     static KeyEvent keyEvent(String key) {

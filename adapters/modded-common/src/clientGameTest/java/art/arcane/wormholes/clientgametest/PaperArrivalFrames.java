@@ -3,6 +3,7 @@ package art.arcane.wormholes.clientgametest;
 import art.arcane.wormholes.modded.client.ClientRenderAccess;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.phys.Vec3;
@@ -73,6 +74,7 @@ public final class PaperArrivalFrames {
             System.out.println("WORMHOLES_PAPER_ARRIVAL_POSE sample=" + sample + " player=" + client.player.position()
                 + " yaw=" + client.player.getYRot() + " pitch=" + client.player.getXRot()
                 + " camera=" + camera + " cameraPitch=" + ClientRenderAccess.mainCamera(client).xRot()
+                + " floorState=" + client.level.getBlockState(BlockPos.containing(targetX, 199D, 8.5D))
                 + " diagnostics=" + WormholesClient.instance().arrivals().diagnostics());
         }
         Path output = client.gameDirectory.toPath().resolve("screenshots/paper-arrival/" + sample + "-" + frame + ".png");

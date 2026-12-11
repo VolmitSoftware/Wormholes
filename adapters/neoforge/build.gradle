@@ -56,6 +56,7 @@ List<String> forgeCoveredClientTestClasses = [
     'art.arcane.wormholes.modded.client.ClientLevelSwitchProbeTest',
     'art.arcane.wormholes.modded.client.ClientEntityCrossingsTest',
     'art.arcane.wormholes.modded.client.ResidentLevelsOpenCloseTest',
+    'art.arcane.wormholes.modded.client.ResidentLevelsClientWorldTest',
     'art.arcane.wormholes.modded.client.ResidentLevelsRoutingTest',
     'art.arcane.wormholes.modded.client.ResidentLevelsMemoryBudgetTest',
     'art.arcane.wormholes.modded.client.StraddleClientTest',
@@ -63,6 +64,7 @@ List<String> forgeCoveredClientTestClasses = [
     'art.arcane.wormholes.modded.client.ClientTravelMotionTest',
     'art.arcane.wormholes.modded.client.ClientTravelMotionLookTest',
     'art.arcane.wormholes.modded.client.PreparedChunkCacheTest',
+    'art.arcane.wormholes.modded.client.world.ClientWorldLoaderPendingTerrainTest',
     'art.arcane.wormholes.modded.client.ResourceArgumentGrammarTest',
     'art.arcane.wormholes.modded.client.ClientVanillaPortalEffectTest',
     'art.arcane.wormholes.modded.client.render.dh.DhMainRenderContextTest',
@@ -77,6 +79,19 @@ List<String> clientTestClasses = [
     'art.arcane.wormholes.modded.client.world.ClientArrivalRendererTransactionTest',
     'art.arcane.wormholes.modded.client.world.PreparedTerrainTest'
 ]
+boolean irisStandIn = target['neoForgeIrisNestedJars'] != null
+// No NeoForge Iris build exists for this target, so these run on Fabric only.
+List<String> irisRuntimeTestClasses = irisStandIn ? [
+    'art.arcane.wormholes.modded.client.render.iris.IrisPipelinesPreloadTest',
+    'art.arcane.wormholes.modded.client.render.iris.IrisMeshShaderDimensionTest',
+    'art.arcane.wormholes.modded.client.render.iris.IrisClipProgramsTest',
+    'art.arcane.wormholes.modded.client.render.iris.IrisClipTransformationTest',
+    'art.arcane.wormholes.modded.client.render.iris.IrisMeshMaterialsTest',
+    'art.arcane.wormholes.modded.client.render.iris.IrisNativeMirrorHistoryTest',
+    'art.arcane.wormholes.modded.client.render.iris.IrisViewPipelinePathTest',
+    'art.arcane.wormholes.modded.client.render.iris.IrisArrivalReadinessTest',
+    'art.arcane.wormholes.modded.client.render.NativeRenderFixtures'
+] : []
 
 sourceSets {
     main {
@@ -136,15 +151,16 @@ TaskProvider<Sync> extractSodiumApi = tasks.register('extractSodiumApi', Sync) {
 FileCollection sodiumApiClasses = files(layout.buildDirectory.file(
     "sodium-api/${target['neoForgeSodiumJar']}")).builtBy(extractSodiumApi)
 
+String irisNestedJars = (String) (target['neoForgeIrisNestedJars'] ?: 'META-INF/jarjar')
 TaskProvider<Sync> extractIrisParserApi = tasks.register('extractIrisParserApi', Sync) {
     from({ zipTree(configurations.irisParserApi.singleFile) })
-    include('META-INF/jarjar/glsl-transformer-3.0.0-pre3.jar')
-    include('META-INF/jarjar/antlr4-runtime-4.13.1.jar')
+    include("${irisNestedJars}/glsl-transformer-3.0.0-pre3.jar")
+    include("${irisNestedJars}/antlr4-runtime-4.13.1.jar")
     into(layout.buildDirectory.dir('iris-parser-api'))
 }
 FileCollection irisParserClasses = files(
-    layout.buildDirectory.file('iris-parser-api/META-INF/jarjar/glsl-transformer-3.0.0-pre3.jar'),
-    layout.buildDirectory.file('iris-parser-api/META-INF/jarjar/antlr4-runtime-4.13.1.jar')).builtBy(extractIrisParserApi)
+    layout.buildDirectory.file("iris-parser-api/${irisNestedJars}/glsl-transformer-3.0.0-pre3.jar"),
+    layout.buildDirectory.file("iris-parser-api/${irisNestedJars}/antlr4-runtime-4.13.1.jar")).builtBy(extractIrisParserApi)
 
 dependencies {
     irisParserApi(renderDependencies['iris'])
@@ -156,7 +172,11 @@ dependencies {
     compileOnly(sodiumApiClasses)
     testCompileOnly(sodiumApiClasses)
     testRuntimeOnly(sodiumApiClasses)
-    testImplementation(renderDependencies['iris']) { transitive = false }
+    if (irisStandIn) {
+        testCompileOnly(renderDependencies['iris']) { transitive = false }
+    } else {
+        testImplementation(renderDependencies['iris']) { transitive = false }
+    }
     testImplementation(renderDependencies['distantHorizons']) { transitive = false }
     testImplementation(renderDependencies['sodium']) { transitive = false }
     implementation(project(':core'))
@@ -211,7 +231,7 @@ neoForge {
 
 tasks.named('test').configure {
     useJUnitPlatform()
-    for (String testClass : forgeCoveredClientTestClasses + clientTestClasses) {
+    for (String testClass : forgeCoveredClientTestClasses + clientTestClasses + irisRuntimeTestClasses) {
         exclude(testClass.replace('.', '/') + '*.class')
     }
     inputs.files(file('../../optics/src/test/resources/block-state-goldens.txt'),
@@ -237,6 +257,9 @@ TaskProvider<Test> clientTest = tasks.register('clientTest', Test) {
     jvmArgumentProviders.addAll(serverTest.jvmArgumentProviders)
     for (String testClass : clientTestClasses) {
         include(testClass.replace('.', '/') + '*.class')
+    }
+    for (String testClass : irisRuntimeTestClasses) {
+        exclude(testClass.replace('.', '/') + '*.class')
     }
 }
 

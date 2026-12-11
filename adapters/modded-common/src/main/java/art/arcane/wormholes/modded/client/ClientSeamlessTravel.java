@@ -181,6 +181,17 @@ public final class ClientSeamlessTravel {
         return arms.containsKey(source);
     }
 
+    /** The resident level an armed crossing lands in when that level is {@code dimension}, or null when none does. */
+    public ClientLevel landing(String dimension) {
+        for (TravelMessage.TravelBegin arm : arms.values()) {
+            ClientLevel level = arm.resident() && arm.world().dimension().equals(dimension) ? residents.level(arm.levelHandle()) : null;
+            if (level != null) {
+                return level;
+            }
+        }
+        return null;
+    }
+
     public void frame(Camera camera, DeltaTracker tracker) {
         prepareArrival(camera);
         if (beforeFrame(camera, tracker)) {
@@ -682,13 +693,22 @@ public final class ClientSeamlessTravel {
             if (!arm.resident() || !arm.sourceWorld().equals(dimension)) {
                 continue;
             }
-            double distance = Math.abs(arm.sourceGeometry().signedDistance(eye.x, eye.y, eye.z));
+            double distance = apertureDistance(arm.sourceGeometry(), eye.x, eye.y, eye.z);
             if (distance < nearestDistance) {
                 nearest = arm;
                 nearestDistance = distance;
             }
         }
         return nearest;
+    }
+
+    /** Distance from a point to the aperture's block area; coplanar neighbours share a plane distance but not this one. */
+    static double apertureDistance(ApertureDescriptor geometry, double x, double y, double z) {
+        Box area = geometry.apertureArea();
+        double dx = Math.max(Math.max(area.getXa() - x, 0.0D), x - area.getXb());
+        double dy = Math.max(Math.max(area.getYa() - y, 0.0D), y - area.getYb());
+        double dz = Math.max(Math.max(area.getZa() - z, 0.0D), z - area.getZb());
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
     private void prepareArrival(Camera camera) {

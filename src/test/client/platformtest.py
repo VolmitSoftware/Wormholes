@@ -12,7 +12,7 @@ import urllib.request
 import uuid
 import zipfile
 
-from gametest import QA_WORKSPACE, ROOT, dh_jar, dump_owned_threads, groovy, native_frame, stop, stop_owned_client, supported_dh_pack, supported_versions, version_manifest, version_overlays
+from gametest import QA_WORKSPACE, ROOT, bridge_mixin_problems, client_jvm_args, client_options, dh_jar, dump_owned_threads, groovy, native_frame, quiet_agent, stop, stop_owned_client, supported_dh_pack, supported_versions, version_manifest, version_overlays
 
 
 def native_bridge(game_version: str, platform: str) -> Path:
@@ -27,15 +27,10 @@ def native_bridge(game_version: str, platform: str) -> Path:
     metadata: dict = json.loads((directory / "compile-classpath.json").read_text())
     if metadata.get("components", {}).get("net.minecraft") != game_version:
         raise ValueError("The native bridge was not compiled for Minecraft " + game_version)
+    problems: list[str] = bridge_mixin_problems(jar, game_version)
+    if problems:
+        raise ValueError("The native bridge is missing required hidden precreation/input mixins: " + "; ".join(problems))
     with zipfile.ZipFile(jar) as archive:
-        mixins: dict = json.loads(archive.read("instance-automator.mixins.json"))
-        required: set[str] = {"WindowMixin", "RenderSystemMixin", "MouseHandlerMixin", "InputConstantsMixin"}
-        if mixins.get("required") is not True or not required.issubset(mixins.get("client", [])):
-            raise ValueError("The native bridge is missing required hidden precreation/input mixins")
-        package: str = mixins["package"].replace(".", "/")
-        for name in required:
-            if package + "/" + name + ".class" not in archive.namelist():
-                raise ValueError("The native bridge is missing " + name)
         if "fabric.mod.json" in archive.namelist():
             raise ValueError("The native platform requires its own bridge build")
     return jar
@@ -91,7 +86,7 @@ def launch_command(args: argparse.Namespace, script: Path, target: dict) -> list
     loader_property: str = "neoForgeVersion" if args.platform == "neoforge" else "forgeVersion"
     return [str(ROOT / "gradlew"), "--init-script", str(script), task,
             "-PminecraftVersion=" + args.minecraft_version,
-            "-P" + loader_property + "=" + target["loaders"][args.platform], "--console=plain", "--no-daemon"]
+            "-P" + loader_property + "=" + target["loaders"][args.platform], "--console=plain", "--no-daemon", "--max-workers=2"]
 
 
 def init_script(platform: str, run: Path, resources: Path, bridge: Path, properties: Path, jvm_args: list[str]) -> str:
@@ -162,6 +157,7 @@ def execute(args: argparse.Namespace) -> int:
         if shader is not None:
             supported_dh_pack(shader)
     bridge_jar: Path = native_bridge(args.minecraft_version, args.platform)
+    agent: Path = quiet_agent()
     extra_mods: list[Path] = [mod.resolve() for mod in args.mod]
     extra_metadata: list[dict] = [loader_mod(mod, args.platform) for mod in extra_mods]
     dependencies: dict[str, str] = target["renderDependencies"][args.platform]
@@ -227,7 +223,7 @@ def execute(args: argparse.Namespace) -> int:
             else:
                 shutil.copy2(shader, packs / shader.name)
             (config / "iris.properties").write_text("enableShaders=true\nshaderPack=" + shader.name + "\n")
-        (run / "options.txt").write_text("soundCategory_master:0.0\nonboardAccessibility:false\n")
+        (run / "options.txt").write_text(client_options() + "onboardAccessibility:false\n")
         system_properties: dict[str, str] = {"automator.hidden": "true", "automator.muted": "true",
             "automator.frameWidth": "1920", "automator.frameHeight": "1080", "automator.port": "0",
             "automator.token": token, "automator.output": str(run / "automator"),
@@ -241,7 +237,7 @@ def execute(args: argparse.Namespace) -> int:
         properties = evidence / "properties.json"
         properties.write_text(json.dumps(system_properties))
         script = evidence / "launch.init.gradle"
-        script.write_text(init_script(args.platform, run, resources, bridge, properties, args.jvm_arg))
+        script.write_text(init_script(args.platform, run, resources, bridge, properties, client_jvm_args(agent, args.jvm_arg)))
         log = evidence / "runtime.log"
         print("Evidence: " + str(evidence), flush=True)
         if distant_horizons is not None and not dh_acceptance:

@@ -15,4 +15,10 @@ public interface ArrivalExtractorAccess {
 
     @Accessor("shouldResetLevelRenderData")
     void wormholes$arrivalLevelReset(boolean reset);
+
+    @Accessor("shouldInvalidateCompiledGeometry")
+    boolean wormholes$arrivalGeometryPending();
+
+    @Accessor("shouldResetLevelRenderData")
+    boolean wormholes$arrivalLevelPending();
 }

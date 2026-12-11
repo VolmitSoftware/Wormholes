@@ -13,6 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class RenderSystemMixin {
     @Inject(method = "initBackendSystem", at = @At("HEAD"))
     private static void beforeVideoInit(CallbackInfoReturnable<TimeSource.NanoTimeSource> callback) {
+        HiddenRenderer.requireQuietAgent();
         if (HiddenRenderer.enabled()) {
             GLFW.glfwInitHint(GLFW.GLFW_COCOA_MENUBAR, GLFW.GLFW_FALSE);
         }

@@ -73,13 +73,13 @@ public final class IrisHistoryTap {
             fail("Selected shader pack " + Iris.getCurrentPackName() + " did not allocate the required colortex5 buffer");
             return;
         }
-        if (!GL11C.glIsTexture(history.getMainTexture()) || !GL11C.glIsTexture(history.getAltTexture())) {
+        if (!GL11C.glIsTexture(IrisTextureNames.main(history)) || !GL11C.glIsTexture(IrisTextureNames.alternate(history))) {
             fail("Shader colortex5 does not reference live GPU textures");
         }
         Vector3d position = CameraUniforms.getUnshiftedCameraPosition();
         Vec3 camera = new Vec3(position.x, position.y, position.z);
         Matrix4f matrix = new Matrix4f(CapturedRenderingState.INSTANCE.getGbufferModelView());
-        Sample sample = new Sample(pipeline, history.getMainTexture(), history.getAltTexture(), camera, matrix, 1,
+        Sample sample = new Sample(pipeline, IrisTextureNames.main(history), IrisTextureNames.alternate(history), camera, matrix, 1,
             SystemTimeUniforms.COUNTER.getAsInt());
         if (LAYERS.isEmpty()) {
             main = merge(main, sample, "main view");

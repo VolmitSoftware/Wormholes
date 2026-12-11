@@ -8,10 +8,13 @@ import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.objects.ObjectIterator;
 
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.LongFunction;
 
 public final class RouteStream {
     public static final int FORGET_HYSTERESIS_TICKS = 52;
@@ -21,6 +24,7 @@ public final class RouteStream {
     private final LongOpenHashSet live = new LongOpenHashSet();
     private final LongOpenHashSet failed = new LongOpenHashSet();
     private final Long2LongOpenHashMap leaving = new Long2LongOpenHashMap();
+    private final Long2ObjectOpenHashMap<CompletableFuture<?>> lightWaits = new Long2ObjectOpenHashMap<>();
     private RouteWindow window;
     private int hint = TravelMessage.MAX_CHUNKS_PER_TICK_HINT;
     private long version;
@@ -36,6 +40,7 @@ public final class RouteStream {
     public void window(RouteWindow next, long tick) {
         window = Objects.requireNonNull(next, "next");
         failed.removeIf((long key) -> !next.contains(key));
+        lightWaits.keySet().removeIf((long key) -> !next.contains(key));
         for (Long2IntMap.Entry entry : delivered.long2IntEntrySet()) {
             long key = entry.getLongKey();
             if (next.contains(key)) {
@@ -72,6 +77,23 @@ public final class RouteStream {
 
     public long version() {
         return version;
+    }
+
+    public boolean lightSettled(long key, LongFunction<CompletableFuture<?>> pendingLight) {
+        CompletableFuture<?> wait = lightWaits.get(key);
+        if (wait == null) {
+            wait = pendingLight.apply(key);
+            if (wait.isDone()) {
+                return true;
+            }
+            lightWaits.put(key, wait);
+            return false;
+        }
+        if (!wait.isDone()) {
+            return false;
+        }
+        lightWaits.remove(key);
+        return true;
     }
 
     public int markDelivered(long key) {
@@ -192,5 +214,6 @@ public final class RouteStream {
         live.clear();
         failed.clear();
         leaving.clear();
+        lightWaits.clear();
     }
 }

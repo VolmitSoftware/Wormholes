@@ -8,6 +8,8 @@ import signal
 import sys
 import tempfile
 
+import gametest
+
 SOURCE: Path = Path(__file__).resolve().parent
 ROOT: Path = SOURCE.parents[2]
 BUILD: Path = ROOT / 'build' / 'client-automator'
@@ -280,9 +282,71 @@ def run_capture_failure_tests(java: str, javac: str, classpath: str, classes: Pa
         subprocess.run([java, '-cp', str(classes), 'CaptureAllocationFailureTest', str(directory)], check=True, timeout=10)
 
 
+AGENT_HALT_CODE: int = 86
+QUIET_AGENT_TARGETS: tuple[str, ...] = ('org.lwjgl.sdl.SDLVideo', 'org.lwjgl.sdl.SDLMouse', 'org.lwjgl.glfw.GLFW')
+
+
+def lwjgl_classpaths() -> list[str]:
+    libraries: Path = Path(os.environ.get('PRISM_LIBRARIES', str(Path.home() / 'Library/Application Support/PrismLauncher/libraries')))
+    metadata: Path = Path(os.environ.get('PRISM_META', str(libraries.parent / 'meta')))
+    classpaths: list[str] = []
+    for game_version in ('26.2', '26.3', '26.4'):
+        game: dict = json.loads((metadata / 'net.minecraft' / (game_version + '.json')).read_text())
+        lwjgl_version: str = next(entry['suggests'] for entry in game['requires'] if entry['uid'] == 'org.lwjgl3')
+        component: dict = json.loads((metadata / 'org.lwjgl3' / (lwjgl_version + '.json')).read_text())
+        jars: list[str] = []
+        for entry in component['libraries']:
+            parts: list[str] = entry['name'].split(':')
+            classifier: str = parts[3] if len(parts) == 4 else ''
+            if parts[1] not in ('lwjgl', 'lwjgl-sdl', 'lwjgl-glfw') or 'natives' in classifier:
+                continue
+            suffix: str = '-' + classifier if classifier else ''
+            jar: Path = libraries / parts[0].replace('.', '/') / parts[1] / parts[2] / (parts[1] + '-' + parts[2] + suffix + '.jar')
+            if not jar.is_file():
+                raise FileNotFoundError('Missing cached LWJGL library ' + entry['name'] + ': ' + str(jar))
+            jars.append(str(jar))
+        classpath: str = os.pathsep.join(jars)
+        if classpath not in classpaths:
+            classpaths.append(classpath)
+    return classpaths
+
+
+def run_quiet_agent_tests(java: str, javac: str) -> None:
+    agent: Path = BUILD / 'quiet-agent.jar'
+    if not agent.is_file():
+        raise FileNotFoundError('Build the quiet agent with bash src/test/client/build.sh first')
+    classes: Path = BUILD / 'agent-tests'
+    if classes.is_dir():
+        shutil.rmtree(classes)
+    classes.mkdir(parents=True)
+    sources: list[Path] = sorted((SOURCE / 'agent' / 'tests' / 'java').rglob('*.java'))
+    subprocess.run([javac, '--release', '25', '-proc:none', '-cp', str(agent), '-d', str(classes), *map(str, sources)], check=True)
+    main_class: str = 'art.arcane.automator.agent.QuietTransformerTest'
+    test_classpath: str = str(classes) + os.pathsep + str(agent)
+    classpaths: list[str] = lwjgl_classpaths()
+    subprocess.run([java, '-cp', test_classpath, main_class, 'offline', *classpaths], check=True, timeout=120)
+    glfw_classpath: str = next(classpath for classpath in classpaths if 'lwjgl-glfw' in classpath)
+    loaded: subprocess.CompletedProcess = subprocess.run([java, '-javaagent:' + str(agent), '-cp', test_classpath + os.pathsep + glfw_classpath,
+                                                          main_class, 'loaded'], capture_output=True, text=True, timeout=60)
+    if loaded.returncode != 0:
+        raise AssertionError('Quiet agent load test failed:\n' + loaded.stdout + loaded.stderr)
+    for target in QUIET_AGENT_TARGETS:
+        if 'Quiet agent patched ' + target + ': ' not in loaded.stderr:
+            raise AssertionError('Quiet agent did not log its patch of ' + target + ':\n' + loaded.stderr)
+    if 'Quiet agent found no method' in loaded.stderr:
+        raise AssertionError('Quiet agent names a method the binding lacks:\n' + loaded.stderr)
+    print(loaded.stdout.strip())
+    corrupt: subprocess.CompletedProcess = subprocess.run([java, '-javaagent:' + str(agent), '-cp', test_classpath, main_class, 'corrupt'],
+                                                          capture_output=True, text=True, timeout=60)
+    if corrupt.returncode != AGENT_HALT_CODE or 'Quiet agent failed to patch org.lwjgl.sdl.SDLMouse' not in corrupt.stderr:
+        raise AssertionError('Quiet agent did not halt on a binding it could not patch (exit ' + str(corrupt.returncode) + '):\n'
+                             + corrupt.stdout + corrupt.stderr)
+    print('Quiet agent halts the JVM when a binding class cannot be patched')
+
+
 def main() -> int:
     version: str = os.environ.get('AUTOMATOR_MINECRAFT_VERSION', '26.3')
-    if version not in ('26.2', '26.3'):
+    if version not in ('26.2', '26.3', '26.4'):
         raise ValueError('Unsupported client game version: ' + version)
     build: Path = BUILD / version if version != '26.3' else BUILD
     document: dict = json.loads((build / 'compile-classpath.json').read_text())
@@ -296,17 +360,22 @@ def main() -> int:
     java_home: str | None = os.environ.get('JAVA_HOME')
     javac: str = str(Path(java_home) / 'bin/javac') if java_home else 'javac'
     java: str = str(Path(java_home) / 'bin/java') if java_home else 'java'
+    run_quiet_agent_tests(java, javac)
+    problems: list[str] = gametest.bridge_mixin_problems(build / 'InstanceAutomator.jar', version)
+    if problems:
+        raise AssertionError('Hidden bridge mixins are incomplete: ' + '; '.join(problems))
     test_sources: list[Path] = sorted((SOURCE / 'tests' / 'java').rglob('*.java'))
     if version == '26.2':
-        test_sources = [path for path in test_sources if path.name in ('LiveCaptureSettingsTest.java', 'LiveCaptureTimelineTest.java', 'FrameTimingsTest.java', 'IrisStatusTest.java', 'CrossingCostsTest.java')]
+        test_sources = [path for path in test_sources if path.name in ('LiveCaptureSettingsTest.java', 'LiveCaptureTimelineTest.java', 'FrameTimingsTest.java', 'IrisStatusTest.java', 'CrossingCostsTest.java', 'QuietAgentRequirementTest.java')]
     subprocess.run([javac, '--release', '25', '-proc:none', '-parameters', '-cp', classpath, '-d', str(classes),
                     *map(str, test_sources)], check=True)
     test_classpath: str = str(classes) + os.pathsep + classpath
+    subprocess.run([java, '-cp', test_classpath, 'art.arcane.automator.QuietAgentRequirementTest'], check=True)
     subprocess.run([java, '-cp', test_classpath, 'art.arcane.automator.FrameTimingsTest'], check=True)
     subprocess.run([java, '-cp', test_classpath, 'art.arcane.automator.CrossingCostsTest'], check=True)
     subprocess.run([java, '-Dautomator.crossingCosts=true', '-cp', test_classpath, 'art.arcane.automator.CrossingCostsTest'], check=True)
     subprocess.run([java, '-cp', test_classpath, 'art.arcane.automator.IrisStatusTest'], check=True)
-    if version == '26.3':
+    if version != '26.2':
         subprocess.run([java, '-cp', test_classpath, 'art.arcane.automator.LoopbackServerTest'], check=True)
     subprocess.run([java, '-cp', test_classpath, 'art.arcane.automator.LiveCaptureSettingsTest', str(build / 'validation')], check=True)
     subprocess.run([java, '-cp', test_classpath, 'art.arcane.automator.LiveCaptureTimelineTest'], check=True)

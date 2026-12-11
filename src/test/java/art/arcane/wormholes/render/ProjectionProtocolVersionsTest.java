@@ -22,12 +22,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class ProjectionProtocolVersionsTest {
     @ParameterizedTest
-    @EnumSource(value = ServerVersion.class, names = {"V_26_1_2", "V_26_2", "V_26_3"})
+    @EnumSource(value = ServerVersion.class, names = {"V_26_1_2", "V_26_2", "V_26_3", "V_26_4"})
     void projectedBlockMetadataAndEquipmentSurviveTheWireFormat(ServerVersion version) {
         ProjectedEntityPacketRecorder recorder = ProjectedEntityPacketRecorder.install();
         recorder.serverVersion(version);
         try {
-            StateType type = version == ServerVersion.V_26_3 ? StateTypes.POPLAR_PLANKS : StateTypes.OAK_PLANKS;
+            StateType type = version.isNewerThanOrEquals(ServerVersion.V_26_3) ? StateTypes.POPLAR_PLANKS : StateTypes.OAK_PLANKS;
             WrappedBlockState state = WrappedBlockState.getDefaultState(version.toClientVersion(), type);
             assertTrue(state.getGlobalId() > 0);
             List<EntityData<?>> metadata = List.of(new EntityData<>(23, EntityDataTypes.BLOCK_STATE, state.getGlobalId()));
@@ -35,7 +35,7 @@ final class ProjectionProtocolVersionsTest {
             assertEquals(23, decodedMetadata.getFirst().getIndex());
             assertEquals(state.getGlobalId(), decodedMetadata.getFirst().getValue());
 
-            ItemType itemType = version == ServerVersion.V_26_3 ? ItemTypes.POPLAR_PLANKS : ItemTypes.OAK_PLANKS;
+            ItemType itemType = version.isNewerThanOrEquals(ServerVersion.V_26_3) ? ItemTypes.POPLAR_PLANKS : ItemTypes.OAK_PLANKS;
             ItemStack item = ItemStack.builder().type(itemType).amount(3).build();
             List<Equipment> equipment = List.of(new Equipment(EquipmentSlot.MAIN_HAND, item));
             List<Equipment> decodedEquipment = PacketBlobs.readEquipment(PacketBlobs.writeEquipment(equipment));

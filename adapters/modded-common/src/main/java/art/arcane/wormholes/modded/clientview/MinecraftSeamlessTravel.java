@@ -63,6 +63,7 @@ final class MinecraftSeamlessTravel {
     private static final double SIDE_HYSTERESIS_BLOCKS = 2.0D;
     private static final double SIDE_HYSTERESIS_TICKS = 2.0D;
     private static final long ACCEPT_REVISION = 1L;
+    private static final double PLANE_SIDE_NUDGE = 1.0E-3D;
 
     private final WormholesModRuntime runtime;
     private final MinecraftClientViewPortalAccess portals;
@@ -73,6 +74,7 @@ final class MinecraftSeamlessTravel {
     MinecraftSeamlessTravel(WormholesModRuntime runtime, MinecraftClientViewPortalAccess portals) {
         this.runtime = runtime;
         this.portals = portals;
+        portals.returns(this);
     }
 
     void tick(ClientViewTravel<MinecraftClientViewPeer> travel, ServerPlayer player) {
@@ -185,6 +187,10 @@ final class MinecraftSeamlessTravel {
             return;
         }
         traveler.flight.accepted = moved;
+        if (moved) {
+            Arm arm = traveler.flight.arm;
+            traveler.landed = runtime.portals().resolveLevel(arm.source()) != arm.world() ? arm : null;
+        }
         if (moved && traveler.flight.request == null) {
             traveler.lateToken = traveler.flight.arm.begin().token();
             traveler.lateUntil = runtime.server().getTickCount() + LATE_CLAIM_TICKS;
@@ -223,6 +229,91 @@ final class MinecraftSeamlessTravel {
 
     void forget(UUID player) {
         travelers.remove(player);
+    }
+
+    /**
+     * Adds the return views the traveller should hold before it needs them: the aperture each armed crossing into another
+     * level arrives through, and, while the traveller stays at the aperture it just arrived through, the aperture it left
+     * by. Each is seen from {@link #returnEye}, so its view is streamed and meshed before the level swap shows it.
+     */
+    void returnViews(MinecraftClientViewPeer peer, ServerPlayer player, List<UUID> out) {
+        Traveler traveler = travelers.get(player.getUUID());
+        if (traveler == null) {
+            return;
+        }
+        for (Arm arm : traveler.arms.values()) {
+            if (returnArm(peer, player, arm) && !out.contains(arm.destination().getId())) {
+                out.add(arm.destination().getId());
+            }
+        }
+        Arm landed = traveler.landed;
+        if (landed != null && returnLanded(peer, player, landed) && !out.contains(landed.source().getId())) {
+            out.add(landed.source().getId());
+        }
+    }
+
+    /** The eye a return view through {@code portal} is seen from, or null when it is not one of {@link #returnViews}. */
+    Vec3d returnEye(MinecraftClientViewPeer peer, ServerPlayer player, MinecraftPortal portal) {
+        Traveler traveler = travelers.get(player.getUUID());
+        if (traveler == null) {
+            return null;
+        }
+        for (Arm arm : traveler.arms.values()) {
+            if (arm.destination() == portal && returnArm(peer, player, arm)) {
+                return returnEye(arm.begin().sourceToDestination(), arm.source(), arm.front(), arm.destination(), eye(player));
+            }
+        }
+        Arm landed = traveler.landed;
+        if (landed != null && landed.source() == portal && returnLanded(peer, player, landed)) {
+            return arrivalEye(landed.begin().sourceToDestination().inverse(), landed.source(), landed.front(), eye(player));
+        }
+        return null;
+    }
+
+    private static Vec3d eye(ServerPlayer player) {
+        Vec3 position = player.getEyePosition();
+        return new Vec3d(position.x, position.y, position.z);
+    }
+
+    /**
+     * {@code eye} carried through a crossing from {@code source}, armed on its {@code front} side, to {@code arrival}: the
+     * carried eye lies behind the aperture it will come out of, so it is placed on the side that crossing arrives on, as
+     * far from the aperture as before.
+     */
+    static Vec3d returnEye(Similarity toward, MinecraftPortal source, boolean front, MinecraftPortal arrival, Vec3d eye) {
+        Face normal = source.getFrame().getNormal();
+        double side = front ? 1.0D : -1.0D;
+        Vec3d entry = source.getOrigin().add(new Vec3d(normal.x() * side, normal.y() * side, normal.z() * side));
+        Vec3d carried = toward.point(entry);
+        return arrivalEye(toward, arrival, !MinecraftClientViewPortalAccess.front(carried.x(), carried.y(), carried.z(), arrival), eye);
+    }
+
+    /** {@code eye} carried through {@code toward}, placed on the {@code arrivalFront} side of {@code arrival} at the same distance. */
+    static Vec3d arrivalEye(Similarity toward, MinecraftPortal arrival, boolean arrivalFront, Vec3d eye) {
+        Vec3d carried = toward.point(eye);
+        Face normal = arrival.getFrame().getNormal();
+        Vec3d origin = arrival.getOrigin();
+        double distance = (carried.x() - origin.x()) * normal.x() + (carried.y() - origin.y()) * normal.y()
+            + (carried.z() - origin.z()) * normal.z();
+        double placed = arrivalFront ? Math.abs(distance) : -Math.max(Math.abs(distance), PLANE_SIDE_NUDGE);
+        double shift = placed - distance;
+        return carried.add(new Vec3d(normal.x() * shift, normal.y() * shift, normal.z() * shift));
+    }
+
+    private boolean returnArm(MinecraftClientViewPeer peer, ServerPlayer player, Arm arm) {
+        return arm.world() != player.level() && arm.begin().resident() && runtime.portals().resolveLevel(arm.source()) == player.level()
+            && peer.door(arm.source().getId()) != arm.source() && returnable(peer, arm.destination());
+    }
+
+    private boolean returnLanded(MinecraftClientViewPeer peer, ServerPlayer player, Arm landed) {
+        MinecraftPortal arrival = landed.destination();
+        return player.level() == landed.world() && runtime.portals().resolveLevel(arrival) == landed.world()
+            && peer.portals().view(arrival).containsPrimitive(player.getX(), player.getY(), player.getZ()) && returnable(peer, landed.source());
+    }
+
+    private boolean returnable(MinecraftClientViewPeer peer, MinecraftPortal portal) {
+        return runtime.portals().get(portal.getId()) == portal && portal.getType() != PortalType.RTP && MinecraftClientViewPortalAccess.ownable(portal)
+            && peer.portals().eligible(portal) && (portal.isMirrorMode() || peer.portals().hasDestination(portal));
     }
 
     void clear() {
@@ -385,7 +476,7 @@ final class MinecraftSeamlessTravel {
 
     private List<RemoteRoutes.Candidate> candidates(ClientViewTravel<MinecraftClientViewPeer> travel, ServerPlayer player) {
         interested.clear();
-        portals.interested(travel.player(), interested);
+        portals.attended(travel.player(), interested);
         List<RemoteRoutes.Candidate> candidates = new ArrayList<>(interested.size());
         Vec3d feet = new Vec3d(player.getX(), player.getY(), player.getZ());
         for (UUID id : interested) {
@@ -649,6 +740,7 @@ final class MinecraftSeamlessTravel {
         private final ClaimGrace grace = new ClaimGrace();
         private final SideMemory sides = new SideMemory();
         private Flight flight;
+        private Arm landed;
         private long crossingTick = Long.MIN_VALUE;
         private int crossings;
         private UUID lateToken;

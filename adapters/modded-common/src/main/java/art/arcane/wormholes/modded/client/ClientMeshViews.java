@@ -23,6 +23,7 @@ import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.core.SectionPos;
@@ -31,8 +32,13 @@ public final class ClientMeshViews {
     private final Int2ObjectOpenHashMap<Scene> scenes = new Int2ObjectOpenHashMap<>();
     private final LongLinkedOpenHashSet changedNeighbors = new LongLinkedOpenHashSet();
 
-    public void update(ClientViewSession session, ClientLevel level) {
-        session.bindSourceWorld(level.dimension().identifier().toString());
+    /**
+     * Brings the renderer's scenes up to the session's views rooted in {@code level}, and in each level an armed crossing
+     * lands in ({@code landings} maps a dimension to it), so a return view is meshed before the level swap shows it.
+     */
+    public void update(ClientViewSession session, ClientLevel level, Function<String, ClientLevel> landings) {
+        String current = level.dimension().identifier().toString();
+        session.bindSourceWorld(current);
         ClientPortalRenderer renderer = ClientPortalRenderer.instance();
         for (IntIterator iterator = scenes.keySet().iterator(); iterator.hasNext();) {
             int key = iterator.nextInt();
@@ -52,9 +58,9 @@ public final class ClientMeshViews {
             Scene scene = scenes.get(portal.portalKey());
             String boundSource = session.rootSourceWorld(portal.portalKey());
             String sourceWorld = session.has(ClientViewExtensions.ROOT_SOURCE) || boundSource != null ? boundSource
-                : scene == null ? level.dimension().identifier().toString() : scene.sourceWorld;
-            if (sourceWorld == null || !sourceWorld.equals(level.dimension().identifier().toString())
-                || scene != null && !scene.sourceWorld.equals(sourceWorld)) {
+                : scene == null ? current : scene.sourceWorld;
+            ClientLevel root = sourceWorld == null ? null : sourceWorld.equals(current) ? level : landings.apply(sourceWorld);
+            if (root == null || scene != null && !scene.sourceWorld.equals(sourceWorld)) {
                 continue;
             }
             EnvironmentState environment = session.environment(portal.portalKey());
@@ -65,14 +71,14 @@ public final class ClientMeshViews {
             boolean terrainUnchanged = scene != null && scene.view == view && Objects.equals(scene.transform, transform)
                 && Objects.equals(scene.identity, identity) && Objects.equals(scene.dimension, dimension)
                 && Objects.equals(scene.bounds, view.bounds()) && scene.blendRadius == blendRadius;
-            if (!terrainUnchanged || scene.level != level || !scene.surfaceGeometry.sameSurface(portal.geometry())) {
-                boolean levelChanged = scene != null && scene.level != level;
+            if (!terrainUnchanged || scene.level != root || !scene.surfaceGeometry.sameSurface(portal.geometry())) {
+                boolean levelChanged = scene != null && scene.level != root;
                 boolean retain = terrainUnchanged && scene.surfaceGeometry.sameContentSurface(portal.geometry())
-                    && (!levelChanged || identity != null && scene.level.registryAccess() == level.registryAccess());
-                ClientMeshEntities features = retain && !levelChanged ? scene.features : new ClientMeshEntities(view, level);
+                    && (!levelChanged || identity != null && scene.level.registryAccess() == root.registryAccess());
+                ClientMeshEntities features = retain && !levelChanged ? scene.features : new ClientMeshEntities(view, root);
                 PortalScene.MeshIdentity context = ClientMeshWorld.meshContext(new ClientMeshWorld.Snapshot(view, 0L,
-                    level.registryAccess(), environment, blendRadius));
-                scene = new Scene(portal.portalKey(), portal.geometry(), view, level, sourceWorld, features, session, transform, dimension,
+                    root.registryAccess(), environment, blendRadius));
+                scene = new Scene(portal.portalKey(), portal.geometry(), view, root, sourceWorld, features, session, transform, dimension,
                     identity, blendRadius, view.bounds(), context);
                 scenes.put(portal.portalKey(), scene);
                 if (retain) {

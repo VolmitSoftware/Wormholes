@@ -21,6 +21,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 
 public final class PaperBiomeProjectionClientGameTest implements FabricClientGameTest {
     private static final Logger LOGGER = LoggerFactory.getLogger("WormholesClientGameTest");
@@ -38,16 +40,25 @@ public final class PaperBiomeProjectionClientGameTest implements FabricClientGam
             run(context, address, BiomeRegistryFaults.Mode.MISSING_KEYS, "missing-keys", true);
             run(context, address, BiomeRegistryFaults.Mode.INVALID_ONE, "invalid-one", false);
             run(context, address, BiomeRegistryFaults.Mode.MISSING_KEYS, "recovered", false);
+            for (int tick = 0; tick < 100 && !context.computeOnClient(PaperBiomeProjectionClientGameTest::disconnected); tick++) {
+                context.waitTick();
+            }
             context.runOnClient(client -> {
-                if (client.level != null || WormholesClient.instance().session().active()
-                    || !WormholesClient.instance().session().portals().isEmpty()) {
-                    throw new AssertionError("Biome acceptance left a connected session or retained portals");
+                if (!disconnected(client)) {
+                    throw new AssertionError("Biome acceptance left a connected session or retained portals: level=" + (client.level != null)
+                        + " active=" + WormholesClient.instance().session().active()
+                        + " portals=" + WormholesClient.instance().session().portals().size());
                 }
                 LOGGER.info("[paper-biome] all six observation windows passed; disconnected session and portals cleared");
             });
         } finally {
             context.runOnClient(client -> BiomeRegistryFaults.mode(BiomeRegistryFaults.Mode.NONE));
         }
+    }
+
+    /** The Wormholes session is released when the connection reports its disconnect, which can land a few ticks after the level is gone. */
+    private static boolean disconnected(Minecraft client) {
+        return client.level == null && !WormholesClient.instance().session().active() && WormholesClient.instance().session().portals().isEmpty();
     }
 
     private void run(ClientGameTestContext context, String address, BiomeRegistryFaults.Mode mode, String label, boolean bothSides) {
@@ -210,7 +221,15 @@ public final class PaperBiomeProjectionClientGameTest implements FabricClientGam
                 }
             }
             if (!matched) {
-                throw new AssertionError("No custom biome tint sample found in portal " + key);
+                Set<String> palettes = new TreeSet<>();
+                Set<Integer> sectionYs = new TreeSet<>();
+                for (LongIterator iterator = view.sectionKeys().iterator(); iterator.hasNext();) {
+                    long sectionKey = iterator.nextLong();
+                    palettes.addAll(view.section(sectionKey).biomes().palette());
+                    sectionYs.add(SectionPos.y(sectionKey));
+                }
+                throw new AssertionError("No custom biome tint sample found in portal " + key + ": sections="
+                    + view.sectionKeys().size() + " sectionYs=" + sectionYs + " palettes=" + palettes);
             }
         }
     }

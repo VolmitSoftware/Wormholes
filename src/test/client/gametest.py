@@ -17,7 +17,11 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[3]
 FABRIC = ROOT / "adapters/fabric"
+VANILLA_PREPARATION_MIXINS = "wormholes_vanilla_preparation_clientgametest.mixins.json"
 QA_WORKSPACE = ROOT.parent / "ServerMultiplexor/.multiplexor/qa"
+SOUND_CATEGORIES: tuple[str, ...] = ("master", "music", "record", "weather", "block", "hostile", "neutral", "player", "ambient", "voice", "ui")
+HIDDEN_BRIDGE_MIXINS: frozenset[str] = frozenset({"WindowMixin", "MouseHandlerMixin", "InputConstantsMixin", "RenderSystemMixin"})
+VERSION_BRIDGE_MIXINS: dict[str, frozenset[str]] = {"26.4": frozenset({"WindowShowMixin", "MouseInputTypeMixin"})}
 
 
 def groovy(value: str) -> str:
@@ -50,12 +54,62 @@ def cached_mod(name: str, version: str) -> Path:
     return candidates[0]
 
 
+def client_options() -> str:
+    return "".join("soundCategory_" + category + ":0.0\n" for category in SOUND_CATEGORIES) + "enableVsync:false\n"
+
+
+def quiet_agent(root: Path = ROOT) -> Path:
+    agent: Path = root / "build/client-automator/quiet-agent.jar"
+    if not agent.is_file():
+        raise FileNotFoundError("Missing " + str(agent) + "; build it with bash src/test/client/build.sh before starting a hidden client")
+    return agent
+
+
+def client_jvm_args(agent: Path, jvm_args: list[str]) -> list[str]:
+    arguments: list[str] = ["-javaagent:" + str(agent)]
+    if not any(argument.startswith(("-Xmx", "-Xms")) for argument in jvm_args):
+        arguments += ["-Xmx2g", "-Xms512m"]
+    if not any(argument.startswith("-XX:ActiveProcessorCount=") for argument in jvm_args):
+        arguments.append("-XX:ActiveProcessorCount=2")
+    return arguments + jvm_args
+
+
+def gradle_command(script: Path, version: str) -> list[str]:
+    return [str(ROOT / "gradlew"), "--init-script", str(script), "runClientGameTest", "-PminecraftVersion=" + version, "--no-daemon",
+            "--console=plain", "--max-workers=2"]
+
+
+def bridge_mixin_problems(jar: Path, version: str) -> list[str]:
+    with zipfile.ZipFile(jar) as archive:
+        entries: set[str] = set(archive.namelist())
+        config: dict = json.loads(archive.read("instance-automator.mixins.json"))
+    problems: list[str] = []
+    if config.get("required") is not True:
+        problems.append("the mixin config is not required")
+    package: str = str(config.get("package", "")).replace(".", "/")
+    listed: set[str] = set(config.get("client", []))
+    for name in sorted(HIDDEN_BRIDGE_MIXINS | VERSION_BRIDGE_MIXINS.get(version, frozenset())):
+        if name not in listed:
+            problems.append(name + " is not listed")
+        elif package + "/" + name + ".class" not in entries:
+            problems.append(name + " is missing")
+    return problems
+
+
 def native_frame(state: dict) -> bool:
     frame: tuple = (state.get("frameWidth"), state.get("frameHeight"))
     if frame == (1920, 1080):
         return True
     declared: list[str] = str(state.get("declaredFrameSize") or "").split("x")
     return len(declared) == 2 and all(value.isdigit() for value in declared) and frame == (int(declared[0]), int(declared[1]))
+
+
+def client_mixins(mixins: list[str], metal: bool, graphics_backend: str) -> list[str]:
+    # The fixed vanilla bank probe reads OpenGL programs. A default launch keeps it because the device picks
+    # its backend at startup; the probe then skips itself when that backend is not OpenGL.
+    if metal or graphics_backend not in ("", "opengl"):
+        return [mixin for mixin in mixins if mixin != VANILLA_PREPARATION_MIXINS]
+    return list(mixins)
 
 
 def selected_tests(suite: str, names: list[str]) -> list[str]:
@@ -293,6 +347,10 @@ def execute(args: argparse.Namespace) -> int:
     bridge = bridge_root / "InstanceAutomator.jar"
     if not bridge.is_file():
         raise FileNotFoundError("Build the hidden client bridge with bash src/test/client/build.sh first")
+    bridge_problems: list[str] = bridge_mixin_problems(bridge, args.minecraft_version)
+    if bridge_problems:
+        raise ValueError("The hidden client bridge is incomplete: " + "; ".join(bridge_problems))
+    agent: Path = quiet_agent()
     sodium: Path | None = None
     if args.renderer == "sodium":
         sodium = cached_mod("sodium", args.minecraft_version)
@@ -313,7 +371,7 @@ def execute(args: argparse.Namespace) -> int:
     success = False
     failure: str | None = None
     try:
-        (run / "options.txt").write_text("soundCategory_master:0.0\n")
+        (run / "options.txt").write_text(client_options())
         if shader is not None:
             packs = run / "shaderpacks"
             packs.mkdir()
@@ -332,8 +390,7 @@ def execute(args: argparse.Namespace) -> int:
         resources.mkdir()
         metadata = json.loads((FABRIC / "src/clientGameTest/resources/fabric.mod.json").read_text())
         metadata["entrypoints"] = {"fabric-client-gametest": tests}
-        if args.metal is not None or args.graphics_backend not in ("", "opengl"):
-            metadata["mixins"] = [mixin for mixin in metadata["mixins"] if mixin != "wormholes_vanilla_preparation_clientgametest.mixins.json"]
+        metadata["mixins"] = client_mixins(metadata["mixins"], args.metal is not None, args.graphics_backend)
         (resources / "fabric.mod.json").write_text(json.dumps(metadata, indent=2) + "\n")
         for path in (ROOT / "adapters/modded-common/src/clientGameTest/resources").iterdir():
             if path.is_file():
@@ -357,6 +414,7 @@ def execute(args: argparse.Namespace) -> int:
         jvm_args = args.jvm_arg + (["-Dwormholes.test.dhShutdown=true"] if distant_horizons is not None else [])
         if args.metal is not None:
             jvm_args = ["-Dmcopt.shade=true"] + jvm_args
+        jvm_args = client_jvm_args(agent, jvm_args)
         script.write_text(init_script(run, resources, bridge, sodium, token, iris, distant_horizons, shader is not None,
                                      jvm_args, baseline, baseline_resources, replaced, mods, args.server, args.username, args.graphics_backend))
         log = evidence / "runtime.log"
@@ -365,8 +423,7 @@ def execute(args: argparse.Namespace) -> int:
             print("External server: " + args.server + (" as " + args.username if args.username is not None else ""), flush=True)
         print("Evidence: " + str(evidence), flush=True)
         with log.open("w") as output:
-            process = subprocess.Popen([str(ROOT / "gradlew"), "--init-script", str(script), "runClientGameTest", "-PminecraftVersion=" + args.minecraft_version, "--no-daemon", "--console=plain"],
-                                       cwd=FABRIC, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+            process = subprocess.Popen(gradle_command(script, args.minecraft_version), cwd=FABRIC, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
             started = time.monotonic()
             last_progress = started
             port: int | None = None
@@ -427,7 +484,7 @@ def execute(args: argparse.Namespace) -> int:
             stop(process)
         stop_owned_client(run)
         try:
-            for name in ["screenshots", "crash-reports", "logs", "dh-acceptance.json", "dh-shaders", "crossbench"]:
+            for name in ["screenshots", "crash-reports", "logs", "dh-acceptance.json", "dh-shaders", "crossbench", "streamed-bench"]:
                 source = run / name
                 if source.exists():
                     if source.is_dir():

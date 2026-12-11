@@ -16,8 +16,15 @@ public final class HiddenRenderer implements PreLaunchEntrypoint {
         return Math.clamp(Integer.getInteger("automator.frameHeight", 1080), 240, 4320);
     }
 
+    public static void requireQuietAgent() {
+        if (enabled() && !Boolean.getBoolean("automator.quietAgent")) {
+            throw new IllegalStateException("A hidden client must start with -javaagent:build/client-automator/quiet-agent.jar");
+        }
+    }
+
     @Override
     public void onPreLaunch() {
+        requireQuietAgent();
         if (enabled()) {
             GLFW.glfwInitHint(GLFW.GLFW_COCOA_MENUBAR, GLFW.GLFW_FALSE);
         }

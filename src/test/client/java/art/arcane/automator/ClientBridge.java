@@ -3,7 +3,6 @@ package art.arcane.automator;
 import art.arcane.automator.mixin.ContainerScreenAccessor;
 import art.arcane.automator.mixin.DefaultPlayerSkinAccessor;
 import art.arcane.automator.mixin.KeyMappingAccessor;
-import art.arcane.automator.mixin.SignEditScreenAccessor;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -613,9 +612,11 @@ public final class ClientBridge {
         if (line < 0 || line > 3) {
             throw new IllegalArgumentException("Sign line must be between 0 and 3");
         }
-        SignEditScreenAccessor sign = (SignEditScreenAccessor) screen;
-        for (int step = 0; step < 4 && sign.automatorLine() != line; step++) {
-            pressGuiKey(screen, "down");
+        for (int step = 0; step < 4 && NativeClientPlatform.signLine(screen) != line; step++) {
+            pressGuiKey(screen, NativeClientPlatform.NEXT_SIGN_LINE_KEY);
+        }
+        if (NativeClientPlatform.signLine(screen) != line) {
+            throw new IllegalStateException("Sign line " + line + " could not be selected");
         }
         beginText(screen, input);
     }
@@ -627,7 +628,7 @@ public final class ClientBridge {
             throw new IllegalStateException("No anvil is open");
         }
         for (GuiEventListener child : screen.children()) {
-            if (child instanceof EditBox box && box.visible && box.active) {
+            if (child instanceof EditBox box && NativeClientPlatform.visible(box) && box.active) {
                 screen.setFocused(box);
                 beginText(screen, input);
                 return;
@@ -661,7 +662,7 @@ public final class ClientBridge {
     private static JsonArray guiWidgets(Screen screen) {
         JsonArray widgets = new JsonArray();
         for (GuiEventListener child : screen.children()) {
-            if (!(child instanceof AbstractWidget widget) || !widget.visible) {
+            if (!(child instanceof AbstractWidget widget) || !NativeClientPlatform.visible(widget)) {
                 continue;
             }
             JsonObject entry = new JsonObject();

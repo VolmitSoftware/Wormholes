@@ -71,9 +71,9 @@ final class BiomeFixture {
                 world.addPluginChunkTicket(x, z, plugin);
             }
         }
-        for (int x = offset - 24; x <= offset + 40; x += 4) {
-            for (int z = -24; z <= 24; z += 4) {
-                for (int y = 176; y <= 224; y += 4) {
+        for (int x = offset - 24; x <= offset + 43; x++) {
+            for (int z = -24; z <= 27; z++) {
+                for (int y = 176; y <= 227; y++) {
                     world.setBiome(x, y, z, biome);
                 }
             }
@@ -92,7 +92,7 @@ final class BiomeFixture {
                 }
             }
         }
-        Wormholes.projectionChangeTracker.markChanged(world.getUID(), offset + 8, 0);
+        NestedEntityFixture.markChanged(world, offset - 24, offset + 40, -24, 24);
     }
 
     private void pair(Player player, int sourceX, int destinationX, String name) {

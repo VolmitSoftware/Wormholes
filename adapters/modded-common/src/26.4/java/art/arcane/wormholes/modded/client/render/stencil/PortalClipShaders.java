@@ -1,0 +1,89 @@
+package art.arcane.wormholes.modded.client.render.stencil;
+
+import art.arcane.wormholes.modded.client.ClientRenderAccess;
+import art.arcane.wormholes.modded.client.render.WormholesRenderers;
+import art.arcane.wormholes.modded.client.render.dh.DhBlazeClipTransformation;
+import art.arcane.wormholes.modded.client.render.sodium.SodiumClipShaders;
+import com.mojang.logging.LogUtils;
+import com.mojang.renderpearl.api.pipeline.ShaderType;
+import net.minecraft.resources.FileToIdConverter;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.packs.resources.Resource;
+import net.minecraft.server.packs.resources.ResourceManager;
+import org.slf4j.Logger;
+
+import java.io.IOException;
+import java.util.Optional;
+
+public final class PortalClipShaders {
+    public static final int PROJECTION_UBO_SIZE = 80;
+    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final Identifier PROJECTION = Identifier.withDefaultNamespace("shaders/include/projection.glsl");
+    private static volatile boolean loading;
+    private static volatile boolean ready;
+    private static volatile int generation;
+
+    private PortalClipShaders() {
+    }
+
+    public static void beginLoad(ResourceManager manager) {
+        SodiumClipShaders.reset();
+        loading = WormholesRenderers.device().shaderClipPlanes() && transformable(manager);
+    }
+
+    public static void endLoad() {
+        ready = loading;
+        loading = false;
+        generation++;
+    }
+
+    public static int generation() {
+        return generation;
+    }
+
+    public static boolean ready() {
+        return ready;
+    }
+
+    public static String include(Identifier location, String contents) {
+        if (!loading) {
+            return contents;
+        }
+        if (SodiumClipShaders.GLOBALS.equals(location)) {
+            return SodiumClipShaders.include(contents);
+        }
+        return PROJECTION.equals(location) ? ClipShaderTransformation.projection(contents).orElse(contents) : contents;
+    }
+
+    public static String shader(Identifier location, ShaderType type, String contents) {
+        if ("wormholes".equals(location.getNamespace()) && contents.contains(ClipShaderTransformation.DEPTH_ZERO_TO_ONE_DEFINE)) {
+            contents = ClipShaderTransformation.stencilDepth(contents, ClientRenderAccess.zeroToOneDepth());
+        }
+        if (!loading || type != ShaderType.VERTEX) {
+            return contents;
+        }
+        Identifier id = new FileToIdConverter("shaders", type.getExtension()).fileToId(location);
+        if ("distanthorizons".equals(location.getNamespace()) && DhBlazeClipTransformation.owns(id.getPath())) {
+            return contents;
+        }
+        return ClipShaderTransformation.vertex(id.toString(), contents).orElse(contents);
+    }
+
+    private static boolean transformable(ResourceManager manager) {
+        Optional<Resource> resource = manager.getResource(PROJECTION);
+        if (resource.isEmpty()) {
+            LOGGER.warn("Portal views render without clipping: {} is missing", PROJECTION);
+            return false;
+        }
+        try {
+            if (ClipShaderTransformation.projection(resource.get().readAllAsString()).isPresent()) {
+                return true;
+            }
+            LOGGER.warn("Portal views render without clipping: {} has no Projection block to extend", PROJECTION);
+            return false;
+        } catch (IOException failure) {
+            LOGGER.warn("Portal views render without clipping: {} could not be read", PROJECTION, failure);
+            return false;
+        }
+    }
+}

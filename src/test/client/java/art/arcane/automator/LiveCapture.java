@@ -419,7 +419,7 @@ public final class LiveCapture {
         GpuBuffer buffer = idleBuffers.poll();
         slots = due;
         long slot = due - 1;
-        RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(texture, buffer, 0L, () -> read(buffer, slot), 0);
+        NativeClientPlatform.copyTextureToBuffer(texture, buffer, () -> read(buffer, slot));
     }
 
     private void read(GpuBuffer buffer, long slot) {

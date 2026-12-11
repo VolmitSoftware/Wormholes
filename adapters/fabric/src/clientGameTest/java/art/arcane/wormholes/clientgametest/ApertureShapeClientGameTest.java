@@ -12,6 +12,7 @@ import art.arcane.wormholes.modded.client.ClientPortal;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
 import art.arcane.wormholes.modded.client.render.PortalApertureMesh;
+import art.arcane.wormholes.modded.client.render.stencil.PortalBackends;
 import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import art.arcane.wormholes.network.client.ClientViewExtensions;
@@ -214,7 +215,7 @@ public final class ApertureShapeClientGameTest implements FabricClientGameTest {
             && Math.abs(client.player.getXRot()) < 0.1D, STREAM_TIMEOUT_TICKS);
         connection.waitForChunksRender();
         context.waitFor(client -> {
-            if (nativeRendering()) {
+            if (stencilViews()) {
                 PortalView view = nativeView(min);
                 return view != null && view.shaped() && view.surface().geometry().shape().equals(shape)
                     && PortalStencilRenderer.instance().claims(view.surface().geometry());
@@ -245,7 +246,7 @@ public final class ApertureShapeClientGameTest implements FabricClientGameTest {
             int key = NativeClientViewAssertions.portalKey(min);
             ApertureDescriptor geometry = geometry(min);
             ShapeMesh mesh;
-            if (nativeRendering()) {
+            if (stencilViews()) {
                 PortalView view = nativeView(min);
                 if (view == null || !view.shaped() || !PortalStencilRenderer.instance().claims(geometry)) {
                     return "no rendered shaped native aperture at " + min;
@@ -415,6 +416,10 @@ public final class ApertureShapeClientGameTest implements FabricClientGameTest {
 
     private static boolean nativeRendering() {
         return WormholesClient.instance().session().has(ClientViewExtensions.SEAMLESS_TRAVEL);
+    }
+
+    private static boolean stencilViews() {
+        return nativeRendering() && PortalBackends.decision().stencilViews();
     }
 
     private static PortalView nativeView(BlockPos min) {

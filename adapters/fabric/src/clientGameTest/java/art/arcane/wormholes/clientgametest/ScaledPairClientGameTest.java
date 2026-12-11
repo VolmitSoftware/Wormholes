@@ -11,7 +11,6 @@ import art.arcane.wormholes.modded.MinecraftPortal;
 import art.arcane.wormholes.modded.MinecraftScaleAccess;
 import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.client.WormholesClient;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import art.arcane.wormholes.network.client.ClientViewExtensions;
 import art.arcane.wormholes.portal.AmbientParticleStyle;
@@ -257,7 +256,7 @@ public final class ScaledPairClientGameTest implements FabricClientGameTest {
         waitFor(context, "scaled-reduced-destination-ready", client -> {
             if (nativeRendering()) {
                 PortalView view = nativeView(SMALL);
-                return view != null && PortalStencilRenderer.instance().claims(view.surface().geometry())
+                return view != null && NativeClientViewAssertions.drawn(view)
                     && YELLOW.equals(view.destination().getBlockState(marker));
             }
             int key = NativeClientViewAssertions.portalKey(SMALL.min());
@@ -312,7 +311,7 @@ public final class ScaledPairClientGameTest implements FabricClientGameTest {
         place(context, server, player, from.approach(0.0D), 180.0F);
         connection.waitForChunksRender();
         waitFor(context, "scaled-" + label + "-native-view-ready", client -> nativeView(from) != null
-            && PortalStencilRenderer.instance().claims(nativeView(from).surface().geometry()),
+            && NativeClientViewAssertions.drawn(nativeView(from)),
             STREAM_TIMEOUT_TICKS);
         context.runOnClient(client -> hud(client, true));
         context.waitTicks(SETTLE_TICKS);
@@ -540,7 +539,7 @@ public final class ScaledPairClientGameTest implements FabricClientGameTest {
             assertHidden(client);
             PortalView view = nativeView(from);
             assertTrue(client.options.bobView().get(), label + ": walking bob is disabled");
-            assertTrue(view != null && PortalStencilRenderer.instance().claims(view.surface().geometry()),
+            assertTrue(view != null && NativeClientViewAssertions.drawn(view),
                 label + ": native projection disappeared while approaching the portal");
             double ratio = (double) to.edge() / from.edge();
             assertTrue(Math.abs(view.toDestination().scale() - ratio) < FACTOR_TOLERANCE,
@@ -640,6 +639,10 @@ public final class ScaledPairClientGameTest implements FabricClientGameTest {
     private static UUID model(ServerLevel level, Square square) {
         ArmorStand stand = new ArmorStand(level, square.center().x + 0.75D, square.center().y - 1.0D, MODEL_Z);
         stand.setNoGravity(true);
+        // a living entity spawns at a random yaw; the measured width must not depend on it
+        stand.setYRot(0.0F);
+        stand.setYBodyRot(0.0F);
+        stand.setYHeadRot(0.0F);
         stand.setItemSlot(EquipmentSlot.HEAD, new ItemStack(MinecraftDyedItems.concreteBlock(DyeColor.CYAN)));
         assertTrue(level.addFreshEntity(stand), "scaled native model spawn rejected");
         return stand.getUUID();
