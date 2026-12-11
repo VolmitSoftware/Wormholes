@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client.render.stencil;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.wormholes.modded.MinecraftTestBase;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.frame.AxisPermutation;
@@ -85,7 +86,7 @@ public class PortalStreamedScopeTest extends MinecraftTestBase {
              MockedStatic<PortalStencil> stencil = mockStatic(PortalStencil.class)) {
             client.when(Minecraft::getInstance).thenReturn(minecraft);
             try {
-                renderer.shadedView(aperture, false, view, childCamera, () -> {
+                renderer.shadedView(aperture, false, view, MirrorCoating.NONE, childCamera, () -> {
                     assertEquals(3, layers.depth());
                     assertSame(childCamera, renderer.camera());
                     if (failure) {

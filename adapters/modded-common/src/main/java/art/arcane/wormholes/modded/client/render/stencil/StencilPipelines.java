@@ -2,6 +2,7 @@ package art.arcane.wormholes.modded.client.render.stencil;
 
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.CompareOp;
@@ -37,6 +38,8 @@ public final class StencilPipelines {
             .withUniform("Sampler2", UniformType.COMBINED_IMAGE_SAMPLER).build())
         .withColorTargetState(NO_COLOR).withDepthStencilState(WRITTEN).withCull(false)
         .withVertexBinding(0, DefaultVertexFormat.POSITION).withPrimitiveTopology(PrimitiveTopology.QUADS).build();
+    public static final RenderPipeline COATING = coating("coating", PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION);
+    public static final RenderPipeline COATING_SHAPED = coating("coating_shaped", PrimitiveTopology.TRIANGLES, DefaultVertexFormat.POSITION_TEX);
     public static final List<RenderPipeline> ALL = List.of(MASK, MASK_SHAPED, DEPTH, DEPTH_SHAPED, FAR, CLAMP, CLEAR, VIEW_DEPTH, VIEW_DEPTH_SHAPED, DEPTH_PUBLISH);
 
     private StencilPipelines() {
@@ -48,6 +51,21 @@ public final class StencilPipelines {
 
     public static RenderPipeline depth(boolean shaped) {
         return shaped ? DEPTH_SHAPED : DEPTH;
+    }
+
+    public static RenderPipeline coating(boolean shaped) {
+        return shaped ? COATING_SHAPED : COATING;
+    }
+
+    private static RenderPipeline coating(String name, PrimitiveTopology topology, VertexFormat format) {
+        return RenderPipeline.builder().withLocation(Identifier.fromNamespaceAndPath("wormholes", "pipeline/portal_stencil_" + name))
+            .withVertexShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_stencil_aperture"))
+            .withFragmentShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_coating"))
+            .withShaderDefine("PORTAL_COATING").withShaderDefine("PORTAL_STENCIL")
+            .withBindGroupLayout(BindGroupLayouts.PROJECTION).withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
+            .withBindGroupLayout(BindGroupLayout.builder().withUniform("Coating", UniformType.UNIFORM_BUFFER).build())
+            .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT)).withDepthStencilState(Optional.empty()).withCull(false)
+            .withVertexBinding(0, format).withPrimitiveTopology(topology).build();
     }
 
     private static RenderPipeline aperture(String name, PrimitiveTopology topology, VertexFormat format, DepthStencilState depth) {

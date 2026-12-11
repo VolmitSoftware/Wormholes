@@ -1,5 +1,6 @@
 package art.arcane.wormholes.network;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.wormholes.portal.AmbientParticleStyle;
 import art.arcane.wormholes.portal.BlackoutColor;
 import art.arcane.optics.frame.QuarterTurn;
@@ -31,6 +32,9 @@ public final class PortalSettingsCodec {
     public static final String KEY_RENDER_MODE = "renderMode";
     public static final String KEY_AMBIENT_STYLE = "ambientStyle";
     public static final String KEY_AMBIENT_COLOR = "ambientColor";
+    public static final String KEY_MIRROR_REFLECTANCE = "mirrorReflectance";
+    public static final String KEY_MIRROR_FRESNEL = "mirrorFresnel";
+    public static final String KEY_MIRROR_BASE_COLOR = "mirrorBaseColor";
     public static final String KEY_SURFACE_SKIN = "surfaceSkin";
     public static final String KEY_SETTINGS_SYNC = "settingsSyncEnabled";
     public static final String KEY_REMOTE_CACHE_ONLY = "remoteCacheOnly";
@@ -69,6 +73,8 @@ public final class PortalSettingsCodec {
                 case KEY_RENDER_MODE -> remote.setMirroredRenderMode(ProjectionRenderMode.fromName(value, remote.getMirroredRenderMode()));
                 case KEY_AMBIENT_STYLE -> remote.setMirroredAmbientStyle(AmbientParticleStyle.fromName(value, remote.getMirroredAmbientStyle()));
                 case KEY_AMBIENT_COLOR -> remote.setMirroredAmbientColor(parseIntOr(value, remote.getMirroredAmbientColor()));
+                case KEY_MIRROR_REFLECTANCE, KEY_MIRROR_FRESNEL, KEY_MIRROR_BASE_COLOR ->
+                    remote.setMirroredMirrorCoating(coatingWith(remote.getMirroredMirrorCoating(), key, value));
                 case KEY_SURFACE_SKIN -> remote.setMirroredSurfaceSkin(value);
                 default -> remote.putMirroredExtensionSetting(key, value);
             }
@@ -117,6 +123,24 @@ public final class PortalSettingsCodec {
         }
     }
 
+    public static float parseFloatOr(String value, float fallback) {
+        try {
+            float parsed = Float.parseFloat(value);
+            return Float.isFinite(parsed) ? parsed : fallback;
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    private static MirrorCoating coatingWith(MirrorCoating current, String key, String value) {
+        return switch (key) {
+            case KEY_MIRROR_REFLECTANCE -> current.withReflectance(parseFloatOr(value, current.reflectance()));
+            case KEY_MIRROR_FRESNEL -> current.withFresnel(parseFloatOr(value, current.fresnel()));
+            case KEY_MIRROR_BASE_COLOR -> current.withBaseRgb(parseIntOr(value, current.baseRgb()));
+            default -> current;
+        };
+    }
+
     public static int parseIntOr(String value, int fallback) {
         try {
             return Integer.parseInt(value);
@@ -145,6 +169,10 @@ public final class PortalSettingsCodec {
         settings.put(KEY_RENDER_MODE, portal.getRenderMode().name());
         settings.put(KEY_AMBIENT_STYLE, portal.getAmbientStyle().name());
         settings.put(KEY_AMBIENT_COLOR, Integer.toString(portal.getAmbientColor()));
+        MirrorCoating coating = portal.getMirrorCoating();
+        settings.put(KEY_MIRROR_REFLECTANCE, Float.toString(coating.reflectance()));
+        settings.put(KEY_MIRROR_FRESNEL, Float.toString(coating.fresnel()));
+        settings.put(KEY_MIRROR_BASE_COLOR, Integer.toString(coating.baseRgb()));
         settings.put(KEY_SURFACE_SKIN, portal.getSurfaceSkin());
         settings.put(KEY_SETTINGS_SYNC, Boolean.toString(portal.isSettingsSyncEnabled()));
         return settings;
@@ -189,6 +217,8 @@ public final class PortalSettingsCodec {
             case KEY_RENDER_MODE -> portal.setRenderMode(ProjectionRenderMode.fromName(value, portal.getRenderMode()));
             case KEY_AMBIENT_STYLE -> portal.setAmbientStyle(AmbientParticleStyle.fromName(value, portal.getAmbientStyle()));
             case KEY_AMBIENT_COLOR -> portal.setAmbientColor(parseIntOr(value, portal.getAmbientColor()));
+            case KEY_MIRROR_REFLECTANCE, KEY_MIRROR_FRESNEL, KEY_MIRROR_BASE_COLOR ->
+                portal.setMirrorCoating(coatingWith(portal.getMirrorCoating(), key, value));
             case KEY_SURFACE_SKIN -> portal.setSurfaceSkin(value);
             case KEY_SETTINGS_SYNC -> portal.setSettingsSyncEnabled(Boolean.parseBoolean(value));
             default -> {

@@ -18,6 +18,9 @@ layout(location = 2) flat out int portalRow;
 #ifdef PORTAL_SHAPE
 layout(location = 3) out float portalEdgeDistance;
 #endif
+#ifdef PORTAL_COATING
+layout(location = 4) out vec3 portalViewPosition;
+#endif
 void main() {
 #ifdef PULL_VERTICES
     int row;
@@ -35,6 +38,10 @@ void main() {
     portalRow = row;
     portalClipDistance = dot(vec4(Position, 1.0), projectionApertureClip(row));
     gl_Position = projectionApertureProjection(row) * projectionApertureView(row) * vec4(Position, 1.0);
+#ifdef PORTAL_COATING
+    // Kept apart from gl_Position so the coating's depth matches the owner pass it is tested against.
+    portalViewPosition = (projectionApertureView(row) * vec4(Position, 1.0)).xyz;
+#endif
     portalDepth = gl_Position.zw;
     gl_Position.z = gl_Position.w;
 #ifdef PORTAL_SHAPE

@@ -1,5 +1,6 @@
 package art.arcane.wormholes.portal;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -294,6 +295,7 @@ class LocalPortalMenuHostTest {
         host.edit(owner, portal.getId(), new PortalEdit.RenderMode(ProjectionRenderMode.VENTICULAR));
         host.edit(owner, portal.getId(), new PortalEdit.ActivationRange(64));
         host.edit(owner, portal.getId(), new PortalEdit.PublicLookLabel(true));
+        host.edit(owner, portal.getId(), new PortalEdit.MirrorCoatingChange(new MirrorCoating(0.5F, 1.0F, 0x101010)));
 
         PortalMenuView view = host.portal(portal.getId()).orElseThrow();
         assertTrue(view.blackout());
@@ -303,6 +305,8 @@ class LocalPortalMenuHostTest {
         assertEquals(ProjectionRenderMode.VENTICULAR, view.renderMode());
         assertEquals(64, view.activationRange());
         assertTrue(view.publicLookLabel());
+        assertEquals(new MirrorCoating(0.5F, 1.0F, 0x101010), view.mirrorCoating());
+        assertEquals(new MirrorCoating(0.5F, 1.0F, 0x101010), portal.getMirrorCoating());
     }
 
     @Test

@@ -51,6 +51,7 @@
 #   {fallback}  Résultat de trajet de remplacement
 #   {fingerprint}  Empreinte de la clé publique
 #   {free}  Emplacements de destinations aléatoires disponibles
+#   {fresnel}  Part Fresnel du revêtement du miroir en pourcentage
 #   {grace}  Délai de grâce de la projection en secondes
 #   {group}  Catégorie de l'éditeur de langue
 #   {id}  Identifiant de l'objet
@@ -90,6 +91,7 @@
 #   {readiness}  État de préparation des destinations aléatoires
 #   {reason}  Motif de l'erreur ou de la décision
 #   {receive}  État de réception de la projection
+#   {reflectance}  Réflectance du revêtement du miroir en pourcentage
 #   {refresh}  Intervalle d'actualisation de la projection en ticks
 #   {remaining}  Délai restant avant la prochaine vérification des langues
 #   {reserved}  Emplacements de destinations aléatoires réservés
@@ -402,6 +404,7 @@ projection_changed = "Projection : {mode}"
 settings_sync_changed = "Synchronisation des paramètres : {state}"
 access_changed = "Accès : {mode}"
 mirror_select_first = "Choisissez Miroir avant de faire pivoter l'image."
+coating_mirror_only = "Choisissez le mode miroir avant de modifier le revêtement."
 mirror_rotation_changed = "Rotation du miroir : {degrees} degrés"
 rtp_cannot_link = "Les portails de téléportation aléatoire ne se lient pas à des destinations."
 
@@ -425,6 +428,11 @@ sparks = "Étincelles"
 outline = "Contour"
 corners = "Coins"
 off = "Désactivé"
+
+[portal.label.coating]
+reflectance = "Réflectance"
+fresnel = "Fresnel"
+base = "Couleur de base"
 
 [portal.label.skin]
 none = "Aucun"
@@ -519,6 +527,7 @@ destination = ["&6&lDestination&r", "&7Choisissez un portail à relier.", "&7Lie
 "destination.empty" = ["&7Aucune destination disponible à lier."]
 render_mode = ["&b&lMode de rendu &f&l{mode}&r", "&7Quelle part du volume de destination ce portail projette.", "", "&7Mode : &f{mode}", "", "&8PanOptic rend l'intégralité du volume de destination.", "&8Venticular conserve les surfaces visibles et omet la géométrie cachée de la destination.", "", "&8Gauche : changer de mode."]
 ambient_particles = ["&b&lParticules d'ambiance&r", "&7Poussière décorative qui flotte autour de ce portail.", "", "&7Style : &f{style} &8({color})", "", "&8Gauche : changer de style.", "&8Droit : choisir une couleur."]
+mirror_coating = ["&b&lRevêtement&r", "&7Réflectance : &f{reflectance}%", "&7Fresnel : &f{fresnel}%", "&7Base : &f{color}", "", "&8Cliquez pour modifier."]
 aperture_shape = ["&b&lForme de l'ouverture&r", "&7Le contour de l'ouverture à l'intérieur du cadre.", "", "&7Forme : &f{shape}", "&7Cellules ouvertes : &f{cells}", "", "&8Gauche : forme suivante.", "&8Droit : pivoter de 45 degrés.", "&8Maj + droit : réinitialiser à full."]
 "aperture_shape.label" = "Forme de l'ouverture"
 "aperture_shape.too_small" = "&c{shape} ne laisse aucune cellule ouverte dans ce cadre."
@@ -586,6 +595,10 @@ secondary_empty = ["&8&lAucun réglage supplémentaire&r"]
 item = ["&b&l{item}&r", "&7Cet objet exact est requis pour voyager.", "&7L'objet de sélection n'est jamais consommé.", "", "&8Gauche : choisir un autre objet tenu.", "&8Droite : effacer le coût."]
 quantity = ["&b&lQuantité {quantity}&r", "&7Nombre d'objets correspondant exactement", "&7consommés par traversée.", "", "&8Clic gauche : +1", "&8Clic droit : -1", "&8Maj + clic gauche : +8", "&8Maj + clic droit : -8", "&8Maximum : {maximum}"]
 vault_amount = ["&a&l{amount}&r", "&7Monnaie prélevée par traversée.", "", "&8Gauche : saisir un autre montant.", "&8Droite : effacer le coût."]
+
+[portal.menu.coating]
+placard = ["&6&lRevêtement&r", "&7Réflectance : &f{reflectance}%", "&7Fresnel : &f{fresnel}%", "&7Base : &f{color}"]
+percent = ["&b&l{label} &f&l{value}%&r", "", "&8Clic gauche : +{step}", "&8Clic droit : -{step}", "&8Maj + clic gauche : +{large_step}", "&8Maj + clic droit : -{large_step}"]
 
 [portal.menu.ambient_color]
 placard = ["&6&lCouleur d'ambiance&r", "&7Couleur des particules de poussière d'ambiance.", "", "&7Actuel : &f{color}"]
@@ -1600,6 +1613,7 @@ advanced = "Réglages avancés du flux"
 blackout = "Couleur opaque"
 ambient = "Couleur d'ambiance"
 skin = "Habillage de surface"
+coating = "Revêtement"
 cost = "Frais de voyage"
 extensions = "Plus de paramètres"
 destinations = "Destinations"

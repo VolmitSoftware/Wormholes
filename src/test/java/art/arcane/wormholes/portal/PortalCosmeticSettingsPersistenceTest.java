@@ -19,6 +19,7 @@ import org.bukkit.World;
 import org.bukkit.block.data.BlockData;
 import org.junit.jupiter.api.Test;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.wormholes.util.Cuboid;
 import art.arcane.volmlib.util.json.JSONObject;
 
@@ -51,6 +52,32 @@ public final class PortalCosmeticSettingsPersistenceTest
 		assertTrue(reloaded.hasSurfaceSkin());
 		assertEquals(ProjectionRenderMode.VENTICULAR, reloaded.getRenderMode());
 		assertTrue(reloaded.isPublicLookLabel());
+	}
+
+	@Test
+	public void mirrorCoatingRoundTripsAndIsOnlyWrittenWhenSet() throws Exception
+	{
+		World world = world("overworld", -64, 320, 63);
+		LocalPortal portal = portal(world);
+		assertEquals(MirrorCoating.NONE, portal.getMirrorCoating());
+		assertFalse(portal.toJSON().has("mirrorCoating"));
+
+		MirrorCoating coating = new MirrorCoating(0.4F, 0.65F, 0x204080);
+		portal.setMirrorCoating(coating);
+		JSONObject json = portal.toJSON();
+		JSONObject stored = json.getJSONObject("mirrorCoating");
+		assertEquals(0.4F, (float) stored.getDouble("reflectance"));
+		assertEquals(0.65F, (float) stored.getDouble("fresnel"));
+		assertEquals(0x204080, stored.getInt("baseColor"));
+		assertEquals(coating, loadPortal(json, world).getMirrorCoating());
+
+		stored.put("reflectance", 7.5D);
+		stored.remove("fresnel");
+		assertEquals(new MirrorCoating(1.0F, 0.0F, 0x204080), loadPortal(json, world).getMirrorCoating());
+
+		portal.setMirrorCoating(null);
+		assertEquals(MirrorCoating.NONE, portal.getMirrorCoating());
+		assertFalse(portal.toJSON().has("mirrorCoating"));
 	}
 
 	@Test

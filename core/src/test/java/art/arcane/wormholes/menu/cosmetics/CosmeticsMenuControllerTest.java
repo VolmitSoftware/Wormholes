@@ -21,6 +21,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.wormholes.menu.ChestLayout;
 import art.arcane.wormholes.menu.ChestPane;
 import art.arcane.wormholes.menu.FakeMenuHost;
@@ -178,6 +179,76 @@ final class CosmeticsMenuControllerTest {
     }
 
     @Test
+    void coatingMatchesTheChestWindow() {
+        portals.view = FakePortalHosts.base().mirror(true).mirrorCoating(new MirrorCoating(0.5F, 0.25F, 0x3AB3DA)).build();
+        service.open(VIEWER, CosmeticsRoutes.coating(PORTAL));
+        MenuBuild build = host.chest.last();
+
+        assertEquals(new ChestLayout("§0§lAlpha", 6, ChestPane.BLACK, null), build.chest());
+        assertEquals("Coating", build.screen().title());
+        Map<String, String> expected = new LinkedHashMap<>();
+        expected.put("coating-placard", "Label 0,0 minecraft:glass - {}");
+        expected.put("coating-reflectance", "Number -1,1 minecraft:glass - {}");
+        expected.put("coating-fresnel", "Number 1,1 minecraft:spyglass - {}");
+        expected.put("coating-red", "Number -2,2 minecraft:red_dye - {}");
+        expected.put("coating-green", "Number 0,2 minecraft:green_dye - {}");
+        expected.put("coating-blue", "Number 2,2 minecraft:blue_dye - {}");
+        for (int index = 0; index < FakePortalHosts.PALETTE.size(); index++) {
+            DyeSwatch swatch = FakePortalHosts.PALETTE.get(index);
+            expected.put("coating-color-" + swatch.name(), "ListEntry " + (-4 + index % 8) + "," + (3 + index / 8) + " " + swatch.itemId()
+                + (swatch.name().equals("light_blue") ? "*" : "") + " - {}");
+        }
+        expected.put("back-to-settings", "Button 0,5 minecraft:arrow - {} hidden");
+        assertEquals(expected, layout(build.screen()));
+        assertEquals(List.of("§7Reflectance: §f50%", "§7Fresnel: §f25%", "§7Base: §f#3AB3DA"),
+            element(build.screen(), "coating-placard").description());
+        NumberElement reflectance = (NumberElement) element(build.screen(), "coating-reflectance");
+        assertEquals(List.of(50.0D, 0.0D, 100.0D, 5.0D, 25.0D), List.of(reflectance.value(), reflectance.min(), reflectance.max(),
+            reflectance.step(), reflectance.bigStep()));
+        assertEquals("§b§lReflectance §f§l50%§r", reflectance.label());
+        assertEquals(List.of("", "§8Left click: +5", "§8Right click: -5", "§8Shift-left: +25", "§8Shift-right: -25"), chestLore(reflectance));
+        assertEquals(0x3A, (int) ((NumberElement) element(build.screen(), "coating-red")).value());
+        assertBound(build);
+    }
+
+    @Test
+    void coatingEditsKeepTheOtherFieldsAndAnnounceRealChanges() {
+        portals.view = FakePortalHosts.base().mirror(true).build();
+        service.open(VIEWER, CosmeticsRoutes.coating(PORTAL));
+
+        chest("coating-reflectance", MenuInteraction.INCREMENT);
+        chest("coating-reflectance", MenuInteraction.BIG_DECREMENT);
+        chest("coating-fresnel", MenuInteraction.BIG_INCREMENT);
+        chest("coating-color-light_blue", MenuInteraction.PRIMARY);
+        chest("coating-red", MenuInteraction.DECREMENT);
+
+        assertEquals(new MirrorCoating(0.75F, 0.25F, 0x32B3DA), portals.view.mirrorCoating());
+        assertEquals(List.of("§aAlpha: §rReflectance 75%", "§aAlpha: §rFresnel 25%", "§aAlpha: §rBase Color Light Blue", "§aAlpha: §rRed 50"),
+            noticeTexts());
+        assertEquals(75.0D, ((NumberElement) element(host.chest.screen(), "coating-reflectance")).value());
+    }
+
+    @Test
+    void coatingNeedsAMirror() {
+        service.open(VIEWER, PortalRoutes.settings(PORTAL));
+        assertFalse(layout(host.chest.screen()).containsKey("mirror-coating"));
+        service.open(VIEWER, CosmeticsRoutes.coating(PORTAL));
+        assertEquals(PortalRoutes.SETTINGS_MAIN, host.chest.screen().screenId());
+        assertTrue(portals.edits.isEmpty());
+
+        portals.view = FakePortalHosts.base().mirror(true).build();
+        service.open(VIEWER, PortalRoutes.settings(PORTAL));
+        assertEquals("Button 1,2 minecraft:glass cosmetics {}", layout(host.chest.screen()).get("mirror-coating"));
+        assertEquals(List.of("§7Reflectance: §f100%", "§7Fresnel: §f0%", "§7Base: §f#000000"),
+            element(host.chest.screen(), "mirror-coating").description());
+        chest("mirror-coating", MenuInteraction.PRIMARY);
+        assertEquals(CosmeticsRoutes.COATING, host.chest.screen().screenId());
+        chest("back-to-settings", MenuInteraction.PRIMARY);
+        assertEquals(PortalRoutes.SETTINGS_MAIN, host.chest.screen().screenId());
+        assertTrue(portals.edits.isEmpty());
+    }
+
+    @Test
     void surfaceSkinPickerMatchesTheChestWindow() {
         service.open(VIEWER, CosmeticsRoutes.skin(PORTAL));
         MenuBuild build = host.chest.last();
@@ -244,8 +315,9 @@ final class CosmeticsMenuControllerTest {
     @Test
     void viewersWhoCannotManageAreRejectedEverywhere() {
         portals.skinEditors.add(VIEWER);
-        portals.view = FakePortalHosts.base().surfaceSkin("minecraft:stone").build();
-        for (MenuRoute route : List.of(CosmeticsRoutes.blackout(PORTAL), CosmeticsRoutes.ambient(PORTAL), CosmeticsRoutes.skin(PORTAL))) {
+        portals.view = FakePortalHosts.base().surfaceSkin("minecraft:stone").mirror(true).build();
+        for (MenuRoute route : List.of(CosmeticsRoutes.blackout(PORTAL), CosmeticsRoutes.ambient(PORTAL), CosmeticsRoutes.skin(PORTAL),
+            CosmeticsRoutes.coating(PORTAL))) {
             portals.managers.clear();
             int denied = host.chest.notices.size();
             service.open(VIEWER, route);

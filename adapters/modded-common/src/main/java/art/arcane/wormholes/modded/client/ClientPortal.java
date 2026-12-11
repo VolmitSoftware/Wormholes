@@ -2,6 +2,7 @@ package art.arcane.wormholes.modded.client;
 
 import art.arcane.optics.client.ClientCellRules;
 import art.arcane.optics.aperture.ApertureDescriptor;
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.optics.client.ClientSweep;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
@@ -15,6 +16,7 @@ public final class ClientPortal {
     private final IntOpenHashSet touchedBricks;
     private ApertureDescriptor geometry;
     private int geometryRevision;
+    private MirrorCoating coating = MirrorCoating.NONE;
     private ClientPlate plate;
     private ClientPortalContent content;
     private ClientSweep sweep;
@@ -41,6 +43,14 @@ public final class ClientPortal {
 
     public int geometryRevision() {
         return geometryRevision;
+    }
+
+    public MirrorCoating coating() {
+        return coating;
+    }
+
+    public void coating(MirrorCoating next) {
+        coating = Objects.requireNonNull(next, "next");
     }
 
     public ClientPlate plate() {

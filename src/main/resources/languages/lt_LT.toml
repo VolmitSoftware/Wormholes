@@ -51,6 +51,7 @@
 #   {fallback}  Alternatyvus kelionės rezultatas
 #   {fingerprint}  Viešojo rakto kontrolinis atspaudas
 #   {free}  Laisvos atsitiktinių tikslų vietos
+#   {fresnel}  Veidrodžio dangos Fresnelio dalis procentais
 #   {grace}  Projekcijos atidėjimo laikotarpis sekundėmis
 #   {group}  Kalbos rengyklės kategorija
 #   {id}  Objekto identifikatorius
@@ -90,6 +91,7 @@
 #   {readiness}  Atsitiktinio tikslo parengties būsena
 #   {reason}  Klaidos arba sprendimo priežastis
 #   {receive}  Projekcijos gavimo būsena
+#   {reflectance}  Veidrodžio dangos atspindys procentais
 #   {refresh}  Projekcijos atnaujinimo intervalas tickais
 #   {remaining}  Laikas iki kito leidžiamo kalbų tikrinimo
 #   {reserved}  Rezervuotos atsitiktinių tikslų vietos
@@ -405,6 +407,11 @@ outline = "Kontūras"
 corners = "Kampai"
 off = "Išjungta"
 
+[portal.label.coating]
+reflectance = "Atspindys"
+fresnel = "Fresnelis"
+base = "Pagrindo spalva"
+
 [portal.label.skin]
 none = "Nėra"
 
@@ -484,6 +491,7 @@ destination = ["&6&lTikslas&r", "&7Pasirinkite susietiną portalą.", "&7Dabarti
 "destination.empty" = ["&7Nėra tikslų, kuriuos būtų galima susieti."]
 render_mode = ["&b&lAtvaizdavimo režimas &f&l{mode}&r", "&7Kiek tikslo tūrio projektuoja šis portalas.", "", "&7Režimas: &f{mode}", "", "&8PanOptic atvaizduoja visą tikslo tūrį.", "&8Venticular išlaiko matomus paviršius ir praleidžia paslėptą tikslo geometriją.", "", "&8Kairysis: keisti režimą."]
 ambient_particles = ["&b&lAplinkos dalelės&r", "&7Dekoratyvios dulkės, sklandančios aplink šį portalą.", "", "&7Stilius: &f{style} &8({color})", "", "&8Kairys: keisti stilių.", "&8Dešinys: pasirinkti spalvą."]
+mirror_coating = ["&b&lDanga&r", "&7Atspindys: &f{reflectance}%", "&7Fresnelis: &f{fresnel}%", "&7Pagrindas: &f{color}", "", "&8Spustelėkite, kad redaguotumėte."]
 aperture_shape = ["&b&lAngos forma&r", "&7Angos kontūras rėmo viduje.", "", "&7Forma: &f{shape}", "&7Atviri langeliai: &f{cells}", "", "&8Kairys: kita forma.", "&8Dešinys: pasukti 45 laipsnius.", "&8Shift + dešinys: atkurti formą full."]
 "aperture_shape.label" = "Angos forma"
 "aperture_shape.too_small" = "&c{shape} šiame rėme nepalieka nė vieno atviro langelio."
@@ -538,6 +546,10 @@ rotate_counterclockwise = "&8Shift + dešinysis spustelėjimas: pasukti prieš l
 selected = ["&e&lVeidrodis&r", "&7Atspindi vietinį pasaulį.", "&7Žiūrėdami pro rėmą matysite save.", "&7Veidrodžio režimu keliauti negalima.", "", "&aPasirinkta"]
 available = ["&e&lVeidrodis&r", "&7Atspindi vietinį pasaulį.", "&7Žiūrėdami pro rėmą matysite save.", "&7Veidrodžio režimu keliauti negalima.", "", "&7Spustelėkite kairiuoju, kad pasirinktumėte"]
 flip = ["&7Sieniniai veidrodžiai apverčiami 180 laipsnių žingsniais,", "&7kad atspindėtos esybės išliktų sulygiuotos.", "&8Dešinysis spustelėjimas: apversti atspindėtą vaizdą."]
+
+[portal.menu.coating]
+placard = ["&6&lDanga&r", "&7Atspindys: &f{reflectance}%", "&7Fresnelis: &f{fresnel}%", "&7Pagrindas: &f{color}"]
+percent = ["&b&l{label} &f&l{value}%&r", "", "&8Kairysis spustelėjimas: +{step}", "&8Dešinysis spustelėjimas: -{step}", "&8Shift + kairysis spustelėjimas: +{large_step}", "&8Shift + dešinysis spustelėjimas: -{large_step}"]
 
 [portal.menu.ambient_color]
 placard = ["&6&lAplinkos spalva&r", "&7Aplinkos dulkių dalelių spalva.", "", "&7Dabartinė: &f{color}"]
@@ -634,6 +646,7 @@ cost_vault_changed = "Kelionės kaina: {amount}"
 cost_vault_invalid = "Įveskite teigiamą valiutos sumą, ne didesnę nei {maximum}."
 cost_vault_unavailable = "Prieš pasirenkant šią kainą turi būti pasiekiamas ekonomikos teikėjas."
 mirror_select_first = "Prieš sukdami vaizdą pasirinkite Veidrodžio režimą."
+coating_mirror_only = "Prieš redaguodami dangą pasirinkite veidrodžio režimą."
 mirror_rotation_changed = "Veidrodžio pasukimas: {degrees}°"
 rtp_cannot_link = "Atsitiktinio teleportavimo portalai nesiejami su tikslais."
 
@@ -1600,6 +1613,7 @@ advanced = "Išsamus srauto derinimas"
 blackout = "Užtemdymo spalva"
 ambient = "Aplinkos spalva"
 skin = "Paviršiaus apdanga"
+coating = "Danga"
 cost = "Kelionės kaina"
 extensions = "Daugiau nuostatų"
 destinations = "Tikslai"

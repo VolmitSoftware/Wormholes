@@ -1,5 +1,6 @@
 package art.arcane.wormholes.render.clientview;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.optics.stream.SessionPalette;
 import art.arcane.optics.stream.ViewStreamCapability;
 import art.arcane.optics.stream.ViewStreamMessage;
@@ -38,6 +39,7 @@ class BukkitClientViewMeshGeometryTest {
         try (ClientViewFixture fixture = new ClientViewFixture(ClientViewFixture.options(true, false, 100), ConnectionState.PLAY)) {
             ILocalPortal second = fixture.linkedPortal(5);
             when(second.isMirrorMode()).thenReturn(true);
+            when(second.getMirrorCoating()).thenReturn(MirrorCoating.NONE);
             when(second.getMirrorRotation()).thenReturn(QuarterTurn.DEGREES_0);
             ClientViewObserver observer = new ClientViewObserver(fixture.playerId, fixture.user);
             observer.meshDepth(128);

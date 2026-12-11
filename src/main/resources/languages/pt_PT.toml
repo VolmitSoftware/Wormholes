@@ -51,6 +51,7 @@
 #   {fallback}  Resultado alternativo da viagem
 #   {fingerprint}  Impressão digital da chave pública
 #   {free}  Vagas disponíveis para destinos aleatórios
+#   {fresnel}  Peso Fresnel do revestimento do espelho em percentagem
 #   {grace}  Período de tolerância da projeção em segundos
 #   {group}  Categoria do editor de idioma
 #   {id}  Identificador do objeto
@@ -90,6 +91,7 @@
 #   {readiness}  Estado de prontidão dos destinos aleatórios
 #   {reason}  Motivo do erro ou da decisão
 #   {receive}  Estado de receção da projeção
+#   {reflectance}  Refletância do revestimento do espelho em percentagem
 #   {refresh}  Intervalo de atualização da projeção em ticks
 #   {remaining}  Tempo restante até à próxima verificação de idiomas
 #   {reserved}  Vagas reservadas para destinos aleatórios
@@ -405,6 +407,11 @@ outline = "Contorno"
 corners = "Cantos"
 off = "Desligado"
 
+[portal.label.coating]
+reflectance = "Refletância"
+fresnel = "Fresnel"
+base = "Cor de base"
+
 [portal.label.skin]
 none = "Nenhum"
 
@@ -484,6 +491,7 @@ destination = ["&6&lDestino&r", "&7Escolhe um portal para ligar.", "&7Ligação 
 "destination.empty" = ["&7Não há destinos disponíveis para ligar."]
 render_mode = ["&b&lModo de renderização &f&l{mode}&r", "&7Quanto do volume de destino este portal projeta.", "", "&7Modo: &f{mode}", "", "&8PanOptic renderiza todo o volume de destino.", "&8Venticular mantém as superfícies visíveis e omite a geometria oculta do destino.", "", "&8Esquerdo: mudar de modo."]
 ambient_particles = ["&b&lPartículas ambientais&r", "&7Poeira decorativa que flutua em redor deste portal.", "", "&7Estilo: &f{style} &8({color})", "", "&8Esquerdo: mudar de estilo.", "&8Direito: escolher uma cor."]
+mirror_coating = ["&b&lRevestimento&r", "&7Refletância: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Base: &f{color}", "", "&8Clica para editar."]
 aperture_shape = ["&b&lForma da abertura&r", "&7O contorno da abertura dentro da moldura.", "", "&7Forma: &f{shape}", "&7Células abertas: &f{cells}", "", "&8Esquerdo: forma seguinte.", "&8Direito: rodar 45 graus.", "&8Shift + direito: repor para full."]
 "aperture_shape.label" = "Forma da abertura"
 "aperture_shape.too_small" = "&c{shape} não deixa nenhuma célula aberta nesta moldura."
@@ -538,6 +546,10 @@ rotate_counterclockwise = "&8Shift + clique direito: rodar no sentido anti-horá
 selected = ["&e&lEspelho&r", "&7Reflete o mundo local.", "&7Vê-te a olhar através da moldura.", "&7Não é possível viajar em modo espelho.", "", "&aAtualmente selecionado"]
 available = ["&e&lEspelho&r", "&7Reflete o mundo local.", "&7Vê-te a olhar através da moldura.", "&7Não é possível viajar em modo espelho.", "", "&7Clique esquerdo para selecionar"]
 flip = ["&7Os espelhos de parede viram em passos de 180 graus", "&7para que as entidades refletidas permaneçam alinhadas.", "&8Clique direito: virar a imagem refletida."]
+
+[portal.menu.coating]
+placard = ["&6&lRevestimento&r", "&7Refletância: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Base: &f{color}"]
+percent = ["&b&l{label} &f&l{value}%&r", "", "&8Clique esquerdo: +{step}", "&8Clique direito: -{step}", "&8Shift + clique esquerdo: +{large_step}", "&8Shift + clique direito: -{large_step}"]
 
 [portal.menu.ambient_color]
 placard = ["&6&lCor ambiental&r", "&7Cor das partículas de poeira ambientais.", "", "&7Atual: &f{color}"]
@@ -634,6 +646,7 @@ cost_vault_changed = "Custo da viagem: {amount}"
 cost_vault_invalid = "Introduz um valor de moeda positivo não superior a {maximum}."
 cost_vault_unavailable = "Tem de existir um fornecedor de economia disponível antes de selecionar este custo."
 mirror_select_first = "Escolhe Espelho antes de rodar a imagem."
+coating_mirror_only = "Escolhe o modo espelho antes de editar o revestimento."
 mirror_rotation_changed = "Rotação do espelho: {degrees} graus"
 rtp_cannot_link = "Os portais de teletransporte aleatório não se ligam a destinos."
 
@@ -1600,6 +1613,7 @@ advanced = "Ajustes avançados do fluxo"
 blackout = "Cor do fundo opaco"
 ambient = "Cor ambiental"
 skin = "Aspeto da superfície"
+coating = "Revestimento"
 cost = "Custo de viagem"
 extensions = "Mais definições"
 destinations = "Destinos"

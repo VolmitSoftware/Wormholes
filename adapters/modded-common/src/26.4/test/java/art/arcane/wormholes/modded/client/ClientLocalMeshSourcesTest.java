@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.wormholes.modded.MinecraftTestBase;
 import art.arcane.wormholes.modded.client.render.PortalEnvironmentTest;
 import art.arcane.optics.math.Vec3d;
@@ -316,7 +317,7 @@ public class ClientLocalMeshSourcesTest extends MinecraftTestBase {
     public void localFootprintMatchesTheSenderAndReplansAfterCameraMovement() throws Exception {
         Fixture fixture = new Fixture();
         ApertureDescriptor geometry = fixture.session.portal(1).geometry().withDepth(128);
-        fixture.session.handle(new ViewStreamMessage.Portal(1, 2, geometry), fixture.sink);
+        fixture.session.handle(new ViewStreamMessage.Portal(1, 2, geometry, MirrorCoating.NONE), fixture.sink);
         fixture.session.handle(new ViewStreamMessage.MeshBegin(1, 2, MeshPlan.bounds(geometry), MeshPlan.capacity(geometry)), fixture.sink);
         fixture.session.handle(new ViewStreamMessage.Environment(1, PortalEnvironmentTest.environment(PortalEnvironmentTest.identity())), fixture.sink);
         Vec3d firstEye = new Vec3d(0.5, 0.5, 5);
@@ -634,7 +635,7 @@ public class ClientLocalMeshSourcesTest extends MinecraftTestBase {
         private void add(int key) throws Exception {
             ApertureDescriptor geometry = new ApertureDescriptor(0, 0, 0, Face.S.ordinal(), true, 0, true, 1, 1,
                 new long[] {1}, ShapeDescriptor.FULL, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0.0D, 0, key, List.of());
-            session.handle(new ViewStreamMessage.Portal(key, 1, geometry), sink);
+            session.handle(new ViewStreamMessage.Portal(key, 1, geometry, MirrorCoating.NONE), sink);
             session.handle(new ViewStreamMessage.MeshBegin(key, 1, BOUNDS, 1), sink);
             session.handle(new ViewStreamMessage.Environment(key, PortalEnvironmentTest.environment(PortalEnvironmentTest.identity())), sink);
         }

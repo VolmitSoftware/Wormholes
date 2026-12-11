@@ -51,6 +51,7 @@
 #   {fallback}  Alternatief reisresultaat
 #   {fingerprint}  Vingerafdruk van de openbare sleutel
 #   {free}  Beschikbare plaatsen voor willekeurige bestemmingen
+#   {fresnel}  Fresnel-aandeel van de spiegelcoating in procenten
 #   {grace}  Respijtperiode van de projectie in seconden
 #   {group}  Categorie van de taaleditor
 #   {id}  Objectidentificatie
@@ -90,6 +91,7 @@
 #   {readiness}  Gereedheidsstatus van willekeurige bestemmingen
 #   {reason}  Reden voor een fout of beslissing
 #   {receive}  Ontvangststatus van de projectie
+#   {reflectance}  Reflectie van de spiegelcoating in procenten
 #   {refresh}  Verversingsinterval van de projectie in ticks
 #   {remaining}  Resterende tijd tot de volgende taalcontrole
 #   {reserved}  Gereserveerde plaatsen voor willekeurige bestemmingen
@@ -402,6 +404,7 @@ projection_changed = "Projectie: {mode}"
 settings_sync_changed = "Instellingensynchronisatie: {state}"
 access_changed = "Toegang: {mode}"
 mirror_select_first = "Kies Spiegel voordat je het beeld draait."
+coating_mirror_only = "Kies de spiegelmodus voordat je de coating bewerkt."
 mirror_rotation_changed = "Spiegelrotatie: {degrees} graden"
 rtp_cannot_link = "Portalen voor willekeurige teleportatie worden niet aan bestemmingen gekoppeld."
 
@@ -425,6 +428,11 @@ sparks = "Vonken"
 outline = "Omtrek"
 corners = "Hoeken"
 off = "Uit"
+
+[portal.label.coating]
+reflectance = "Reflectie"
+fresnel = "Fresnel"
+base = "Basiskleur"
 
 [portal.label.skin]
 none = "Geen"
@@ -519,6 +527,7 @@ destination = ["&6&lBestemming&r", "&7Kies een portaal om aan te koppelen.", "&7
 "destination.empty" = ["&7Er zijn geen bestemmingen beschikbaar om te koppelen."]
 render_mode = ["&b&lWeergavemodus &f&l{mode}&r", "&7Hoeveel van het bestemmingsvolume dit portaal projecteert.", "", "&7Modus: &f{mode}", "", "&8PanOptic geeft het volledige bestemmingsvolume weer.", "&8Venticular behoudt zichtbare oppervlakken en laat verborgen geometrie van de bestemming weg.", "", "&8Linksklik: modus wisselen."]
 ambient_particles = ["&b&lOmgevingsdeeltjes&r", "&7Decoratief stof dat rond dit portaal zweeft.", "", "&7Stijl: &f{style} &8({color})", "", "&8Linksklik: stijl wisselen.", "&8Rechtsklik: een kleur kiezen."]
+mirror_coating = ["&b&lCoating&r", "&7Reflectie: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Basis: &f{color}", "", "&8Klik om te bewerken."]
 aperture_shape = ["&b&lOpeningsvorm&r", "&7De omtrek van de opening binnen het frame.", "", "&7Vorm: &f{shape}", "&7Open cellen: &f{cells}", "", "&8Linksklik: volgende vorm.", "&8Rechtsklik: 45 graden draaien.", "&8Shift + rechtsklik: terugzetten naar volledig."]
 "aperture_shape.label" = "Openingsvorm"
 "aperture_shape.too_small" = "&c{shape} laat in dit frame geen open cel over."
@@ -586,6 +595,10 @@ secondary_empty = ["&8&lGeen extra instelling&r"]
 item = ["&b&l{item}&r", "&7Precies dit voorwerp is vereist om te reizen.", "&7Het selectievoorwerp wordt nooit verbruikt.", "", "&8Linksklik: kies een ander vastgehouden voorwerp.", "&8Rechtsklik: wis de kosten."]
 quantity = ["&b&lAantal {quantity}&r", "&7Hoeveel exact overeenkomende voorwerpen", "&7per doorgang worden verbruikt.", "", "&8Linksklik: +1", "&8Rechtsklik: -1", "&8Shift + linksklik: +8", "&8Shift + rechtsklik: -8", "&8Maximum: {maximum}"]
 vault_amount = ["&a&l{amount}&r", "&7Valuta afgeschreven per doorgang.", "", "&8Linksklik: voer een ander bedrag in.", "&8Rechtsklik: wis de kosten."]
+
+[portal.menu.coating]
+placard = ["&6&lCoating&r", "&7Reflectie: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Basis: &f{color}"]
+percent = ["&b&l{label} &f&l{value}%&r", "", "&8Linksklik: +{step}", "&8Rechtsklik: -{step}", "&8Shift + linksklik: +{large_step}", "&8Shift + rechtsklik: -{large_step}"]
 
 [portal.menu.ambient_color]
 placard = ["&6&lOmgevingskleur&r", "&7Kleur van de omgevingsstofdeeltjes.", "", "&7Huidig: &f{color}"]
@@ -1600,6 +1613,7 @@ advanced = "Geavanceerde streaminstellingen"
 blackout = "Verduisteringskleur"
 ambient = "Omgevingskleur"
 skin = "Oppervlakteskin"
+coating = "Coating"
 cost = "Reiskosten"
 extensions = "Meer instellingen"
 destinations = "Bestemmingen"

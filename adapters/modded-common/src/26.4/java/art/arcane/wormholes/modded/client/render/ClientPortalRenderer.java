@@ -14,14 +14,17 @@ import art.arcane.wormholes.modded.client.render.iris.IrisMeshCamera;
 import art.arcane.wormholes.modded.client.render.iris.IrisViewPipelines;
 import art.arcane.wormholes.modded.client.render.iris.IrisMeshMaterials;
 import art.arcane.wormholes.modded.client.render.stencil.PortalBackends;
+import art.arcane.wormholes.modded.client.render.stencil.PortalLayerMath;
 import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalStencil;
 import art.arcane.wormholes.modded.client.render.stencil.PortalSurface;
 import art.arcane.wormholes.modded.client.render.stencil.PortalViewSelection;
 import art.arcane.wormholes.modded.client.render.stencil.StencilPipelines;
 
+import art.arcane.optics.aperture.ApertureCoverage;
 import art.arcane.optics.aperture.AperturePolygon;
 import art.arcane.optics.aperture.ApertureDescriptor;
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.optics.stream.EnvironmentState;
 import art.arcane.optics.stream.ViewStreamMessage;
 import art.arcane.optics.frame.Frame;
@@ -338,6 +341,7 @@ public final class ClientPortalRenderer {
             terrainSampler.close();
             terrainSampler = null;
         }
+        MirrorCoatingUniforms.clear();
     }
 
     /**
@@ -620,7 +624,7 @@ public final class ClientPortalRenderer {
         tableFrame = planTable(minecraft, dimensions);
         for (Portal portal : portals.values()) {
             if (streamedViewPath != WormholesClientConfig.StreamedViewPath.MERGED
-                && streamedRoot(portal, minecraft) && renderTree(portal, new Matrix4d(), null, dimensions)
+                && streamedRoot(portal, minecraft) && renderTree(portal, new Matrix4d(), null, null, dimensions)
                 && shadedMaterials == null) {
                 stats.gpuMark(GpuSpan.DESTINATION);
                 stats.phase(FramePhase.PASS_ENCODE);
@@ -693,7 +697,7 @@ public final class ClientPortalRenderer {
                 continue;
             }
             StreamDemand demand = selectPortal(portal, rootCamera, toRoot, frameProjection, parentViewport, dimensions,
-                CLIP_DEPTH);
+                CLIP_DEPTH, false, null);
             if (demand == null) {
                 continue;
             }
@@ -790,7 +794,7 @@ public final class ClientPortalRenderer {
             }
             resetBranch(portal, dimensions.depth());
             PortalStencil.restore(0);
-            boolean rendered = renderTree(portal, new Matrix4d(), null, dimensions);
+            boolean rendered = renderTree(portal, new Matrix4d(), null, null, dimensions);
             if (rendered && shadedMaterials == null) {
                 PortalStencil.restore(dimensions.depth());
                 RenderSystem.setProjectionMatrix(outerProjection, outerType);
@@ -864,7 +868,8 @@ public final class ClientPortalRenderer {
         }
         PortalShaderCamera shaderCamera = new PortalShaderCamera(portal.scene.environment(), portal.contentCamera);
         PortalStencilRenderer stencil = PortalStencilRenderer.instance();
-        stencil.shadedView(portal.apertureMesh, portal.affine != null || portal.aperture.hasShape(), apertureView(portal), shaderCamera,
+        stencil.shadedView(portal.apertureMesh, portal.affine != null || portal.aperture.hasShape(), apertureView(portal),
+            portal.scene.coating(), shaderCamera,
             () -> drawShadedBranch(portal, shaderCamera, dimensions));
     }
 
@@ -886,7 +891,7 @@ public final class ClientPortalRenderer {
                 if (child.scene.geometry().parentPortalKey() != portal.key) {
                     continue;
                 }
-                if (renderTree(child, childSpace, childViewport(portal, dimensions), childDimensions(dimensions))) {
+                if (renderTree(child, childSpace, childViewport(portal, dimensions), portal.coverage, childDimensions(dimensions))) {
                     if (!captured) {
                         stencil.captureShadedLayer();
                         captured = true;
@@ -1088,7 +1093,8 @@ public final class ClientPortalRenderer {
                     if (facing == null) {
                         continue;
                     }
-                    StreamDemand demand = selectPortal(portal, facing.camera(), new Matrix4d(), facing.projection(), null, dimensions, CLIP_DEPTH);
+                    StreamDemand demand = selectPortal(portal, facing.camera(), new Matrix4d(), facing.projection(), null, dimensions, CLIP_DEPTH,
+                        false, null);
                     if (demand == null) {
                         continue;
                     }
@@ -1204,7 +1210,8 @@ public final class ClientPortalRenderer {
         StreamDemand demand;
         try {
             stats.phase(FramePhase.SELECT);
-            demand = selectPortal(portal, rootCamera, toRoot, frameProjection, parentViewport, dimensions, CLIP_DEPTH);
+            demand = selectPortal(portal, rootCamera, toRoot, frameProjection, parentViewport, dimensions, CLIP_DEPTH,
+                stats.counting(), parent == null ? null : parent.plannedDemand.coverage());
             stats.endPhase(FramePhase.SELECT);
             if (demand == null) {
                 return;
@@ -1317,6 +1324,7 @@ public final class ClientPortalRenderer {
             portal.camera = demand.camera();
             portal.contentCamera = demand.contentCamera();
             portal.viewport = demand.viewport();
+            portal.coverage = demand.coverage();
             camera = portal.contentCamera;
             stats.phase(FramePhase.CULL_ORDER);
             portal.cullFrustum = portal.viewport.frustum(camera, frameProjection, dimensions.width(), dimensions.height());
@@ -1325,14 +1333,14 @@ public final class ClientPortalRenderer {
             stats.phase(FramePhase.RESIDENCY);
             maintain(portal);
             stats.endPhase(FramePhase.RESIDENCY);
-            stats.projection(depth, portal.stableSections.size());
+            stats.projection(depth, portal.stableSections.size(), portal.coverage);
             boolean shaped = portal.affine != null || portal.aperture.hasShape();
             Matrix4f apertureProjection = parentRow == ProjectionTable.NO_PARENT ? new Matrix4f(frameProjection)
                 : new Matrix4f(mergedRows.get(parentRow).contentProjection);
             MergedProjection projection = new MergedProjection(row, parentRow, depth, portal.viewport, clippedProjection(portal),
                 new Matrix4f(camera.viewRotationMatrix), apertureProjection, mergedApertureView(portal),
                 portal.contentToRoot.determinant3x3() < 0, portal.apertureMesh, shaped, shaped ? portal.apertureFeather : 0.0f,
-                portal.environment, camera);
+                portal.scene.coating(), portal.environment, camera);
             ProjectionCullTable.planes(MergedProjection.cullMatrix(portal.viewport, camera, frameProjection, dimensions.width(), dimensions.height())
                 .get(new float[16]), projection.cullPlanes);
             projection.cache(portal, portal.stableVersion, portal.stableSections);
@@ -1364,7 +1372,7 @@ public final class ClientPortalRenderer {
             fail(portal, Failure.FRAME, failure);
             Matrix4f none = new Matrix4f();
             return new MergedProjection(row, parentRow, depth, new PortalViewport(0, 0, 1, 1), none, none, none, none, false, null, false, 0.0f,
-                portal.environment, camera);
+                MirrorCoating.NONE, portal.environment, camera);
         } finally {
             camera = rootCamera;
         }
@@ -1381,9 +1389,10 @@ public final class ClientPortalRenderer {
             .mul(new Matrix4f(portal.affine.meshToSource()));
     }
 
-    private boolean renderTree(Portal portal, Matrix4d toRoot, PortalViewport parentViewport, RenderDimensions dimensions) {
+    private boolean renderTree(Portal portal, Matrix4d toRoot, PortalViewport parentViewport, ApertureCoverage parentCoverage,
+                               RenderDimensions dimensions) {
         try {
-            return renderTreeContent(portal, toRoot, parentViewport, dimensions);
+            return renderTreeContent(portal, toRoot, parentViewport, parentCoverage, dimensions);
         } catch (RuntimeException failure) {
             fail(portal, Failure.FRAME, failure);
             return false;
@@ -1392,7 +1401,8 @@ public final class ClientPortalRenderer {
         }
     }
 
-    private boolean renderTreeContent(Portal portal, Matrix4d toRoot, PortalViewport parentViewport, RenderDimensions dimensions) {
+    private boolean renderTreeContent(Portal portal, Matrix4d toRoot, PortalViewport parentViewport, ApertureCoverage parentCoverage,
+                                      RenderDimensions dimensions) {
         if (!sourceCurrent(portal.scene, frameLevel) || !portal.active || portal.scene.environment() == null || portal.rendering || portal.rendered
             || dimensions.depth() >= Math.min(recursionCeiling, PortalRenderTargets.DEPTHS)) {
             return false;
@@ -1425,12 +1435,13 @@ public final class ClientPortalRenderer {
         } else {
             stats.phase(FramePhase.SELECT);
             demand = selectPortal(portal, rootCamera, toRoot, frameProjection, parentViewport, dimensions,
-                CLIP_DEPTH);
+                CLIP_DEPTH, stats.counting(), parentCoverage);
             stats.endPhase(FramePhase.SELECT);
         }
         if (demand == null) {
             return false;
         }
+        portal.coverage = demand.coverage();
         portal.toRoot.set(toRoot);
         portal.contentToRoot.set(demand.contentToRoot());
         portal.camera = demand.camera();
@@ -1551,6 +1562,15 @@ public final class ClientPortalRenderer {
         if (portal.lastDrawFrame == preparedFrame) {
             portal.lastCompositeFrame = preparedFrame;
         }
+        MirrorCoating coating = portal.scene.coating();
+        if (!coating.isNone()) {
+            pass.setPipeline(pipelines.coating(shaped, pass));
+            RenderSystem.bindDefaultUniforms(pass);
+            pass.setUniform("DynamicTransforms", transform);
+            pass.setUniform("Portal", clip);
+            pass.setUniform("Coating", MirrorCoatingUniforms.buffer(coating));
+            portal.apertureMesh.draw(pass);
+        }
         if (shaped && portal.apertureFeather > 0.0F) {
             pass.setPipeline(pipelines.feather(pass));
             RenderSystem.bindDefaultUniforms(pass);
@@ -1588,6 +1608,15 @@ public final class ClientPortalRenderer {
         portal.apertureMesh.draw(pass);
         if (portal.lastDrawFrame == preparedFrame) {
             portal.lastCompositeFrame = preparedFrame;
+        }
+        MirrorCoating coating = portal.scene.coating();
+        if (!coating.isNone()) {
+            pass.setPipeline(pipelines.tableCoating(shaped, pass));
+            RenderSystem.bindDefaultUniforms(pass);
+            pass.setUniform("DynamicTransforms", transform);
+            table.bind(pass, portal.tableRow);
+            pass.setUniform("Coating", MirrorCoatingUniforms.buffer(coating));
+            portal.apertureMesh.draw(pass);
         }
         if (shaped && portal.apertureFeather > 0.0F) {
             pass.setPipeline(pipelines.tableFeather(pass));
@@ -1964,7 +1993,7 @@ public final class ClientPortalRenderer {
             }
             return true;
         }
-        stats.projection(dimensions.depth(), portal.drawSections.size());
+        stats.projection(dimensions.depth(), portal.drawSections.size(), portal.coverage);
         GpuBufferSlice previousProjection = RenderSystem.getProjectionMatrixBuffer();
         GpuBufferSlice previousFog = RenderSystem.getShaderFog();
         ProjectionType projectionType = RenderSystem.getProjectionType();
@@ -2056,7 +2085,7 @@ public final class ClientPortalRenderer {
                 continue;
             }
             RenderDimensions dimensions = new RenderDimensions(selection.width(), selection.height(), depth);
-            StreamDemand demand = selectPortal(portal, root, toRoot, projection, parentViewport, dimensions, clipDepth);
+            StreamDemand demand = selectPortal(portal, root, toRoot, projection, parentViewport, dimensions, clipDepth, false, null);
             if (demand == null) {
                 continue;
             }
@@ -2075,8 +2104,13 @@ public final class ClientPortalRenderer {
         return right > left && top > bottom ? new PortalViewport(left, bottom, right - left, top - bottom) : null;
     }
 
+    /**
+     * The projection's cameras and viewport, or null when it is not visible. While {@code measure} is set it also carries
+     * the projection's screen coverage, seen through {@code parentCoverage} when that is not null.
+     */
     private static StreamDemand selectPortal(Portal portal, CameraRenderState root, Matrix4d toRoot, Matrix4f projection,
-                                            PortalViewport parentViewport, RenderDimensions dimensions, BooleanSupplier clipDepth) {
+                                            PortalViewport parentViewport, RenderDimensions dimensions, BooleanSupplier clipDepth,
+                                            boolean measure, ApertureCoverage parentCoverage) {
         portal.updateAffine();
         Matrix4d contentToRoot = contentSpace(portal, toRoot);
         CameraRenderState camera = transformedCamera(root, toRoot, projection);
@@ -2088,18 +2122,32 @@ public final class ClientPortalRenderer {
         }
         Matrix4d viewProjection = new Matrix4d(projection).mul(new Matrix4d(camera.viewRotationMatrix))
             .translate(-camera.pos.x, -camera.pos.y, -camera.pos.z);
-        PortalViewport viewport = PortalViewport.coverage(portal.renderAperture(), portal.affine == null ? viewProjection
-            : new Matrix4d(viewProjection).mul(portal.affine.meshToSource()), dimensions.width(), dimensions.height(), clipDepth.getAsBoolean());
+        Matrix4d apertureTransform = portal.affine == null ? viewProjection : new Matrix4d(viewProjection).mul(portal.affine.meshToSource());
+        boolean zeroToOne = clipDepth.getAsBoolean();
+        PortalViewport viewport = PortalViewport.coverage(portal.renderAperture(), apertureTransform, dimensions.width(), dimensions.height(),
+            zeroToOne);
         if (viewport != null && parentViewport != null) {
             viewport = viewport.intersect(parentViewport);
         }
-        return viewport == null ? null : new StreamDemand(camera, contentCamera, contentToRoot, viewport);
+        if (viewport == null) {
+            return null;
+        }
+        ApertureCoverage coverage = null;
+        if (measure) {
+            double[] matrix = apertureTransform.get(new double[16]);
+            AperturePolygon.ClipDepth depth = PortalLayerMath.coverageDepth(matrix, zeroToOne);
+            int subdivisions = shapeSubdivisions(portal);
+            coverage = parentCoverage == null ? ApertureCoverage.of(portal.renderAperture(), subdivisions, matrix, depth)
+                : parentCoverage.through(portal.renderAperture(), subdivisions, matrix, depth);
+        }
+        return new StreamDemand(camera, contentCamera, contentToRoot, viewport, coverage);
     }
 
     public record StreamSelection(PortalViewSelection.Camera camera, int width, int height) {
     }
 
-    private record StreamDemand(CameraRenderState camera, CameraRenderState contentCamera, Matrix4d contentToRoot, PortalViewport viewport) {
+    private record StreamDemand(CameraRenderState camera, CameraRenderState contentCamera, Matrix4d contentToRoot, PortalViewport viewport,
+                                ApertureCoverage coverage) {
     }
 
     private IrisMeshCamera meshCamera(Portal portal) {
@@ -2532,7 +2580,7 @@ public final class ClientPortalRenderer {
                 }
                 boolean drawn;
                 try {
-                    drawn = renderTree(child, childSpace, childViewport(portal, dimensions), childDimensions(dimensions));
+                    drawn = renderTree(child, childSpace, childViewport(portal, dimensions), portal.coverage, childDimensions(dimensions));
                 } finally {
                     if (featurePipelines != null) {
                         RenderSystem.setCurrentPipelineCache(featurePipelines);
@@ -2686,16 +2734,20 @@ public final class ClientPortalRenderer {
         return PortalApertureMesh.shaped(portal.apertureShape, portal.aperture, portal.geometry);
     }
 
+    /** The edge subdivisions the portal's shaped aperture mesh is built with under the current settings. */
+    private static int shapeSubdivisions(Portal portal) {
+        ApertureDescriptor geometry = portal.affine == null ? portal.geometry : portal.affine.localGeometry();
+        return PortalApertureMesh.subdivisions(requestedShapeSubdivisions(), geometry.apertureWidth(), geometry.apertureHeight());
+    }
+
     private static boolean apertureSettingsCurrent(Portal portal) {
         if (!portal.apertureReady) {
             return true;
         }
-        ApertureDescriptor geometry = portal.affine == null ? portal.geometry : portal.affine.localGeometry();
         if (portal.affine == null && !portal.aperture.hasShape()) {
             return true;
         }
-        return portal.apertureSubdivisions == PortalApertureMesh.subdivisions(requestedShapeSubdivisions(),
-            geometry.apertureWidth(), geometry.apertureHeight()) && portal.apertureFeather == edgeFeather();
+        return portal.apertureSubdivisions == shapeSubdivisions(portal) && portal.apertureFeather == edgeFeather();
     }
 
     private static void closeAperture(Portal portal) {
@@ -3066,6 +3118,7 @@ public final class ClientPortalRenderer {
         private ViewStreamMessage.PortalAffine parentClipAffine;
         private final Matrix4d parentClipToRoot = new Matrix4d();
         private PortalViewport viewport;
+        private ApertureCoverage coverage;
         private int uniformWidth;
         private int uniformHeight;
         private AperturePolygon aperture;

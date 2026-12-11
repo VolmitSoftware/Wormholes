@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client.render;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.optics.render.counters.FramePhase;
 import art.arcane.optics.render.table.FrameTable;
 import art.arcane.optics.render.table.LightmapAtlas;
@@ -307,7 +308,7 @@ final class MergedStreamedRenderer implements AutoCloseable {
         }
     }
 
-    /** Sub-draws of the frame: every terrain section of every projection, each aperture, and each feathered edge. */
+    /** Sub-draws of the frame: every terrain section of every projection, each aperture, each feathered edge and each coating. */
     private static int drawCount(List<MergedProjection> rows) {
         int draws = 0;
         for (MergedProjection projection : rows) {
@@ -317,6 +318,7 @@ final class MergedStreamedRenderer implements AutoCloseable {
             }
             if (projection.aperture != null) {
                 draws += projection.shaped && projection.feather > 0.0f ? 2 : 1;
+                draws += projection.coating.isNone() ? 0 : 1;
             }
         }
         return draws;
@@ -428,6 +430,19 @@ final class MergedStreamedRenderer implements AutoCloseable {
                     runs.add(run);
                 }
                 command(commands, run, placement, row);
+            }
+            for (int row = levels.start(level); row < levels.end(level); row++) {
+                MergedProjection projection = rows.get(row);
+                if (projection.aperture == null || projection.coating.isNone()) {
+                    continue;
+                }
+                MergedMeshArena arena = projection.shaped ? shapedApertures : rectApertures;
+                MergedMeshArena.Placement placement = arena.placement(projection.aperture);
+                Run coated = new Run(RunKind.COATING, null, level, false, projection.shaped, arena, arena.indexBuffer(placement), placement,
+                    commandCount);
+                coated.coating = projection.coating;
+                runs.add(coated);
+                command(commands, coated, placement, row);
             }
         }
         table.upload();
@@ -816,6 +831,7 @@ final class MergedStreamedRenderer implements AutoCloseable {
         pass.setUniform("Owner", owners.get(level + 1).view, nearest());
         pass.setUniform("LevelColor", frame.targets().scratch(level + 1, width, height).getColorTextureView(), nearest());
         drawScreen(pass, frame);
+        drawCoatings(pass, level + 1, owners.get(level).view);
         for (Run run : runs) {
             if (run.kind != RunKind.FEATHER || run.level != level + 1) {
                 continue;
@@ -839,6 +855,7 @@ final class MergedStreamedRenderer implements AutoCloseable {
             pass.setUniform("LevelColor", level.getColorTextureView(), nearest());
             pass.setUniform("LevelDepth", level.getDepthTextureView(), nearest());
             drawScreen(pass, frame);
+            drawCoatings(pass, 0, frame.layer().getDepthTextureView());
             for (Run run : runs) {
                 if (run.kind != RunKind.FEATHER || run.level != 0) {
                     continue;
@@ -850,6 +867,26 @@ final class MergedStreamedRenderer implements AutoCloseable {
                 pass.setIndexBuffer(run.indices, run.indexType);
                 drawRun(pass, run);
             }
+        }
+    }
+
+    /**
+     * Draws the coating of every coated aperture of {@code level} over the view it now shows, before the edge feathers. A
+     * root tests against the layer depth the owner pass wrote, a nested one against its parent level's owners in
+     * {@code test}.
+     */
+    private void drawCoatings(RenderPass pass, int level, GpuTextureView test) {
+        for (Run run : runs) {
+            if (run.kind != RunKind.COATING || run.level != level) {
+                continue;
+            }
+            pass.setPipeline(pipelines.coating(run.shaped, level == 0, pass));
+            bindTables(pass);
+            pass.setUniform(level == 0 ? "LayerDepth" : "Owner", test, nearest());
+            pass.setUniform("Coating", MirrorCoatingUniforms.buffer(run.coating));
+            pass.setVertexBuffer(0, run.arena.vertexBuffer().slice());
+            pass.setIndexBuffer(run.indices, run.indexType);
+            drawRun(pass, run);
         }
     }
 
@@ -891,7 +928,9 @@ final class MergedStreamedRenderer implements AutoCloseable {
     private enum RunKind {
         TERRAIN,
         APERTURE,
-        FEATHER
+        FEATHER,
+        /** One coated aperture per run, so each run binds its own coating. */
+        COATING
     }
 
     /** Consecutive sub-draws that share a pipeline and an index buffer. */
@@ -908,6 +947,7 @@ final class MergedStreamedRenderer implements AutoCloseable {
         private final int first;
         private int count;
         private int vertices;
+        private MirrorCoating coating;
 
         private Run(RunKind kind, ChunkSectionLayer layer, int level, boolean reflected, boolean shaped, MergedMeshArena arena, GpuBuffer indices,
                     MergedMeshArena.Placement placement, int first) {

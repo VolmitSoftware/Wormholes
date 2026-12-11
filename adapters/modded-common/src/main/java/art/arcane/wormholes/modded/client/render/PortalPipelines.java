@@ -40,6 +40,7 @@ import java.util.Objects;
 final class PortalPipelines implements AutoCloseable {
     private static final BindGroupLayout PORTAL = BindGroupLayout.builder().withUniform("Portal", UniformType.UNIFORM_BUFFER).build();
     private static final BindGroupLayout FEATHER = BindGroupLayout.builder().withUniform("Feather", UniformType.UNIFORM_BUFFER).build();
+    private static final BindGroupLayout COATING = BindGroupLayout.builder().withUniform("Coating", UniformType.UNIFORM_BUFFER).build();
     private final EnumMap<ChunkSectionLayer, RenderPipeline> terrain = new EnumMap<>(ChunkSectionLayer.class);
     private final EnumMap<ChunkSectionLayer, RenderPipeline> reflectedTerrain = new EnumMap<>(ChunkSectionLayer.class);
     private final EnumMap<ChunkSectionLayer, RenderPipeline> rgssTerrain = new EnumMap<>(ChunkSectionLayer.class);
@@ -47,6 +48,8 @@ final class PortalPipelines implements AutoCloseable {
     private final RenderPipeline composite;
     private final RenderPipeline compositeShape;
     private final RenderPipeline feather;
+    private final RenderPipeline coating;
+    private final RenderPipeline coatingShape;
     private final RenderPipeline layer;
     private final RenderPipeline sky;
     private final GpuFormat colorFormat;
@@ -67,6 +70,8 @@ final class PortalPipelines implements AutoCloseable {
         composite = compositePipeline(colorFormat);
         compositeShape = compositeShapePipeline(colorFormat);
         feather = featherPipeline(colorFormat);
+        coating = coatingPipeline(colorFormat, false);
+        coatingShape = coatingPipeline(colorFormat, true);
         layer = layerPipeline();
         sky = skyPipeline(colorFormat);
         List<RenderPipeline> all = new ArrayList<>(17);
@@ -117,6 +122,23 @@ final class PortalPipelines implements AutoCloseable {
             .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false))
             .withColorTargetState(target(new ColorTargetState(BlendFunction.TRANSLUCENT), colorFormat)).withCull(false)
             .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX).withPrimitiveTopology(PrimitiveTopology.TRIANGLES).build();
+    }
+
+    static RenderPipeline coatingPipeline(GpuFormat colorFormat, boolean shaped) {
+        RenderPipeline.Builder builder = RenderPipeline.builder()
+            .withLocation(Identifier.fromNamespaceAndPath("wormholes", shaped ? "portal_coating_shape" : "portal_coating"))
+            .withVertexShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_composite")).withFragmentShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_coating"))
+            .withShaderDefine("PORTAL_COATING")
+            .withBindGroupLayout(BindGroupLayout.builder().withUniform("Projection", UniformType.UNIFORM_BUFFER)
+                .withUniform("DynamicTransforms", UniformType.UNIFORM_BUFFER).build())
+            .withBindGroupLayout(PORTAL).withBindGroupLayout(COATING)
+            .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false))
+            .withColorTargetState(target(new ColorTargetState(BlendFunction.TRANSLUCENT), colorFormat)).withCull(false);
+        if (shaped) {
+            builder.withShaderDefine("PORTAL_SHAPE");
+            return builder.withVertexBinding(0, DefaultVertexFormat.POSITION_TEX).withPrimitiveTopology(PrimitiveTopology.TRIANGLES).build();
+        }
+        return builder.withVertexBinding(0, DefaultVertexFormat.POSITION).withPrimitiveTopology(PrimitiveTopology.QUADS).build();
     }
 
     static RenderPipeline layerPipeline() {
@@ -196,6 +218,23 @@ final class PortalPipelines implements AutoCloseable {
 
     CompiledRenderPipeline feather() {
         return compiled(feather);
+    }
+
+    /** Compiled on first use, so banks that never draw a coated mirror never build it. */
+    CompiledRenderPipeline coating(boolean shaped) {
+        RenderPipeline pipeline = shaped ? coatingShape : coating;
+        if (!prepared || closed) {
+            throw new IllegalStateException("Portal pipeline bank is not prepared");
+        }
+        CompiledRenderPipeline result = compiled.get(pipeline);
+        if (result == null) {
+            result = device.compilePipeline(pipeline, sources, Util.backgroundExecutor()).join().finishCompile();
+            if (result == null) {
+                throw new IllegalStateException("Could not compile portal pipeline " + pipeline.getLocation());
+            }
+            compiled.put(pipeline, result);
+        }
+        return result;
     }
 
     /**

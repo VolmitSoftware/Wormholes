@@ -106,7 +106,7 @@ public final class VanillaPipelinePreparationTap {
         long generation = resourceCompletions + 1L;
         PREPARATIONS.add(new Preparation(snapshot, cost, renderer().portalCount()));
         System.out.println("Vanilla bank preparation generation=" + generation + " prepareBeginNanos=" + started
-            + " prepareEndNanos=" + finished + " prepareWallNanos=" + (finished - started) + " fixedNativeProducts=17"
+            + " prepareEndNanos=" + finished + " prepareWallNanos=" + (finished - started) + " fixedNativeProducts=" + snapshot.products().size()
             + " nativeShaderCompiles=" + cost.shaderCompiles() + " nativeProgramLinks=" + cost.programLinks()
             + " nativeProgramLinkRoutes=" + cost.programLinkRoutes());
         if (PROFILE) {
@@ -154,12 +154,14 @@ public final class VanillaPipelinePreparationTap {
 
     public static Snapshot snapshot(BankAccess bank) {
         require(bank != null && bank.prepared() && !bank.closed(), "fixed bank is absent, unprepared or closed");
-        require(bank.descriptorCount() == 17 && bank.compiledCount() == 17, "fixed bank must contain 12 terrain and five auxiliary products");
-        List<Product> products = new ArrayList<>(17);
+        List<Key> keys = bank.keys();
+        require(bank.descriptorCount() == keys.size() && bank.compiledCount() == keys.size(),
+            "fixed bank must contain its " + keys.size() + " terrain and auxiliary products");
+        List<Product> products = new ArrayList<>(keys.size());
         Set<Object> descriptors = Collections.newSetFromMap(new IdentityHashMap<>());
         Set<Object> compiled = Collections.newSetFromMap(new IdentityHashMap<>());
         Set<Object> programs = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (Key key : Key.values()) {
+        for (Key key : keys) {
             Product product = bank.product(key);
             require(product.key() == key && product.descriptor() != null && product.compiled() != null && product.program() != null,
                 "missing descriptor, compiled handle or native program for " + key);
@@ -188,7 +190,7 @@ public final class VanillaPipelinePreparationTap {
             verifyGetter(expected, key, phase);
         }
         requireNoClosures(expected, phase);
-        System.out.println("Vanilla prepared bank phase=" + phase + " variants=17 nativeGetterCompiles=0 nativeGetterLinks=0 frame=" + frames());
+        System.out.println("Vanilla prepared bank phase=" + phase + " variants=" + expected.products().size() + " nativeGetterCompiles=0 nativeGetterLinks=0 frame=" + frames());
     }
 
     public static void stable(Snapshot expected, Snapshot actual, String phase) {
@@ -218,8 +220,8 @@ public final class VanillaPipelinePreparationTap {
         Counts cost = counts().minus(costBefore);
         require(cost.shaderCompiles() > 0L && cost.programLinks() >= 16L && cost.programLinkRoutes() >= 16L,
             "real resource reload did not compile and link the replacement native bank");
-        System.out.println("Vanilla resource reload fixedProducts=17 nativeShaderCompiles=" + cost.shaderCompiles()
-            + " nativeProgramLinks=" + cost.programLinks() + " oldNativeProgramsClosed=17");
+        System.out.println("Vanilla resource reload fixedProducts=" + replacement.products().size() + " nativeShaderCompiles=" + cost.shaderCompiles()
+            + " nativeProgramLinks=" + cost.programLinks() + " oldNativeProgramsClosed=" + previous.products().size());
     }
 
     public static void assertHidden(Minecraft client) {
@@ -286,6 +288,11 @@ public final class VanillaPipelinePreparationTap {
         boolean prepared();
 
         boolean closed();
+
+        /** The fixed products this version's bank holds; versions before 26.3 have no sky product. */
+        default List<Key> keys() {
+            return List.of(Key.values());
+        }
 
         int descriptorCount();
 

@@ -57,6 +57,7 @@ import art.arcane.wormholes.menu.NavigateMode;
 import art.arcane.wormholes.menu.NumberElement;
 import art.arcane.wormholes.menu.TextElement;
 import art.arcane.wormholes.menu.ToggleElement;
+import art.arcane.wormholes.menu.cosmetics.CosmeticsMenuController;
 import art.arcane.wormholes.menu.cosmetics.CosmeticsRoutes;
 import art.arcane.wormholes.menu.extensions.ExtensionsMenuHost;
 import art.arcane.wormholes.menu.portal.NetworkNumberField;
@@ -92,6 +93,7 @@ public final class SettingsMenuController implements MenuController {
         Map.entry(WormholesMessages.PORTAL_MENU_AMBIENT_PARTICLES, 2),
         Map.entry(WormholesMessages.PORTAL_MENU_APERTURE_SHAPE, 3),
         Map.entry(WormholesMessages.PORTAL_MENU_SURFACE_SKIN, 2),
+        Map.entry(WormholesMessages.PORTAL_MENU_MIRROR_COATING, 1),
         Map.entry(WormholesMessages.PORTAL_MENU_FALLBACK_BLOCK, 2),
         Map.entry(WormholesMessages.PORTAL_MENU_PUBLIC_LOOK_LABEL, 1),
         Map.entry(WormholesMessages.PORTAL_MENU_ARRIVAL_MODE, 1),
@@ -182,6 +184,7 @@ public final class SettingsMenuController implements MenuController {
             aperture(parts, new MenuSlot(-1, 3));
             fallback(parts, new MenuSlot(0, 3));
             surfaceSkin(parts, new MenuSlot(2, 3));
+            coating(parts, new MenuSlot(3, 3));
             activation(parts, new MenuSlot(4, 3));
             arrivalMode(parts, new MenuSlot(-4, 4));
             renderMode(parts, new MenuSlot(-2, 4));
@@ -195,6 +198,7 @@ public final class SettingsMenuController implements MenuController {
             ambient(parts, new MenuSlot(2, 2));
             aperture(parts, new MenuSlot(3, 2));
             surfaceSkin(parts, new MenuSlot(4, 2));
+            coating(parts, new MenuSlot(1, 2));
             arrivalMode(parts, new MenuSlot(-3, 3));
             lookLabel(parts, new MenuSlot(-1, 3));
             cost(parts, new MenuSlot(1, 3));
@@ -465,6 +469,19 @@ public final class SettingsMenuController implements MenuController {
         parts.bindings().guard("surface-skin", parts.manage().and(this::skinClearAllowed))
             .on("surface-skin", MenuInteraction.PRIMARY, (ctx, action) -> leave(ctx, MenuResult.push(CosmeticsRoutes.skin(portalId))))
             .on("surface-skin", MenuInteraction.SECONDARY, this::clearSkin);
+    }
+
+    private void coating(Parts parts, MenuSlot slot) {
+        PortalMenuView view = parts.view();
+        if (!view.mirror()) {
+            return;
+        }
+        MenuLines lines = lines(parts.strings(), WormholesMessages.PORTAL_MENU_MIRROR_COATING, CosmeticsMenuController.coatingArgs(view.mirrorCoating()));
+        parts.elements().add(new ButtonElement(common("mirror-coating", lines, MenuIcon.item("minecraft:glass", 1, !view.mirrorCoating().isNone()),
+            "cosmetics", slot).interactions(PRESS).build()));
+        UUID portalId = view.id();
+        parts.bindings().guard("mirror-coating", parts.manage())
+            .on("mirror-coating", MenuInteraction.PRIMARY, (ctx, action) -> leave(ctx, MenuResult.push(CosmeticsRoutes.coating(portalId))));
     }
 
     private void fallback(Parts parts, MenuSlot slot) {

@@ -1,5 +1,6 @@
 package art.arcane.wormholes.portal;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.wormholes.network.TraversalAdmissionPolicy;
 import java.io.IOException;
 import java.util.UUID;
@@ -191,6 +192,10 @@ public interface ILocalPortal extends IPortal, IWritable, Listener, TraversalAdm
 	public int getAmbientColor();
 
 	public void setAmbientColor(int color);
+
+	public MirrorCoating getMirrorCoating();
+
+	public void setMirrorCoating(MirrorCoating coating);
 
 	public String getSurfaceSkin();
 

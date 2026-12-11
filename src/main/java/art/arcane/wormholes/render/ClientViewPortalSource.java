@@ -355,6 +355,7 @@ public final class ClientViewPortalSource {
         hash = PassRevision.mix(hash, frame.getUp().ordinal());
         hash = PassRevision.mix(hash, frontSide ? 1L : 2L);
         hash = PassRevision.mix(hash, target == null && portal.isMirrorMode() ? 3L + destination.mirrorRotationQuarterTurns : 0L);
+        hash = PassRevision.mix(hash, target == null && portal.isMirrorMode() ? portal.getMirrorCoating().hashCode() : 0L);
         hash = PassRevision.mix(hash, portal.getNetworkViewDepth());
         hash = PassRevision.mix(hash, Double.doubleToLongBits(Settings.NEAR_PLANE_PADDING));
         hash = PassRevision.mix(hash, Double.doubleToLongBits(Settings.PROJECTION_APERTURE_PADDING_BLOCKS));

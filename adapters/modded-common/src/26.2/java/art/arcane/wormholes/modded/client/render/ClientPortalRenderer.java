@@ -14,6 +14,7 @@ import art.arcane.wormholes.modded.client.render.stencil.PortalViewSelection;
 
 import art.arcane.optics.aperture.AperturePolygon;
 import art.arcane.optics.aperture.ApertureDescriptor;
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.optics.stream.EnvironmentState;
 import art.arcane.optics.stream.ViewStreamMessage;
 import art.arcane.optics.frame.Frame;
@@ -301,6 +302,7 @@ public final class ClientPortalRenderer {
             terrainSampler.close();
             terrainSampler = null;
         }
+        MirrorCoatingUniforms.clear();
     }
 
     /**
@@ -770,7 +772,8 @@ public final class ClientPortalRenderer {
         }
         PortalShaderCamera shaderCamera = new PortalShaderCamera(portal.scene.environment(), portal.contentCamera);
         PortalStencilRenderer stencil = PortalStencilRenderer.instance();
-        stencil.shadedView(portal.apertureMesh, portal.affine != null || portal.aperture.hasShape(), apertureView(portal), shaderCamera,
+        stencil.shadedView(portal.apertureMesh, portal.affine != null || portal.aperture.hasShape(), apertureView(portal),
+            portal.scene.coating(), shaderCamera,
             () -> drawShadedBranch(portal, shaderCamera, dimensions));
     }
 
@@ -1052,6 +1055,15 @@ public final class ClientPortalRenderer {
         portal.apertureMesh.draw(pass);
         if (portal.lastDrawFrame == preparedFrame) {
             portal.lastCompositeFrame = preparedFrame;
+        }
+        MirrorCoating coating = portal.scene.coating();
+        if (!coating.isNone()) {
+            pass.setPipeline(pipelines.coating(shaped));
+            RenderSystem.bindDefaultUniforms(pass);
+            pass.setUniform("DynamicTransforms", transform);
+            pass.setUniform("Portal", clip);
+            pass.setUniform("Coating", MirrorCoatingUniforms.buffer(coating));
+            portal.apertureMesh.draw(pass);
         }
         if (shaped && portal.apertureFeather > 0.0F) {
             pass.setPipeline(pipelines.feather());

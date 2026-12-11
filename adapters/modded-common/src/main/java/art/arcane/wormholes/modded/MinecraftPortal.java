@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.optics.crossing.ScaleRule;
 import art.arcane.wormholes.network.PortalSettingsTarget;
 import art.arcane.optics.math.Vec3d;
@@ -58,6 +59,9 @@ import org.slf4j.LoggerFactory;
 public final class MinecraftPortal extends Portal implements PortalSettingsTarget {
     private static final Logger LOGGER = LoggerFactory.getLogger("Wormholes");
     private static final String APERTURE_SHAPE = "apertureShape";
+    private static final String COATING_REFLECTANCE = "mirrorCoating.reflectance";
+    private static final String COATING_FRESNEL = "mirrorCoating.fresnel";
+    private static final String COATING_BASE_COLOR = "mirrorCoating.baseColor";
 
     private final ApertureCells built;
     private final ApertureCells geometry = new ApertureCells();
@@ -408,6 +412,26 @@ public final class MinecraftPortal extends Portal implements PortalSettingsTarge
     }
 
     @Override
+    public MirrorCoating getMirrorCoating() {
+        return new MirrorCoating(floatValue(COATING_REFLECTANCE, MirrorCoating.DEFAULT_REFLECTANCE),
+            floatValue(COATING_FRESNEL, MirrorCoating.DEFAULT_FRESNEL), intValue(COATING_BASE_COLOR, MirrorCoating.DEFAULT_BASE_RGB));
+    }
+
+    @Override
+    public void setMirrorCoating(MirrorCoating coating) {
+        MirrorCoating next = coating == null ? MirrorCoating.NONE : coating;
+        if (next.equals(MirrorCoating.NONE)) {
+            values.remove(COATING_REFLECTANCE);
+            values.remove(COATING_FRESNEL);
+            values.remove(COATING_BASE_COLOR);
+            return;
+        }
+        values.put(COATING_REFLECTANCE, (double) next.reflectance());
+        values.put(COATING_FRESNEL, (double) next.fresnel());
+        values.put(COATING_BASE_COLOR, next.baseRgb());
+    }
+
+    @Override
     public boolean isBlackoutBackground() {
         return flag("blackoutBackground", false);
     }
@@ -554,6 +578,10 @@ public final class MinecraftPortal extends Portal implements PortalSettingsTarge
 
     private int intValue(String key, int fallback) {
         return values.get(key) instanceof Number number ? number.intValue() : fallback;
+    }
+
+    private float floatValue(String key, float fallback) {
+        return values.get(key) instanceof Number number ? number.floatValue() : fallback;
     }
 
     private <E extends Enum<E>> E enumValue(Class<E> type, String key, E fallback) {

@@ -1,5 +1,6 @@
 package art.arcane.wormholes.menu.portal;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import java.util.Objects;
 
 import art.arcane.optics.shape.ShapeDescriptor;
@@ -17,7 +18,7 @@ public sealed interface PortalEdit permits PortalEdit.Name, PortalEdit.Projectio
     PortalEdit.MirrorRotation, PortalEdit.FrameChange, PortalEdit.PermissionMode, PortalEdit.TravelMode,
     PortalEdit.Quality, PortalEdit.NetworkNumber, PortalEdit.SettingsSync, PortalEdit.Blackout,
     PortalEdit.BlackoutColorChoice, PortalEdit.ActivationRange, PortalEdit.RenderMode, PortalEdit.AmbientStyle,
-    PortalEdit.AmbientColor, PortalEdit.ApertureShape, PortalEdit.SurfaceSkin, PortalEdit.FallbackBlock,
+    PortalEdit.AmbientColor, PortalEdit.MirrorCoatingChange, PortalEdit.ApertureShape, PortalEdit.SurfaceSkin, PortalEdit.FallbackBlock,
     PortalEdit.PublicLookLabel, PortalEdit.ArrivalMode {
     record Name(String name) implements PortalEdit {
         public Name {
@@ -101,6 +102,12 @@ public sealed interface PortalEdit permits PortalEdit.Name, PortalEdit.Projectio
     }
 
     record AmbientColor(int rgb) implements PortalEdit {
+    }
+
+    record MirrorCoatingChange(MirrorCoating coating) implements PortalEdit {
+        public MirrorCoatingChange {
+            Objects.requireNonNull(coating, "coating");
+        }
     }
 
     record ApertureShape(ShapeDescriptor shape) implements PortalEdit {

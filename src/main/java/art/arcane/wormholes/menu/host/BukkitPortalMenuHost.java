@@ -96,6 +96,7 @@ public final class BukkitPortalMenuHost implements PortalMenuHost {
             case PortalEdit.RenderMode mode -> applied(() -> portal.setRenderMode(mode.mode()));
             case PortalEdit.AmbientStyle style -> applied(() -> portal.setAmbientStyle(style.style()));
             case PortalEdit.AmbientColor color -> applied(() -> portal.setAmbientColor(color.rgb()));
+            case PortalEdit.MirrorCoatingChange coating -> applied(() -> portal.setMirrorCoating(coating.coating()));
             case PortalEdit.ApertureShape shape -> portal.setApertureShape(shape.shape())
                 ? PortalEditOutcome.applied()
                 : PortalEditOutcome.refused(WormholesMessages.PORTAL_APERTURE_SHAPE_TOO_SMALL,
@@ -187,6 +188,7 @@ public final class BukkitPortalMenuHost implements PortalMenuHost {
             .renderMode(portal.getRenderMode())
             .ambientStyle(portal.getAmbientStyle())
             .ambientColor(portal.getAmbientColor())
+            .mirrorCoating(portal.getMirrorCoating())
             .apertureShape(portal.getApertureShape())
             .openCellCount(portal.getStructure().getBlockPositions().size())
             .surfaceSkin(portal.getSurfaceSkin())

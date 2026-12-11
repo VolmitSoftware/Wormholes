@@ -1,5 +1,6 @@
 package art.arcane.wormholes.clientgametest;
 
+import art.arcane.optics.render.counters.FractionStat;
 import art.arcane.optics.render.counters.FramePhase;
 import art.arcane.optics.render.counters.FrameSnapshot;
 import art.arcane.optics.render.counters.FrameWindow;
@@ -316,6 +317,12 @@ public final class StreamedProjectionBenchClientGameTest implements FabricClient
             byDepth.add(stat(window.stat(frame -> frame.projections(level))));
         }
         counters.add("projectionsByDepth", byDepth);
+        JsonArray coverageByDepth = new JsonArray();
+        for (int depth = 0; depth < depths; depth++) {
+            int level = depth;
+            coverageByDepth.add(stat(window.fractionStat(frame -> frame.coverage(level))));
+        }
+        counters.add("coverageByDepth", coverageByDepth);
         counters.add("sections", stat(window.stat(FrameSnapshot::sections)));
         counters.add("uploads", stat(window.stat(FrameSnapshot::uploads)));
         counters.add("uploadBytes", stat(window.stat(FrameSnapshot::uploadBytes)));
@@ -340,6 +347,14 @@ public final class StreamedProjectionBenchClientGameTest implements FabricClient
             counters.addProperty("gpuTotalNanos", "unavailable");
         }
         return counters;
+    }
+
+    private static JsonObject stat(FractionStat stat) {
+        JsonObject json = new JsonObject();
+        json.addProperty("min", stat.min());
+        json.addProperty("median", stat.median());
+        json.addProperty("max", stat.max());
+        return json;
     }
 
     private static JsonObject stat(WindowStat stat) {

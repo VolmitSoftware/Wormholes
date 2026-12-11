@@ -36,6 +36,8 @@ final class PortalPipelines implements AutoCloseable {
     private final RenderPipeline composite;
     private final RenderPipeline compositeShape;
     private final RenderPipeline feather;
+    private final RenderPipeline coating;
+    private final RenderPipeline coatingShape;
     private final RenderPipeline layer;
     private final List<RenderPipeline> descriptors;
     private final Map<RenderPipeline, CompiledRenderPipeline> compiled = new IdentityHashMap<>(16);
@@ -48,6 +50,8 @@ final class PortalPipelines implements AutoCloseable {
         composite = compositePipeline();
         compositeShape = compositeShapePipeline();
         feather = featherPipeline();
+        coating = coatingPipeline(false);
+        coatingShape = coatingPipeline(true);
         layer = layerPipeline();
         List<RenderPipeline> all = new ArrayList<>(16);
         all.addAll(terrain.values());
@@ -91,6 +95,23 @@ final class PortalPipelines implements AutoCloseable {
             .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false))
             .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT)).withCull(false)
             .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX).withPrimitiveTopology(PrimitiveTopology.TRIANGLES).build();
+    }
+
+    static RenderPipeline coatingPipeline(boolean shaped) {
+        RenderPipeline.Builder builder = RenderPipeline.builder()
+            .withLocation(Identifier.fromNamespaceAndPath("wormholes", shaped ? "portal_coating_shape" : "portal_coating"))
+            .withVertexShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_composite")).withFragmentShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_coating"))
+            .withShaderDefine("PORTAL_COATING")
+            .withBindGroupLayout(BindGroupLayout.builder().withUniform("Projection", UniformType.UNIFORM_BUFFER)
+                .withUniform("DynamicTransforms", UniformType.UNIFORM_BUFFER).build())
+            .withBindGroupLayout(PORTAL).withBindGroupLayout(BindGroupLayout.builder().withUniform("Coating", UniformType.UNIFORM_BUFFER).build())
+            .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false))
+            .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT)).withCull(false);
+        if (shaped) {
+            builder.withShaderDefine("PORTAL_SHAPE");
+            return builder.withVertexBinding(0, DefaultVertexFormat.POSITION_TEX).withPrimitiveTopology(PrimitiveTopology.TRIANGLES).build();
+        }
+        return builder.withVertexBinding(0, DefaultVertexFormat.POSITION).withPrimitiveTopology(PrimitiveTopology.QUADS).build();
     }
 
     static RenderPipeline layerPipeline() {
@@ -149,6 +170,19 @@ final class PortalPipelines implements AutoCloseable {
 
     RenderPipeline feather() {
         return ready(feather);
+    }
+
+    /** Compiled on first use, so banks that never draw a coated mirror never build it. */
+    RenderPipeline coating(boolean shaped) {
+        RenderPipeline pipeline = shaped ? coatingShape : coating;
+        if (prepared && !closed && !compiled.containsKey(pipeline)) {
+            CompiledRenderPipeline result = RenderSystem.getDevice().precompilePipeline(pipeline, Minecraft.getInstance().getShaderManager()::getShader);
+            if (!result.isValid()) {
+                throw new IllegalStateException("Could not compile portal pipeline " + pipeline.getLocation());
+            }
+            compiled.put(pipeline, result);
+        }
+        return ready(pipeline);
     }
 
     static RenderPipeline terrain(String name, RenderPipeline original, boolean rgss, VertexFormat format) {

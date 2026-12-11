@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.wormholes.modded.MinecraftTestBase;
 import art.arcane.wormholes.modded.client.render.PortalEnvironmentTest;
 import art.arcane.optics.client.MeshPlan;
@@ -116,7 +117,7 @@ public class ClientViewMeshTest extends MinecraftTestBase {
     public void memoryFailureRefusesOnlyCurrentGenerationOnceAndKeepsNativeOwnership() throws Exception {
         ClientViewHarness harness = new ClientViewHarness(ViewStreamCapability.ALL);
         begin(harness);
-        harness.receive(new ViewStreamMessage.Portal(2, 1, ClientViewHarness.geometry()), 0);
+        harness.receive(new ViewStreamMessage.Portal(2, 1, ClientViewHarness.geometry(), MirrorCoating.NONE), 0);
         harness.receive(new ViewStreamMessage.MeshBegin(2, 1, new BlockBox(-16, 48, -16, 48, 48, 48), 27), 0);
         harness.receive(new ViewStreamMessage.MeshBegin(1, 2, new BlockBox(-16, 48, -16, 48, 48, 48), 27), 0);
         harness.tick(1.5, 65.5, 15.5);
@@ -162,9 +163,9 @@ public class ClientViewMeshTest extends MinecraftTestBase {
     public void nativeMirrorsAndNestedGeometryWaitForMeshDataWithoutWritingWorldBlocks() throws Exception {
         ClientViewHarness harness = new ClientViewHarness(ViewStreamCapability.ALL);
         ApertureDescriptor child = mirror(List.of()).withParent(1);
-        harness.receive(new ViewStreamMessage.Portal(1, 1, mirror(List.of(child))), 0);
+        harness.receive(new ViewStreamMessage.Portal(1, 1, mirror(List.of(child)), MirrorCoating.NONE), 0);
         for (int key = 2; key <= 17; key++) {
-            harness.receive(new ViewStreamMessage.Portal(key, 1, child), ViewStreamLimits.FLAG_LAST);
+            harness.receive(new ViewStreamMessage.Portal(key, 1, child, MirrorCoating.NONE), ViewStreamLimits.FLAG_LAST);
         }
         for (int tick = 0; tick < 4; tick++) {
             harness.tick(1.5, 65.5, 15.5);
@@ -210,7 +211,7 @@ public class ClientViewMeshTest extends MinecraftTestBase {
     public void nativeAcceptanceRestoresExistingLegacyProjectionAndKeepsGeometryPending() throws Exception {
         ClientViewHarness harness = new ClientViewHarness();
         harness.stream();
-        harness.receive(new ViewStreamMessage.Portal(2, 1, mirror(List.of())), ViewStreamLimits.FLAG_LAST);
+        harness.receive(new ViewStreamMessage.Portal(2, 1, mirror(List.of()), MirrorCoating.NONE), ViewStreamLimits.FLAG_LAST);
         harness.receive(new ViewStreamMessage.Atmosphere(1, 18000L, 0.8F, 0.5F,
             ViewStreamMessage.Atmosphere.FLAG_TIME | ViewStreamMessage.Atmosphere.FLAG_WEATHER), ViewStreamLimits.FLAG_LAST);
         harness.tick(1.5, 65.5, 11.0D);
@@ -243,7 +244,7 @@ public class ClientViewMeshTest extends MinecraftTestBase {
         ApertureDescriptor rear = side(front, false);
         EnvironmentState environment = PortalEnvironmentTest.environment(OpticTransform.IDENTITY);
         harness.receive(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:stone"))), 0);
-        harness.receive(new ViewStreamMessage.Portal(1, 1, front), 0);
+        harness.receive(new ViewStreamMessage.Portal(1, 1, front, MirrorCoating.NONE), 0);
         harness.receive(new ViewStreamMessage.MeshBegin(1, 1, MeshPlan.bounds(front), MeshPlan.capacity(front)), 0);
         harness.receive(new ViewStreamMessage.Environment(1, environment), 0);
         long frontSection = SectionPos.asLong(0, 4, 0);
@@ -251,14 +252,14 @@ public class ClientViewMeshTest extends MinecraftTestBase {
         harness.tick(ClientViewHarness.EYE_X, ClientViewHarness.EYE_Y, ClientViewHarness.EYE_Z);
         ClientMeshSections.Section frontContent = harness.session.meshes().view(1).section(frontSection);
 
-        harness.receive(new ViewStreamMessage.Portal(1, 2, rear), 0);
+        harness.receive(new ViewStreamMessage.Portal(1, 2, rear, MirrorCoating.NONE), 0);
         harness.receive(new ViewStreamMessage.MeshBegin(1, 2, MeshPlan.bounds(rear), MeshPlan.capacity(rear)), 0);
         harness.receive(new ViewStreamMessage.Environment(1, environment), 0);
         harness.receive(section(2, frontSection, 0), 0);
         harness.tick(ClientViewHarness.EYE_X, ClientViewHarness.EYE_Y, 4.5D);
         assertNotSame(frontContent, harness.session.meshes().view(1).section(frontSection));
 
-        harness.receive(new ViewStreamMessage.Portal(1, 3, front), 0);
+        harness.receive(new ViewStreamMessage.Portal(1, 3, front, MirrorCoating.NONE), 0);
         harness.receive(new ViewStreamMessage.MeshBegin(1, 3, MeshPlan.bounds(front), MeshPlan.capacity(front)), 0);
         harness.tick(ClientViewHarness.EYE_X, ClientViewHarness.EYE_Y, ClientViewHarness.EYE_Z);
         harness.session.flushCached(harness.sent::add);
@@ -297,7 +298,7 @@ public class ClientViewMeshTest extends MinecraftTestBase {
 
     private static void begin(ClientViewHarness harness) throws Exception {
         harness.receive(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:stone"))), 0);
-        harness.receive(new ViewStreamMessage.Portal(1, 1, ClientViewHarness.geometry()), 0);
+        harness.receive(new ViewStreamMessage.Portal(1, 1, ClientViewHarness.geometry(), MirrorCoating.NONE), 0);
         harness.receive(new ViewStreamMessage.MeshBegin(1, 1, new BlockBox(-16, 48, -16, 48, 48, 48), 27), 0);
     }
 }

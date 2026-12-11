@@ -1,6 +1,7 @@
 package art.arcane.wormholes.modded.client.render.stencil;
 
 import art.arcane.optics.aperture.ApertureDescriptor;
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.optics.frame.Frame;
 import art.arcane.optics.frame.Similarity;
 import art.arcane.optics.math.Vec3d;
@@ -97,6 +98,7 @@ public final class PortalViews {
                 }
                 track(new MirrorKey(dimension, cameraGeometry(geometry)), PortalView.Kind.MIRROR, home, home, geometry,
                     Similarity.of(PortalSurface.mirrorTransform(geometry), 1.0D), recursion);
+                current.getLast().coating(portal.coating());
             }
         }
         if (crossing != null && crossing.level() != home) {
@@ -549,6 +551,7 @@ public final class PortalViews {
             }
             PortalView replacement = new PortalView(view.kind(), new PortalView.Identity(view.key(), proven.get(entry.getKey())),
                 view.source(), view.destination(), view.surface(), view.toDestination(), view.recursion());
+            replacement.coating(view.coating());
             view.close();
             entry.setValue(replacement);
             replacements.put(entry.getKey(), replacement);
@@ -717,6 +720,7 @@ public final class PortalViews {
             PortalView child = retain(key, geometry.mirror() ? PortalView.Kind.MIRROR : PortalView.Kind.ARM, parent.destination(),
                 destination, PortalSurface.of(geometry), transform, ceiling);
             streamKeys.put(key, portal.portalKey());
+            child.coating(geometry.mirror() ? portal.coating() : MirrorCoating.NONE);
             discovered.add(child);
             if (geometry.recursionDepth() > 0) {
                 descend(child, portal.portalKey(), depth + 1, discovery);

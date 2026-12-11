@@ -51,6 +51,7 @@
 #   {fallback}  Kết quả di chuyển thay thế
 #   {fingerprint}  Dấu vân tay khóa công khai
 #   {free}  Số chỗ điểm đến ngẫu nhiên còn trống
+#   {fresnel}  Tỷ trọng Fresnel của lớp phủ gương theo phần trăm
 #   {grace}  Thời gian duy trì hình chiếu tính bằng giây
 #   {group}  Danh mục của trình sửa ngôn ngữ
 #   {id}  Mã định danh đối tượng
@@ -90,6 +91,7 @@
 #   {readiness}  Trạng thái sẵn sàng của điểm đến ngẫu nhiên
 #   {reason}  Lý do lỗi hoặc quyết định
 #   {receive}  Trạng thái nhận hình chiếu
+#   {reflectance}  Độ phản xạ của lớp phủ gương theo phần trăm
 #   {refresh}  Chu kỳ làm mới hình chiếu theo tick
 #   {remaining}  Thời gian còn lại đến lần kiểm tra ngôn ngữ tiếp theo
 #   {reserved}  Số chỗ điểm đến ngẫu nhiên đã giữ
@@ -402,6 +404,7 @@ projection_changed = "Hình chiếu: {mode}"
 settings_sync_changed = "Đồng bộ cài đặt {state}"
 access_changed = "Quyền truy cập {mode}"
 mirror_select_first = "Hãy chọn chế độ Gương trước khi xoay hình ảnh."
+coating_mirror_only = "Hãy chọn chế độ gương trước khi chỉnh lớp phủ."
 mirror_rotation_changed = "Góc xoay gương: {degrees} độ"
 rtp_cannot_link = "Cổng dịch chuyển ngẫu nhiên không liên kết với điểm đến."
 
@@ -425,6 +428,11 @@ sparks = "Tia lửa"
 outline = "Đường viền"
 corners = "Góc"
 off = "Tắt"
+
+[portal.label.coating]
+reflectance = "Độ phản xạ"
+fresnel = "Fresnel"
+base = "Màu nền"
 
 [portal.label.skin]
 none = "Không có"
@@ -519,6 +527,7 @@ destination = ["&6&lĐiểm đến&r", "&7Chọn cổng để liên kết.", "&7
 "destination.empty" = ["&7Không có điểm đến nào để liên kết."]
 render_mode = ["&b&lChế độ kết xuất &f&l{mode}&r", "&7Cổng này chiếu bao nhiêu phần của khối tích đích.", "", "&7Chế độ: &f{mode}", "", "&8PanOptic kết xuất toàn bộ khối tích đích.", "&8Venticular giữ các bề mặt nhìn thấy được và bỏ qua phần hình học bị che khuất của điểm đến.", "", "&8Trái: đổi chế độ."]
 ambient_particles = ["&b&lHạt môi trường&r", "&7Bụi trang trí bay lơ lửng quanh cổng này.", "", "&7Kiểu: &f{style} &8({color})", "", "&8Trái: đổi kiểu.", "&8Phải: chọn màu."]
+mirror_coating = ["&b&lLớp phủ&r", "&7Độ phản xạ: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Nền: &f{color}", "", "&8Nhấp để chỉnh sửa."]
 aperture_shape = ["&b&lHình dạng lỗ mở&r", "&7Đường viền của lỗ mở bên trong khung cổng.", "", "&7Hình dạng: &f{shape}", "&7Ô mở: &f{cells}", "", "&8Trái: hình dạng tiếp theo.", "&8Phải: xoay 45 độ.", "&8Shift + phải: đặt lại thành lỗ mở đầy đủ."]
 "aperture_shape.label" = "Hình dạng lỗ mở"
 "aperture_shape.too_small" = "&c{shape} không để lại ô mở nào trong khung cổng này."
@@ -586,6 +595,10 @@ secondary_empty = ["&8&lKhông có cài đặt bổ sung&r"]
 item = ["&b&l{item}&r", "&7Cần đúng vật phẩm này để di chuyển.", "&7Vật phẩm dùng để chọn không bao giờ bị tiêu hao.", "", "&8Nhấp trái: chọn vật phẩm khác đang cầm.", "&8Nhấp phải: xóa chi phí."]
 quantity = ["&b&lSố lượng {quantity}&r", "&7Số vật phẩm khớp chính xác", "&7bị tiêu hao mỗi lượt đi qua.", "", "&8Nhấp trái: +1", "&8Nhấp phải: -1", "&8Shift + nhấp trái: +8", "&8Shift + nhấp phải: -8", "&8Tối đa: {maximum}"]
 vault_amount = ["&a&l{amount}&r", "&7Số tiền bị trừ mỗi lượt đi qua.", "", "&8Nhấp trái: nhập số tiền khác.", "&8Nhấp phải: xóa chi phí."]
+
+[portal.menu.coating]
+placard = ["&6&lLớp phủ&r", "&7Độ phản xạ: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Nền: &f{color}"]
+percent = ["&b&l{label} &f&l{value}%&r", "", "&8Nhấp trái: +{step}", "&8Nhấp phải: -{step}", "&8Shift + nhấp trái: +{large_step}", "&8Shift + nhấp phải: -{large_step}"]
 
 [portal.menu.ambient_color]
 placard = ["&6&lMàu môi trường&r", "&7Màu của các hạt bụi môi trường.", "", "&7Hiện tại: &f{color}"]
@@ -1600,6 +1613,7 @@ advanced = "Tinh chỉnh luồng nâng cao"
 blackout = "Màu che kín"
 ambient = "Màu môi trường"
 skin = "Lớp phủ bề mặt"
+coating = "Lớp phủ"
 cost = "Chi phí di chuyển"
 extensions = "Cài đặt khác"
 destinations = "Điểm đến"

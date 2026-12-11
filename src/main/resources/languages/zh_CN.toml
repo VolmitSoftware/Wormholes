@@ -51,6 +51,7 @@
 #   {fallback}  备用传送结果
 #   {fingerprint}  公钥指纹
 #   {free}  空闲随机目的地槽位数量
+#   {fresnel}  镜子镀层的菲涅耳权重（百分比）
 #   {grace}  投影宽限时间（秒）
 #   {group}  语言编辑器类别
 #   {id}  对象标识符
@@ -90,6 +91,7 @@
 #   {readiness}  随机目的地就绪状态
 #   {reason}  错误或决定的原因
 #   {receive}  投影接收状态
+#   {reflectance}  镜子镀层的反射率（百分比）
 #   {refresh}  投影刷新间隔（刻）
 #   {remaining}  距下次语言检查的剩余时间
 #   {reserved}  已预留随机目的地槽位数量
@@ -402,6 +404,7 @@ projection_changed = "投影：{mode}"
 settings_sync_changed = "设置同步：{state}"
 access_changed = "访问模式：{mode}"
 mirror_select_first = "旋转图像前请先选择镜像模式。"
+coating_mirror_only = "编辑镀层前请先选择镜子模式。"
 mirror_rotation_changed = "镜像旋转：{degrees} 度"
 rtp_cannot_link = "随机传送门不会链接到固定目的地。"
 
@@ -425,6 +428,11 @@ sparks = "火花"
 outline = "轮廓"
 corners = "角落"
 off = "关闭"
+
+[portal.label.coating]
+reflectance = "反射率"
+fresnel = "菲涅耳"
+base = "底色"
 
 [portal.label.skin]
 none = "无"
@@ -519,6 +527,7 @@ destination = ["&6&l目的地&r", "&7选择要链接的传送门。", "&7当前�
 "destination.empty" = ["&7没有可链接的目的地。"]
 render_mode = ["&b&l渲染模式 &f&l{mode}&r", "&7此传送门投影多少目的地区域。", "", "&7模式：&f{mode}", "", "&8PanOptic 渲染完整的目的地区域。", "&8Venticular 保留可见表面，省略被遮挡的目的地几何体。", "", "&8左键：切换模式。"]
 ambient_particles = ["&b&l环境粒子&r", "&7在此传送门周围漂浮的装饰性尘埃。", "", "&7样式：&f{style} &8（{color}）", "", "&8左键：切换样式。", "&8右键：选择颜色。"]
+mirror_coating = ["&b&l镀层&r", "&7反射率：&f{reflectance}%", "&7菲涅耳：&f{fresnel}%", "&7底色：&f{color}", "", "&8点击编辑。"]
 aperture_shape = ["&b&l开口形状&r", "&7框架内开口的轮廓。", "", "&7形状：&f{shape}", "&7开放格数：&f{cells}", "", "&8左键：下一个形状。", "&8右键：旋转 45 度。", "&8Shift + 右键：重置为 full。"]
 "aperture_shape.label" = "开口形状"
 "aperture_shape.too_small" = "&c{shape} 在此框架中没有留下任何开放格。"
@@ -586,6 +595,10 @@ secondary_empty = ["&8&l无附加设置&r"]
 item = ["&b&l{item}&r", "&7通行需要这个完全一致的物品。", "&7用于选择的物品不会被消耗。", "", "&8左键：选择另一个手持物品。", "&8右键：清除费用。"]
 quantity = ["&b&l数量 {quantity}&r", "&7每次通过消耗的", "&7完全匹配物品数量。", "", "&8左键：+1", "&8右键：-1", "&8Shift + 左键：+8", "&8Shift + 右键：-8", "&8最大：{maximum}"]
 vault_amount = ["&a&l{amount}&r", "&7每次通过扣除的货币。", "", "&8左键：输入其他金额。", "&8右键：清除费用。"]
+
+[portal.menu.coating]
+placard = ["&6&l镀层&r", "&7反射率：&f{reflectance}%", "&7菲涅耳：&f{fresnel}%", "&7底色：&f{color}"]
+percent = ["&b&l{label} &f&l{value}%&r", "", "&8左键点击：+{step}", "&8右键点击：-{step}", "&8Shift + 左键点击：+{large_step}", "&8Shift + 右键点击：-{large_step}"]
 
 [portal.menu.ambient_color]
 placard = ["&6&l环境颜色&r", "&7环境尘埃粒子的颜色。", "", "&7当前：&f{color}"]
@@ -1600,6 +1613,7 @@ advanced = "高级数据流调节"
 blackout = "遮蔽颜色"
 ambient = "环境颜色"
 skin = "表面皮肤"
+coating = "镀层"
 cost = "通行费用"
 extensions = "更多设置"
 destinations = "目的地"

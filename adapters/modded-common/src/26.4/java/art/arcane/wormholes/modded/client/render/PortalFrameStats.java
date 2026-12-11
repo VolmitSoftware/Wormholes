@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client.render;
 
+import art.arcane.optics.aperture.ApertureCoverage;
 import art.arcane.wormholes.modded.client.WormholesClientConfig;
 import art.arcane.optics.render.counters.FrameCounters;
 import art.arcane.optics.render.counters.FramePhase;
@@ -16,6 +17,7 @@ import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadMXBean;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
@@ -127,9 +129,10 @@ public final class PortalFrameStats implements AutoCloseable {
         }
     }
 
-    void projection(int depth, int sections) {
+    /** A drawn projection; {@code coverage} is null when its selection ran before counting started. */
+    void projection(int depth, int sections, ApertureCoverage coverage) {
         if (counting) {
-            counters.projection(depth);
+            counters.projection(depth, coverage == null ? 0.0D : coverage.fraction());
             counters.sections(sections);
         }
     }
@@ -157,7 +160,7 @@ public final class PortalFrameStats implements AutoCloseable {
         window.add(frame);
     }
 
-    /** The detail entry's two counter lines, as medians over the last frames, naming the costliest CPU phase. */
+    /** The detail entry's counter lines, as medians over the last frames, naming the costliest CPU phase. */
     public List<String> debugSections() {
         if (window.size() == 0) {
             return List.of("Optics: counting", pathLine());
@@ -178,7 +181,19 @@ public final class PortalFrameStats implements AutoCloseable {
             + " view=" + median(FrameSnapshot::projections) + " sect=" + median(FrameSnapshot::sections);
         String time = "Optics cpu=" + micros(window.stat(FrameSnapshot::cpuTotalNanos)) + "us gpu=" + gpuTime + " "
             + PHASE_LABELS.get(costliest) + "=" + costliestMicros + "us";
-        return List.of(totals, time, pathLine());
+        return List.of(totals, time, coverageLine(), pathLine());
+    }
+
+    /** Median screen coverage per depth, outermost first. */
+    private String coverageLine() {
+        int depths = Math.max(1, (int) window.stat(FrameSnapshot::depths).max());
+        StringBuilder line = new StringBuilder("Optics cov=");
+        for (int depth = 0; depth < depths; depth++) {
+            int level = depth;
+            double median = window.fractionStat(frame -> frame.coverage(level)).median();
+            line.append(depth == 0 ? "" : " ").append(String.format(Locale.ROOT, "%.1f%%", median * 100.0D));
+        }
+        return line.toString();
     }
 
     /** Records the streamed view path the frame being prepared draws with. */

@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.client.MeshPlan;
 import art.arcane.optics.math.Face;
@@ -26,7 +27,7 @@ public class ClientViewContentReachTest extends MinecraftTestBase {
     public void reachAppliesOnlyToTheMeshGenerationItNames() throws Exception {
         ClientViewSession session = session(ViewStreamCapability.of(ViewStreamCapability.MESH_RENDER, ViewStreamCapability.CONTENT_REACH));
         ClientViewSession.Sink sink = mock(ClientViewSession.Sink.class);
-        session.handle(new ViewStreamMessage.Portal(1, 1, GEOMETRY), sink);
+        session.handle(new ViewStreamMessage.Portal(1, 1, GEOMETRY, MirrorCoating.NONE), sink);
         session.handle(begin(2), sink);
         assertEquals(Integer.MAX_VALUE, session.contentReach(1));
         session.handle(new ViewStreamMessage.ContentReach(1, 2, 48), sink);
@@ -49,7 +50,7 @@ public class ClientViewContentReachTest extends MinecraftTestBase {
     public void reachFromAServerThatDidNotNegotiateItIsAProtocolError() throws Exception {
         ClientViewSession session = session(ViewStreamCapability.MESH_RENDER.mask());
         ClientViewSession.Sink sink = mock(ClientViewSession.Sink.class);
-        session.handle(new ViewStreamMessage.Portal(1, 1, GEOMETRY), sink);
+        session.handle(new ViewStreamMessage.Portal(1, 1, GEOMETRY, MirrorCoating.NONE), sink);
         session.handle(begin(2), sink);
         assertThrows(ViewStreamProtocolException.class, () -> session.handle(new ViewStreamMessage.ContentReach(1, 2, 48), sink));
         assertEquals(Integer.MAX_VALUE, session.contentReach(1));

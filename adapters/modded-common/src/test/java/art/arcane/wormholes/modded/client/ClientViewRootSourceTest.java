@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.optics.stream.ViewStreamCapability;
 import art.arcane.optics.stream.ViewStreamLimits;
 import art.arcane.optics.stream.ViewStreamMessage;
@@ -36,7 +37,7 @@ public class ClientViewRootSourceTest extends MinecraftTestBase {
         ClientViewSession session = session(ViewStreamCapability.ALL);
         ClientViewSession.Sink sink = mock(ClientViewSession.Sink.class);
         session.bindSourceWorld("minecraft:the_nether");
-        session.handle(new ViewStreamMessage.Portal(7, 1, ClientViewHarness.geometry()), sink);
+        session.handle(new ViewStreamMessage.Portal(7, 1, ClientViewHarness.geometry(), MirrorCoating.NONE), sink);
         assertFalse(session.matchesSource(7, nether()));
         assertNull(session.rootSourceWorld(7));
         source(session, sink, 7, 1, "minecraft:overworld");
@@ -50,12 +51,12 @@ public class ClientViewRootSourceTest extends MinecraftTestBase {
     public void descendantsInheritTheRootAndWaitForMatchingGeometryMetadata() throws Exception {
         ClientViewSession session = session(ViewStreamCapability.ALL);
         ClientViewSession.Sink sink = mock(ClientViewSession.Sink.class);
-        session.handle(new ViewStreamMessage.Portal(7, 1, ClientViewHarness.geometry()), sink);
-        session.handle(new ViewStreamMessage.Portal(8, 1, ClientViewHarness.geometry().withParent(7)), sink);
-        session.handle(new ViewStreamMessage.Portal(9, 1, ClientViewHarness.geometry().withParent(8)), sink);
+        session.handle(new ViewStreamMessage.Portal(7, 1, ClientViewHarness.geometry(), MirrorCoating.NONE), sink);
+        session.handle(new ViewStreamMessage.Portal(8, 1, ClientViewHarness.geometry().withParent(7), MirrorCoating.NONE), sink);
+        session.handle(new ViewStreamMessage.Portal(9, 1, ClientViewHarness.geometry().withParent(8), MirrorCoating.NONE), sink);
         source(session, sink, 7, 1, "minecraft:the_nether");
         assertTrue(session.matchesSource(9, nether()));
-        session.handle(new ViewStreamMessage.Portal(7, 2, ClientViewHarness.geometry()), sink);
+        session.handle(new ViewStreamMessage.Portal(7, 2, ClientViewHarness.geometry(), MirrorCoating.NONE), sink);
         assertNull(session.rootSourceWorld(9));
         source(session, sink, 7, 1, "minecraft:the_nether");
         assertNull(session.rootSourceWorld(9));
@@ -68,12 +69,12 @@ public class ClientViewRootSourceTest extends MinecraftTestBase {
     public void rootDropAndResetRemoveOwnershipAndDelayedMetadataIsIgnored() throws Exception {
         ClientViewSession session = session(ViewStreamCapability.ALL);
         ClientViewSession.Sink sink = mock(ClientViewSession.Sink.class);
-        session.handle(new ViewStreamMessage.Portal(7, 1, ClientViewHarness.geometry()), sink);
+        session.handle(new ViewStreamMessage.Portal(7, 1, ClientViewHarness.geometry(), MirrorCoating.NONE), sink);
         source(session, sink, 7, 1, "minecraft:the_nether");
         session.handle(new ViewStreamMessage.PortalDrop(7), sink);
         source(session, sink, 7, 1, "minecraft:the_nether");
         assertNull(session.rootSourceWorld(7));
-        session.handle(new ViewStreamMessage.Portal(7, 1, ClientViewHarness.geometry()), sink);
+        session.handle(new ViewStreamMessage.Portal(7, 1, ClientViewHarness.geometry(), MirrorCoating.NONE), sink);
         assertNull(session.rootSourceWorld(7));
         source(session, sink, 7, 1, "minecraft:overworld");
         session.handle(new ViewStreamMessage.SessionReset(ViewStreamMessage.ResetReason.DIMENSION), sink);
@@ -84,11 +85,11 @@ public class ClientViewRootSourceTest extends MinecraftTestBase {
     public void sourceCannotChangeWithinTheSameRootLifetimeOrBindToAChild() throws Exception {
         ClientViewSession session = session(ViewStreamCapability.ALL);
         ClientViewSession.Sink sink = mock(ClientViewSession.Sink.class);
-        session.handle(new ViewStreamMessage.Portal(7, 1, ClientViewHarness.geometry()), sink);
+        session.handle(new ViewStreamMessage.Portal(7, 1, ClientViewHarness.geometry(), MirrorCoating.NONE), sink);
         source(session, sink, 7, 1, "minecraft:overworld");
         assertThrows(ViewStreamProtocolException.class, () -> source(session, sink, 7, 1, "minecraft:the_nether"));
         assertEquals("minecraft:overworld", session.rootSourceWorld(7));
-        session.handle(new ViewStreamMessage.Portal(8, 1, ClientViewHarness.geometry().withParent(7)), sink);
+        session.handle(new ViewStreamMessage.Portal(8, 1, ClientViewHarness.geometry().withParent(7), MirrorCoating.NONE), sink);
         assertThrows(ViewStreamProtocolException.class, () -> source(session, sink, 8, 1, "minecraft:the_nether"));
     }
 
@@ -97,10 +98,10 @@ public class ClientViewRootSourceTest extends MinecraftTestBase {
         ClientViewSession session = session(ViewStreamCapability.ALL & ~ClientViewExtensions.ROOT_SOURCE);
         ClientViewSession.Sink sink = mock(ClientViewSession.Sink.class);
         session.bindSourceWorld("minecraft:overworld");
-        session.handle(new ViewStreamMessage.Portal(7, 1, ClientViewHarness.geometry()), sink);
+        session.handle(new ViewStreamMessage.Portal(7, 1, ClientViewHarness.geometry(), MirrorCoating.NONE), sink);
         session.bindSourceWorld("minecraft:the_nether");
-        session.handle(new ViewStreamMessage.Portal(8, 1, ClientViewHarness.geometry().withParent(7)), sink);
-        session.handle(new ViewStreamMessage.Portal(9, 1, ClientViewHarness.geometry()), sink);
+        session.handle(new ViewStreamMessage.Portal(8, 1, ClientViewHarness.geometry().withParent(7), MirrorCoating.NONE), sink);
+        session.handle(new ViewStreamMessage.Portal(9, 1, ClientViewHarness.geometry(), MirrorCoating.NONE), sink);
         assertEquals("minecraft:overworld", session.rootSourceWorld(8));
         assertFalse(session.matchesSource(7, nether()));
         assertTrue(session.matchesSource(9, nether()));
@@ -112,7 +113,7 @@ public class ClientViewRootSourceTest extends MinecraftTestBase {
     public void projectedEntityAndEffectLookupRejectsPromotionBeforeTheAttachmentTick() throws Exception {
         ClientViewSession session = session(ViewStreamCapability.ALL);
         ClientViewSession.Sink sink = mock(ClientViewSession.Sink.class);
-        session.handle(new ViewStreamMessage.Portal(7, 1, ClientViewHarness.geometry()), sink);
+        session.handle(new ViewStreamMessage.Portal(7, 1, ClientViewHarness.geometry(), MirrorCoating.NONE), sink);
         source(session, sink, 7, 1, "minecraft:the_nether");
         ClientViewTick tick = new ClientViewTick(session, new ClientViewReceiver(session), session.config(), new ClientViewStats());
         ClientLevel owner = nether();

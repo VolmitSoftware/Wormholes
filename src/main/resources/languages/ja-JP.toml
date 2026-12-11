@@ -51,6 +51,7 @@
 #   {fallback}  代替の移動結果
 #   {fingerprint}  公開鍵のフィンガープリント
 #   {free}  空いているランダム行き先の枠数
+#   {fresnel}  ミラーコーティングのフレネルの割合（パーセント）
 #   {grace}  投影の猶予時間（秒）
 #   {group}  言語エディターの分類
 #   {id}  オブジェクトの識別子
@@ -90,6 +91,7 @@
 #   {readiness}  ランダム行き先の準備状態
 #   {reason}  エラーまたは判断の理由
 #   {receive}  投影の受信状態
+#   {reflectance}  ミラーコーティングの反射率（パーセント）
 #   {refresh}  投影の更新間隔（ティック）
 #   {remaining}  次回の言語確認が可能になるまでの時間
 #   {reserved}  予約済みランダム行き先の枠数
@@ -402,6 +404,7 @@ projection_changed = "投影: {mode}"
 settings_sync_changed = "設定同期: {state}"
 access_changed = "アクセス: {mode}"
 mirror_select_first = "画像を回転する前にミラーモードを選択してください。"
+coating_mirror_only = "コーティングを編集する前にミラーモードを選択してください。"
 mirror_rotation_changed = "ミラー回転: {degrees} 度"
 rtp_cannot_link = "ランダムテレポートポータルは固定の目的地にリンクできません。"
 
@@ -425,6 +428,11 @@ sparks = "スパーク"
 outline = "アウトライン"
 corners = "コーナー"
 off = "オフ"
+
+[portal.label.coating]
+reflectance = "反射率"
+fresnel = "フレネル"
+base = "下地の色"
 
 [portal.label.skin]
 none = "なし"
@@ -519,6 +527,7 @@ destination = ["&6&l目的地&r", "&7リンクするポータルを選びます�
 "destination.empty" = ["&7リンクできる目的地がありません。"]
 render_mode = ["&b&lレンダリングモード &f&l{mode}&r", "&7このポータルが投影する目的地ボリュームの範囲。", "", "&7モード: &f{mode}", "", "&8PanOptic は目的地ボリューム全体をレンダリングします。", "&8Venticular は表示される不透明な表面の背後にある形状を省略します。", "", "&8左クリック: モードを切り替え。"]
 ambient_particles = ["&b&lアンビエントパーティクル&r", "&7このポータルの周りに漂う装飾的なほこり。", "", "&7スタイル: &f{style} &8({color})", "", "&8左: スタイルを切り替え。", "&8右: 色を選択。"]
+mirror_coating = ["&b&lコーティング&r", "&7反射率：&f{reflectance}%", "&7フレネル：&f{fresnel}%", "&7下地：&f{color}", "", "&8クリックして編集。"]
 aperture_shape = ["&b&l開口部の形状&r", "&7フレーム内の開口部の輪郭。", "", "&7形状: &f{shape}", "&7開いているセル: &f{cells}", "", "&8左: 次の形状。", "&8右: 45 度回転。", "&8Shift + 右: full にリセット。"]
 "aperture_shape.label" = "開口部の形状"
 "aperture_shape.too_small" = "&c{shape} ではこのフレームに開いているセルが残りません。"
@@ -586,6 +595,10 @@ secondary_empty = ["&8&l追加設定なし&r"]
 item = ["&b&l{item}&r", "&7移動にはこの正確なアイテムが必要です。", "&7選択用のアイテムが消費されることはありません。", "", "&8左クリック: 手に持った別のアイテムを選択。", "&8右クリック: コストをクリア。"]
 quantity = ["&b&l個数 {quantity}&r", "&71回の通過ごとに消費される", "&7完全一致アイテムの数です。", "", "&8左クリック: +1", "&8右クリック: -1", "&8Shift + 左クリック: +8", "&8Shift + 右クリック: -8", "&8最大: {maximum}"]
 vault_amount = ["&a&l{amount}&r", "&71回の通過ごとに引き落とされる通貨です。", "", "&8左クリック: 別の金額を入力。", "&8右クリック: コストをクリア。"]
+
+[portal.menu.coating]
+placard = ["&6&lコーティング&r", "&7反射率：&f{reflectance}%", "&7フレネル：&f{fresnel}%", "&7下地：&f{color}"]
+percent = ["&b&l{label} &f&l{value}%&r", "", "&8左クリック: +{step}", "&8右クリック: -{step}", "&8Shift + 左クリック: +{large_step}", "&8Shift + 右クリック: -{large_step}"]
 
 [portal.menu.ambient_color]
 placard = ["&6&lアンビエントカラー&r", "&7アンビエントのほこり粒子の色。", "", "&7現在: &f{color}"]
@@ -1600,6 +1613,7 @@ advanced = "高度なストリーム調整"
 blackout = "遮蔽の色"
 ambient = "アンビエントカラー"
 skin = "表面スキン"
+coating = "コーティング"
 cost = "移動コスト"
 extensions = "その他の設定"
 destinations = "目的地"

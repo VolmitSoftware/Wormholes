@@ -51,6 +51,7 @@
 #   {fallback}  Alternatif seyahat sonucu
 #   {fingerprint}  Açık anahtar parmak izi
 #   {free}  Rastgele hedefler için kullanılabilir yuvalar
+#   {fresnel}  Ayna kaplamasının yüzde olarak Fresnel payı
 #   {grace}  Saniye cinsinden projeksiyon ek süresi
 #   {group}  Dil düzenleyicisi kategorisi
 #   {id}  Nesne kimliği
@@ -90,6 +91,7 @@
 #   {readiness}  Rastgele hedeflerin hazırlık durumu
 #   {reason}  Hatanın veya kararın nedeni
 #   {receive}  Projeksiyon alma durumu
+#   {reflectance}  Ayna kaplamasının yüzde olarak yansıtması
 #   {refresh}  Tik cinsinden projeksiyon yenileme aralığı
 #   {remaining}  Bir sonraki dil denetimine kalan süre
 #   {reserved}  Rastgele hedefler için ayrılmış yuvalar
@@ -402,6 +404,7 @@ projection_changed = "Projeksiyon: {mode}"
 settings_sync_changed = "Ayar Eşitleme: {state}"
 access_changed = "Erişim: {mode}"
 mirror_select_first = "Görüntüyü döndürmeden önce Ayna modunu seçin."
+coating_mirror_only = "Kaplamayı düzenlemeden önce ayna modunu seç."
 mirror_rotation_changed = "Ayna dönüşü: {degrees} derece"
 rtp_cannot_link = "Rastgele ışınlanma portalları hedeflere bağlanmaz."
 
@@ -425,6 +428,11 @@ sparks = "Kıvılcımlar"
 outline = "Dış Hat"
 corners = "Köşeler"
 off = "Kapalı"
+
+[portal.label.coating]
+reflectance = "Yansıtma"
+fresnel = "Fresnel"
+base = "Taban rengi"
 
 [portal.label.skin]
 none = "Yok"
@@ -519,6 +527,7 @@ destination = ["&6&lHedef&r", "&7Bağlanacak portalı seçin.", "&7Mevcut bağla
 "destination.empty" = ["&7Bağlanabilecek hedef yok."]
 render_mode = ["&b&lGörüntüleme modu &f&l{mode}&r", "&7Bu portalın hedef hacminin ne kadarını yansıttığı.", "", "&7Mod: &f{mode}", "", "&8PanOptic tüm hedef hacmi görüntüler.", "&8Venticular görünür opak yüzeylerin arkasındaki geometriyi gizler.", "", "&8Sol: modu değiştir."]
 ambient_particles = ["&b&lOrtam Parçacıkları&r", "&7Bu portalın etrafında süzülen dekoratif toz.", "", "&7Stil: &f{style} &8({color})", "", "&8Sol: stili değiştir.", "&8Sağ: bir renk seç."]
+mirror_coating = ["&b&lKaplama&r", "&7Yansıtma: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Taban: &f{color}", "", "&8Düzenlemek için tıkla."]
 aperture_shape = ["&b&lAçıklık Şekli&r", "&7Çerçevenin içindeki açıklığın dış hatları.", "", "&7Şekil: &f{shape}", "&7Açık hücreler: &f{cells}", "", "&8Sol: sonraki şekil.", "&8Sağ: 45 derece döndür.", "&8Shift + sağ: full olarak sıfırla."]
 "aperture_shape.label" = "Açıklık Şekli"
 "aperture_shape.too_small" = "&c{shape} bu çerçevede hiç açık hücre bırakmıyor."
@@ -586,6 +595,10 @@ secondary_empty = ["&8&lEk Ayar Yok&r"]
 item = ["&b&l{item}&r", "&7Seyahat için tam olarak bu eşya gereklidir.", "&7Seçim eşyası asla tüketilmez.", "", "&8Sol tıklama: elde tutulan başka bir eşyayı seçin.", "&8Sağ tıklama: maliyeti temizleyin."]
 quantity = ["&b&lAdet {quantity}&r", "&7Her geçişte kaç tam eşleşen", "&7eşyanın tüketileceğini belirler.", "", "&8Sol tıklama: +1", "&8Sağ tıklama: -1", "&8Shift + sol tıklama: +8", "&8Shift + sağ tıklama: -8", "&8En fazla: {maximum}"]
 vault_amount = ["&a&l{amount}&r", "&7Her geçişte çekilen para.", "", "&8Sol tıklama: başka bir miktar girin.", "&8Sağ tıklama: maliyeti temizleyin."]
+
+[portal.menu.coating]
+placard = ["&6&lKaplama&r", "&7Yansıtma: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Taban: &f{color}"]
+percent = ["&b&l{label} &f&l{value}%&r", "", "&8Sol tıklama: +{step}", "&8Sağ tıklama: -{step}", "&8Shift + sol tıklama: +{large_step}", "&8Shift + sağ tıklama: -{large_step}"]
 
 [portal.menu.ambient_color]
 placard = ["&6&lOrtam Rengi&r", "&7Ortam toz parçacıklarının rengi.", "", "&7Mevcut: &f{color}"]
@@ -1600,6 +1613,7 @@ advanced = "Gelişmiş akış ayarı"
 blackout = "Karartma rengi"
 ambient = "Ortam rengi"
 skin = "Yüzey görünümü"
+coating = "Kaplama"
 cost = "Seyahat maliyeti"
 extensions = "Diğer ayarlar"
 destinations = "Hedefler"

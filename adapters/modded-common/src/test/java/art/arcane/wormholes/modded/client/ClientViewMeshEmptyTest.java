@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.optics.math.BlockBox;
 import art.arcane.optics.stream.Brick;
 import art.arcane.optics.stream.SectionBiomes;
@@ -83,7 +84,7 @@ public class ClientViewMeshEmptyTest extends MinecraftTestBase {
 
     private static void begin(ClientViewHarness harness) throws Exception {
         harness.receive(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:stone"))), 0);
-        harness.receive(new ViewStreamMessage.Portal(1, 1, ClientViewHarness.geometry()), 0);
+        harness.receive(new ViewStreamMessage.Portal(1, 1, ClientViewHarness.geometry(), MirrorCoating.NONE), 0);
         harness.receive(new ViewStreamMessage.MeshBegin(1, 1, new BlockBox(-16, 48, -16, 48, 48, 48), 27), 0);
     }
 }

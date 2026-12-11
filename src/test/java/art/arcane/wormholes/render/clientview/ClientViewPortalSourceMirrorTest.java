@@ -1,6 +1,7 @@
 package art.arcane.wormholes.render.clientview;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import com.github.retrooper.packetevents.protocol.ConnectionState;
 
 import art.arcane.optics.aperture.ApertureDescriptor;
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.optics.frame.OpticTransform;
 import art.arcane.optics.frame.QuarterTurn;
 import art.arcane.optics.frame.ViewWindow;
@@ -39,6 +41,23 @@ final class ClientViewPortalSourceMirrorTest {
                 assertEquals(server, packetWindow.transform(), rotation.toString());
                 assertEquals(packetGeometry.mirrorTransform(), nativeGeometry.mirrorTransform(), rotation.toString());
             }
+        }
+    }
+
+    @Test
+    void coatingEditsChangeTheRevisionWithoutChangingTheGeometry() {
+        try (ClientViewFixture fixture = new ClientViewFixture(ClientViewFixture.options(true, false, 100), ConnectionState.PLAY)) {
+            ClientViewPortalSource source = new ClientViewPortalSource(fixture.portal, fixture.views, fixture.plates);
+            SessionPalette palette = new SessionPalette();
+            source.update(fixture.player, fixture.eye, null, 1L, true);
+            long uncoated = source.geometryRevision();
+            ApertureDescriptor geometry = source.geometry(palette, 1L);
+
+            when(fixture.portal.getMirrorCoating()).thenReturn(new MirrorCoating(0.5F, 0.0F, 0xFF0000));
+            source.update(fixture.player, fixture.eye, null, 2L, true);
+
+            assertNotEquals(uncoated, source.geometryRevision());
+            assertEquals(geometry, source.geometry(palette, 1L));
         }
     }
 }

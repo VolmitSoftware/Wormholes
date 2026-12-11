@@ -7,6 +7,8 @@
  */
 package art.arcane.wormholes.modded.client.render.stencil;
 
+import art.arcane.wormholes.modded.client.render.MirrorCoatingUniforms;
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.stream.ViewStreamCapability;
@@ -222,6 +224,7 @@ public final class PortalStencilRenderer {
 
     public void prepareFrame(LevelRenderer renderer, CameraRenderState camera) {
         if (!layers.nested()) {
+            MirrorCoatingUniforms.beginFrame();
             active = beginFrame(renderer, camera);
             deferredFrame = active && PortalBackends.pipeline().deferred();
         }
@@ -318,7 +321,7 @@ public final class PortalStencilRenderer {
         }
     }
 
-    public void shadedView(PortalGpuMesh aperture, boolean shaped, Matrix4f apertureView, Camera camera, Runnable render) {
+    public void shadedView(PortalGpuMesh aperture, boolean shaped, Matrix4f apertureView, MirrorCoating coating, Camera camera, Runnable render) {
         if (!layers.canEnter(recursionCeiling()) || !layers.claimView()) {
             return;
         }
@@ -333,6 +336,7 @@ public final class PortalStencilRenderer {
         try {
             render.run();
             deferred.composite(main, inner, outer);
+            deferred.coat(outer, inner, coating, aperture, shaped, apertureView, projection, clipPlane);
             deferred.writeDepth(outer, aperture, shaped, apertureView, projection, clipPlane);
         } finally {
             shadedCamera = previousCamera;
@@ -509,6 +513,7 @@ public final class PortalStencilRenderer {
                 pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(aperture));
                 mesh.draw(pass);
             }
+            coat(main, view.coating(), mesh, shaped, aperture);
         } finally {
             activeViews.removeLast();
             selectionStack.removeLast();
@@ -544,7 +549,21 @@ public final class PortalStencilRenderer {
             layers.exit();
         }
         deferred.composite(main, inner, outer);
+        deferred.coat(outer, inner, view.coating(), mesh, shaped, aperture, projection, clipPlane);
         deferred.writeDepth(outer, mesh, shaped, aperture, projection, clipPlane);
+    }
+
+    private static void coat(RenderTarget main, MirrorCoating coating, PortalGpuMesh mesh, boolean shaped, Matrix4f aperture) {
+        if (coating.isNone()) {
+            return;
+        }
+        try (RenderPass pass = open(main, "Wormholes mirror coating")) {
+            pass.setPipeline(compiled(StencilPipelines.coating(shaped), pass));
+            RenderSystem.bindDefaultUniforms(pass);
+            pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(aperture));
+            pass.setUniform("Coating", MirrorCoatingUniforms.buffer(coating));
+            mesh.draw(pass);
+        }
     }
 
     private static void fill(RenderTarget main, RenderPipeline pipeline, String label) {

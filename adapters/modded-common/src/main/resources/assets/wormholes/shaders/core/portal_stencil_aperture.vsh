@@ -7,9 +7,15 @@
 layout(location = 0) in vec3 Position;
 
 layout(location = 0) out vec2 portalDepth;
+#ifdef PORTAL_COATING
+layout(location = 1) out vec3 portalViewPosition;
+#endif
 
 void main() {
     vec4 position = ProjMat * ModelViewMat * vec4(Position, 1.0);
+#ifdef PORTAL_COATING
+    portalViewPosition = (ModelViewMat * vec4(Position, 1.0)).xyz;
+#endif
 #ifdef WORMHOLES_CLIP_PLANE
     gl_ClipDistance[0] = dot(position, WormholesClipPlane);
 #else

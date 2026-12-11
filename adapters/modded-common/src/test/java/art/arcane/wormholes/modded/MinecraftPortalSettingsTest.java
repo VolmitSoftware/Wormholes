@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.portal.NetworkViewQuality;
 import art.arcane.optics.frame.QuarterTurn;
@@ -171,6 +172,27 @@ public class MinecraftPortalSettingsTest extends MinecraftTestBase {
             assertEquals(rotation, destination.getMirrorRotation());
             assertEquals(rotation, packets.mirrorTurns(destination));
         }
+    }
+
+    @Test
+    public void mirrorCoatingSurvivesPersistenceAndSettingsSyncAndIsOnlyStoredWhenSet() {
+        WormholesModRuntime runtime = mock(WormholesModRuntime.class);
+        when(runtime.portals()).thenReturn(mock(MinecraftPortalRegistry.class));
+        MinecraftPortalSyncAccess sync = new MinecraftPortalSyncAccess(runtime);
+        MinecraftPortal source = portal();
+        assertEquals(MirrorCoating.NONE, source.getMirrorCoating());
+        assertFalse(source.write().containsKey("mirrorCoating.reflectance"));
+        MirrorCoating coating = new MirrorCoating(0.45F, 0.7F, 0x305070);
+        source.setMirrorMode(true);
+        source.setMirrorCoating(coating);
+        MinecraftPortal loaded = MinecraftPortal.read(source.write());
+        assertEquals(coating, loaded.getMirrorCoating());
+        MinecraftPortal destination = portal();
+        sync.applySettings(destination, sync.collectSettings(loaded));
+        assertEquals(coating, destination.getMirrorCoating());
+        loaded.setMirrorCoating(MirrorCoating.NONE);
+        assertFalse(loaded.write().containsKey("mirrorCoating.reflectance"));
+        assertEquals(MirrorCoating.NONE, MinecraftPortal.read(loaded.write()).getMirrorCoating());
     }
 
     @Test

@@ -51,6 +51,7 @@
 #   {fallback}  Resultado alternativo del viaje
 #   {fingerprint}  Huella de la clave pública
 #   {free}  Plazas disponibles para destinos aleatorios
+#   {fresnel}  Peso Fresnel del recubrimiento del espejo en porcentaje
 #   {grace}  Periodo de gracia de la proyección en segundos
 #   {group}  Categoría del editor de idiomas
 #   {id}  Identificador del objeto
@@ -90,6 +91,7 @@
 #   {readiness}  Estado de disponibilidad de los destinos aleatorios
 #   {reason}  Motivo del error o de la decisión
 #   {receive}  Estado de recepción de la proyección
+#   {reflectance}  Reflectancia del recubrimiento del espejo en porcentaje
 #   {refresh}  Intervalo de actualización de la proyección en ticks
 #   {remaining}  Tiempo restante hasta la próxima comprobación de idiomas
 #   {reserved}  Plazas reservadas para destinos aleatorios
@@ -405,6 +407,11 @@ outline = "Contorno"
 corners = "Esquinas"
 off = "Apagado"
 
+[portal.label.coating]
+reflectance = "Reflectancia"
+fresnel = "Fresnel"
+base = "Color base"
+
 [portal.label.skin]
 none = "Ninguno"
 
@@ -484,6 +491,7 @@ destination = ["&6&lDestino&r", "&7Elige un portal con el que enlazar.", "&7Enla
 "destination.empty" = ["&7No hay destinos disponibles para enlazar."]
 render_mode = ["&b&lModo de renderizado &f&l{mode}&r", "&7Cuánto del volumen de destino proyecta este portal.", "", "&7Modo: &f{mode}", "", "&8PanOptic renderiza todo el volumen de destino.", "&8Venticular conserva las superficies visibles y omite la geometría oculta del destino.", "", "&8Izquierdo: cambiar de modo."]
 ambient_particles = ["&b&lPartículas ambientales&r", "&7Polvo decorativo que flota alrededor de este portal.", "", "&7Estilo: &f{style} &8({color})", "", "&8Izquierdo: cambiar de estilo.", "&8Derecho: elegir un color."]
+mirror_coating = ["&b&lRecubrimiento&r", "&7Reflectancia: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Base: &f{color}", "", "&8Haz clic para editar."]
 aperture_shape = ["&b&lForma de la abertura&r", "&7El contorno de la abertura dentro del marco.", "", "&7Forma: &f{shape}", "&7Celdas abiertas: &f{cells}", "", "&8Izquierdo: siguiente forma.", "&8Derecho: girar 45 grados.", "&8Mayús + derecho: restablecer a full."]
 "aperture_shape.label" = "Forma de la abertura"
 "aperture_shape.too_small" = "&c{shape} no deja ninguna celda abierta en este marco."
@@ -538,6 +546,10 @@ rotate_counterclockwise = "&8Mayús + clic derecho: girar en sentido antihorario
 selected = ["&e&lEspejo&r", "&7Refleja el mundo local.", "&7Te ves a ti mismo mirando por el marco.", "&7No se puede viajar en modo espejo.", "", "&aSeleccionado actualmente"]
 available = ["&e&lEspejo&r", "&7Refleja el mundo local.", "&7Te ves a ti mismo mirando por el marco.", "&7No se puede viajar en modo espejo.", "", "&7Clic izquierdo para seleccionar"]
 flip = ["&7Los espejos de pared se giran en pasos de 180 grados", "&7para que las entidades reflejadas permanezcan alineadas.", "&8Clic derecho: voltear la imagen reflejada."]
+
+[portal.menu.coating]
+placard = ["&6&lRecubrimiento&r", "&7Reflectancia: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Base: &f{color}"]
+percent = ["&b&l{label} &f&l{value}%&r", "", "&8Clic izquierdo: +{step}", "&8Clic derecho: -{step}", "&8Mayús + clic izquierdo: +{large_step}", "&8Mayús + clic derecho: -{large_step}"]
 
 [portal.menu.ambient_color]
 placard = ["&6&lColor ambiental&r", "&7Color de las partículas de polvo ambientales.", "", "&7Actual: &f{color}"]
@@ -634,6 +646,7 @@ cost_vault_changed = "Coste del viaje: {amount}"
 cost_vault_invalid = "Introduce una cantidad de moneda positiva no mayor que {maximum}."
 cost_vault_unavailable = "Debe haber un proveedor de economía disponible antes de seleccionar este coste."
 mirror_select_first = "Elige Espejo antes de girar la imagen."
+coating_mirror_only = "Elige el modo espejo antes de editar el recubrimiento."
 mirror_rotation_changed = "Rotación del espejo: {degrees} grados"
 rtp_cannot_link = "Los portales de teletransporte aleatorio no se enlazan con destinos."
 
@@ -1600,6 +1613,7 @@ advanced = "Ajustes avanzados de transmisión"
 blackout = "Color del fondo opaco"
 ambient = "Color ambiental"
 skin = "Aspecto de superficie"
+coating = "Recubrimiento"
 cost = "Coste de viaje"
 extensions = "Más ajustes"
 destinations = "Destinos"

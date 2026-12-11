@@ -51,6 +51,7 @@
 #   {fallback}  備用傳送結果
 #   {fingerprint}  公開金鑰指紋
 #   {free}  可用隨機目的地欄位數量
+#   {fresnel}  鏡子鍍層的菲涅耳權重（百分比）
 #   {grace}  投影寬限時間（秒）
 #   {group}  語言編輯器類別
 #   {id}  物件識別碼
@@ -90,6 +91,7 @@
 #   {readiness}  隨機目的地就緒狀態
 #   {reason}  錯誤或決定的原因
 #   {receive}  投影接收狀態
+#   {reflectance}  鏡子鍍層的反射率（百分比）
 #   {refresh}  投影更新間隔（刻）
 #   {remaining}  距下次語言檢查的剩餘時間
 #   {reserved}  已保留隨機目的地欄位數量
@@ -402,6 +404,7 @@ projection_changed = "投影：{mode}"
 settings_sync_changed = "設定同步：{state}"
 access_changed = "存取模式：{mode}"
 mirror_select_first = "旋轉影像前請先選擇鏡像模式。"
+coating_mirror_only = "編輯鍍層前請先選擇鏡子模式。"
 mirror_rotation_changed = "鏡像旋轉：{degrees} 度"
 rtp_cannot_link = "隨機傳送門不會連結到固定目的地。"
 
@@ -425,6 +428,11 @@ sparks = "火花"
 outline = "輪廓"
 corners = "角落"
 off = "關閉"
+
+[portal.label.coating]
+reflectance = "反射率"
+fresnel = "菲涅耳"
+base = "底色"
 
 [portal.label.skin]
 none = "無"
@@ -519,6 +527,7 @@ destination = ["&6&l目的地&r", "&7選擇要連結的傳送門。", "&7目前�
 "destination.empty" = ["&7沒有可連結的目的地。"]
 render_mode = ["&b&l渲染模式 &f&l{mode}&r", "&7此傳送門投影多少目的地區域。", "", "&7模式：&f{mode}", "", "&8PanOptic 渲染完整的目的地區域。", "&8Venticular 保留可見表面，省略被遮擋的目的地幾何體。", "", "&8左鍵：切換模式。"]
 ambient_particles = ["&b&l環境粒子&r", "&7在此傳送門周圍漂浮的裝飾性塵埃。", "", "&7樣式：&f{style} &8（{color}）", "", "&8左鍵：切換樣式。", "&8右鍵：選擇顏色。"]
+mirror_coating = ["&b&l鍍層&r", "&7反射率：&f{reflectance}%", "&7菲涅耳：&f{fresnel}%", "&7底色：&f{color}", "", "&8點擊以編輯。"]
 aperture_shape = ["&b&l開口形狀&r", "&7框架內開口的輪廓。", "", "&7形狀：&f{shape}", "&7開放格數：&f{cells}", "", "&8左鍵：下一個形狀。", "&8右鍵：旋轉 45 度。", "&8Shift + 右鍵：重設為 full。"]
 "aperture_shape.label" = "開口形狀"
 "aperture_shape.too_small" = "&c{shape} 在此框架中沒有留下任何開放格。"
@@ -586,6 +595,10 @@ secondary_empty = ["&8&l無額外設定&r"]
 item = ["&b&l{item}&r", "&7通行需要這個完全一致的物品。", "&7用於選擇的物品不會被消耗。", "", "&8左鍵：選擇另一個手持物品。", "&8右鍵：清除費用。"]
 quantity = ["&b&l數量 {quantity}&r", "&7每次通過消耗的", "&7完全相符物品數量。", "", "&8左鍵：+1", "&8右鍵：-1", "&8Shift + 左鍵：+8", "&8Shift + 右鍵：-8", "&8最大：{maximum}"]
 vault_amount = ["&a&l{amount}&r", "&7每次通過扣除的貨幣。", "", "&8左鍵：輸入其他金額。", "&8右鍵：清除費用。"]
+
+[portal.menu.coating]
+placard = ["&6&l鍍層&r", "&7反射率：&f{reflectance}%", "&7菲涅耳：&f{fresnel}%", "&7底色：&f{color}"]
+percent = ["&b&l{label} &f&l{value}%&r", "", "&8左鍵點擊：+{step}", "&8右鍵點擊：-{step}", "&8Shift + 左鍵點擊：+{large_step}", "&8Shift + 右鍵點擊：-{large_step}"]
 
 [portal.menu.ambient_color]
 placard = ["&6&l環境顏色&r", "&7環境塵埃粒子的顏色。", "", "&7目前：&f{color}"]
@@ -1600,6 +1613,7 @@ advanced = "進階資料流調整"
 blackout = "遮蔽顏色"
 ambient = "環境顏色"
 skin = "表面外觀"
+coating = "鍍層"
 cost = "通行費用"
 extensions = "更多設定"
 destinations = "目的地"

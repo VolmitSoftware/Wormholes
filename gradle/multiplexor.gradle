@@ -13,8 +13,6 @@ project.ext.multiplexor = [
     schema: 1,
     id: 'wormholes',
     name: 'Wormholes',
-    sandbox: 'per-target',
-    parallelTargets: true,
     sourceDependencies: ['volmlib'],
     targets: buildTargets
 ]

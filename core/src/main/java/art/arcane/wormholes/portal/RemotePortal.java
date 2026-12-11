@@ -1,6 +1,7 @@
 package art.arcane.wormholes.portal;
 
 
+import art.arcane.optics.aperture.MirrorCoating;
 import java.util.Collections;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -39,6 +40,7 @@ public class RemotePortal extends Portal implements IRemotePortal {
     private volatile ProjectionRenderMode mirroredRenderMode;
     private volatile AmbientParticleStyle mirroredAmbientStyle;
     private volatile int mirroredAmbientColor;
+    private volatile MirrorCoating mirroredMirrorCoating;
     private volatile String mirroredSurfaceSkin;
 
     public RemotePortal(UUID id, RemoteWorld server, Vec3d origin, PortalType type, boolean open, Box area) {
@@ -65,6 +67,7 @@ public class RemotePortal extends Portal implements IRemotePortal {
         this.mirroredRenderMode = ProjectionRenderMode.VENTICULAR;
         this.mirroredAmbientStyle = AmbientParticleStyle.SPARKS;
         this.mirroredAmbientColor = 0xB969FF;
+        this.mirroredMirrorCoating = MirrorCoating.NONE;
         this.mirroredSurfaceSkin = "";
     }
 
@@ -260,6 +263,14 @@ public class RemotePortal extends Portal implements IRemotePortal {
 
     public void setMirroredAmbientColor(int color) {
         this.mirroredAmbientColor = color;
+    }
+
+    public MirrorCoating getMirroredMirrorCoating() {
+        return mirroredMirrorCoating;
+    }
+
+    public void setMirroredMirrorCoating(MirrorCoating coating) {
+        this.mirroredMirrorCoating = coating == null ? MirrorCoating.NONE : coating;
     }
 
     public String getMirroredSurfaceSkin() {

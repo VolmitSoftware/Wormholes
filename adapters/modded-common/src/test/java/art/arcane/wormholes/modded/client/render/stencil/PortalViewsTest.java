@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client.render.stencil;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.frame.Frame;
 import art.arcane.optics.frame.OpticTransform;
@@ -1217,6 +1218,34 @@ public class PortalViewsTest extends MinecraftTestBase {
             assertSame(scene.home, returned.source());
             assertEquals(original.key(), returned.key());
             assertNotSame(original, returned);
+        }
+    }
+
+    @Test
+    public void mirrorViewsCarryTheirStreamedCoatingWithoutChangingIdentity() throws Exception {
+        try (Scene scene = new Scene()) {
+            ClientPortal portal = new ClientPortal(1, geometry(0, true), 1, 0.0D);
+            PortalView original = scene.mirror(portal, true);
+            assertEquals(MirrorCoating.NONE, original.coating());
+            MirrorCoating coating = new MirrorCoating(0.5F, 1.0F, 0x336699);
+            portal.coating(coating);
+            PortalView coated = scene.mirror(portal, true);
+            assertSame(original, coated);
+            assertEquals(coating, coated.coating());
+        }
+        try (TravelScene travel = new TravelScene()) {
+            when(travel.destination.dimension()).thenReturn(Level.OVERWORLD);
+            ClientPortal root = new ClientPortal(7, travel.forward.sourceGeometry(), 1, 0.0D);
+            ClientPortal child = new ClientPortal(8, geometry(16, true).withParent(7), 1, 0.0D);
+            MirrorCoating coating = new MirrorCoating(0.0F, 0.0F, 0xFF0000);
+            child.coating(coating);
+            travel.scene.source(root, travel.scene.home);
+            travel.scene.session.portals().put(child.portalKey(), child);
+            streamEnvironment(travel.scene, child, "minecraft:overworld", PortalSurface.mirrorTransform(child.geometry()));
+            travel.scene.views.frame(travel.scene.home, EYE, List.of(travel.forward), true, true, List.of(root, child), null);
+            PortalView parent = travel.scene.views.current().getFirst();
+            assertEquals(MirrorCoating.NONE, parent.coating());
+            assertEquals(coating, travel.scene.views.children(parent).getFirst().coating());
         }
     }
 

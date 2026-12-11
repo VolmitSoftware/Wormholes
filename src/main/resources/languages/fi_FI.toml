@@ -51,6 +51,7 @@
 #   {fallback}  Vaihtoehtoinen matkatulos
 #   {fingerprint}  Julkisen avaimen sormenjälki
 #   {free}  Vapaiden satunnaiskohdepaikkojen määrä
+#   {fresnel}  Peilin pinnoitteen Fresnel-osuus prosentteina
 #   {grace}  Projektion lisäaika sekunteina
 #   {group}  Kielieditorin luokka
 #   {id}  Kohteen tunniste
@@ -90,6 +91,7 @@
 #   {readiness}  Satunnaiskohteen valmiustila
 #   {reason}  Virheen tai päätöksen syy
 #   {receive}  Projektion vastaanottotila
+#   {reflectance}  Peilin pinnoitteen heijastavuus prosentteina
 #   {refresh}  Projektion päivitysväli tickeinä
 #   {remaining}  Aika seuraavaan sallittuun kielitarkistukseen
 #   {reserved}  Varattujen satunnaiskohdepaikkojen määrä
@@ -405,6 +407,11 @@ outline = "Ääriviiva"
 corners = "Kulmat"
 off = "Pois"
 
+[portal.label.coating]
+reflectance = "Heijastavuus"
+fresnel = "Fresnel"
+base = "Pohjaväri"
+
 [portal.label.skin]
 none = "Ei mitään"
 
@@ -484,6 +491,7 @@ destination = ["&6&lKohde&r", "&7Valitse portaali, johon linkitetään.", "&7Nyk
 "destination.empty" = ["&7Ei linkitettäviä kohteita saatavilla."]
 render_mode = ["&b&lRenderöintitila &f&l{mode}&r", "&7Kuinka suuren osan kohdetilavuudesta tämä portaali projisoi.", "", "&7Tila: &f{mode}", "", "&8PanOptic renderöi koko kohdetilavuuden.", "&8Venticular säilyttää näkyvät pinnat ja jättää kohteen piilotetun geometrian pois.", "", "&8Vasen napsautus: vaihda tilaa."]
 ambient_particles = ["&b&lYmpäristöhiukkaset&r", "&7Koristeellista pölyä, joka leijuu tämän portaalin ympärillä.", "", "&7Tyyli: &f{style} &8({color})", "", "&8Vasen napsautus: vaihda tyyliä.", "&8Oikea napsautus: valitse väri."]
+mirror_coating = ["&b&lPinnoite&r", "&7Heijastavuus: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Pohja: &f{color}", "", "&8Muokkaa napsauttamalla."]
 aperture_shape = ["&b&lAukon muoto&r", "&7Kehyksen sisällä olevan aukon ääriviiva.", "", "&7Muoto: &f{shape}", "&7Avoimet solut: &f{cells}", "", "&8Vasen napsautus: seuraava muoto.", "&8Oikea napsautus: kierrä 45 astetta.", "&8Shift + oikea napsautus: palauta täyteen muotoon."]
 "aperture_shape.label" = "Aukon muoto"
 "aperture_shape.too_small" = "&c{shape} ei jätä tähän kehykseen yhtään avointa solua."
@@ -538,6 +546,10 @@ rotate_counterclockwise = "&8Shift + oikea napsautus: kierrä vastapäivään."
 selected = ["&e&lPeili&r", "&7Peilaa paikallisen maailman.", "&7Näet itsesi katsomassa kehyksen läpi.", "&7Peilitilassa ei voi matkustaa.", "", "&aValittu"]
 available = ["&e&lPeili&r", "&7Peilaa paikallisen maailman.", "&7Näet itsesi katsomassa kehyksen läpi.", "&7Peilitilassa ei voi matkustaa.", "", "&7Valitse vasemmalla napsautuksella"]
 flip = ["&7Seinäpeilit kääntyvät 180 asteen askelin,", "&7jotta peilatut entiteetit pysyvät kohdakkain.", "&8Oikea napsautus: käännä peilikuva."]
+
+[portal.menu.coating]
+placard = ["&6&lPinnoite&r", "&7Heijastavuus: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Pohja: &f{color}"]
+percent = ["&b&l{label} &f&l{value}%&r", "", "&8Vasen napsautus: +{step}", "&8Oikea napsautus: -{step}", "&8Shift + vasen napsautus: +{large_step}", "&8Shift + oikea napsautus: -{large_step}"]
 
 [portal.menu.ambient_color]
 placard = ["&6&lYmpäristöväri&r", "&7Ympäristön pölyhiukkasten väri.", "", "&7Nykyinen: &f{color}"]
@@ -634,6 +646,7 @@ cost_vault_changed = "Matkan hinta valuuttana: {amount}"
 cost_vault_invalid = "Syötä positiivinen valuuttamäärä, joka on enintään {maximum}."
 cost_vault_unavailable = "Talouspalvelun on oltava käytettävissä ennen tämän hinnan valitsemista."
 mirror_select_first = "Valitse Peili ennen kuvan kiertämistä."
+coating_mirror_only = "Valitse peilitila ennen pinnoitteen muokkaamista."
 mirror_rotation_changed = "Peilin kierto: {degrees} astetta"
 rtp_cannot_link = "Satunnaisteleporttiportaaleja ei linkitetä kohteisiin."
 
@@ -1600,6 +1613,7 @@ advanced = "Kuvavirran lisäasetukset"
 blackout = "Pimennysväri"
 ambient = "Ympäristöväri"
 skin = "Pinnan ulkoasu"
+coating = "Pinnoite"
 cost = "Matkan hinta"
 extensions = "Lisäasetukset"
 destinations = "Kohteet"

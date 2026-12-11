@@ -6,6 +6,8 @@
  */
 package art.arcane.wormholes.modded.client.render.stencil;
 
+import art.arcane.wormholes.modded.client.render.MirrorCoatingUniforms;
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.wormholes.modded.client.render.PortalGpuMesh;
 import art.arcane.wormholes.modded.client.render.PortalPasses;
 import art.arcane.wormholes.modded.client.render.PortalShaderScope;
@@ -95,6 +97,31 @@ final class DeferredLayers implements AutoCloseable {
         } finally {
             PortalStencil.restore(0);
             captured[inner] = false;
+        }
+    }
+
+    void coat(int outer, int inner, MirrorCoating coating, PortalGpuMesh mesh, boolean shaped, Matrix4f aperture, Matrix4fc projectionMatrix,
+              Vector4fc clipPlane) {
+        if (coating.isNone()) {
+            return;
+        }
+        GpuBufferSlice previousProjection = RenderSystem.getProjectionMatrixBuffer();
+        ProjectionType previousType = RenderSystem.getProjectionType();
+        RenderSystem.setProjectionMatrix(projection(projectionMatrix, clipPlane == null ? NO_PLANE : clipPlane), ProjectionType.PERSPECTIVE);
+        PortalStencil.clipping(clipPlane != null);
+        GpuBufferSlice transform = PortalPasses.transform(aperture);
+        try (PortalShaderScope scope = PortalShaderScope.rendering();
+             RenderPass pass = open(targets[outer], "Wormholes deferred mirror coating")) {
+            PortalStencil.limit(inner);
+            pass.setPipeline(StencilPipelines.coating(shaped));
+            RenderSystem.bindDefaultUniforms(pass);
+            pass.setUniform("DynamicTransforms", transform);
+            pass.setUniform("Coating", MirrorCoatingUniforms.buffer(coating));
+            mesh.draw(pass);
+        } finally {
+            PortalStencil.clipping(false);
+            PortalStencil.restore(0);
+            RenderSystem.setProjectionMatrix(previousProjection, previousType);
         }
     }
 

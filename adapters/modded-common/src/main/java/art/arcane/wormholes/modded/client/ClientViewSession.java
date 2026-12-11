@@ -575,11 +575,13 @@ public final class ClientViewSession {
             localRootSources.putIfAbsent(message.portalKey(), localSourceWorld);
         }
         if (portal == null) {
-            portals.put(message.portalKey(), new ClientPortal(message.portalKey(), message.geometry(), message.geometryRevision(),
-                config.hysteresisBlocks));
+            portal = new ClientPortal(message.portalKey(), message.geometry(), message.geometryRevision(), config.hysteresisBlocks);
+            portal.coating(message.coating());
+            portals.put(message.portalKey(), portal);
             return;
         }
         portal.geometry(message.geometry(), message.geometryRevision());
+        portal.coating(message.coating());
         if (portal.contentDirty()) {
             dirtyPortals.add(portal.portalKey());
         }

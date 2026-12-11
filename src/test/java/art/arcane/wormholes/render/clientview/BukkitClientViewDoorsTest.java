@@ -1,5 +1,6 @@
 package art.arcane.wormholes.render.clientview;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.wormholes.Settings;
 
 import art.arcane.wormholes.door.view.DoorProjectionAdapter;
@@ -305,6 +306,7 @@ final class BukkitClientViewDoorsTest {
         when(aperture.isOpen()).thenReturn(true);
         if (kind == Opening.MIRROR) {
             when(aperture.isMirrorMode()).thenReturn(true);
+            when(aperture.getMirrorCoating()).thenReturn(MirrorCoating.NONE);
             when(aperture.getMirrorRotation()).thenReturn(QuarterTurn.DEGREES_0);
         } else if (kind == Opening.LINKED) {
             ILocalPortal destination = mock(ILocalPortal.class);

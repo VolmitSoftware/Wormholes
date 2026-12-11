@@ -51,6 +51,7 @@
 #   {fallback}  Alternatives Reiseergebnis
 #   {fingerprint}  Fingerabdruck des öffentlichen Schlüssels
 #   {free}  Freie Plätze für Zufallsziele
+#   {fresnel}  Fresnel-Anteil der Spiegelbeschichtung in Prozent
 #   {grace}  Nachlaufzeit der Projektion in Sekunden
 #   {group}  Kategorie im Spracheditor
 #   {id}  Objektkennung
@@ -90,6 +91,7 @@
 #   {readiness}  Bereitschaftsstatus der Zufallsziele
 #   {reason}  Grund eines Fehlers oder einer Entscheidung
 #   {receive}  Empfangsstatus der Projektion
+#   {reflectance}  Reflexion der Spiegelbeschichtung in Prozent
 #   {refresh}  Aktualisierungsintervall der Projektion in Ticks
 #   {remaining}  Verbleibende Wartezeit bis zur nächsten Sprachprüfung
 #   {reserved}  Reservierte Plätze für Zufallsziele
@@ -402,6 +404,7 @@ projection_changed = "Projektion: {mode}"
 settings_sync_changed = "Einstellungssynchronisierung: {state}"
 access_changed = "Zugriff: {mode}"
 mirror_select_first = "Wähle zuerst den Spiegelmodus, bevor du das Bild drehst."
+coating_mirror_only = "Wähle zuerst den Spiegelmodus, bevor du die Beschichtung bearbeitest."
 mirror_rotation_changed = "Spiegeldrehung: {degrees} Grad"
 rtp_cannot_link = "Portale zur Zufallsteleportation werden nicht mit Zielen verknüpft."
 
@@ -425,6 +428,11 @@ sparks = "Funken"
 outline = "Umriss"
 corners = "Ecken"
 off = "Aus"
+
+[portal.label.coating]
+reflectance = "Reflexion"
+fresnel = "Fresnel"
+base = "Grundfarbe"
 
 [portal.label.skin]
 none = "Keine"
@@ -519,6 +527,7 @@ destination = ["&6&lZiel&r", "&7Wähle ein Portal zum Verknüpfen.", "&7Aktuell 
 "destination.empty" = ["&7Keine Ziele zum Verknüpfen verfügbar."]
 render_mode = ["&b&lRender-Modus &f&l{mode}&r", "&7Wie viel vom Zielvolumen dieses Portal projiziert.", "", "&7Modus: &f{mode}", "", "&8PanOptic rendert das gesamte Zielvolumen.", "&8Venticular behält sichtbare Oberflächen und lässt verdeckte Zielgeometrie weg.", "", "&8Links: Modus wechseln."]
 ambient_particles = ["&b&lUmgebungspartikel&r", "&7Dekorativer Staub, der um dieses Portal schwebt.", "", "&7Stil: &f{style} &8({color})", "", "&8Links: Stil wechseln.", "&8Rechts: Farbe wählen."]
+mirror_coating = ["&b&lBeschichtung&r", "&7Reflexion: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Grundfarbe: &f{color}", "", "&8Klicken zum Bearbeiten."]
 aperture_shape = ["&b&lÖffnungsform&r", "&7Der Umriss der Öffnung innerhalb des Rahmens.", "", "&7Form: &f{shape}", "&7Offene Zellen: &f{cells}", "", "&8Links: nächste Form.", "&8Rechts: um 45 Grad drehen.", "&8Umschalttaste + Rechts: auf volle Öffnung zurücksetzen."]
 "aperture_shape.label" = "Öffnungsform"
 "aperture_shape.too_small" = "&c{shape} lässt in diesem Rahmen keine offene Zelle übrig."
@@ -586,6 +595,10 @@ secondary_empty = ["&8&lKeine weitere Einstellung&r"]
 item = ["&b&l{item}&r", "&7Genau dieser Gegenstand ist für die Reise erforderlich.", "&7Der Auswahlgegenstand wird nie verbraucht.", "", "&8Links: einen anderen gehaltenen Gegenstand wählen.", "&8Rechts: Kosten entfernen."]
 quantity = ["&b&lAnzahl {quantity}&r", "&7Wie viele exakt passende Gegenstände", "&7pro Durchquerung verbraucht werden.", "", "&8Linksklick: +1", "&8Rechtsklick: -1", "&8Umschalttaste + Linksklick: +8", "&8Umschalttaste + Rechtsklick: -8", "&8Maximum: {maximum}"]
 vault_amount = ["&a&l{amount}&r", "&7Pro Durchquerung abgebuchte Währung.", "", "&8Links: einen anderen Betrag eingeben.", "&8Rechts: Kosten entfernen."]
+
+[portal.menu.coating]
+placard = ["&6&lBeschichtung&r", "&7Reflexion: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Grundfarbe: &f{color}"]
+percent = ["&b&l{label} &f&l{value}%&r", "", "&8Linksklick: +{step}", "&8Rechtsklick: -{step}", "&8Umschalttaste + Linksklick: +{large_step}", "&8Umschalttaste + Rechtsklick: -{large_step}"]
 
 [portal.menu.ambient_color]
 placard = ["&6&lUmgebungsfarbe&r", "&7Farbe der Umgebungs-Staubpartikel.", "", "&7Aktuell: &f{color}"]
@@ -1600,6 +1613,7 @@ advanced = "Erweiterte Stream-Einstellungen"
 blackout = "Verdunkelungsfarbe"
 ambient = "Umgebungsfarbe"
 skin = "Oberflächen-Skin"
+coating = "Beschichtung"
 cost = "Reisekosten"
 extensions = "Weitere Einstellungen"
 destinations = "Ziele"

@@ -2,6 +2,7 @@ package art.arcane.wormholes.modded.client.render.stencil;
 
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.aperture.AperturePolygon;
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.optics.frame.Similarity;
 import art.arcane.optics.shape.ShapeMesh;
 import art.arcane.wormholes.modded.client.render.PortalApertureMesh;
@@ -24,6 +25,7 @@ public final class PortalView implements AutoCloseable {
     private PortalGpuMesh mesh;
     private int meshSubdivisions;
     private long failedUntil;
+    private MirrorCoating coating = MirrorCoating.NONE;
 
     PortalView(Kind kind, Object key, ClientLevel source, ClientLevel destination, PortalSurface surface, Similarity toDestination, int recursion) {
         this(kind, new Identity(key, null), source, destination, surface, toDestination, recursion);
@@ -81,6 +83,14 @@ public final class PortalView implements AutoCloseable {
 
     public int recursion() {
         return recursion;
+    }
+
+    public MirrorCoating coating() {
+        return coating;
+    }
+
+    void coating(MirrorCoating next) {
+        coating = Objects.requireNonNull(next, "next");
     }
 
     public boolean shaped() {

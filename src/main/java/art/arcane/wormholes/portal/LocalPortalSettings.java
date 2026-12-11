@@ -1,5 +1,6 @@
 package art.arcane.wormholes.portal;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import java.util.Locale;
 import java.util.logging.Level;
 
@@ -52,6 +53,7 @@ final class LocalPortalSettings
 	private ProjectionRenderMode renderMode;
 	private AmbientParticleStyle ambientStyle;
 	private int ambientColor;
+	private MirrorCoating mirrorCoating;
 	private String surfaceSkin;
 	private boolean publicLookLabel;
 	private PortalArrivalMode arrivalMode = PortalArrivalMode.PORTAL;
@@ -79,6 +81,7 @@ final class LocalPortalSettings
 		renderMode = DEFAULT_RENDER_MODE;
 		ambientStyle = DEFAULT_AMBIENT_STYLE;
 		ambientColor = DEFAULT_AMBIENT_COLOR;
+		mirrorCoating = MirrorCoating.NONE;
 		surfaceSkin = DEFAULT_SURFACE_SKIN;
 		publicLookLabel = DEFAULT_PUBLIC_LOOK_LABEL;
 		travelCost = null;
@@ -102,6 +105,14 @@ final class LocalPortalSettings
 		j.put("renderMode", renderMode.name());
 		j.put("ambientStyle", ambientStyle.name());
 		j.put("ambientColor", ambientColor);
+		if(!mirrorCoating.equals(MirrorCoating.NONE))
+		{
+			JSONObject coating = new JSONObject();
+			coating.put("reflectance", (double) mirrorCoating.reflectance());
+			coating.put("fresnel", (double) mirrorCoating.fresnel());
+			coating.put("baseColor", mirrorCoating.baseRgb());
+			j.put("mirrorCoating", coating);
+		}
 		j.put("surfaceSkin", surfaceSkin);
 		j.put("publicLookLabel", publicLookLabel);
 		j.put("arrivalMode", arrivalMode.name());
@@ -138,6 +149,7 @@ final class LocalPortalSettings
 		renderMode = ProjectionRenderMode.fromName(j.optString("renderMode", ""), DEFAULT_RENDER_MODE);
 		ambientStyle = AmbientParticleStyle.fromName(j.optString("ambientStyle", ""), DEFAULT_AMBIENT_STYLE);
 		ambientColor = normalizeAmbientColor(j.optInt("ambientColor", DEFAULT_AMBIENT_COLOR));
+		mirrorCoating = readMirrorCoating(j.optJSONObject("mirrorCoating"));
 		surfaceSkin = PortalSurfaceSkins.normalizeSkin(j.optString("surfaceSkin", DEFAULT_SURFACE_SKIN));
 		publicLookLabel = j.optBoolean("publicLookLabel", DEFAULT_PUBLIC_LOOK_LABEL);
 		arrivalMode = PortalArrivalMode.parse(j.optString("arrivalMode", PortalArrivalMode.PORTAL.name()));
@@ -658,6 +670,22 @@ final class LocalPortalSettings
 		renderSettingsChanged();
 	}
 
+	MirrorCoating getMirrorCoating()
+	{
+		return mirrorCoating;
+	}
+
+	void setMirrorCoating(MirrorCoating coating)
+	{
+		MirrorCoating normalized = coating == null ? MirrorCoating.NONE : coating;
+		if(mirrorCoating.equals(normalized))
+		{
+			return;
+		}
+		mirrorCoating = normalized;
+		renderSettingsChanged();
+	}
+
 	String getSurfaceSkin()
 	{
 		return surfaceSkin;
@@ -853,6 +881,16 @@ final class LocalPortalSettings
 	private static int normalizeActivationRange(int value)
 	{
 		return value <= 0 ? 0 : clampNetworkViewInt(value, 8, 256);
+	}
+
+	private static MirrorCoating readMirrorCoating(JSONObject coating)
+	{
+		if(coating == null)
+		{
+			return MirrorCoating.NONE;
+		}
+		return new MirrorCoating((float) coating.optDouble("reflectance", MirrorCoating.DEFAULT_REFLECTANCE),
+				(float) coating.optDouble("fresnel", MirrorCoating.DEFAULT_FRESNEL), coating.optInt("baseColor", MirrorCoating.DEFAULT_BASE_RGB));
 	}
 
 	private static int normalizeAmbientColor(int color)

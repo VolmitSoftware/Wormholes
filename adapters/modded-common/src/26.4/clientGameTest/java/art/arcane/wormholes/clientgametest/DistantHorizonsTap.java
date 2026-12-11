@@ -9,6 +9,7 @@ import art.arcane.wormholes.modded.client.ClientPortal;
 import java.util.Iterator;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import art.arcane.optics.aperture.ApertureDescriptor;
+import art.arcane.optics.aperture.ApertureCoverage;
 import art.arcane.optics.aperture.AperturePolygon;
 import art.arcane.optics.frame.Similarity;
 import art.arcane.optics.math.Vec3d;
@@ -934,9 +935,11 @@ public final class DistantHorizonsTap {
     private static CopyCamera copyCamera(PortalLayer layer) {
         CopyAperture current = copyAperture(layer);
         CopyProjection aperture = current.projection();
-        List<List<CopyPoint>> intersection = aperture.polygons();
+        ApertureCoverage intersection = aperture.coverage();
         List<CopyEnclosure> parents = new ArrayList<>(Math.max(0, layer.depth() - 1));
         int expectedDepth = layer.depth();
+        int width = ClientRenderAccess.mainTarget(Minecraft.getInstance()).width;
+        int height = ClientRenderAccess.mainTarget(Minecraft.getInstance()).height;
         for (Scope scope : LAYERS) {
             if (scope.layer == layer) {
                 continue;
@@ -945,17 +948,15 @@ public final class DistantHorizonsTap {
                 throw new AssertionError("DH copy visibility has no contiguous enclosing portal layers");
             }
             CopyAperture parent = copyAperture(scope.layer);
-            intersection = intersectCopy(intersection, parent.projection().polygons());
+            intersection = intersection.intersect(parent.projection().coverage());
             parents.add(new CopyEnclosure(key(scope.layer), parent.eye(), scope.layer.view().surface().planePoint(),
-                parent.projection(), copyArea(intersection)));
+                parent.projection(), intersection.fraction() * width * height));
         }
         if (expectedDepth != 1) {
             throw new AssertionError("DH copy visibility did not reach its outermost portal aperture");
         }
-        int width = ClientRenderAccess.mainTarget(Minecraft.getInstance()).width;
-        int height = ClientRenderAccess.mainTarget(Minecraft.getInstance()).height;
-        return new CopyCamera(current.eye(), layer.view().surface().planePoint(), aperture.minW(), aperture.maxW(), aperture.rectangles(),
-            aperture.pixels(), intersection.size(), copyArea(intersection) * width * height / 8.0D, List.copyOf(parents),
+        return new CopyCamera(current.eye(), layer.view().surface().planePoint(), aperture.minW(), aperture.maxW(),
+            aperture.coverage().pieces(), aperture.pixels(), intersection.pieces(), intersection.fraction() * width * height, List.copyOf(parents),
             current.view().toString(), layer.camera().projectionMatrix.toString(), layer.view().kind().name());
     }
 
@@ -979,95 +980,16 @@ public final class DistantHorizonsTap {
         double[] matrix = transform.get(new double[16]);
         double minW = Double.POSITIVE_INFINITY;
         double maxW = Double.NEGATIVE_INFINITY;
-        double area = 0.0D;
-        int rectangles = 0;
-        List<List<CopyPoint>> polygons = new ArrayList<>(aperture.rectangles().size());
         for (AperturePolygon.Rectangle rectangle : aperture.rectangles()) {
             for (Vec3d vertex : aperture.vertices(rectangle)) {
                 double w = matrix[3] * vertex.x() + matrix[7] * vertex.y() + matrix[11] * vertex.z() + matrix[15];
                 minW = Math.min(minW, w);
                 maxW = Math.max(maxW, w);
             }
-            List<AperturePolygon.ClipVertex> polygon = aperture.project(rectangle, matrix, AperturePolygon.ClipDepth.ZERO_TO_ONE);
-            if (polygon.isEmpty()) {
-                continue;
-            }
-            rectangles++;
-            List<CopyPoint> points = new ArrayList<>(polygon.size());
-            double signedArea = 0.0D;
-            AperturePolygon.ClipVertex previous = polygon.getLast();
-            for (AperturePolygon.ClipVertex vertex : polygon) {
-                signedArea += previous.x() / previous.w() * vertex.y() / vertex.w()
-                    - vertex.x() / vertex.w() * previous.y() / previous.w();
-                points.add(new CopyPoint(vertex.x() / vertex.w(), vertex.y() / vertex.w()));
-                previous = vertex;
-            }
-            area += Math.abs(signedArea);
-            if (signedArea < 0.0D) {
-                Collections.reverse(points);
-            }
-            polygons.add(List.copyOf(points));
         }
-        return new CopyProjection(minW, maxW, rectangles, area * width * height / 8.0D, List.copyOf(polygons));
-    }
-
-    private static List<List<CopyPoint>> intersectCopy(List<List<CopyPoint>> subject, List<List<CopyPoint>> aperture) {
-        List<List<CopyPoint>> result = new ArrayList<>();
-        for (List<CopyPoint> polygon : subject) {
-            for (List<CopyPoint> mask : aperture) {
-                List<CopyPoint> clipped = polygon;
-                CopyPoint start = mask.getLast();
-                for (CopyPoint end : mask) {
-                    if (clipped.isEmpty()) {
-                        break;
-                    }
-                    clipped = clipCopy(clipped, start, end);
-                    start = end;
-                }
-                if (clipped.size() >= 3 && copyArea(List.of(clipped)) > 0.0D) {
-                    result.add(List.copyOf(clipped));
-                }
-            }
-        }
-        return List.copyOf(result);
-    }
-
-    private static List<CopyPoint> clipCopy(List<CopyPoint> polygon, CopyPoint start, CopyPoint end) {
-        List<CopyPoint> output = new ArrayList<>(polygon.size() + 1);
-        CopyPoint previous = polygon.getLast();
-        double previousDistance = copyDistance(previous, start, end);
-        for (CopyPoint current : polygon) {
-            double currentDistance = copyDistance(current, start, end);
-            if ((previousDistance >= 0.0D) != (currentDistance >= 0.0D)) {
-                double fraction = previousDistance / (previousDistance - currentDistance);
-                output.add(new CopyPoint(previous.x() + (current.x() - previous.x()) * fraction,
-                    previous.y() + (current.y() - previous.y()) * fraction));
-            }
-            if (currentDistance >= 0.0D) {
-                output.add(current);
-            }
-            previous = current;
-            previousDistance = currentDistance;
-        }
-        return output;
-    }
-
-    private static double copyDistance(CopyPoint point, CopyPoint start, CopyPoint end) {
-        return (end.x() - start.x()) * (point.y() - start.y()) - (end.y() - start.y()) * (point.x() - start.x());
-    }
-
-    private static double copyArea(List<List<CopyPoint>> polygons) {
-        double area = 0.0D;
-        for (List<CopyPoint> polygon : polygons) {
-            double signedArea = 0.0D;
-            CopyPoint previous = polygon.getLast();
-            for (CopyPoint current : polygon) {
-                signedArea += previous.x() * current.y() - current.x() * previous.y();
-                previous = current;
-            }
-            area += Math.abs(signedArea);
-        }
-        return area;
+        ApertureCoverage coverage = ApertureCoverage.of(aperture, WormholesClient.instance().config().portalShapeSubdivisions, matrix,
+            AperturePolygon.ClipDepth.ZERO_TO_ONE);
+        return new CopyProjection(minW, maxW, coverage, coverage.fraction() * width * height);
     }
 
     private static boolean probeCopy(CopyCoverage coverage, CopyCamera camera, int ordinal) {
@@ -1762,7 +1684,7 @@ public final class DistantHorizonsTap {
                                 CopyCamera camera, CopyChanges changes, boolean completed, boolean valid) {
     }
 
-    private record CopyCamera(Vec3d eye, Vec3d plane, double minClipW, double maxClipW, int projectedRectangles, double projectedPixels,
+    private record CopyCamera(Vec3d eye, Vec3d plane, double minClipW, double maxClipW, int projectedPieces, double projectedPixels,
                               int eligiblePolygons, double eligiblePixels, List<CopyEnclosure> enclosingApertures,
                               String modelView, String projection, String kind) {
         private boolean invisible() {
@@ -1773,16 +1695,13 @@ public final class DistantHorizonsTap {
     private record CopyChanges(long insideColor, long outsideColor, long stencil, long depth) {
     }
 
-    private record CopyProjection(double minW, double maxW, int rectangles, double pixels, List<List<CopyPoint>> polygons) {
-    }
-
-    private record CopyPoint(double x, double y) {
+    private record CopyProjection(double minW, double maxW, ApertureCoverage coverage, double pixels) {
     }
 
     private record CopyAperture(Vec3d eye, Matrix4f view, CopyProjection projection) {
     }
 
-    private record CopyEnclosure(Key key, Vec3d eye, Vec3d plane, CopyProjection projection, double intersectionArea) {
+    private record CopyEnclosure(Key key, Vec3d eye, Vec3d plane, CopyProjection projection, double intersectionPixels) {
     }
 
     private record CopyPixels(int width, int height, ByteBuffer stencil, ByteBuffer color, ByteBuffer depth) implements AutoCloseable {

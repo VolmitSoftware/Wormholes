@@ -59,6 +59,7 @@ final class MergedPipelines implements AutoCloseable {
     private final RenderPipeline root;
     private final RenderPipeline rootFeather;
     private final RenderPipeline nestedFeather;
+    private final RenderPipeline[] coating = new RenderPipeline[4];
     private final RenderPipeline lightmap;
     private final RenderPipeline confine;
     private final RenderPipeline restore;
@@ -91,6 +92,9 @@ final class MergedPipelines implements AutoCloseable {
         restore = add(confine(true), view);
         rootFeather = add(feather(true), view);
         nestedFeather = add(feather(false), view);
+        for (int variant = 0; variant < coating.length; variant++) {
+            coating[variant] = coating((variant & 1) != 0, (variant & 2) != 0);
+        }
         lightmap = add(RenderPipeline.builder().withLocation(Identifier.fromNamespaceAndPath("wormholes", "portal_merged_lightmap"))
             .withVertexShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_merged_screen"))
             .withFragmentShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_merged_lightmap"))
@@ -153,6 +157,11 @@ final class MergedPipelines implements AutoCloseable {
 
     CompiledRenderPipeline feather(boolean rootLevel, RenderPass pass) {
         return compiled(rootLevel ? rootFeather : nestedFeather, pass);
+    }
+
+    /** Compiled on first use, so frames without a coated mirror never build it. */
+    CompiledRenderPipeline coating(boolean shaped, boolean rootLevel, RenderPass pass) {
+        return compiled(coating[(shaped ? 1 : 0) + (rootLevel ? 2 : 0)], pass);
     }
 
     /**
@@ -255,6 +264,27 @@ final class MergedPipelines implements AutoCloseable {
             builder.withShaderDefine("ROOT_FEATHER");
         }
         return drawn(builder, DefaultVertexFormat.POSITION_TEX, PrimitiveTopology.TRIANGLES, false).build();
+    }
+
+    private RenderPipeline coating(boolean shaped, boolean rootLevel) {
+        RenderPipeline.Builder builder = RenderPipeline.builder()
+            .withLocation(Identifier.fromNamespaceAndPath("wormholes", "portal_merged_coating" + (shaped ? "_shaped" : "") + (rootLevel ? "_root" : "")))
+            .withVertexShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_merged_owner"))
+            .withFragmentShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_merged_coating"))
+            .withShaderDefine("PORTAL_COATING")
+            .withBindGroupLayout(TABLES)
+            .withBindGroupLayout(BindGroupLayout.builder().withUniform(rootLevel ? "LayerDepth" : "Owner", UniformType.COMBINED_IMAGE_SAMPLER).build())
+            .withBindGroupLayout(BindGroupLayout.builder().withUniform("Coating", UniformType.UNIFORM_BUFFER).build())
+            .withDepthStencilState(rootLevel ? new DepthStencilState(CompareOp.ALWAYS_PASS, false) : new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false))
+            .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT)).withCull(false);
+        if (shaped) {
+            builder.withShaderDefine("PORTAL_SHAPE");
+        }
+        if (rootLevel) {
+            builder.withShaderDefine("ROOT_COATING");
+        }
+        return drawn(builder, shaped ? DefaultVertexFormat.POSITION_TEX : DefaultVertexFormat.POSITION,
+            shaped ? PrimitiveTopology.TRIANGLES : PrimitiveTopology.QUADS, false).build();
     }
 
     private static RenderPipeline screen(String name, String fragment, BindGroupLayout samplers, DepthStencilState depth, boolean tables,

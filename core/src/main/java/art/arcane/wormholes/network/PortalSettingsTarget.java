@@ -1,5 +1,6 @@
 package art.arcane.wormholes.network;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.wormholes.portal.AmbientParticleStyle;
 import art.arcane.wormholes.portal.BlackoutColor;
 import art.arcane.optics.frame.QuarterTurn;
@@ -14,6 +15,7 @@ public interface PortalSettingsTarget extends TraversalAdmissionPolicy.InboundPo
     AmbientParticleStyle getAmbientStyle();
     BlackoutColor getBlackoutColor();
     QuarterTurn getMirrorRotation();
+    MirrorCoating getMirrorCoating();
     int getNetworkViewDepth();
     int getNetworkViewEntityIntervalTicks();
     String getNetworkViewFallbackBlock();
@@ -37,6 +39,7 @@ public interface PortalSettingsTarget extends TraversalAdmissionPolicy.InboundPo
     void setIncomingTraversalsEnabled(boolean enabled);
     void setMirrorMode(boolean mirrorMode);
     void setMirrorRotation(QuarterTurn rotation);
+    void setMirrorCoating(MirrorCoating coating);
     void setNetworkViewDepth(int depth);
     void setNetworkViewEntityIntervalTicks(int ticks);
     void setNetworkViewFallbackBlock(String blockState);

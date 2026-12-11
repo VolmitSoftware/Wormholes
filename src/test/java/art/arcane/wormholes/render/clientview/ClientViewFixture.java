@@ -1,5 +1,6 @@
 package art.arcane.wormholes.render.clientview;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -110,6 +111,7 @@ final class ClientViewFixture implements AutoCloseable {
         when(portal.getStructure()).thenReturn(structure);
         when(portal.isOpen()).thenReturn(true);
         when(portal.isMirrorMode()).thenReturn(true);
+        when(portal.getMirrorCoating()).thenReturn(MirrorCoating.NONE);
         when(portal.getMirrorRotation()).thenReturn(QuarterTurn.DEGREES_0);
         when(portal.getRenderMode()).thenReturn(ProjectionRenderMode.PANOPTIC);
         when(portal.getNetworkViewDepth()).thenReturn(8);

@@ -67,6 +67,8 @@ final class PortalPipelines implements AutoCloseable {
     private final RenderPipeline composite;
     private final RenderPipeline compositeShape;
     private final RenderPipeline feather;
+    private final RenderPipeline coating;
+    private final RenderPipeline coatingShape;
     private final RenderPipeline layer;
     private final RenderPipeline sky;
     private final EnumMap<ChunkSectionLayer, RenderPipeline> tableTerrain = new EnumMap<>(ChunkSectionLayer.class);
@@ -76,6 +78,8 @@ final class PortalPipelines implements AutoCloseable {
     private final RenderPipeline tableComposite;
     private final RenderPipeline tableCompositeShape;
     private final RenderPipeline tableFeather;
+    private final RenderPipeline tableCoating;
+    private final RenderPipeline tableCoatingShape;
     private final RenderPipeline tableViewDepth;
     private final RenderPipeline tableViewDepthShaped;
     private final GpuFormat colorFormat;
@@ -98,11 +102,15 @@ final class PortalPipelines implements AutoCloseable {
         tableComposite = tableCompositePipeline(false);
         tableCompositeShape = tableCompositePipeline(true);
         tableFeather = tableFeatherPipeline();
+        tableCoating = tableCoatingPipeline(false);
+        tableCoatingShape = tableCoatingPipeline(true);
         tableViewDepth = tableViewDepthPipeline(false);
         tableViewDepthShaped = tableViewDepthPipeline(true);
         composite = compositePipeline();
         compositeShape = compositeShapePipeline();
         feather = featherPipeline();
+        coating = coatingPipeline(false);
+        coatingShape = coatingPipeline(true);
         layer = layerPipeline();
         sky = skyPipeline();
         List<RenderPipeline> all = new ArrayList<>(17);
@@ -161,6 +169,23 @@ final class PortalPipelines implements AutoCloseable {
             .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX).withPrimitiveTopology(PrimitiveTopology.TRIANGLES).build();
     }
 
+    static RenderPipeline coatingPipeline(boolean shaped) {
+        RenderPipeline.Builder builder = RenderPipeline.builder()
+            .withLocation(Identifier.fromNamespaceAndPath("wormholes", shaped ? "portal_coating_shape" : "portal_coating"))
+            .withVertexShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_composite")).withFragmentShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_coating"))
+            .withShaderDefine("PORTAL_COATING")
+            .withBindGroupLayout(BindGroupLayout.builder().withUniform("Projection", UniformType.UNIFORM_BUFFER)
+                .withUniform("DynamicTransforms", UniformType.UNIFORM_BUFFER).build())
+            .withBindGroupLayout(PORTAL).withBindGroupLayout(BindGroupLayout.builder().withUniform("Coating", UniformType.UNIFORM_BUFFER).build())
+            .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false))
+            .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT)).withCull(false);
+        if (shaped) {
+            builder.withShaderDefine("PORTAL_SHAPE");
+            return builder.withVertexBinding(0, DefaultVertexFormat.POSITION_TEX).withPrimitiveTopology(PrimitiveTopology.TRIANGLES).build();
+        }
+        return builder.withVertexBinding(0, DefaultVertexFormat.POSITION).withPrimitiveTopology(PrimitiveTopology.QUADS).build();
+    }
+
     static RenderPipeline layerPipeline() {
         return RenderPipeline.builder().withLocation(Identifier.fromNamespaceAndPath("wormholes", "portal_layer"))
             .withVertexShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_layer"))
@@ -216,6 +241,26 @@ final class PortalPipelines implements AutoCloseable {
             .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false))
             .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT)).withCull(false)
             .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX).withPrimitiveTopology(PrimitiveTopology.TRIANGLES).build();
+    }
+
+    static RenderPipeline tableCoatingPipeline(boolean shaped) {
+        RenderPipeline.Builder builder = RenderPipeline.builder()
+            .withLocation(Identifier.fromNamespaceAndPath("wormholes", shaped ? "portal_coating_shape_table" : "portal_coating_table"))
+            .withVertexShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_composite_table"))
+            .withFragmentShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_coating_table"))
+            .withShaderDefine("PORTAL_COATING")
+            .withBindGroupLayout(BindGroupLayout.builder().withUniform("Projection", UniformType.UNIFORM_BUFFER)
+                .withUniform("DynamicTransforms", UniformType.UNIFORM_BUFFER).build())
+            .withBindGroupLayout(TABLE).withPushConstantSize(ProjectionTableBuffer.DRAW_CONSTANT_BYTES)
+            .withBindGroupLayout(BindGroupLayout.builder().withUniform("Coating", UniformType.UNIFORM_BUFFER).build())
+            .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false))
+            .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT)).withCull(false)
+            .withVertexBinding(0, shaped ? DefaultVertexFormat.POSITION_TEX : DefaultVertexFormat.POSITION)
+            .withPrimitiveTopology(shaped ? PrimitiveTopology.TRIANGLES : PrimitiveTopology.QUADS);
+        if (shaped) {
+            builder.withShaderDefine("PORTAL_SHAPE");
+        }
+        return builder.build();
     }
 
     static RenderPipeline tableViewDepthPipeline(boolean shaped) {
@@ -323,6 +368,10 @@ final class PortalPipelines implements AutoCloseable {
         return compiled(tableFeather, pass);
     }
 
+    CompiledRenderPipeline tableCoating(boolean shaped, RenderPass pass) {
+        return compiled(shaped ? tableCoatingShape : tableCoating, pass);
+    }
+
     CompiledRenderPipeline tableViewDepth(boolean shaped, RenderPass pass) {
         return compiled(shaped ? tableViewDepthShaped : tableViewDepth, pass);
     }
@@ -337,6 +386,10 @@ final class PortalPipelines implements AutoCloseable {
 
     CompiledRenderPipeline feather(RenderPass pass) {
         return compiled(feather, pass);
+    }
+
+    CompiledRenderPipeline coating(boolean shaped, RenderPass pass) {
+        return compiled(shaped ? coatingShape : coating, pass);
     }
 
     /**

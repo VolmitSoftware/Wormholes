@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client.render.stencil;
 
+import com.mojang.blaze3d.pipeline.BlendFunction;
 import com.mojang.blaze3d.pipeline.ColorTargetState;
 import com.mojang.blaze3d.pipeline.DepthStencilState;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
@@ -23,6 +24,8 @@ public final class StencilPipelines {
     public static final RenderPipeline FAR = fill("far", NO_COLOR, Optional.of(WRITTEN));
     public static final RenderPipeline CLAMP = fill("clamp", NO_COLOR, Optional.empty());
     public static final RenderPipeline CLEAR = fill("clear", ColorTargetState.DEFAULT, Optional.of(WRITTEN));
+    public static final RenderPipeline COATING = coating("coating", VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION);
+    public static final RenderPipeline COATING_SHAPED = coating("coating_shaped", VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION_TEX);
     public static final List<RenderPipeline> ALL = List.of(MASK, MASK_SHAPED, DEPTH, DEPTH_SHAPED, FAR, CLAMP, CLEAR);
 
     private StencilPipelines() {
@@ -34,6 +37,21 @@ public final class StencilPipelines {
 
     public static RenderPipeline depth(boolean shaped) {
         return shaped ? DEPTH_SHAPED : DEPTH;
+    }
+
+    public static RenderPipeline coating(boolean shaped) {
+        return shaped ? COATING_SHAPED : COATING;
+    }
+
+    private static RenderPipeline coating(String name, VertexFormat.Mode mode, VertexFormat format) {
+        return RenderPipeline.builder().withLocation(Identifier.fromNamespaceAndPath("wormholes", "pipeline/portal_stencil_" + name))
+            .withVertexShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_stencil_aperture"))
+            .withFragmentShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_coating"))
+            .withShaderDefine("PORTAL_COATING").withShaderDefine("PORTAL_STENCIL")
+            .withUniform("Projection", UniformType.UNIFORM_BUFFER).withUniform("DynamicTransforms", UniformType.UNIFORM_BUFFER)
+            .withUniform("Coating", UniformType.UNIFORM_BUFFER)
+            .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT)).withDepthStencilState(Optional.empty()).withCull(false)
+            .withVertexFormat(format, mode).build();
     }
 
     private static RenderPipeline aperture(String name, VertexFormat.Mode mode, VertexFormat format, DepthStencilState depth) {

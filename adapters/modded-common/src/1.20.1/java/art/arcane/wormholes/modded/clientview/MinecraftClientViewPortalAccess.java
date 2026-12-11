@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.clientview;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.config.WormholesSettings;
 import art.arcane.wormholes.config.toml.ProjectionConfig;
@@ -155,6 +156,12 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
         MinecraftProjectorPortalAccess access = peer.portals();
         return portal == null || player == null || access == null || access.world(portal) != player.level()
             ? null : geometry(peer, player, portal, palette, front(player, portal));
+    }
+
+    @Override
+    public MirrorCoating coating(MinecraftClientViewPeer peer, UUID portalId) {
+        MinecraftPortal portal = portal(peer, portalId);
+        return portal == null || !portal.isMirrorMode() ? MirrorCoating.NONE : portal.getMirrorCoating();
     }
 
     @Override
@@ -443,6 +450,7 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
             stamp = PassRevision.mix(stamp, meshTargetRevision(peer, portal, front));
         }
         stamp = PassRevision.mix(stamp, portal.isMirrorMode() ? mirrorQuarterTurns(peer, portal) + 1L : 0L);
+        stamp = PassRevision.mix(stamp, portal.isMirrorMode() ? portal.getMirrorCoating().hashCode() : 0L);
         if (peer.meshDepth() == 0) {
             stamp = PassRevision.mix(stamp, portal.isBlackoutBackground() ? 1L : 0L);
             stamp = PassRevision.mix(stamp, portal.getBlackoutColor().ordinal());

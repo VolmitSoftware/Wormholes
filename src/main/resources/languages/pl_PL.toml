@@ -51,6 +51,7 @@
 #   {fallback}  Alternatywny wynik podróży
 #   {fingerprint}  Odcisk klucza publicznego
 #   {free}  Wolne miejsca na losowe cele
+#   {fresnel}  Udział Fresnela w powłoce lustra w procentach
 #   {grace}  Okres podtrzymania projekcji w sekundach
 #   {group}  Kategoria edytora języka
 #   {id}  Identyfikator obiektu
@@ -90,6 +91,7 @@
 #   {readiness}  Stan gotowości losowych celów
 #   {reason}  Przyczyna błędu lub decyzji
 #   {receive}  Stan odbierania projekcji
+#   {reflectance}  Odbicie powłoki lustra w procentach
 #   {refresh}  Odstęp odświeżania projekcji w tickach
 #   {remaining}  Czas pozostały do kolejnego dozwolonego sprawdzenia języków
 #   {reserved}  Zarezerwowane miejsca na losowe cele
@@ -405,6 +407,11 @@ outline = "Kontur"
 corners = "Rogi"
 off = "Wyłączone"
 
+[portal.label.coating]
+reflectance = "Odbicie"
+fresnel = "Fresnel"
+base = "Kolor podkładu"
+
 [portal.label.skin]
 none = "Brak"
 
@@ -484,6 +491,7 @@ destination = ["&6&lCel&r", "&7Wybierz portal do połączenia.", "&7Bieżące po
 "destination.empty" = ["&7Brak celów dostępnych do połączenia."]
 render_mode = ["&b&lTryb renderowania &f&l{mode}&r", "&7Jaką część docelowej objętości projektuje ten portal.", "", "&7Tryb: &f{mode}", "", "&8PanOptic renderuje całą docelową objętość.", "&8Venticular zachowuje widoczne powierzchnie i pomija ukrytą geometrię celu.", "", "&8Lewy: zmień tryb."]
 ambient_particles = ["&b&lCząstki otoczenia&r", "&7Dekoracyjny pył unoszący się wokół tego portalu.", "", "&7Styl: &f{style} &8({color})", "", "&8Lewy: zmień styl.", "&8Prawy: wybierz kolor."]
+mirror_coating = ["&b&lPowłoka&r", "&7Odbicie: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Podkład: &f{color}", "", "&8Kliknij, aby edytować."]
 aperture_shape = ["&b&lKształt otworu&r", "&7Obrys otworu wewnątrz ramy.", "", "&7Kształt: &f{shape}", "&7Otwarte komórki: &f{cells}", "", "&8Lewy: następny kształt.", "&8Prawy: obróć o 45 stopni.", "&8Shift + prawy: przywróć kształt full."]
 "aperture_shape.label" = "Kształt otworu"
 "aperture_shape.too_small" = "&c{shape} nie pozostawia w tej ramie żadnej otwartej komórki."
@@ -538,6 +546,10 @@ rotate_counterclockwise = "&8Shift + prawy przycisk: obróć przeciwnie do ruchu
 selected = ["&e&lLustro&r", "&7Odbija lokalny świat.", "&7Widzisz siebie patrzącego przez ramę.", "&7W trybie lustra podróż jest zablokowana.", "", "&aWybrano"]
 available = ["&e&lLustro&r", "&7Odbija lokalny świat.", "&7Widzisz siebie patrzącego przez ramę.", "&7W trybie lustra podróż jest zablokowana.", "", "&7Kliknij lewym, aby wybrać"]
 flip = ["&7Lustra ścienne obracają się co 180 stopni,", "&7aby odbite byty pozostały wyrównane.", "&8Prawy przycisk: odwróć odbity obraz."]
+
+[portal.menu.coating]
+placard = ["&6&lPowłoka&r", "&7Odbicie: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Podkład: &f{color}"]
+percent = ["&b&l{label} &f&l{value}%&r", "", "&8Lewy przycisk: +{step}", "&8Prawy przycisk: -{step}", "&8Shift + lewy przycisk: +{large_step}", "&8Shift + prawy przycisk: -{large_step}"]
 
 [portal.menu.ambient_color]
 placard = ["&6&lKolor otoczenia&r", "&7Kolor cząstek pyłu otoczenia.", "", "&7Bieżący: &f{color}"]
@@ -634,6 +646,7 @@ cost_vault_changed = "Koszt podróży: {amount}"
 cost_vault_invalid = "Wpisz dodatnią kwotę waluty nie większą niż {maximum}."
 cost_vault_unavailable = "Dostawca ekonomii musi być dostępny przed wybraniem tego kosztu."
 mirror_select_first = "Wybierz tryb Lustro przed obróceniem obrazu."
+coating_mirror_only = "Wybierz tryb lustra przed edycją powłoki."
 mirror_rotation_changed = "Obrót lustra: {degrees} stopni"
 rtp_cannot_link = "Portale losowej teleportacji nie łączą się z celami."
 
@@ -1600,6 +1613,7 @@ advanced = "Zaawansowane ustawienia strumienia"
 blackout = "Kolor zaciemnienia"
 ambient = "Kolor otoczenia"
 skin = "Skórka powierzchni"
+coating = "Powłoka"
 cost = "Koszt podróży"
 extensions = "Więcej ustawień"
 destinations = "Cele"

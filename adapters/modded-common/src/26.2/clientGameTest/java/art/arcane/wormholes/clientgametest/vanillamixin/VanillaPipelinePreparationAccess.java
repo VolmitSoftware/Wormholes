@@ -24,6 +24,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.EnumMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -88,6 +89,13 @@ public abstract class VanillaPipelinePreparationAccess implements BankAccess {
     @Override
     public int compiledCount() {
         return wormholesTest$compiled().size();
+    }
+
+    @Override
+    public List<Key> keys() {
+        List<Key> keys = new ArrayList<>(List.of(Key.values()));
+        keys.remove(Key.SKY);
+        return keys;
     }
 
     @Override

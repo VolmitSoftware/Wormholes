@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client.render;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.optics.render.table.ProjectionCullTable;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.state.LightmapRenderState;
@@ -29,6 +30,7 @@ final class MergedProjection {
     final PortalGpuMesh aperture;
     final boolean shaped;
     final float feather;
+    final MirrorCoating coating;
     final PortalEnvironmentRenderer environment;
     final LightmapRenderState light;
     final Vector4f fogColor;
@@ -47,7 +49,7 @@ final class MergedProjection {
 
     MergedProjection(int row, int parentRow, int depth, PortalViewport viewport, Matrix4f contentProjection, Matrix4f contentView,
                      Matrix4f apertureProjection, Matrix4f apertureView, boolean reflected, PortalGpuMesh aperture, boolean shaped,
-                     float feather, PortalEnvironmentRenderer environment, CameraRenderState camera) {
+                     float feather, MirrorCoating coating, PortalEnvironmentRenderer environment, CameraRenderState camera) {
         this.row = row;
         this.parentRow = parentRow;
         this.depth = depth;
@@ -60,6 +62,7 @@ final class MergedProjection {
         this.aperture = aperture;
         this.shaped = shaped;
         this.feather = feather;
+        this.coating = coating;
         this.environment = environment;
         this.light = environment.light();
         this.fogColor = new Vector4f(environment.fogData().color);
