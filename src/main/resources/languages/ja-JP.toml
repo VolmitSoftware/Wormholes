@@ -49,11 +49,13 @@
 #   {facing}  ポータルの向き
 #   {failed}  失敗した操作数
 #   {fallback}  代替の移動結果
+#   {filter}  ビュースタイルのサンプリングフィルター
 #   {fingerprint}  公開鍵のフィンガープリント
 #   {free}  空いているランダム行き先の枠数
-#   {fresnel}  ミラーコーティングのフレネルの割合（パーセント）
 #   {grace}  投影の猶予時間（秒）
+#   {grid}  ビュースタイルのピクセルグリッド
 #   {group}  言語エディターの分類
+#   {hz}  取り込みレートの上限（Hz）
 #   {id}  オブジェクトの識別子
 #   {incoming}  入ってくる移動の方針
 #   {item}  移動に必要なアイテム
@@ -62,6 +64,8 @@
 #   {kind}  ドアのアクセス種類
 #   {label}  表示ラベル
 #   {large_step}  Shiftクリック時の変更幅
+#   {level}  ミラーの反射率またはウィンドウの不透明度（パーセント）
+#   {level_label}  反射率または不透明度
 #   {line}  メッセージ内の行番号
 #   {locale}  言語コード
 #   {material}  ポケットの壁素材
@@ -88,10 +92,10 @@
 #   {quality}  投影ストリームの品質
 #   {quantity}  必要なアイテム数
 #   {range}  ポータルの有効化距離（ブロック）
+#   {ratio}  ビューを取り込むフレームの割合
 #   {readiness}  ランダム行き先の準備状態
 #   {reason}  エラーまたは判断の理由
 #   {receive}  投影の受信状態
-#   {reflectance}  ミラーコーティングの反射率（パーセント）
 #   {refresh}  投影の更新間隔（ティック）
 #   {remaining}  次回の言語確認が可能になるまでの時間
 #   {reserved}  予約済みランダム行き先の枠数
@@ -104,6 +108,7 @@
 #   {send}  投影の送信状態
 #   {server}  サーバー名または識別子
 #   {shape}  ポータル開口部の形状
+#   {sheen}  コーティングの光沢（パーセント）
 #   {size}  ポケットサイズ（ブロック）
 #   {skin}  選択したポータルスキン
 #   {skipped}  スキップした操作数
@@ -112,6 +117,7 @@
 #   {step}  クリック時の変更幅
 #   {style}  表示スタイル
 #   {target}  言語選択を適用するプラグイン
+#   {trail}  残像の半減期（秒）
 #   {type}  オブジェクトまたはパラメータの種類
 #   {up}  投影の上側となる方向
 #   {updated}  言語更新で変更されたメッセージ
@@ -404,7 +410,6 @@ projection_changed = "投影: {mode}"
 settings_sync_changed = "設定同期: {state}"
 access_changed = "アクセス: {mode}"
 mirror_select_first = "画像を回転する前にミラーモードを選択してください。"
-coating_mirror_only = "コーティングを編集する前にミラーモードを選択してください。"
 mirror_rotation_changed = "ミラー回転: {degrees} 度"
 rtp_cannot_link = "ランダムテレポートポータルは固定の目的地にリンクできません。"
 
@@ -431,8 +436,20 @@ off = "オフ"
 
 [portal.label.coating]
 reflectance = "反射率"
-fresnel = "フレネル"
-base = "下地の色"
+opacity = "不透明度"
+sheen = "光沢"
+color = "色"
+
+[portal.label.style]
+grid_columns = "グリッド列"
+grid_rows = "グリッド行"
+filter = "フィルター"
+filter_nearest = "ニアレスト"
+filter_smooth = "スムーズ"
+frame_ratio = "フレーム比率"
+max_hz = "Hz上限"
+hold = "固定"
+trail = "残像"
 
 [portal.label.skin]
 none = "なし"
@@ -527,7 +544,6 @@ destination = ["&6&l目的地&r", "&7リンクするポータルを選びます�
 "destination.empty" = ["&7リンクできる目的地がありません。"]
 render_mode = ["&b&lレンダリングモード &f&l{mode}&r", "&7このポータルが投影する目的地ボリュームの範囲。", "", "&7モード: &f{mode}", "", "&8PanOptic は目的地ボリューム全体をレンダリングします。", "&8Venticular は表示される不透明な表面の背後にある形状を省略します。", "", "&8左クリック: モードを切り替え。"]
 ambient_particles = ["&b&lアンビエントパーティクル&r", "&7このポータルの周りに漂う装飾的なほこり。", "", "&7スタイル: &f{style} &8({color})", "", "&8左: スタイルを切り替え。", "&8右: 色を選択。"]
-mirror_coating = ["&b&lコーティング&r", "&7反射率：&f{reflectance}%", "&7フレネル：&f{fresnel}%", "&7下地：&f{color}", "", "&8クリックして編集。"]
 aperture_shape = ["&b&l開口部の形状&r", "&7フレーム内の開口部の輪郭。", "", "&7形状: &f{shape}", "&7開いているセル: &f{cells}", "", "&8左: 次の形状。", "&8右: 45 度回転。", "&8Shift + 右: full にリセット。"]
 "aperture_shape.label" = "開口部の形状"
 "aperture_shape.too_small" = "&c{shape} ではこのフレームに開いているセルが残りません。"
@@ -597,8 +613,14 @@ quantity = ["&b&l個数 {quantity}&r", "&71回の通過ごとに消費される"
 vault_amount = ["&a&l{amount}&r", "&71回の通過ごとに引き落とされる通貨です。", "", "&8左クリック: 別の金額を入力。", "&8右クリック: コストをクリア。"]
 
 [portal.menu.coating]
-placard = ["&6&lコーティング&r", "&7反射率：&f{reflectance}%", "&7フレネル：&f{fresnel}%", "&7下地：&f{color}"]
+placard = ["&6&lコーティング&r", "&7{level_label}：&f{level}%", "&7光沢：&f{sheen}%", "&7色：&f{color}"]
+summary = ["&b&lコーティング&r", "&7{level_label}：&f{level}%", "&7光沢：&f{sheen}%", "&7色：&f{color}", "", "&8クリックして編集。"]
 percent = ["&b&l{label} &f&l{value}%&r", "", "&8左クリック: +{step}", "&8右クリック: -{step}", "&8Shift + 左クリック: +{large_step}", "&8Shift + 右クリック: -{large_step}"]
+
+[portal.menu.style]
+placard = ["&6&lスタイル&r", "&7グリッド：&f{grid}", "&7フィルター：&f{filter}", "&7フレーム：&f{ratio}", "&7Hz上限：&f{hz}", "&7固定：&f{state}", "&7残像：&f{trail}"]
+summary = ["&b&lスタイル&r", "&7グリッド：&f{grid}", "&7フィルター：&f{filter}", "&7フレーム：&f{ratio}", "&7Hz上限：&f{hz}", "&7固定：&f{state}", "&7残像：&f{trail}", "", "&8クリックして編集。"]
+switch = ["&b&l{label} &f&l{value}&r", "", "&8クリックして切り替えます。"]
 
 [portal.menu.ambient_color]
 placard = ["&6&lアンビエントカラー&r", "&7アンビエントのほこり粒子の色。", "", "&7現在: &f{color}"]
@@ -1614,6 +1636,7 @@ blackout = "遮蔽の色"
 ambient = "アンビエントカラー"
 skin = "表面スキン"
 coating = "コーティング"
+style = "スタイル"
 cost = "移動コスト"
 extensions = "その他の設定"
 destinations = "目的地"

@@ -1,6 +1,6 @@
 package art.arcane.wormholes.clientgametest;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
 import art.arcane.optics.render.counters.FractionStat;
 import art.arcane.optics.render.counters.FrameWindow;
 import art.arcane.optics.shape.ShapeDescriptor;
@@ -43,8 +43,8 @@ import static art.arcane.wormholes.clientgametest.NativeClientViewAssertions.cel
 import static art.arcane.wormholes.clientgametest.NativeClientViewAssertions.runtime;
 
 /**
- * Coated mirror against a flat lit wall: an opaque coating keeps reflectance 1 pixel-identical to the uncoated mirror,
- * reflectance 0 shows the base colour, 0.5 the midpoint, Fresnel raises reflectance at grazing angles, and pixels outside
+ * Coated mirror against a flat lit wall: a coating without opacity keeps the mirror pixel-identical to the uncoated one,
+ * full opacity shows the colour, 0.5 the midpoint, sheen raises reflectance at grazing angles, and pixels outside
  * the aperture or its shape never change. Runs once with native mirrors and once per streamed view path.
  */
 public final class MirrorCoatingClientGameTest implements FabricClientGameTest {
@@ -136,18 +136,18 @@ public final class MirrorCoatingClientGameTest implements FabricClientGameTest {
 
     private static void run(ClientGameTestContext context, TestServerContext server, ServerPlayer player, UUID mirror, String label,
                             WormholesClientConfig.StreamedViewPath streamed, ShapeDescriptor original, List<String> failures) {
-        coat(context, server, player, mirror, MirrorCoating.NONE);
+        coat(context, server, player, mirror, ApertureCoating.NONE);
         Probe baseline = capture(context);
         String route = context.computeOnClient(client -> "stencilViews=" + PortalBackends.decision().stencilViews()
             + " stencilDrawn=" + PortalStencilRenderer.instance().drawnViews() + " streamedDrawn=" + ClientPortalRenderer.instance().drawnViews() + " " + PortalStencilRenderer.instance().debugLine());
         LOGGER.info("WORMHOLES_COATING_PATH {} {}", label, route);
         context.takeScreenshot("mirror-coating-" + label + "-uncoated");
 
-        coat(context, server, player, mirror, new MirrorCoating(1.0F, 1.0F, OPAQUE_BASE));
+        coat(context, server, player, mirror, new ApertureCoating(0.0F, 1.0F, OPAQUE_BASE));
         Probe opaque = capture(context);
         int changed = baseline.differingPixels(opaque, baseline.apertureBox());
         if (SHADER_PACK) {
-            coat(context, server, player, mirror, MirrorCoating.NONE);
+            coat(context, server, player, mirror, ApertureCoating.NONE);
             Probe again = capture(context);
             int noise = baseline.differingPixels(again, baseline.apertureBox());
             int before = baseline.boxAverage(baseline.apertureBox());
@@ -158,7 +158,7 @@ public final class MirrorCoatingClientGameTest implements FabricClientGameTest {
             check(failures, label + " reflectance-1-identical", changed == 0, changed + " differing aperture pixels");
         }
 
-        coat(context, server, player, mirror, new MirrorCoating(0.0F, 0.0F, OPAQUE_BASE));
+        coat(context, server, player, mirror, new ApertureCoating(1.0F, 0.0F, OPAQUE_BASE));
         Probe base = capture(context);
         drewOn(context, failures, label + " base", streamed);
         context.takeScreenshot("mirror-coating-" + label + "-base");
@@ -170,7 +170,7 @@ public final class MirrorCoatingClientGameTest implements FabricClientGameTest {
         check(failures, label + " outside-unchanged", within(outsideAfter, outsideBefore, 2),
             "outside " + hex(outsideBefore) + " -> " + hex(outsideAfter));
 
-        coat(context, server, player, mirror, new MirrorCoating(0.5F, 0.0F, MID_BASE));
+        coat(context, server, player, mirror, new ApertureCoating(0.5F, 0.0F, MID_BASE));
         Probe mid = capture(context);
         int reflected = baseline.average(baseline.center());
         int expected = midpoint(reflected, MID_BASE);
@@ -178,26 +178,26 @@ public final class MirrorCoatingClientGameTest implements FabricClientGameTest {
         check(failures, label + " reflectance-half-midpoint", within(actual, expected, 3),
             "centre " + hex(actual) + " expected " + hex(expected) + " from reflection " + hex(reflected) + " and base " + hex(MID_BASE));
 
-        MirrorCoating fresnel = new MirrorCoating(0.2F, 1.0F, 0x000000);
+        ApertureCoating fresnel = new ApertureCoating(0.8F, 1.0F, 0x000000);
         double front = reflectance(baseline, captureCoated(context, server, player, mirror, fresnel));
         place(context, server, player, GRAZING_EYE);
-        coat(context, server, player, mirror, MirrorCoating.NONE);
+        coat(context, server, player, mirror, ApertureCoating.NONE);
         Probe grazingBaseline = capture(context);
         Probe grazingCoated = captureCoated(context, server, player, mirror, fresnel);
         drewOn(context, failures, label + " grazing", streamed);
         context.takeScreenshot("mirror-coating-" + label + "-grazing");
         double grazing = reflectance(grazingBaseline, grazingCoated);
-        double expectedFront = fresnel.reflectance(facing(FRONT_EYE));
-        double expectedGrazing = fresnel.reflectance(facing(GRAZING_EYE));
+        double expectedFront = 1.0D - fresnel.alpha(facing(FRONT_EYE), true);
+        double expectedGrazing = 1.0D - fresnel.alpha(facing(GRAZING_EYE), true);
         check(failures, label + " fresnel-grazing", Math.abs(front - expectedFront) < 0.03D && Math.abs(grazing - expectedGrazing) < 0.03D,
             String.format(java.util.Locale.ROOT, "reflectance front %.3f (expected %.3f), grazing %.3f (expected %.3f)", front, expectedFront,
                 grazing, expectedGrazing));
         place(context, server, player, FRONT_EYE);
 
         shape(context, server, player, mirror, CIRCLE);
-        coat(context, server, player, mirror, MirrorCoating.NONE);
+        coat(context, server, player, mirror, ApertureCoating.NONE);
         Probe shapedBaseline = capture(context);
-        coat(context, server, player, mirror, new MirrorCoating(0.0F, 0.0F, OPAQUE_BASE));
+        coat(context, server, player, mirror, new ApertureCoating(1.0F, 0.0F, OPAQUE_BASE));
         Probe shapedBase = capture(context);
         drewOn(context, failures, label + " shaped", streamed);
         context.takeScreenshot("mirror-coating-" + label + "-shaped");
@@ -209,7 +209,7 @@ public final class MirrorCoatingClientGameTest implements FabricClientGameTest {
         check(failures, label + " shaped-corner-unchanged", within(cornerAfter, cornerBefore, 2),
             "outside shape " + hex(cornerBefore) + " -> " + hex(cornerAfter));
         shape(context, server, player, mirror, original);
-        coat(context, server, player, mirror, MirrorCoating.NONE);
+        coat(context, server, player, mirror, ApertureCoating.NONE);
         if (streamed != null && !SHADER_PACK && StreamedBenchTap.supported()) {
             coverage(context, server, player, mirror, label, original, failures);
         }
@@ -223,7 +223,7 @@ public final class MirrorCoatingClientGameTest implements FabricClientGameTest {
      */
     private static void coverage(ClientGameTestContext context, TestServerContext server, ServerPlayer player, UUID mirror, String label,
                                  ShapeDescriptor original, List<String> failures) {
-        coat(context, server, player, mirror, new MirrorCoating(0.0F, 0.0F, OPAQUE_BASE));
+        coat(context, server, player, mirror, new ApertureCoating(1.0F, 0.0F, OPAQUE_BASE));
         for (ShapeDescriptor shape : List.of(original, CIRCLE)) {
             shape(context, server, player, mirror, shape);
             String shapeName = shape == CIRCLE ? "circle" : "rect";
@@ -249,7 +249,7 @@ public final class MirrorCoatingClientGameTest implements FabricClientGameTest {
         }
         place(context, server, player, FRONT_EYE);
         shape(context, server, player, mirror, original);
-        coat(context, server, player, mirror, MirrorCoating.NONE);
+        coat(context, server, player, mirror, ApertureCoating.NONE);
     }
 
     /** The fraction of the frame showing the opaque base colour, and its perimeter in pixels over all pixels. */
@@ -296,7 +296,7 @@ public final class MirrorCoatingClientGameTest implements FabricClientGameTest {
             "path " + drawn + ", streamed views " + views + (SHADER_PACK ? ", shaded views are drawn per frame and not counted" : ""));
     }
 
-    private static Probe captureCoated(ClientGameTestContext context, TestServerContext server, ServerPlayer player, UUID mirror, MirrorCoating coating) {
+    private static Probe captureCoated(ClientGameTestContext context, TestServerContext server, ServerPlayer player, UUID mirror, ApertureCoating coating) {
         coat(context, server, player, mirror, coating);
         return capture(context);
     }
@@ -352,11 +352,12 @@ public final class MirrorCoatingClientGameTest implements FabricClientGameTest {
         context.waitTicks(SETTLE_TICKS);
     }
 
-    private static void coat(ClientGameTestContext context, TestServerContext server, ServerPlayer player, UUID mirror, MirrorCoating coating) {
+    private static void coat(ClientGameTestContext context, TestServerContext server, ServerPlayer player, UUID mirror, ApertureCoating coating) {
         boolean updated = server.computeOnServer(minecraftServer -> runtime(minecraftServer).portals().update(player, mirror,
-            portal -> portal.setMirrorCoating(coating)));
+            portal -> portal.setCoating(coating)));
         assertTrue(updated, "coating update refused");
-        context.waitFor(client -> coating.equals(clientPortal().coating()), TIMEOUT_TICKS);
+        ApertureCoating sent = coating.isNone(true) ? ApertureCoating.NONE : coating;
+        context.waitFor(client -> sent.equals(clientPortal().coating()), TIMEOUT_TICKS);
         context.waitTicks(SETTLE_TICKS);
     }
 

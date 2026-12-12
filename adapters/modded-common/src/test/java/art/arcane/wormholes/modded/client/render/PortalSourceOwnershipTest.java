@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client.render;
 
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.math.Face;
 import art.arcane.optics.shape.ShapeDescriptor;
@@ -31,6 +32,7 @@ public class PortalSourceOwnershipTest extends MinecraftTestBase {
         ClientLevel source = mock(ClientLevel.class);
         ClientLevel destination = mock(ClientLevel.class);
         PortalScene scene = mock(PortalScene.class);
+        when(scene.style()).thenReturn(ViewStyle.NONE);
         when(scene.sourceLevel()).thenReturn(source);
         assertTrue(ClientPortalRenderer.sourceCurrent(scene, source));
         assertFalse(ClientPortalRenderer.sourceCurrent(scene, destination));
@@ -48,6 +50,7 @@ public class PortalSourceOwnershipTest extends MinecraftTestBase {
         ClientLevel source = mock(ClientLevel.class);
         ClientLevel destination = mock(ClientLevel.class);
         PortalScene scene = mock(PortalScene.class);
+        when(scene.style()).thenReturn(ViewStyle.NONE);
         when(scene.sourceLevel()).thenReturn(source);
         when(scene.geometry()).thenReturn(geometry());
         PortalStencilRenderer stencil = mock(PortalStencilRenderer.class);

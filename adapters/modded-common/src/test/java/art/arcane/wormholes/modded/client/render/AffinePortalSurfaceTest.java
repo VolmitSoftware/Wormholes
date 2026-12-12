@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client.render;
 
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.aperture.AperturePolygon;
 import art.arcane.optics.math.Axis;
 import art.arcane.optics.math.Vec3d;
@@ -62,6 +63,7 @@ public class AffinePortalSurfaceTest extends MinecraftTestBase {
     public void movingChildApertureReleasesItsStaleParentClipWithoutReplacingTheShape() throws Exception {
         AffinePortalSurface surface = new AffinePortalSurface(sample(1L, Affine.IDENTITY, RING), null);
         PortalScene scene = mock(PortalScene.class);
+        when(scene.style()).thenReturn(ViewStyle.NONE);
         when(scene.geometry()).thenReturn(surface.localGeometry());
         when(scene.affine()).thenReturn(surface.sample());
         Class<?> type = Class.forName(ClientPortalRenderer.class.getName() + "$Portal");

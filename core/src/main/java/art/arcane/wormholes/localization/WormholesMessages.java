@@ -526,18 +526,18 @@ public final class WormholesMessages {
             "&b&l{color}&r",
             "",
             "&8Click to select.");
-    public static final LinesKey PORTAL_MENU_MIRROR_COATING = lines("portal.menu.mirror_coating",
+    public static final LinesKey PORTAL_MENU_COATING_SUMMARY = lines("portal.menu.coating.summary",
             "&b&lCoating&r",
-            "&7Reflectance: &f{reflectance}%",
-            "&7Fresnel: &f{fresnel}%",
-            "&7Base: &f{color}",
+            "&7{level_label}: &f{level}%",
+            "&7Sheen: &f{sheen}%",
+            "&7Color: &f{color}",
             "",
             "&8Click to edit.");
     public static final LinesKey PORTAL_MENU_COATING_PLACARD = lines("portal.menu.coating.placard",
             "&6&lCoating&r",
-            "&7Reflectance: &f{reflectance}%",
-            "&7Fresnel: &f{fresnel}%",
-            "&7Base: &f{color}");
+            "&7{level_label}: &f{level}%",
+            "&7Sheen: &f{sheen}%",
+            "&7Color: &f{color}");
     public static final LinesKey PORTAL_MENU_COATING_PERCENT = lines("portal.menu.coating.percent",
             "&b&l{label} &f&l{value}%&r",
             "",
@@ -545,6 +545,28 @@ public final class WormholesMessages {
             "&8Right click: -{step}",
             "&8Shift-left: +{large_step}",
             "&8Shift-right: -{large_step}");
+    public static final LinesKey PORTAL_MENU_STYLE_SUMMARY = lines("portal.menu.style.summary",
+            "&b&lStyle&r",
+            "&7Grid: &f{grid}",
+            "&7Filter: &f{filter}",
+            "&7Frames: &f{ratio}",
+            "&7Hz cap: &f{hz}",
+            "&7Hold: &f{state}",
+            "&7Trail: &f{trail}",
+            "",
+            "&8Click to edit.");
+    public static final LinesKey PORTAL_MENU_STYLE_PLACARD = lines("portal.menu.style.placard",
+            "&6&lStyle&r",
+            "&7Grid: &f{grid}",
+            "&7Filter: &f{filter}",
+            "&7Frames: &f{ratio}",
+            "&7Hz cap: &f{hz}",
+            "&7Hold: &f{state}",
+            "&7Trail: &f{trail}");
+    public static final LinesKey PORTAL_MENU_STYLE_SWITCH = lines("portal.menu.style.switch",
+            "&b&l{label} &f&l{value}&r",
+            "",
+            "&8Click to toggle.");
     public static final LinesKey PORTAL_MENU_SURFACE_SKIN = lines("portal.menu.surface_skin",
             "&b&lSurface Skin&r",
             "&7Cover the portal aperture with a rendered block or fluid pane.",
@@ -811,7 +833,6 @@ public final class WormholesMessages {
     public static final TextKey PORTAL_COST_VAULT_INVALID = text("portal.notice.cost_vault_invalid", "Enter a positive currency amount no greater than {maximum}.");
     public static final TextKey PORTAL_COST_VAULT_UNAVAILABLE_NOTICE = text("portal.notice.cost_vault_unavailable", "An economy provider must be available before selecting this cost.");
     public static final TextKey PORTAL_MIRROR_SELECT_FIRST = text("portal.notice.mirror_select_first", "Choose Mirror before rotating the image.");
-    public static final TextKey PORTAL_COATING_MIRROR_ONLY = text("portal.notice.coating_mirror_only", "Choose Mirror before editing the coating.");
     public static final TextKey PORTAL_MIRROR_ROTATION_CHANGED = text("portal.notice.mirror_rotation_changed", "Mirror Rotation {degrees} degrees");
     public static final TextKey PORTAL_RTP_CANNOT_LINK = text("portal.notice.rtp_cannot_link", "Random teleport portals do not link to destinations.");
     public static final TextKey PORTAL_LABEL_BOTH_WAYS = text("portal.label.travel.both", "Both Ways");
@@ -883,8 +904,18 @@ public final class WormholesMessages {
     public static final TextKey PORTAL_LABEL_AMBIENT_STYLE_OFF = text("portal.label.ambient_style.off", "Off");
     public static final TextKey PORTAL_LABEL_SKIN_NONE = text("portal.label.skin.none", "None");
     public static final TextKey PORTAL_LABEL_COATING_REFLECTANCE = text("portal.label.coating.reflectance", "Reflectance");
-    public static final TextKey PORTAL_LABEL_COATING_FRESNEL = text("portal.label.coating.fresnel", "Fresnel");
-    public static final TextKey PORTAL_LABEL_COATING_BASE = text("portal.label.coating.base", "Base Color");
+    public static final TextKey PORTAL_LABEL_COATING_OPACITY = text("portal.label.coating.opacity", "Opacity");
+    public static final TextKey PORTAL_LABEL_COATING_SHEEN = text("portal.label.coating.sheen", "Sheen");
+    public static final TextKey PORTAL_LABEL_COATING_COLOR = text("portal.label.coating.color", "Color");
+    public static final TextKey PORTAL_LABEL_STYLE_GRID_COLUMNS = text("portal.label.style.grid_columns", "Grid columns");
+    public static final TextKey PORTAL_LABEL_STYLE_GRID_ROWS = text("portal.label.style.grid_rows", "Grid rows");
+    public static final TextKey PORTAL_LABEL_STYLE_FILTER = text("portal.label.style.filter", "Filter");
+    public static final TextKey PORTAL_LABEL_STYLE_FILTER_NEAREST = text("portal.label.style.filter_nearest", "Nearest");
+    public static final TextKey PORTAL_LABEL_STYLE_FILTER_SMOOTH = text("portal.label.style.filter_smooth", "Smooth");
+    public static final TextKey PORTAL_LABEL_STYLE_FRAME_RATIO = text("portal.label.style.frame_ratio", "Frame ratio");
+    public static final TextKey PORTAL_LABEL_STYLE_MAX_HZ = text("portal.label.style.max_hz", "Hz cap");
+    public static final TextKey PORTAL_LABEL_STYLE_HOLD = text("portal.label.style.hold", "Hold");
+    public static final TextKey PORTAL_LABEL_STYLE_TRAIL = text("portal.label.style.trail", "Trail");
     public static final LinesKey PORTAL_PROMPT_DIRECTION = lines("portal.prompt.direction",
             "&8[&6Wormholes&8] &7Look in a direction then left click to apply.",
             "&8[&6Wormholes&8] &7Shift-Left click to cancel.");

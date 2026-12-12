@@ -9,6 +9,7 @@ import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -19,7 +20,8 @@ import org.bukkit.World;
 import org.bukkit.block.data.BlockData;
 import org.junit.jupiter.api.Test;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.wormholes.util.Cuboid;
 import art.arcane.volmlib.util.json.JSONObject;
 
@@ -55,29 +57,101 @@ public final class PortalCosmeticSettingsPersistenceTest
 	}
 
 	@Test
-	public void mirrorCoatingRoundTripsAndIsOnlyWrittenWhenSet() throws Exception
+	public void coatingRoundTripsAndIsOnlyWrittenWhenSet() throws Exception
 	{
 		World world = world("overworld", -64, 320, 63);
 		LocalPortal portal = portal(world);
-		assertEquals(MirrorCoating.NONE, portal.getMirrorCoating());
-		assertFalse(portal.toJSON().has("mirrorCoating"));
+		assertEquals(ApertureCoating.NONE, portal.getCoating());
+		assertFalse(portal.toJSON().has("coating"));
 
-		MirrorCoating coating = new MirrorCoating(0.4F, 0.65F, 0x204080);
-		portal.setMirrorCoating(coating);
+		ApertureCoating coating = new ApertureCoating(0.4F, 0.65F, 0x204080);
+		portal.setCoating(coating);
 		JSONObject json = portal.toJSON();
-		JSONObject stored = json.getJSONObject("mirrorCoating");
-		assertEquals(0.4F, (float) stored.getDouble("reflectance"));
-		assertEquals(0.65F, (float) stored.getDouble("fresnel"));
-		assertEquals(0x204080, stored.getInt("baseColor"));
-		assertEquals(coating, loadPortal(json, world).getMirrorCoating());
+		JSONObject stored = json.getJSONObject("coating");
+		assertEquals(Set.of("opacity", "sheen", "color"), stored.keySet());
+		assertEquals(0.4F, (float) stored.getDouble("opacity"));
+		assertEquals(0.65F, (float) stored.getDouble("sheen"));
+		assertEquals(0x204080, stored.getInt("color"));
+		assertEquals(coating, loadPortal(json, world).getCoating());
 
-		stored.put("reflectance", 7.5D);
-		stored.remove("fresnel");
-		assertEquals(new MirrorCoating(1.0F, 0.0F, 0x204080), loadPortal(json, world).getMirrorCoating());
+		stored.put("opacity", 7.5D);
+		stored.remove("sheen");
+		assertEquals(new ApertureCoating(1.0F, 0.0F, 0x204080), loadPortal(json, world).getCoating());
 
-		portal.setMirrorCoating(null);
-		assertEquals(MirrorCoating.NONE, portal.getMirrorCoating());
-		assertFalse(portal.toJSON().has("mirrorCoating"));
+		portal.setCoating(null);
+		assertEquals(ApertureCoating.NONE, portal.getCoating());
+		assertFalse(portal.toJSON().has("coating"));
+	}
+
+	@Test
+	public void styleRoundTripsAndIsOnlyWrittenWhenSet() throws Exception
+	{
+		World world = world("overworld", -64, 320, 63);
+		LocalPortal portal = portal(world);
+		assertEquals(ViewStyle.NONE, portal.getStyle());
+		assertFalse(portal.toJSON().has("style"));
+
+		ViewStyle style = new ViewStyle(64, 48, ViewStyle.Filter.SMOOTH, 0.25F, 20.0F, true, 1.5F);
+		portal.setStyle(style);
+		JSONObject json = portal.toJSON();
+		JSONObject stored = json.getJSONObject("style");
+		assertEquals(Set.of("gridColumns", "gridRows", "filter", "frameRatio", "maxHz", "hold", "trailHalfLife"), stored.keySet());
+		assertEquals("SMOOTH", stored.getString("filter"));
+		assertEquals(style, loadPortal(json, world).getStyle());
+
+		stored.put("gridColumns", 9000);
+		stored.put("filter", "BLURRY");
+		stored.remove("hold");
+		assertEquals(new ViewStyle(ViewStyle.MAX_GRID, 48, ViewStyle.Filter.NEAREST, 0.25F, 20.0F, false, 1.5F), loadPortal(json, world).getStyle());
+
+		portal.setStyle(ViewStyle.NONE.withFilter(ViewStyle.Filter.SMOOTH));
+		assertTrue(portal.toJSON().has("style"));
+		portal.setStyle(null);
+		assertEquals(ViewStyle.NONE, portal.getStyle());
+		assertFalse(portal.toJSON().has("style"));
+	}
+
+	@Test
+	public void portalSavedWithoutStyleKeysLoadsUnstyledWithOtherSettingsUnchanged() throws Exception
+	{
+		World world = world("overworld", -64, 320, 63);
+		LocalPortal portal = portal(world);
+		portal.setCoating(new ApertureCoating(0.4F, 0.65F, 0x204080));
+		portal.setRenderMode(ProjectionRenderMode.VENTICULAR);
+		JSONObject json = portal.toJSON();
+		assertFalse(json.has("style"));
+		String before = json.toString();
+
+		LocalPortal reloaded = loadPortal(json, world);
+
+		assertEquals(ViewStyle.NONE, reloaded.getStyle());
+		assertTrue(reloaded.getStyle().isNone());
+		assertEquals(new ApertureCoating(0.4F, 0.65F, 0x204080), reloaded.getCoating());
+		assertEquals(before, reloaded.toJSON().toString());
+	}
+
+	@Test
+	public void portalSavedWithoutCoatingKeysLoadsUncoatedWithOtherSettingsUnchanged() throws Exception
+	{
+		World world = world("overworld", -64, 320, 63);
+		LocalPortal portal = portal(world);
+		portal.setAmbientStyle(AmbientParticleStyle.OUTLINE);
+		portal.setAmbientColor(0x123456);
+		portal.setSurfaceSkin("minecraft:glass");
+		portal.setRenderMode(ProjectionRenderMode.VENTICULAR);
+		JSONObject json = portal.toJSON();
+		assertFalse(json.has("coating"));
+		String before = json.toString();
+
+		LocalPortal reloaded = loadPortal(json, world);
+
+		assertEquals(ApertureCoating.NONE, reloaded.getCoating());
+		assertTrue(reloaded.getCoating().isNone(false));
+		assertEquals(AmbientParticleStyle.OUTLINE, reloaded.getAmbientStyle());
+		assertEquals(0x123456, reloaded.getAmbientColor());
+		assertEquals("minecraft:glass", reloaded.getSurfaceSkin());
+		assertEquals(ProjectionRenderMode.VENTICULAR, reloaded.getRenderMode());
+		assertEquals(before, reloaded.toJSON().toString());
 	}
 
 	@Test

@@ -15,12 +15,18 @@ layout(location = 2) out float portalEdgeDistance;
 #ifdef PORTAL_COATING
 layout(location = 3) out vec3 portalViewPosition;
 #endif
+#ifdef PORTAL_SURFACE
+layout(location = 4) out vec3 portalSurfacePosition;
+#endif
 void main() {
     portalClipDistance = dot(vec4(Position, 1.0), ClipPlane);
     gl_Position = ProjMat * ModelViewMat * vec4(Position, 1.0);
     portalDepth = gl_Position.zw;
 #ifdef PORTAL_COATING
     portalViewPosition = (ModelViewMat * vec4(Position, 1.0)).xyz;
+#endif
+#ifdef PORTAL_SURFACE
+    portalSurfacePosition = Position;
 #endif
     gl_Position.z = gl_Position.w;
 #ifdef PORTAL_SHAPE

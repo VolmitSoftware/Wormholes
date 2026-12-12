@@ -2,7 +2,8 @@ package art.arcane.wormholes.modded.client;
 
 import art.arcane.optics.client.ClientCellRules;
 import art.arcane.optics.aperture.ApertureDescriptor;
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.client.ClientSweep;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
@@ -11,12 +12,14 @@ import it.unimi.dsi.fastutil.longs.LongArrayList;
 import java.util.Objects;
 
 public final class ClientPortal {
+    private static int styleRevision;
     private final int portalKey;
     private final LongArrayList pendingEnters;
     private final IntOpenHashSet touchedBricks;
     private ApertureDescriptor geometry;
     private int geometryRevision;
-    private MirrorCoating coating = MirrorCoating.NONE;
+    private ApertureCoating coating = ApertureCoating.NONE;
+    private ViewStyle style = ViewStyle.NONE;
     private ClientPlate plate;
     private ClientPortalContent content;
     private ClientSweep sweep;
@@ -45,12 +48,29 @@ public final class ClientPortal {
         return geometryRevision;
     }
 
-    public MirrorCoating coating() {
+    public ApertureCoating coating() {
         return coating;
     }
 
-    public void coating(MirrorCoating next) {
+    public void coating(ApertureCoating next) {
         coating = Objects.requireNonNull(next, "next");
+    }
+
+    public ViewStyle style() {
+        return style;
+    }
+
+    public void style(ViewStyle next) {
+        Objects.requireNonNull(next, "next");
+        if (!next.equals(style)) {
+            styleRevision++;
+        }
+        style = next;
+    }
+
+    /** Advances whenever any portal's style changes, so a renderer can follow styles without visiting every portal each frame. */
+    public static int styleRevision() {
+        return styleRevision;
     }
 
     public ClientPlate plate() {

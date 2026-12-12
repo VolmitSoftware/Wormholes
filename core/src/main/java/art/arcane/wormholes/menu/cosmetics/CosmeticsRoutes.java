@@ -11,6 +11,7 @@ public final class CosmeticsRoutes {
     public static final String AMBIENT = "cosmetics.ambient";
     public static final String SKIN = "cosmetics.skin";
     public static final String COATING = "cosmetics.coating";
+    public static final String STYLE = "cosmetics.style";
 
     private CosmeticsRoutes() {
     }
@@ -29,6 +30,10 @@ public final class CosmeticsRoutes {
 
     public static MenuRoute coating(UUID portalId) {
         return route(COATING, portalId);
+    }
+
+    public static MenuRoute style(UUID portalId) {
+        return route(STYLE, portalId);
     }
 
     private static MenuRoute route(String screen, UUID portalId) {

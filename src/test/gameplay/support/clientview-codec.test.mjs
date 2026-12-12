@@ -48,6 +48,8 @@ const TYPE_ALIASES = Object.freeze({
   mesh_section_custom_biome: 'MESH_SECTION',
   travel_begin_resident: 'TRAVEL_BEGIN'
 })
+const NONE_COATING = Object.freeze({ opacity: 0, sheen: 0, rgb: 0 })
+const NONE_STYLE = Object.freeze({ gridColumns: 0, gridRows: 0, filter: 'NEAREST', frameRatio: 1, maxHz: 0, hold: false, trailHalfLife: 0 })
 const TEST_UUID = '00000000-0000-000c-0000-000000000022'
 
 function manifest() {
@@ -177,8 +179,8 @@ describe('ClientView golden vectors', () => {
 
   it('decodes the handshake fields', () => {
     const offer = decodeVector(vector('offer'))
-    assert.deepEqual(offer, { type: 'OFFER', wire: 10, mcDataVersion: 4325, serverCaps: ALL_CAPS, maxFrameBytes: 524288, zeroCopyNonce: 0x1122334455667788n })
-    assert.deepEqual(decodeVector(vector('hello')), { type: 'HELLO', wire: 10, mcDataVersion: 4325, clientCaps: HELLO_CAPS, maxFrameBytes: 524288, plateMemoryMb: 256, zeroCopyNonceEcho: 0x1122334455667788n, brandTag: 'fabric' })
+    assert.deepEqual(offer, { type: 'OFFER', wire: 12, mcDataVersion: 4325, serverCaps: ALL_CAPS, maxFrameBytes: 524288, zeroCopyNonce: 0x1122334455667788n })
+    assert.deepEqual(decodeVector(vector('hello')), { type: 'HELLO', wire: 12, mcDataVersion: 4325, clientCaps: HELLO_CAPS, maxFrameBytes: 524288, plateMemoryMb: 256, zeroCopyNonceEcho: 0x1122334455667788n, brandTag: 'fabric' })
     assert.deepEqual(decodeVector(vector('accept')), { type: 'ACCEPT', sessionId: 42, caps: HELLO_CAPS, tickRate: 20, maxFrameBytes: 524288, hashSalt: 0x0f1e2d3c4b5a6978n, ackWindowFrames: 8 })
     assert.deepEqual(decodeVector(vector('decline')), { type: 'DECLINE', reason: 'DATA_VERSION_MISMATCH' })
     assert.deepEqual(capabilityNames(HELLO_CAPS), ['PLATES', 'BRICK_CACHE', 'DEST_LIGHT', 'ENTITY_FRAMES', 'VIEW_STATS'])
@@ -201,7 +203,7 @@ describe('ClientView golden vectors', () => {
 
   it('decodes portal geometry including nested portals', () => {
     const portal = decodeVector(vector('portal'))
-    assert.deepEqual(portal, { type: 'PORTAL', portalKey: 7, geometryRevision: 2, geometry: portalGeometry([], CIRCLE_SHAPE) })
+    assert.deepEqual(portal, { type: 'PORTAL', portalKey: 7, geometryRevision: 2, geometry: portalGeometry([], CIRCLE_SHAPE), coating: NONE_COATING, style: NONE_STYLE })
     assert.equal(apertureOpenCells(portal.geometry), 8)
     const child = {
       originX: 2, originY: 0, originZ: 5, facing: 2, frontSide: false, quarterTurns: 1, mirror: true,
@@ -209,8 +211,52 @@ describe('ClientView golden vectors', () => {
       depthBlocks: 32, recursionDepth: 0, blackoutPolicy: 0, blackoutState: 0, maskAirPolicy: 1, lightingPolicy: 0, fidelityFlags: 0,
       kind: 0, planeOffset: 0, parentPortalKey: 7, targetIdentity: 0n, nested: []
     }
-    assert.deepEqual(decodeVector(vector('portal_nested')), { type: 'PORTAL', portalKey: 8, geometryRevision: 1, geometry: portalGeometry([child], CIRCLE_SHAPE) })
+    assert.deepEqual(decodeVector(vector('portal_nested')), { type: 'PORTAL', portalKey: 8, geometryRevision: 1, geometry: portalGeometry([child], CIRCLE_SHAPE), coating: NONE_COATING, style: NONE_STYLE })
     assert.deepEqual(decodeVector(vector('portal_drop')), { type: 'PORTAL_DROP', portalKey: 7 })
+  })
+
+  it('carries the aperture coating as opacity, sheen and colour and rejects out-of-range values', () => {
+    const entry = vector('portal')
+    const portal = decodeVector(entry)
+    const coating = { opacity: 0.5, sheen: 1, rgb: 0x336699 }
+    const bytes = encodeS2C({ ...portal, coating }, entry.seq, entry.flags)
+    assert.deepEqual(decodeS2C(bytes, entry.caps).message, { ...portal, coating })
+    assert.equal(bytes.length, entry.bytes.length)
+    const tail = entry.bytes.length - 30
+    const corrupt = (offset, write) => {
+      const copy = Buffer.from(entry.bytes)
+      write(copy, tail + offset)
+      return copy
+    }
+    for (const bad of [corrupt(0, (b, at) => b.writeFloatLE(1.5, at)), corrupt(0, (b, at) => b.writeFloatLE(-0.1, at)), corrupt(0, (b, at) => b.writeFloatLE(Number.NaN, at)),
+      corrupt(4, (b, at) => b.writeFloatLE(2, at)), corrupt(8, (b, at) => b.writeInt32LE(0x1000000, at)), corrupt(8, (b, at) => b.writeInt32LE(-1, at))]) {
+      assert.throws(() => decodeS2C(bad, entry.caps), ClientViewProtocolError)
+    }
+    assert.throws(() => decodeS2C(entry.bytes.subarray(0, tail + 8), entry.caps), ClientViewProtocolError)
+    assert.throws(() => encodeS2C({ ...portal, coating: { opacity: 2, sheen: 0, rgb: 0 } }, entry.seq, entry.flags), ClientViewProtocolError)
+  })
+
+  it('carries the view style as eighteen trailing bytes and rejects out-of-range values', () => {
+    const entry = vector('portal')
+    const portal = decodeVector(entry)
+    const style = { gridColumns: 4, gridRows: 1, filter: 'SMOOTH', frameRatio: 0.25, maxHz: 20, hold: true, trailHalfLife: 1.5 }
+    const bytes = encodeS2C({ ...portal, style }, entry.seq, entry.flags)
+    assert.deepEqual(decodeS2C(bytes, entry.caps).message, { ...portal, style })
+    assert.equal(bytes.length, entry.bytes.length)
+    const tail = entry.bytes.length - 18
+    const corrupt = (offset, write) => {
+      const copy = Buffer.from(entry.bytes)
+      write(copy, tail + offset)
+      return copy
+    }
+    for (const bad of [corrupt(0, (b, at) => b.writeUInt16LE(513, at)), corrupt(2, (b, at) => b.writeUInt16LE(600, at)), corrupt(4, (b, at) => b.writeUInt8(2, at)),
+      corrupt(5, (b, at) => b.writeFloatLE(0, at)), corrupt(5, (b, at) => b.writeFloatLE(1.5, at)), corrupt(5, (b, at) => b.writeFloatLE(Number.NaN, at)),
+      corrupt(9, (b, at) => b.writeFloatLE(0.01, at)), corrupt(9, (b, at) => b.writeFloatLE(241, at)), corrupt(13, (b, at) => b.writeUInt8(2, at)),
+      corrupt(14, (b, at) => b.writeFloatLE(-1, at)), corrupt(14, (b, at) => b.writeFloatLE(31, at))]) {
+      assert.throws(() => decodeS2C(bad, entry.caps), ClientViewProtocolError)
+    }
+    assert.throws(() => decodeS2C(entry.bytes.subarray(0, tail + 17), entry.caps), ClientViewProtocolError)
+    assert.throws(() => encodeS2C({ ...portal, style: { ...style, gridColumns: 513 } }, entry.seq, entry.flags), ClientViewProtocolError)
   })
 
   it('decodes Java affine samples with row-major double matrices and signed int64 revisions', () => {
@@ -526,7 +572,7 @@ describe('ClientView golden vectors', () => {
   })
 
   it('uses the current native channel and round-trips bounded door collision targets', () => {
-    assert.equal(CHANNEL, 'wormholes:v11')
+    assert.equal(CHANNEL, 'wormholes:v12')
     const base = decodeVector(vector('travel_begin'))
     for (const doorCollision of [null, { x: 48, y: 70, z: 20, open: true },
       { x: -30_000_000, y: -20_000_000, z: 30_000_000, open: false }]) {

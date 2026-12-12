@@ -7,8 +7,8 @@
  */
 package art.arcane.wormholes.modded.client.render.stencil;
 
-import art.arcane.wormholes.modded.client.render.MirrorCoatingUniforms;
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.wormholes.modded.client.render.CoatingUniforms;
+import art.arcane.optics.aperture.ApertureCoating;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.stream.ViewStreamCapability;
@@ -224,7 +224,7 @@ public final class PortalStencilRenderer {
 
     public void prepareFrame(LevelRenderer renderer, CameraRenderState camera) {
         if (!layers.nested()) {
-            MirrorCoatingUniforms.beginFrame();
+            CoatingUniforms.beginFrame();
             active = beginFrame(renderer, camera);
             deferredFrame = active && PortalBackends.pipeline().deferred();
         }
@@ -321,7 +321,7 @@ public final class PortalStencilRenderer {
         }
     }
 
-    public void shadedView(PortalGpuMesh aperture, boolean shaped, Matrix4f apertureView, MirrorCoating coating, Camera camera, Runnable render) {
+    public void shadedView(PortalGpuMesh aperture, boolean shaped, Matrix4f apertureView, ApertureCoating coating, boolean mirror, Camera camera, Runnable render) {
         if (!layers.canEnter(recursionCeiling()) || !layers.claimView()) {
             return;
         }
@@ -336,7 +336,7 @@ public final class PortalStencilRenderer {
         try {
             render.run();
             deferred.composite(main, inner, outer);
-            deferred.coat(outer, inner, coating, aperture, shaped, apertureView, projection, clipPlane);
+            deferred.coat(outer, inner, coating, mirror, aperture, shaped, apertureView, projection, clipPlane);
             deferred.writeDepth(outer, aperture, shaped, apertureView, projection, clipPlane);
         } finally {
             shadedCamera = previousCamera;
@@ -472,6 +472,11 @@ public final class PortalStencilRenderer {
         if (view.failing(now)) {
             return false;
         }
+        // the streamed renderer captures styled views; near the aperture the view is live and native again
+        if (!view.style().isNone() && !PortalShaderScope.shaders()
+            && !ClientPortalRenderer.styleLive(view.surface().geometry(), new Vec3d(homeEye.x, homeEye.y, homeEye.z))) {
+            return false;
+        }
         ClientLevel destination = view.destination();
         if (destination != world.homeLevel()) {
             return destination == ClientWorldLoader.mainLevel() || ClientWorldLoader.residentRenderer(destination) != null;
@@ -513,7 +518,7 @@ public final class PortalStencilRenderer {
                 pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(aperture));
                 mesh.draw(pass);
             }
-            coat(main, view.coating(), mesh, shaped, aperture);
+            coat(main, view.coating(), view.kind() == PortalView.Kind.MIRROR, mesh, shaped, aperture);
         } finally {
             activeViews.removeLast();
             selectionStack.removeLast();
@@ -549,19 +554,19 @@ public final class PortalStencilRenderer {
             layers.exit();
         }
         deferred.composite(main, inner, outer);
-        deferred.coat(outer, inner, view.coating(), mesh, shaped, aperture, projection, clipPlane);
+        deferred.coat(outer, inner, view.coating(), view.kind() == PortalView.Kind.MIRROR, mesh, shaped, aperture, projection, clipPlane);
         deferred.writeDepth(outer, mesh, shaped, aperture, projection, clipPlane);
     }
 
-    private static void coat(RenderTarget main, MirrorCoating coating, PortalGpuMesh mesh, boolean shaped, Matrix4f aperture) {
-        if (coating.isNone()) {
+    private static void coat(RenderTarget main, ApertureCoating coating, boolean mirror, PortalGpuMesh mesh, boolean shaped, Matrix4f aperture) {
+        if (coating.isNone(mirror)) {
             return;
         }
-        try (RenderPass pass = open(main, "Wormholes mirror coating")) {
+        try (RenderPass pass = open(main, "Wormholes aperture coating")) {
             pass.setPipeline(compiled(StencilPipelines.coating(shaped), pass));
             RenderSystem.bindDefaultUniforms(pass);
             pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(aperture));
-            pass.setUniform("Coating", MirrorCoatingUniforms.buffer(coating));
+            pass.setUniform("Coating", CoatingUniforms.buffer(coating, mirror));
             mesh.draw(pass);
         }
     }

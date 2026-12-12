@@ -49,11 +49,13 @@
 #   {facing}  포털이 향하는 방향
 #   {failed}  실패한 작업 수
 #   {fallback}  대체 이동 결과
+#   {filter}  뷰 스타일의 샘플링 필터
 #   {fingerprint}  공개 키 지문
 #   {free}  사용 가능한 무작위 목적지 슬롯 수
-#   {fresnel}  거울 코팅의 프레넬 비중(퍼센트)
 #   {grace}  투영 유예 시간(초)
+#   {grid}  뷰 스타일의 픽셀 격자
 #   {group}  언어 편집기 분류
+#   {hz}  캡처 속도 상한(Hz)
 #   {id}  객체 식별자
 #   {incoming}  들어오는 이동 정책
 #   {item}  이동에 필요한 아이템
@@ -62,6 +64,8 @@
 #   {kind}  문 접근 유형
 #   {label}  표시 레이블
 #   {large_step}  Shift 클릭 시 조정량
+#   {level}  거울의 반사율 또는 창의 불투명도(퍼센트)
+#   {level_label}  반사율 또는 불투명도
 #   {line}  메시지 내 줄 번호
 #   {locale}  언어 코드
 #   {material}  포켓 벽 재료
@@ -88,10 +92,10 @@
 #   {quality}  투영 스트림 품질
 #   {quantity}  필요한 아이템 수
 #   {range}  포털 활성화 거리(블록)
+#   {ratio}  뷰를 캡처하는 프레임의 비율
 #   {readiness}  무작위 목적지 준비 상태
 #   {reason}  오류 또는 결정의 이유
 #   {receive}  투영 수신 상태
-#   {reflectance}  거울 코팅의 반사율(퍼센트)
 #   {refresh}  투영 갱신 간격(틱)
 #   {remaining}  다음 언어 확인이 가능해질 때까지 남은 시간
 #   {reserved}  예약된 무작위 목적지 슬롯 수
@@ -104,6 +108,7 @@
 #   {send}  투영 송신 상태
 #   {server}  서버 이름 또는 식별자
 #   {shape}  포털 입구 모양
+#   {sheen}  코팅의 광택(퍼센트)
 #   {size}  포켓 크기(블록)
 #   {skin}  선택한 포털 스킨
 #   {skipped}  건너뛴 작업 수
@@ -112,6 +117,7 @@
 #   {step}  클릭 시 조정량
 #   {style}  표시 스타일
 #   {target}  언어 선택을 적용할 플러그인
+#   {trail}  잔상의 반감기(초)
 #   {type}  객체 또는 매개변수 유형
 #   {up}  투영 상단 방향
 #   {updated}  언어 업데이트로 변경된 메시지
@@ -404,7 +410,6 @@ projection_changed = "투영: {mode}"
 settings_sync_changed = "설정 동기화: {state}"
 access_changed = "접근: {mode}"
 mirror_select_first = "이미지를 회전하기 전에 거울을 선택하세요."
-coating_mirror_only = "코팅을 편집하기 전에 거울 모드를 선택하세요."
 mirror_rotation_changed = "거울 회전: {degrees}도"
 rtp_cannot_link = "무작위 순간이동 포털은 목적지와 연결되지 않습니다."
 
@@ -431,8 +436,20 @@ off = "꺼짐"
 
 [portal.label.coating]
 reflectance = "반사율"
-fresnel = "프레넬"
-base = "바탕 색상"
+opacity = "불투명도"
+sheen = "광택"
+color = "색상"
+
+[portal.label.style]
+grid_columns = "격자 열"
+grid_rows = "격자 행"
+filter = "필터"
+filter_nearest = "최근접"
+filter_smooth = "부드럽게"
+frame_ratio = "프레임 비율"
+max_hz = "Hz 상한"
+hold = "고정"
+trail = "잔상"
 
 [portal.label.skin]
 none = "없음"
@@ -527,7 +544,6 @@ destination = ["&6&l목적지&r", "&7연결할 포털을 선택합니다.", "&7�
 "destination.empty" = ["&7연결할 수 있는 목적지가 없습니다."]
 render_mode = ["&b&l렌더링 모드 &f&l{mode}&r", "&7이 포털이 투영하는 목적지 볼륨의 범위.", "", "&7모드: &f{mode}", "", "&8PanOptic은 전체 목적지 볼륨을 렌더링합니다.", "&8Venticular은 보이는 불투명 표면 뒤의 지오메트리를 생략합니다.", "", "&8왼쪽: 모드 전환."]
 ambient_particles = ["&b&l환경 파티클&r", "&7이 포털 주위를 떠다니는 장식용 먼지.", "", "&7스타일: &f{style} &8({color})", "", "&8왼쪽: 스타일 전환.", "&8오른쪽: 색상 선택."]
-mirror_coating = ["&b&l코팅&r", "&7반사율: &f{reflectance}%", "&7프레넬: &f{fresnel}%", "&7바탕: &f{color}", "", "&8클릭하여 편집합니다."]
 aperture_shape = ["&b&l입구 모양&r", "&7프레임 안쪽 입구의 윤곽.", "", "&7모양: &f{shape}", "&7열린 칸: &f{cells}", "", "&8왼쪽: 다음 모양.", "&8오른쪽: 45도 회전.", "&8Shift + 오른쪽: full로 초기화."]
 "aperture_shape.label" = "입구 모양"
 "aperture_shape.too_small" = "&c{shape} 모양으로는 이 프레임에 열린 칸이 남지 않습니다."
@@ -597,8 +613,14 @@ quantity = ["&b&l수량 {quantity}&r", "&71회 통과당 소모되는", "&7일�
 vault_amount = ["&a&l{amount}&r", "&71회 통과당 인출되는 화폐입니다.", "", "&8왼쪽 클릭: 다른 금액 입력.", "&8오른쪽 클릭: 비용 제거."]
 
 [portal.menu.coating]
-placard = ["&6&l코팅&r", "&7반사율: &f{reflectance}%", "&7프레넬: &f{fresnel}%", "&7바탕: &f{color}"]
+placard = ["&6&l코팅&r", "&7{level_label}: &f{level}%", "&7광택: &f{sheen}%", "&7색상: &f{color}"]
+summary = ["&b&l코팅&r", "&7{level_label}: &f{level}%", "&7광택: &f{sheen}%", "&7색상: &f{color}", "", "&8클릭하여 편집합니다."]
 percent = ["&b&l{label} &f&l{value}%&r", "", "&8왼쪽 클릭: +{step}", "&8오른쪽 클릭: -{step}", "&8Shift + 왼쪽 클릭: +{large_step}", "&8Shift + 오른쪽 클릭: -{large_step}"]
+
+[portal.menu.style]
+placard = ["&6&l스타일&r", "&7격자: &f{grid}", "&7필터: &f{filter}", "&7프레임: &f{ratio}", "&7Hz 상한: &f{hz}", "&7고정: &f{state}", "&7잔상: &f{trail}"]
+summary = ["&b&l스타일&r", "&7격자: &f{grid}", "&7필터: &f{filter}", "&7프레임: &f{ratio}", "&7Hz 상한: &f{hz}", "&7고정: &f{state}", "&7잔상: &f{trail}", "", "&8클릭하여 편집합니다."]
+switch = ["&b&l{label} &f&l{value}&r", "", "&8클릭하여 전환합니다."]
 
 [portal.menu.ambient_color]
 placard = ["&6&l환경 색상&r", "&7환경 먼지 입자의 색상.", "", "&7현재: &f{color}"]
@@ -1614,6 +1636,7 @@ blackout = "차단 색상"
 ambient = "환경 색상"
 skin = "표면 스킨"
 coating = "코팅"
+style = "스타일"
 cost = "이동 비용"
 extensions = "추가 설정"
 destinations = "목적지"

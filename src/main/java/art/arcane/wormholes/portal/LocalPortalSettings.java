@@ -1,6 +1,7 @@
 package art.arcane.wormholes.portal;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import java.util.Locale;
 import java.util.logging.Level;
 
@@ -53,7 +54,8 @@ final class LocalPortalSettings
 	private ProjectionRenderMode renderMode;
 	private AmbientParticleStyle ambientStyle;
 	private int ambientColor;
-	private MirrorCoating mirrorCoating;
+	private ApertureCoating coating;
+	private ViewStyle style;
 	private String surfaceSkin;
 	private boolean publicLookLabel;
 	private PortalArrivalMode arrivalMode = PortalArrivalMode.PORTAL;
@@ -81,7 +83,8 @@ final class LocalPortalSettings
 		renderMode = DEFAULT_RENDER_MODE;
 		ambientStyle = DEFAULT_AMBIENT_STYLE;
 		ambientColor = DEFAULT_AMBIENT_COLOR;
-		mirrorCoating = MirrorCoating.NONE;
+		coating = ApertureCoating.NONE;
+		style = ViewStyle.NONE;
 		surfaceSkin = DEFAULT_SURFACE_SKIN;
 		publicLookLabel = DEFAULT_PUBLIC_LOOK_LABEL;
 		travelCost = null;
@@ -105,13 +108,25 @@ final class LocalPortalSettings
 		j.put("renderMode", renderMode.name());
 		j.put("ambientStyle", ambientStyle.name());
 		j.put("ambientColor", ambientColor);
-		if(!mirrorCoating.equals(MirrorCoating.NONE))
+		if(!coating.equals(ApertureCoating.NONE))
 		{
-			JSONObject coating = new JSONObject();
-			coating.put("reflectance", (double) mirrorCoating.reflectance());
-			coating.put("fresnel", (double) mirrorCoating.fresnel());
-			coating.put("baseColor", mirrorCoating.baseRgb());
-			j.put("mirrorCoating", coating);
+			JSONObject stored = new JSONObject();
+			stored.put("opacity", (double) coating.opacity());
+			stored.put("sheen", (double) coating.sheen());
+			stored.put("color", coating.rgb());
+			j.put("coating", stored);
+		}
+		if(!style.equals(ViewStyle.NONE))
+		{
+			JSONObject stored = new JSONObject();
+			stored.put("gridColumns", style.gridColumns());
+			stored.put("gridRows", style.gridRows());
+			stored.put("filter", style.filter().name());
+			stored.put("frameRatio", (double) style.frameRatio());
+			stored.put("maxHz", (double) style.maxHz());
+			stored.put("hold", style.hold());
+			stored.put("trailHalfLife", (double) style.trailHalfLife());
+			j.put("style", stored);
 		}
 		j.put("surfaceSkin", surfaceSkin);
 		j.put("publicLookLabel", publicLookLabel);
@@ -149,7 +164,8 @@ final class LocalPortalSettings
 		renderMode = ProjectionRenderMode.fromName(j.optString("renderMode", ""), DEFAULT_RENDER_MODE);
 		ambientStyle = AmbientParticleStyle.fromName(j.optString("ambientStyle", ""), DEFAULT_AMBIENT_STYLE);
 		ambientColor = normalizeAmbientColor(j.optInt("ambientColor", DEFAULT_AMBIENT_COLOR));
-		mirrorCoating = readMirrorCoating(j.optJSONObject("mirrorCoating"));
+		coating = readCoating(j.optJSONObject("coating"));
+		style = readStyle(j.optJSONObject("style"));
 		surfaceSkin = PortalSurfaceSkins.normalizeSkin(j.optString("surfaceSkin", DEFAULT_SURFACE_SKIN));
 		publicLookLabel = j.optBoolean("publicLookLabel", DEFAULT_PUBLIC_LOOK_LABEL);
 		arrivalMode = PortalArrivalMode.parse(j.optString("arrivalMode", PortalArrivalMode.PORTAL.name()));
@@ -670,19 +686,35 @@ final class LocalPortalSettings
 		renderSettingsChanged();
 	}
 
-	MirrorCoating getMirrorCoating()
+	ApertureCoating getCoating()
 	{
-		return mirrorCoating;
+		return coating;
 	}
 
-	void setMirrorCoating(MirrorCoating coating)
+	void setCoating(ApertureCoating coating)
 	{
-		MirrorCoating normalized = coating == null ? MirrorCoating.NONE : coating;
-		if(mirrorCoating.equals(normalized))
+		ApertureCoating normalized = coating == null ? ApertureCoating.NONE : coating;
+		if(this.coating.equals(normalized))
 		{
 			return;
 		}
-		mirrorCoating = normalized;
+		this.coating = normalized;
+		renderSettingsChanged();
+	}
+
+	ViewStyle getStyle()
+	{
+		return style;
+	}
+
+	void setStyle(ViewStyle style)
+	{
+		ViewStyle normalized = style == null ? ViewStyle.NONE : style;
+		if(this.style.equals(normalized))
+		{
+			return;
+		}
+		this.style = normalized;
 		renderSettingsChanged();
 	}
 
@@ -883,14 +915,26 @@ final class LocalPortalSettings
 		return value <= 0 ? 0 : clampNetworkViewInt(value, 8, 256);
 	}
 
-	private static MirrorCoating readMirrorCoating(JSONObject coating)
+	private static ApertureCoating readCoating(JSONObject coating)
 	{
 		if(coating == null)
 		{
-			return MirrorCoating.NONE;
+			return ApertureCoating.NONE;
 		}
-		return new MirrorCoating((float) coating.optDouble("reflectance", MirrorCoating.DEFAULT_REFLECTANCE),
-				(float) coating.optDouble("fresnel", MirrorCoating.DEFAULT_FRESNEL), coating.optInt("baseColor", MirrorCoating.DEFAULT_BASE_RGB));
+		return new ApertureCoating((float) coating.optDouble("opacity", ApertureCoating.DEFAULT_OPACITY),
+				(float) coating.optDouble("sheen", ApertureCoating.DEFAULT_SHEEN), coating.optInt("color", ApertureCoating.DEFAULT_RGB));
+	}
+
+	private static ViewStyle readStyle(JSONObject style)
+	{
+		if(style == null)
+		{
+			return ViewStyle.NONE;
+		}
+		ViewStyle.Filter filter = "SMOOTH".equals(style.optString("filter", "")) ? ViewStyle.Filter.SMOOTH : ViewStyle.Filter.NEAREST;
+		return new ViewStyle(style.optInt("gridColumns", 0), style.optInt("gridRows", 0), filter,
+				(float) style.optDouble("frameRatio", 1.0D), (float) style.optDouble("maxHz", 0.0D), style.optBoolean("hold", false),
+				(float) style.optDouble("trailHalfLife", 0.0D));
 	}
 
 	private static int normalizeAmbientColor(int color)

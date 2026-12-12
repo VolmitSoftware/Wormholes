@@ -129,6 +129,20 @@ public final class PortalFrameStats implements AutoCloseable {
         }
     }
 
+    /** A styled view captured into its surface. */
+    void capture() {
+        if (counting) {
+            counters.capture();
+        }
+    }
+
+    /** An aperture drawn from its style surface instead of its live view. */
+    void surfaceDraw() {
+        if (counting) {
+            counters.surfaceDraw();
+        }
+    }
+
     /** A drawn projection; {@code coverage} is null when its selection ran before counting started. */
     void projection(int depth, int sections, ApertureCoverage coverage) {
         if (counting) {
@@ -181,6 +195,10 @@ public final class PortalFrameStats implements AutoCloseable {
             + " view=" + median(FrameSnapshot::projections) + " sect=" + median(FrameSnapshot::sections);
         String time = "Optics cpu=" + micros(window.stat(FrameSnapshot::cpuTotalNanos)) + "us gpu=" + gpuTime + " "
             + PHASE_LABELS.get(costliest) + "=" + costliestMicros + "us";
+        if (window.stat(FrameSnapshot::captures).max() > 0L || window.stat(FrameSnapshot::surfaceDraws).max() > 0L) {
+            return List.of(totals, time, coverageLine(), pathLine(),
+                "Optics style: cap=" + median(FrameSnapshot::captures) + " surf=" + median(FrameSnapshot::surfaceDraws));
+        }
         return List.of(totals, time, coverageLine(), pathLine());
     }
 

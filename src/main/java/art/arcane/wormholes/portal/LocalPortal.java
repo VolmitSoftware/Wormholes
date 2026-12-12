@@ -1,6 +1,7 @@
 package art.arcane.wormholes.portal;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.wormholes.network.PortalSettingsTarget;
 import art.arcane.optics.math.Vec3d;
 import java.util.Map;
@@ -949,15 +950,27 @@ public class LocalPortal extends Portal implements ILocalPortal, Listener, Porta
 	}
 
 	@Override
-	public MirrorCoating getMirrorCoating()
+	public ApertureCoating getCoating()
 	{
-		return settings.getMirrorCoating();
+		return settings.getCoating();
 	}
 
 	@Override
-	public void setMirrorCoating(MirrorCoating coating)
+	public void setCoating(ApertureCoating coating)
 	{
-		settings.setMirrorCoating(coating);
+		settings.setCoating(coating);
+	}
+
+	@Override
+	public ViewStyle getStyle()
+	{
+		return settings.getStyle();
+	}
+
+	@Override
+	public void setStyle(ViewStyle style)
+	{
+		settings.setStyle(style);
 	}
 
 	public ShapeDescriptor getApertureShape()

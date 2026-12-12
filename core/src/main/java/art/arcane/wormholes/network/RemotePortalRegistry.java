@@ -152,7 +152,8 @@ public final class RemotePortalRegistry {
         refreshed.setMirroredRenderMode(existing.getMirroredRenderMode());
         refreshed.setMirroredAmbientStyle(existing.getMirroredAmbientStyle());
         refreshed.setMirroredAmbientColor(existing.getMirroredAmbientColor());
-        refreshed.setMirroredMirrorCoating(existing.getMirroredMirrorCoating());
+        refreshed.setMirroredCoating(existing.getMirroredCoating());
+        refreshed.setMirroredStyle(existing.getMirroredStyle());
         refreshed.setMirroredSurfaceSkin(existing.getMirroredSurfaceSkin());
         for (java.util.Map.Entry<String, String> entry : existing.mirroredExtensionSettings().entrySet()) {
             refreshed.putMirroredExtensionSetting(entry.getKey(), entry.getValue());

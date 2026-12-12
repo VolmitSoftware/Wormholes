@@ -6,6 +6,7 @@ import art.arcane.optics.render.table.ProjectionRow;
 import art.arcane.optics.render.table.ProjectionTable;
 import art.arcane.optics.render.counters.GpuSpan;
 import art.arcane.wormholes.modded.client.ClientMeshWorld;
+import art.arcane.wormholes.modded.client.ClientPortal;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.network.client.TravelMessage;
 import art.arcane.wormholes.modded.client.WormholesClientConfig;
@@ -16,6 +17,7 @@ import art.arcane.wormholes.modded.client.render.iris.IrisMeshMaterials;
 import art.arcane.wormholes.modded.client.render.stencil.PortalBackends;
 import art.arcane.wormholes.modded.client.render.stencil.PortalLayerMath;
 import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViews;
 import art.arcane.wormholes.modded.client.render.stencil.PortalStencil;
 import art.arcane.wormholes.modded.client.render.stencil.PortalSurface;
 import art.arcane.wormholes.modded.client.render.stencil.PortalViewSelection;
@@ -24,7 +26,7 @@ import art.arcane.wormholes.modded.client.render.stencil.StencilPipelines;
 import art.arcane.optics.aperture.ApertureCoverage;
 import art.arcane.optics.aperture.AperturePolygon;
 import art.arcane.optics.aperture.ApertureDescriptor;
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
 import art.arcane.optics.stream.EnvironmentState;
 import art.arcane.optics.stream.ViewStreamMessage;
 import art.arcane.optics.frame.Frame;
@@ -115,6 +117,8 @@ public final class ClientPortalRenderer {
     private static final long MAX_GPU_BYTES = 128L * 1024L * 1024L;
     static final long RETRY_NANOS = 5_000_000_000L;
     private static final long BUILD_DISPATCH_NANOS = 2_000_000L;
+    /** An eye this close to a styled aperture sees it live, so walking through it never meets a held picture. */
+    public static final double STYLE_LIVE_DISTANCE = 2.0D;
     private static final Vector4fc WHITE = new Vector4f(1.0f);
     private static final int VIEW_UNIFORM_BYTES = 64 + StreamedShading.FRAME_BYTES + StreamedShading.CLOUD_BYTES;
     private static final Matrix4fc IDENTITY_TEXTURE = new Matrix4f();
@@ -179,6 +183,10 @@ public final class ClientPortalRenderer {
     private MergedStreamedRenderer merged;
     private final List<MergedProjection> mergedRows = new ArrayList<>();
     private WormholesClientConfig.StreamedViewPath streamedViewPath = WormholesClientConfig.StreamedViewPath.PER_PROJECTION;
+    /** Whether any portal has a style; while none does, frames never look at styles. */
+    private boolean anyStyled;
+    private int styleRevision = -1;
+    private long styleNanos;
 
     private ClientPortalRenderer() {
     }
@@ -234,6 +242,22 @@ public final class ClientPortalRenderer {
             lastAffineRevision);
     }
 
+    /**
+     * What the last prepared frame did with a portal's style: whether the portal held a projection table row, whether it
+     * was drawn from its surface, and its surface's captures with the last one's blend weight and capture times.
+     */
+    public StyleProof styleProof(int portalKey) {
+        Portal portal = portals.get(portalKey);
+        if (portal == null) {
+            return null;
+        }
+        StyleSurface surface = portal.surface;
+        return new StyleProof(portal.planIndex >= 0, portal.surfaceFrame == preparedFrame, surface == null ? 0L : surface.captures(),
+            surface == null ? 0.0f : surface.weight(), surface == null ? 0L : surface.capturedNanos(), surface == null ? 0L : surface.previousNanos());
+    }
+
+    public record StyleProof(boolean planned, boolean surfaceDrawn, long captures, float weight, long capturedNanos, long previousNanos) {}
+
     public record NativeProof(long preparedFrame, long terrainFrames, long terrainDraws, long lastTerrainFrame, int visiblePortals,
                               int meshSections, int unavailablePortals, long lastAffineRevision) {}
 
@@ -288,6 +312,7 @@ public final class ClientPortalRenderer {
     public void replaceScene(int portalKey, PortalScene scene) {
         remove(portalKey);
         portals.put(portalKey, new Portal(portalKey, scene));
+        followStyles();
     }
 
     public void refreshScene(int portalKey, PortalScene scene, boolean resetHistory) {
@@ -299,6 +324,7 @@ public final class ClientPortalRenderer {
         boolean changed = !portal.geometry.sameSurface(scene.geometry());
         portal.scene = scene;
         portal.restoreSequence = 0L;
+        followStyles();
         if (!changed) {
             if (!apertureSettingsCurrent(portal)) {
                 closeAperture(portal);
@@ -318,6 +344,82 @@ public final class ClientPortalRenderer {
         if (removed != null) {
             removed.active = false;
             release(removed);
+            followStyles();
+        }
+    }
+
+    /** Recounts styled portals when scenes change, and frees the surface of every portal whose style was cleared. */
+    private void followStyles() {
+        boolean styled = false;
+        for (Portal portal : portals.values()) {
+            if (!portal.scene.style().isNone()) {
+                styled = true;
+            } else {
+                portal.styled = false;
+                portal.styledTree = false;
+                closeSurface(portal);
+            }
+        }
+        if (!styled) {
+            for (Portal portal : portals.values()) {
+                portal.styledTree = false;
+            }
+        }
+        anyStyled = styled;
+    }
+
+    private static void closeSurface(Portal portal) {
+        if (portal.surface != null) {
+            portal.surface.close();
+            portal.surface = null;
+        }
+    }
+
+    /**
+     * Whether a styled aperture shows its live view: the eye is within {@link #STYLE_LIVE_DISTANCE} of its opening, or a
+     * seamless crossing through it is under way.
+     */
+    public static boolean styleLive(ApertureDescriptor geometry, Vec3d eye) {
+        if (PortalSurface.of(geometry).distance(eye) <= STYLE_LIVE_DISTANCE) {
+            return true;
+        }
+        WormholesClient client = WormholesClient.instance();
+        PortalViews.Crossing crossing = client == null ? null : client.seamlessTravel().crossing();
+        return crossing != null && crossing.surface().geometry().sameSurface(geometry);
+    }
+
+    /**
+     * Marks the portals drawn from a style surface this frame and the roots whose trees hold one; those trees draw with
+     * per-projection passes while every other tree keeps the frame's path. Affine apertures, full-world views and shader
+     * pack frames show their live view.
+     */
+    private void markStyled() {
+        styleNanos = System.nanoTime();
+        Vec3d eye = new Vec3d(rootCamera.pos.x, rootCamera.pos.y, rootCamera.pos.z);
+        for (Portal portal : portals.values()) {
+            portal.styled = false;
+            portal.styledTree = false;
+        }
+        for (Portal portal : portals.values()) {
+            if (portal.scene.style().isNone() || portal.scene.affine() != null || portal.scene.fullWorld() || shadedMaterials != null) {
+                continue;
+            }
+            if (portal.scene.geometry().parentPortalKey() == 0 && styleLive(portal.geometry, eye)) {
+                if (portal.surface != null) {
+                    portal.surface.forget();
+                }
+                continue;
+            }
+            portal.styled = true;
+            Portal root = portal;
+            for (int depth = 0; depth < PortalRenderTargets.DEPTHS && root.scene.geometry().parentPortalKey() != 0; depth++) {
+                Portal parent = portals.get(root.scene.geometry().parentPortalKey());
+                if (parent == null) {
+                    break;
+                }
+                root = parent;
+            }
+            root.styledTree = true;
         }
     }
 
@@ -330,6 +432,7 @@ public final class ClientPortalRenderer {
             release(portal);
         }
         portals.clear();
+        anyStyled = false;
         clearRetainedMeshes();
         finishBuilds();
         visible.clear();
@@ -341,7 +444,7 @@ public final class ClientPortalRenderer {
             terrainSampler.close();
             terrainSampler = null;
         }
-        MirrorCoatingUniforms.clear();
+        CoatingUniforms.clear();
     }
 
     /**
@@ -620,32 +723,29 @@ public final class ClientPortalRenderer {
             portal.plannedDemand = null;
             portal.plannedEnvironment = false;
         }
+        if (styleRevision != ClientPortal.styleRevision()) {
+            styleRevision = ClientPortal.styleRevision();
+            followStyles();
+        }
+        if (anyStyled) {
+            markStyled();
+        }
         stats.gpuStart();
         tableFrame = planTable(minecraft, dimensions);
         for (Portal portal : portals.values()) {
-            if (streamedViewPath != WormholesClientConfig.StreamedViewPath.MERGED
-                && streamedRoot(portal, minecraft) && renderTree(portal, new Matrix4d(), null, null, dimensions)
-                && shadedMaterials == null) {
-                stats.gpuMark(GpuSpan.DESTINATION);
-                stats.phase(FramePhase.PASS_ENCODE);
-                if (portalLayer == null) {
-                    portalLayer = targets.layer(main.width, main.height);
-                    try (RenderPass clear = PortalPasses.open(() -> "Wormholes portal layer clear",
-                        portalLayer.getColorTextureView(), Optional.of(new Vector4f(0.0f)), portalLayer.getDepthTextureView(), OptionalDouble.of(0.0))) {
-                    }
-                }
-                visible.add(portal);
-                try (RenderPass pass = PortalPasses.open(() -> "Wormholes aperture layer",
-                    portalLayer.getColorTextureView(), Optional.empty(), portalLayer.getDepthTextureView(), OptionalDouble.empty())) {
-                    composite(portal, null, pass);
-                }
-                captureViewDepth(portal, main);
-                stats.endPhase(FramePhase.PASS_ENCODE);
-                stats.gpuMark(GpuSpan.APERTURE);
+            if (streamedViewPath != WormholesClientConfig.StreamedViewPath.MERGED && streamedRoot(portal, minecraft)) {
+                renderRoot(portal, main, dimensions);
             }
         }
         if (streamedViewPath == WormholesClientConfig.StreamedViewPath.MERGED) {
             renderMerged(main, dimensions);
+            if (anyStyled) {
+                for (Portal portal : portals.values()) {
+                    if (portal.styledTree && streamedRoot(portal, minecraft)) {
+                        renderRoot(portal, main, dimensions);
+                    }
+                }
+            }
         }
         stats.gpuStop();
         if (shadedMaterials != null) {
@@ -669,6 +769,40 @@ public final class ClientPortalRenderer {
             merged.endFrame();
         }
         this.camera = rootCamera;
+    }
+
+    /**
+     * Draws one root tree and composites it into the layer. A tree holding a styled portal draws with per-projection
+     * passes, since its views are not drawn on every frame the table plans.
+     */
+    private void renderRoot(Portal portal, RenderTarget main, RenderDimensions dimensions) {
+        boolean table = tableFrame;
+        if (portal.styledTree) {
+            tableFrame = false;
+        }
+        try {
+            if (!renderTree(portal, new Matrix4d(), null, null, dimensions) || shadedMaterials != null) {
+                return;
+            }
+            stats.gpuMark(GpuSpan.DESTINATION);
+            stats.phase(FramePhase.PASS_ENCODE);
+            if (portalLayer == null) {
+                portalLayer = targets.layer(main.width, main.height);
+                try (RenderPass clear = PortalPasses.open(() -> "Wormholes portal layer clear",
+                    portalLayer.getColorTextureView(), Optional.of(new Vector4f(0.0f)), portalLayer.getDepthTextureView(), OptionalDouble.of(0.0))) {
+                }
+            }
+            visible.add(portal);
+            try (RenderPass pass = PortalPasses.open(() -> "Wormholes aperture layer",
+                portalLayer.getColorTextureView(), Optional.empty(), portalLayer.getDepthTextureView(), OptionalDouble.empty())) {
+                composite(portal, null, pass);
+            }
+            captureViewDepth(portal, main);
+            stats.endPhase(FramePhase.PASS_ENCODE);
+            stats.gpuMark(GpuSpan.APERTURE);
+        } finally {
+            tableFrame = table;
+        }
     }
 
     private List<IrisMeshCamera> selectedShadedCameras(int budget) {
@@ -869,7 +1003,7 @@ public final class ClientPortalRenderer {
         PortalShaderCamera shaderCamera = new PortalShaderCamera(portal.scene.environment(), portal.contentCamera);
         PortalStencilRenderer stencil = PortalStencilRenderer.instance();
         stencil.shadedView(portal.apertureMesh, portal.affine != null || portal.aperture.hasShape(), apertureView(portal),
-            portal.scene.coating(), shaderCamera,
+            portal.scene.coating(), portal.scene.geometry().mirror(), shaderCamera,
             () -> drawShadedBranch(portal, shaderCamera, dimensions));
     }
 
@@ -982,13 +1116,24 @@ public final class ClientPortalRenderer {
         }
         camera = portal.camera;
         boolean shaped = portal.affine != null || portal.aperture.hasShape();
-        GpuBufferSlice contentToRoot = tableFrame ? null
+        boolean surface = surfaceDrawn(portal);
+        GpuBufferSlice contentToRoot = tableFrame || surface ? null
             : targets.viewDepthTransform().getBuffer(new Matrix4f(frameProjection).mul(clippedProjection(portal).invert()));
         GpuBufferSlice transform = portal.affine == null
             ? transform(portal.scene.geometry().originX(), portal.scene.geometry().originY(), portal.scene.geometry().originZ())
             : RenderSystem.getDynamicUniforms().writeTransform(affineApertureView(portal));
         try (RenderPass pass = PortalPasses.open(() -> "Wormholes view depth",
             portalViewDepth.getColorTextureView(), Optional.empty(), portalViewDepth.getDepthTextureView(), OptionalDouble.empty())) {
+            if (surface) {
+                // a captured view shows a picture on the aperture, so the aperture plane is its depth
+                pass.setPipeline(pipelines.surface(shaped, pass));
+                RenderSystem.bindDefaultUniforms(pass);
+                pass.setUniform("DynamicTransforms", transform);
+                pass.setUniform("Portal", portal.compositeUniform);
+                portal.surface.bind(pass);
+                portal.apertureMesh.draw(pass);
+                return;
+            }
             if (tableFrame) {
                 pass.setPipeline(pipelines.tableViewDepth(shaped, pass));
                 RenderSystem.bindDefaultUniforms(pass);
@@ -1166,7 +1311,7 @@ public final class ClientPortalRenderer {
         plan.clear();
         planned.clear();
         for (Portal portal : portals.values()) {
-            if (streamedRoot(portal, minecraft)) {
+            if (streamedRoot(portal, minecraft) && !portal.styledTree) {
                 planTree(portal, null, new Matrix4d(), null, dimensions, recursionCeiling);
             }
         }
@@ -1340,7 +1485,7 @@ public final class ClientPortalRenderer {
             MergedProjection projection = new MergedProjection(row, parentRow, depth, portal.viewport, clippedProjection(portal),
                 new Matrix4f(camera.viewRotationMatrix), apertureProjection, mergedApertureView(portal),
                 portal.contentToRoot.determinant3x3() < 0, portal.apertureMesh, shaped, shaped ? portal.apertureFeather : 0.0f,
-                portal.scene.coating(), portal.environment, camera);
+                portal.scene.coating(), portal.scene.geometry().mirror(), portal.environment, camera);
             ProjectionCullTable.planes(MergedProjection.cullMatrix(portal.viewport, camera, frameProjection, dimensions.width(), dimensions.height())
                 .get(new float[16]), projection.cullPlanes);
             projection.cache(portal, portal.stableVersion, portal.stableSections);
@@ -1372,7 +1517,7 @@ public final class ClientPortalRenderer {
             fail(portal, Failure.FRAME, failure);
             Matrix4f none = new Matrix4f();
             return new MergedProjection(row, parentRow, depth, new PortalViewport(0, 0, 1, 1), none, none, none, none, false, null, false, 0.0f,
-                MirrorCoating.NONE, portal.environment, camera);
+                ApertureCoating.NONE, false, portal.environment, camera);
         } finally {
             camera = rootCamera;
         }
@@ -1448,6 +1593,21 @@ public final class ClientPortalRenderer {
         portal.contentCamera = demand.contentCamera();
         portal.viewport = demand.viewport();
         camera = portal.contentCamera;
+        boolean styled = portal.styled;
+        if (styled && !surfaceDue(portal, dimensions)) {
+            // meshes stay resident between captures, so the next one (or a held view's release) shows the current destination
+            stats.phase(FramePhase.CULL_ORDER);
+            portal.cullFrustum = portal.viewport.frustum(camera, frameProjection, dimensions.width(), dimensions.height());
+            stats.endPhase(FramePhase.CULL_ORDER);
+            stats.phase(FramePhase.RESIDENCY);
+            maintain(portal);
+            stats.endPhase(FramePhase.RESIDENCY);
+            camera = portal.camera;
+            portal.surfaceFrame = preparedFrame;
+            portal.rendered = true;
+            recovered(portal, Failure.FRAME);
+            return true;
+        }
         stats.phase(FramePhase.CULL_ORDER);
         portal.cullFrustum = portal.viewport.frustum(camera, frameProjection, dimensions.width(), dimensions.height());
         stats.endPhase(FramePhase.CULL_ORDER);
@@ -1455,10 +1615,54 @@ public final class ClientPortalRenderer {
         if (!renderPortal(portal, dimensions)) {
             return false;
         }
+        if (styled) {
+            captureSurface(portal);
+        }
         portal.rendering = false;
         portal.rendered = true;
         recovered(portal, Failure.FRAME);
         return true;
+    }
+
+    /**
+     * Whether a styled view renders and captures this frame. When it does not, only what its surface draw reads is made
+     * ready: the aperture mesh and the composite block.
+     */
+    private boolean surfaceDue(Portal portal, RenderDimensions dimensions) {
+        if (portal.surface == null) {
+            portal.surface = new StyleSurface();
+        }
+        portal.surface.follow(portal.scene.style(), portal.geometry, pipelines.colorFormat(), frameWidth, frameHeight);
+        if (portal.surface.due(preparedFrame, styleNanos, Minecraft.getInstance().isPaused())) {
+            return true;
+        }
+        if (portal.compositeUniform == null) {
+            portal.compositeUniform = compositeUniform(new PortalViewport(0, 0,
+                portal.scene.geometry().parentPortalKey() == 0 ? frameWidth : dimensions.width(),
+                portal.scene.geometry().parentPortalKey() == 0 ? frameHeight : dimensions.height()));
+        }
+        if (!portal.apertureReady) {
+            portal.apertureMesh = apertureMesh(portal);
+            portal.apertureReady = true;
+        }
+        return false;
+    }
+
+    /** Resolves the view just rendered into the portal's surface, through the camera its aperture composites with. */
+    private void captureSurface(Portal portal) {
+        CameraRenderState view = portal.camera;
+        ApertureDescriptor geometry = portal.scene.geometry();
+        Matrix4f apertureToClip = new Matrix4f(frameProjection).mul(view.viewRotationMatrix).translate((float) (geometry.originX() - view.pos.x),
+            (float) (geometry.originY() - view.pos.y), (float) (geometry.originZ() - view.pos.z));
+        stats.phase(FramePhase.PASS_ENCODE);
+        portal.surface.capture(pipelines, portal.target, apertureToClip, portal.viewport, layerMesh, preparedFrame, styleNanos);
+        stats.endPhase(FramePhase.PASS_ENCODE);
+        stats.capture();
+        portal.surfaceFrame = preparedFrame;
+    }
+
+    private boolean surfaceDrawn(Portal portal) {
+        return portal.surfaceFrame == preparedFrame && portal.surface != null;
     }
 
     static Matrix4d contentSpace(Matrix4d toRoot, ApertureDescriptor geometry, float scale) {
@@ -1521,7 +1725,8 @@ public final class ClientPortalRenderer {
     }
 
     private void composite(Portal portal, Portal parent, RenderPass pass) {
-        if (portal.target == null || portal.apertureMesh == null) {
+        boolean surface = surfaceDrawn(portal);
+        if (portal.target == null && !surface || portal.apertureMesh == null) {
             return;
         }
         camera = portal.camera;
@@ -1530,7 +1735,7 @@ public final class ClientPortalRenderer {
             compositeFromTable(portal, shaped, pass);
             return;
         }
-        pass.setPipeline(shaped ? pipelines.compositeShape(pass) : pipelines.composite(pass));
+        pass.setPipeline(surface ? pipelines.surface(shaped, pass) : shaped ? pipelines.compositeShape(pass) : pipelines.composite(pass));
         RenderSystem.bindDefaultUniforms(pass);
         GpuBufferSlice transform = portal.affine == null
             ? transform(portal.scene.geometry().originX(), portal.scene.geometry().originY(), portal.scene.geometry().originZ())
@@ -1557,18 +1762,24 @@ public final class ClientPortalRenderer {
             clip = portal.parentClip;
         }
         pass.setUniform("Portal", clip);
-        pass.setUniform("Sampler0", portal.target.getColorTextureView(), sampler());
+        if (surface) {
+            portal.surface.bind(pass);
+            stats.surfaceDraw();
+        } else {
+            pass.setUniform("Sampler0", portal.target.getColorTextureView(), sampler());
+        }
         portal.apertureMesh.draw(pass);
         if (portal.lastDrawFrame == preparedFrame) {
             portal.lastCompositeFrame = preparedFrame;
         }
-        MirrorCoating coating = portal.scene.coating();
-        if (!coating.isNone()) {
+        ApertureCoating coating = portal.scene.coating();
+        boolean mirror = portal.scene.geometry().mirror();
+        if (!coating.isNone(mirror)) {
             pass.setPipeline(pipelines.coating(shaped, pass));
             RenderSystem.bindDefaultUniforms(pass);
             pass.setUniform("DynamicTransforms", transform);
             pass.setUniform("Portal", clip);
-            pass.setUniform("Coating", MirrorCoatingUniforms.buffer(coating));
+            pass.setUniform("Coating", CoatingUniforms.buffer(coating, mirror));
             portal.apertureMesh.draw(pass);
         }
         if (shaped && portal.apertureFeather > 0.0F) {
@@ -1609,13 +1820,14 @@ public final class ClientPortalRenderer {
         if (portal.lastDrawFrame == preparedFrame) {
             portal.lastCompositeFrame = preparedFrame;
         }
-        MirrorCoating coating = portal.scene.coating();
-        if (!coating.isNone()) {
+        ApertureCoating coating = portal.scene.coating();
+        boolean mirror = portal.scene.geometry().mirror();
+        if (!coating.isNone(mirror)) {
             pass.setPipeline(pipelines.tableCoating(shaped, pass));
             RenderSystem.bindDefaultUniforms(pass);
             pass.setUniform("DynamicTransforms", transform);
             table.bind(pass, portal.tableRow);
-            pass.setUniform("Coating", MirrorCoatingUniforms.buffer(coating));
+            pass.setUniform("Coating", CoatingUniforms.buffer(coating, mirror));
             portal.apertureMesh.draw(pass);
         }
         if (shaped && portal.apertureFeather > 0.0F) {
@@ -2858,6 +3070,7 @@ public final class ClientPortalRenderer {
             portal.environment = null;
         }
         closeAperture(portal);
+        closeSurface(portal);
     }
 
     private void fail(Portal portal, Failure kind, Throwable failure) {
@@ -3167,6 +3380,12 @@ public final class ClientPortalRenderer {
         private StreamDemand plannedDemand;
         private final Matrix4d plannedToRoot = new Matrix4d();
         private boolean plannedEnvironment;
+        private StyleSurface surface;
+        /** Drawn from its style surface this frame. */
+        private boolean styled;
+        /** A root whose tree holds a portal drawn from its style surface this frame. */
+        private boolean styledTree;
+        private long surfaceFrame = -1L;
 
         private Portal(int key, PortalScene scene) {
             this.key = key;

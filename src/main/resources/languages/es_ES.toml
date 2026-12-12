@@ -49,11 +49,13 @@
 #   {facing}  Orientación del portal
 #   {failed}  Cantidad de operaciones fallidas
 #   {fallback}  Resultado alternativo del viaje
+#   {filter}  Filtro de muestreo del estilo de vista
 #   {fingerprint}  Huella de la clave pública
 #   {free}  Plazas disponibles para destinos aleatorios
-#   {fresnel}  Peso Fresnel del recubrimiento del espejo en porcentaje
 #   {grace}  Periodo de gracia de la proyección en segundos
+#   {grid}  Cuadrícula de píxeles del estilo de vista
 #   {group}  Categoría del editor de idiomas
+#   {hz}  Límite de frecuencia de captura en Hz
 #   {id}  Identificador del objeto
 #   {incoming}  Regla de viajes entrantes
 #   {item}  Objeto necesario para viajar
@@ -62,6 +64,8 @@
 #   {kind}  Tipo de acceso de la puerta
 #   {label}  Etiqueta mostrada
 #   {large_step}  Cantidad de ajuste al hacer clic con Mayús
+#   {level}  Reflectancia de un espejo u opacidad de una ventana en porcentaje
+#   {level_label}  Reflectancia u Opacidad
 #   {line}  Número de línea dentro del mensaje
 #   {locale}  Código de idioma
 #   {material}  Material de las paredes del bolsillo
@@ -88,10 +92,10 @@
 #   {quality}  Calidad de la transmisión de la proyección
 #   {quantity}  Cantidad de objetos necesaria
 #   {range}  Alcance de activación del portal en bloques
+#   {ratio}  Proporción de fotogramas en que se captura la vista
 #   {readiness}  Estado de disponibilidad de los destinos aleatorios
 #   {reason}  Motivo del error o de la decisión
 #   {receive}  Estado de recepción de la proyección
-#   {reflectance}  Reflectancia del recubrimiento del espejo en porcentaje
 #   {refresh}  Intervalo de actualización de la proyección en ticks
 #   {remaining}  Tiempo restante hasta la próxima comprobación de idiomas
 #   {reserved}  Plazas reservadas para destinos aleatorios
@@ -104,6 +108,7 @@
 #   {send}  Estado de envío de la proyección
 #   {server}  Nombre o identificador del servidor
 #   {shape}  Forma de la abertura del portal
+#   {sheen}  Brillo del recubrimiento en porcentaje
 #   {size}  Tamaño del bolsillo en bloques
 #   {skin}  Apariencia seleccionada del portal
 #   {skipped}  Cantidad de operaciones omitidas
@@ -112,6 +117,7 @@
 #   {step}  Cantidad de ajuste al hacer clic
 #   {style}  Estilo de visualización
 #   {target}  Complemento al que se aplica la selección de idioma
+#   {trail}  Vida media de la estela en segundos
 #   {type}  Tipo de objeto o parámetro
 #   {up}  Dirección de la parte superior de la proyección
 #   {updated}  Mensajes cambiados por una actualización de idioma
@@ -409,8 +415,20 @@ off = "Apagado"
 
 [portal.label.coating]
 reflectance = "Reflectancia"
-fresnel = "Fresnel"
-base = "Color base"
+opacity = "Opacidad"
+sheen = "Brillo"
+color = "Color"
+
+[portal.label.style]
+grid_columns = "Columnas de cuadrícula"
+grid_rows = "Filas de cuadrícula"
+filter = "Filtro"
+filter_nearest = "Más cercano"
+filter_smooth = "Suave"
+frame_ratio = "Proporción de fotogramas"
+max_hz = "Límite de Hz"
+hold = "Congelar"
+trail = "Estela"
 
 [portal.label.skin]
 none = "Ninguno"
@@ -491,7 +509,6 @@ destination = ["&6&lDestino&r", "&7Elige un portal con el que enlazar.", "&7Enla
 "destination.empty" = ["&7No hay destinos disponibles para enlazar."]
 render_mode = ["&b&lModo de renderizado &f&l{mode}&r", "&7Cuánto del volumen de destino proyecta este portal.", "", "&7Modo: &f{mode}", "", "&8PanOptic renderiza todo el volumen de destino.", "&8Venticular conserva las superficies visibles y omite la geometría oculta del destino.", "", "&8Izquierdo: cambiar de modo."]
 ambient_particles = ["&b&lPartículas ambientales&r", "&7Polvo decorativo que flota alrededor de este portal.", "", "&7Estilo: &f{style} &8({color})", "", "&8Izquierdo: cambiar de estilo.", "&8Derecho: elegir un color."]
-mirror_coating = ["&b&lRecubrimiento&r", "&7Reflectancia: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Base: &f{color}", "", "&8Haz clic para editar."]
 aperture_shape = ["&b&lForma de la abertura&r", "&7El contorno de la abertura dentro del marco.", "", "&7Forma: &f{shape}", "&7Celdas abiertas: &f{cells}", "", "&8Izquierdo: siguiente forma.", "&8Derecho: girar 45 grados.", "&8Mayús + derecho: restablecer a full."]
 "aperture_shape.label" = "Forma de la abertura"
 "aperture_shape.too_small" = "&c{shape} no deja ninguna celda abierta en este marco."
@@ -548,8 +565,14 @@ available = ["&e&lEspejo&r", "&7Refleja el mundo local.", "&7Te ves a ti mismo m
 flip = ["&7Los espejos de pared se giran en pasos de 180 grados", "&7para que las entidades reflejadas permanezcan alineadas.", "&8Clic derecho: voltear la imagen reflejada."]
 
 [portal.menu.coating]
-placard = ["&6&lRecubrimiento&r", "&7Reflectancia: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Base: &f{color}"]
+placard = ["&6&lRecubrimiento&r", "&7{level_label}: &f{level}%", "&7Brillo: &f{sheen}%", "&7Color: &f{color}"]
+summary = ["&b&lRecubrimiento&r", "&7{level_label}: &f{level}%", "&7Brillo: &f{sheen}%", "&7Color: &f{color}", "", "&8Haz clic para editar."]
 percent = ["&b&l{label} &f&l{value}%&r", "", "&8Clic izquierdo: +{step}", "&8Clic derecho: -{step}", "&8Mayús + clic izquierdo: +{large_step}", "&8Mayús + clic derecho: -{large_step}"]
+
+[portal.menu.style]
+placard = ["&6&lEstilo&r", "&7Cuadrícula: &f{grid}", "&7Filtro: &f{filter}", "&7Fotogramas: &f{ratio}", "&7Límite de Hz: &f{hz}", "&7Congelar: &f{state}", "&7Estela: &f{trail}"]
+summary = ["&b&lEstilo&r", "&7Cuadrícula: &f{grid}", "&7Filtro: &f{filter}", "&7Fotogramas: &f{ratio}", "&7Límite de Hz: &f{hz}", "&7Congelar: &f{state}", "&7Estela: &f{trail}", "", "&8Haz clic para editar."]
+switch = ["&b&l{label} &f&l{value}&r", "", "&8Haz clic para cambiarla."]
 
 [portal.menu.ambient_color]
 placard = ["&6&lColor ambiental&r", "&7Color de las partículas de polvo ambientales.", "", "&7Actual: &f{color}"]
@@ -646,7 +669,6 @@ cost_vault_changed = "Coste del viaje: {amount}"
 cost_vault_invalid = "Introduce una cantidad de moneda positiva no mayor que {maximum}."
 cost_vault_unavailable = "Debe haber un proveedor de economía disponible antes de seleccionar este coste."
 mirror_select_first = "Elige Espejo antes de girar la imagen."
-coating_mirror_only = "Elige el modo espejo antes de editar el recubrimiento."
 mirror_rotation_changed = "Rotación del espejo: {degrees} grados"
 rtp_cannot_link = "Los portales de teletransporte aleatorio no se enlazan con destinos."
 
@@ -1614,6 +1636,7 @@ blackout = "Color del fondo opaco"
 ambient = "Color ambiental"
 skin = "Aspecto de superficie"
 coating = "Recubrimiento"
+style = "Estilo"
 cost = "Coste de viaje"
 extensions = "Más ajustes"
 destinations = "Destinos"

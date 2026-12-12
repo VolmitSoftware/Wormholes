@@ -1,8 +1,9 @@
 package art.arcane.wormholes.network;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
 import art.arcane.optics.frame.QuarterTurn;
 import art.arcane.optics.math.Vec3d;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.wormholes.portal.AmbientParticleStyle;
 import art.arcane.wormholes.portal.BlackoutColor;
 import art.arcane.wormholes.portal.PortalPermissionMode;
@@ -67,44 +68,97 @@ public final class PortalSettingsCodecTest {
     }
 
     @Test
-    public void mirrorCoatingRoundTripsToLocalAndRemotePortals() {
-        MirrorCoating coating = new MirrorCoating(0.35F, 0.6F, 0x1A2B3C);
+    public void coatingRoundTripsToLocalAndRemotePortals() {
+        ApertureCoating coating = new ApertureCoating(0.35F, 0.6F, 0x1A2B3C);
         CoatingTarget source = new CoatingTarget(coating);
         Map<String, String> settings = PortalSettingsCodec.collectSettings(source.portal());
-        assertEquals("0.35", settings.get(PortalSettingsCodec.KEY_MIRROR_REFLECTANCE));
-        assertEquals("0.6", settings.get(PortalSettingsCodec.KEY_MIRROR_FRESNEL));
-        assertEquals(Integer.toString(0x1A2B3C), settings.get(PortalSettingsCodec.KEY_MIRROR_BASE_COLOR));
+        assertEquals("0.35", settings.get(PortalSettingsCodec.KEY_COATING_OPACITY));
+        assertEquals("0.6", settings.get(PortalSettingsCodec.KEY_COATING_SHEEN));
+        assertEquals(Integer.toString(0x1A2B3C), settings.get(PortalSettingsCodec.KEY_COATING_COLOR));
 
-        CoatingTarget local = new CoatingTarget(MirrorCoating.NONE);
+        CoatingTarget local = new CoatingTarget(ApertureCoating.NONE);
         PortalSettingsCodec.applyToLocal(local.portal(), Map.of(
-            PortalSettingsCodec.KEY_MIRROR_REFLECTANCE, settings.get(PortalSettingsCodec.KEY_MIRROR_REFLECTANCE),
-            PortalSettingsCodec.KEY_MIRROR_FRESNEL, settings.get(PortalSettingsCodec.KEY_MIRROR_FRESNEL),
-            PortalSettingsCodec.KEY_MIRROR_BASE_COLOR, settings.get(PortalSettingsCodec.KEY_MIRROR_BASE_COLOR)));
+            PortalSettingsCodec.KEY_COATING_OPACITY, settings.get(PortalSettingsCodec.KEY_COATING_OPACITY),
+            PortalSettingsCodec.KEY_COATING_SHEEN, settings.get(PortalSettingsCodec.KEY_COATING_SHEEN),
+            PortalSettingsCodec.KEY_COATING_COLOR, settings.get(PortalSettingsCodec.KEY_COATING_COLOR)));
         assertEquals(coating, local.coating);
 
         RemotePortal remote = new RemotePortal(UUID.randomUUID(), new RemoteWorld("alpha", "minecraft:overworld"),
             new Vec3d(0, 64, 0), PortalType.PORTAL, true, new Box(0, 1, 64, 66, 0, 1));
-        assertEquals(MirrorCoating.NONE, remote.getMirroredMirrorCoating());
+        assertEquals(ApertureCoating.NONE, remote.getMirroredCoating());
         PortalSettingsCodec.applyToRemote(remote, settings);
-        assertEquals(coating, remote.getMirroredMirrorCoating());
+        assertEquals(coating, remote.getMirroredCoating());
     }
 
     @Test
     public void malformedCoatingValuesKeepTheCurrentValueAndOutOfRangeValuesClamp() {
-        MirrorCoating current = new MirrorCoating(0.5F, 0.5F, 0x112233);
+        ApertureCoating current = new ApertureCoating(0.5F, 0.5F, 0x112233);
         CoatingTarget local = new CoatingTarget(current);
-        PortalSettingsCodec.applyToLocal(local.portal(), Map.of(PortalSettingsCodec.KEY_MIRROR_REFLECTANCE, "NaN"));
+        PortalSettingsCodec.applyToLocal(local.portal(), Map.of(PortalSettingsCodec.KEY_COATING_OPACITY, "NaN"));
         assertEquals(current, local.coating);
-        PortalSettingsCodec.applyToLocal(local.portal(), Map.of(PortalSettingsCodec.KEY_MIRROR_FRESNEL, "bright"));
+        PortalSettingsCodec.applyToLocal(local.portal(), Map.of(PortalSettingsCodec.KEY_COATING_SHEEN, "bright"));
         assertEquals(current, local.coating);
-        PortalSettingsCodec.applyToLocal(local.portal(), Map.of(PortalSettingsCodec.KEY_MIRROR_REFLECTANCE, "4"));
-        assertEquals(current.withReflectance(1.0F), local.coating);
+        PortalSettingsCodec.applyToLocal(local.portal(), Map.of(PortalSettingsCodec.KEY_COATING_OPACITY, "4"));
+        assertEquals(current.withOpacity(1.0F), local.coating);
+    }
+
+    @Test
+    public void styleRoundTripsToLocalAndRemotePortals() {
+        ViewStyle style = new ViewStyle(64, 32, ViewStyle.Filter.SMOOTH, 0.25F, 20.0F, true, 1.5F);
+        CoatingTarget source = new CoatingTarget(ApertureCoating.NONE);
+        source.style = style;
+        Map<String, String> settings = PortalSettingsCodec.collectSettings(source.portal());
+        assertEquals("64", settings.get(PortalSettingsCodec.KEY_STYLE_GRID_COLUMNS));
+        assertEquals("32", settings.get(PortalSettingsCodec.KEY_STYLE_GRID_ROWS));
+        assertEquals("SMOOTH", settings.get(PortalSettingsCodec.KEY_STYLE_FILTER));
+        assertEquals("0.25", settings.get(PortalSettingsCodec.KEY_STYLE_FRAME_RATIO));
+        assertEquals("20.0", settings.get(PortalSettingsCodec.KEY_STYLE_MAX_HZ));
+        assertEquals("true", settings.get(PortalSettingsCodec.KEY_STYLE_HOLD));
+        assertEquals("1.5", settings.get(PortalSettingsCodec.KEY_STYLE_TRAIL_HALF_LIFE));
+
+        CoatingTarget local = new CoatingTarget(ApertureCoating.NONE);
+        PortalSettingsCodec.applyToLocal(local.portal(), settings);
+        assertEquals(style, local.style);
+
+        RemotePortal remote = new RemotePortal(UUID.randomUUID(), new RemoteWorld("alpha", "minecraft:overworld"),
+            new Vec3d(0, 64, 0), PortalType.PORTAL, true, new Box(0, 1, 64, 66, 0, 1));
+        assertEquals(ViewStyle.NONE, remote.getMirroredStyle());
+        PortalSettingsCodec.applyToRemote(remote, settings);
+        assertEquals(style, remote.getMirroredStyle());
+    }
+
+    @Test
+    public void settingsWithoutStyleKeysLoadAsNoStyle() {
+        CoatingTarget source = new CoatingTarget(new ApertureCoating(0.5F, 0.5F, 0x112233));
+        Map<String, String> settings = new java.util.HashMap<>(PortalSettingsCodec.collectSettings(source.portal()));
+        settings.keySet().removeIf(key -> key.startsWith("style"));
+        CoatingTarget local = new CoatingTarget(ApertureCoating.NONE);
+        PortalSettingsCodec.applyToLocal(local.portal(), settings);
+        assertEquals(ViewStyle.NONE, local.style);
+        RemotePortal remote = new RemotePortal(UUID.randomUUID(), new RemoteWorld("alpha", "minecraft:overworld"),
+            new Vec3d(0, 64, 0), PortalType.PORTAL, true, new Box(0, 1, 64, 66, 0, 1));
+        PortalSettingsCodec.applyToRemote(remote, settings);
+        assertEquals(ViewStyle.NONE, remote.getMirroredStyle());
+    }
+
+    @Test
+    public void malformedStyleValuesKeepTheCurrentValueAndOutOfRangeValuesClamp() {
+        ViewStyle current = new ViewStyle(4, 1, ViewStyle.Filter.NEAREST, 0.5F, 10.0F, false, 0.0F);
+        CoatingTarget local = new CoatingTarget(ApertureCoating.NONE);
+        local.style = current;
+        PortalSettingsCodec.applyToLocal(local.portal(), Map.of(PortalSettingsCodec.KEY_STYLE_GRID_COLUMNS, "wide",
+            PortalSettingsCodec.KEY_STYLE_FILTER, "blurry", PortalSettingsCodec.KEY_STYLE_HOLD, "maybe", PortalSettingsCodec.KEY_STYLE_FRAME_RATIO, "NaN"));
+        assertEquals(current, local.style);
+        PortalSettingsCodec.applyToLocal(local.portal(), Map.of(PortalSettingsCodec.KEY_STYLE_GRID_ROWS, "4096",
+            PortalSettingsCodec.KEY_STYLE_TRAIL_HALF_LIFE, "90"));
+        assertEquals(current.withGrid(4, ViewStyle.MAX_GRID).withTrailHalfLife(ViewStyle.MAX_TRAIL_HALF_LIFE), local.style);
     }
 
     private static final class CoatingTarget implements InvocationHandler {
-        private MirrorCoating coating;
+        private ApertureCoating coating;
+        private ViewStyle style = ViewStyle.NONE;
 
-        private CoatingTarget(MirrorCoating coating) {
+        private CoatingTarget(ApertureCoating coating) {
             this.coating = coating;
         }
 
@@ -116,9 +170,14 @@ public final class PortalSettingsCodecTest {
         @Override
         public Object invoke(Object proxy, Method method, Object[] arguments) {
             return switch (method.getName()) {
-                case "getMirrorCoating" -> coating;
-                case "setMirrorCoating" -> {
-                    coating = (MirrorCoating) arguments[0];
+                case "getCoating" -> coating;
+                case "getStyle" -> style;
+                case "setStyle" -> {
+                    style = (ViewStyle) arguments[0];
+                    yield null;
+                }
+                case "setCoating" -> {
+                    coating = (ApertureCoating) arguments[0];
                     yield null;
                 }
                 case "isMirrorMode", "isBlackoutBackground", "isIncomingTraversalsEnabled", "isOutgoingTraversalsEnabled",

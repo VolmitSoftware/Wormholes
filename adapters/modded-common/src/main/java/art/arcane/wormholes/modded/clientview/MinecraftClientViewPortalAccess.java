@@ -1,6 +1,7 @@
 package art.arcane.wormholes.modded.clientview;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.config.WormholesSettings;
 import art.arcane.wormholes.config.toml.ProjectionConfig;
@@ -206,9 +207,15 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
     }
 
     @Override
-    public MirrorCoating coating(MinecraftClientViewPeer peer, UUID portalId) {
+    public ApertureCoating coating(MinecraftClientViewPeer peer, UUID portalId) {
         MinecraftPortal portal = portal(peer, portalId);
-        return portal == null || !portal.isMirrorMode() ? MirrorCoating.NONE : portal.getMirrorCoating();
+        return portal == null || portal.getCoating().isNone(portal.isMirrorMode()) ? ApertureCoating.NONE : portal.getCoating();
+    }
+
+    @Override
+    public ViewStyle style(MinecraftClientViewPeer peer, UUID portalId) {
+        MinecraftPortal portal = portal(peer, portalId);
+        return portal == null || portal.getStyle().isNone() ? ViewStyle.NONE : portal.getStyle();
     }
 
     @Override
@@ -468,7 +475,10 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
             stamp = PassRevision.mix(stamp, meshTargetRevision(peer, portal, front));
         }
         stamp = PassRevision.mix(stamp, portal.isMirrorMode() ? mirrorQuarterTurns(peer, portal) + 1L : 0L);
-        stamp = PassRevision.mix(stamp, portal.isMirrorMode() ? portal.getMirrorCoating().hashCode() : 0L);
+        ApertureCoating coating = portal.getCoating();
+        stamp = PassRevision.mix(stamp, coating.isNone(portal.isMirrorMode()) ? 0L : coating.hashCode());
+        ViewStyle style = portal.getStyle();
+        stamp = PassRevision.mix(stamp, style.isNone() ? 0L : style.hashCode());
         if (peer.meshDepth() == 0) {
             stamp = PassRevision.mix(stamp, portal.isBlackoutBackground() ? 1L : 0L);
             stamp = PassRevision.mix(stamp, portal.getBlackoutColor().ordinal());

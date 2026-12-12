@@ -49,11 +49,13 @@
 #   {facing}  Kijkrichting van het portaal
 #   {failed}  Aantal mislukte bewerkingen
 #   {fallback}  Alternatief reisresultaat
+#   {filter}  Bemonsteringsfilter van de weergavestijl
 #   {fingerprint}  Vingerafdruk van de openbare sleutel
 #   {free}  Beschikbare plaatsen voor willekeurige bestemmingen
-#   {fresnel}  Fresnel-aandeel van de spiegelcoating in procenten
 #   {grace}  Respijtperiode van de projectie in seconden
+#   {grid}  Pixelraster van de weergavestijl
 #   {group}  Categorie van de taaleditor
+#   {hz}  Limiet van de vastlegfrequentie in Hz
 #   {id}  Objectidentificatie
 #   {incoming}  Beleid voor inkomende reizen
 #   {item}  Vereist voorwerp voor de reis
@@ -62,6 +64,8 @@
 #   {kind}  Toegangstype van de deur
 #   {label}  Weergegeven label
 #   {large_step}  Aanpassingsstap bij Shift-klikken
+#   {level}  Reflectie van een spiegel of dekking van een venster in procenten
+#   {level_label}  Reflectie of Dekking
 #   {line}  Regelnummer binnen een bericht
 #   {locale}  Taalcode
 #   {material}  Wandmateriaal van de pocket
@@ -88,10 +92,10 @@
 #   {quality}  Kwaliteit van de projectiestroom
 #   {quantity}  Vereist aantal voorwerpen
 #   {range}  Activeringsbereik van het portaal in blokken
+#   {ratio}  Aandeel frames waarin de weergave wordt vastgelegd
 #   {readiness}  Gereedheidsstatus van willekeurige bestemmingen
 #   {reason}  Reden voor een fout of beslissing
 #   {receive}  Ontvangststatus van de projectie
-#   {reflectance}  Reflectie van de spiegelcoating in procenten
 #   {refresh}  Verversingsinterval van de projectie in ticks
 #   {remaining}  Resterende tijd tot de volgende taalcontrole
 #   {reserved}  Gereserveerde plaatsen voor willekeurige bestemmingen
@@ -104,6 +108,7 @@
 #   {send}  Verzendstatus van de projectie
 #   {server}  Servernaam of -identificatie
 #   {shape}  Vorm van de portaalopening
+#   {sheen}  Glans van de coating in procenten
 #   {size}  Grootte van de pocket in blokken
 #   {skin}  Geselecteerd portaaluiterlijk
 #   {skipped}  Aantal overgeslagen bewerkingen
@@ -112,6 +117,7 @@
 #   {step}  Aanpassingsstap bij klikken
 #   {style}  Weergavestijl
 #   {target}  Plugin waarop de taalkeuze wordt toegepast
+#   {trail}  Halfwaardetijd van het spoor in seconden
 #   {type}  Object- of parametertype
 #   {up}  Richting aan de bovenkant van de projectie
 #   {updated}  Berichten gewijzigd door een taalupdate
@@ -404,7 +410,6 @@ projection_changed = "Projectie: {mode}"
 settings_sync_changed = "Instellingensynchronisatie: {state}"
 access_changed = "Toegang: {mode}"
 mirror_select_first = "Kies Spiegel voordat je het beeld draait."
-coating_mirror_only = "Kies de spiegelmodus voordat je de coating bewerkt."
 mirror_rotation_changed = "Spiegelrotatie: {degrees} graden"
 rtp_cannot_link = "Portalen voor willekeurige teleportatie worden niet aan bestemmingen gekoppeld."
 
@@ -431,8 +436,20 @@ off = "Uit"
 
 [portal.label.coating]
 reflectance = "Reflectie"
-fresnel = "Fresnel"
-base = "Basiskleur"
+opacity = "Dekking"
+sheen = "Glans"
+color = "Kleur"
+
+[portal.label.style]
+grid_columns = "Rasterkolommen"
+grid_rows = "Rasterrijen"
+filter = "Filter"
+filter_nearest = "Dichtstbijzijnde"
+filter_smooth = "Vloeiend"
+frame_ratio = "Frameverhouding"
+max_hz = "Hz-limiet"
+hold = "Vasthouden"
+trail = "Spoor"
 
 [portal.label.skin]
 none = "Geen"
@@ -527,7 +544,6 @@ destination = ["&6&lBestemming&r", "&7Kies een portaal om aan te koppelen.", "&7
 "destination.empty" = ["&7Er zijn geen bestemmingen beschikbaar om te koppelen."]
 render_mode = ["&b&lWeergavemodus &f&l{mode}&r", "&7Hoeveel van het bestemmingsvolume dit portaal projecteert.", "", "&7Modus: &f{mode}", "", "&8PanOptic geeft het volledige bestemmingsvolume weer.", "&8Venticular behoudt zichtbare oppervlakken en laat verborgen geometrie van de bestemming weg.", "", "&8Linksklik: modus wisselen."]
 ambient_particles = ["&b&lOmgevingsdeeltjes&r", "&7Decoratief stof dat rond dit portaal zweeft.", "", "&7Stijl: &f{style} &8({color})", "", "&8Linksklik: stijl wisselen.", "&8Rechtsklik: een kleur kiezen."]
-mirror_coating = ["&b&lCoating&r", "&7Reflectie: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Basis: &f{color}", "", "&8Klik om te bewerken."]
 aperture_shape = ["&b&lOpeningsvorm&r", "&7De omtrek van de opening binnen het frame.", "", "&7Vorm: &f{shape}", "&7Open cellen: &f{cells}", "", "&8Linksklik: volgende vorm.", "&8Rechtsklik: 45 graden draaien.", "&8Shift + rechtsklik: terugzetten naar volledig."]
 "aperture_shape.label" = "Openingsvorm"
 "aperture_shape.too_small" = "&c{shape} laat in dit frame geen open cel over."
@@ -597,8 +613,14 @@ quantity = ["&b&lAantal {quantity}&r", "&7Hoeveel exact overeenkomende voorwerpe
 vault_amount = ["&a&l{amount}&r", "&7Valuta afgeschreven per doorgang.", "", "&8Linksklik: voer een ander bedrag in.", "&8Rechtsklik: wis de kosten."]
 
 [portal.menu.coating]
-placard = ["&6&lCoating&r", "&7Reflectie: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Basis: &f{color}"]
+placard = ["&6&lCoating&r", "&7{level_label}: &f{level}%", "&7Glans: &f{sheen}%", "&7Kleur: &f{color}"]
+summary = ["&b&lCoating&r", "&7{level_label}: &f{level}%", "&7Glans: &f{sheen}%", "&7Kleur: &f{color}", "", "&8Klik om te bewerken."]
 percent = ["&b&l{label} &f&l{value}%&r", "", "&8Linksklik: +{step}", "&8Rechtsklik: -{step}", "&8Shift + linksklik: +{large_step}", "&8Shift + rechtsklik: -{large_step}"]
+
+[portal.menu.style]
+placard = ["&6&lStijl&r", "&7Raster: &f{grid}", "&7Filter: &f{filter}", "&7Frames: &f{ratio}", "&7Hz-limiet: &f{hz}", "&7Vasthouden: &f{state}", "&7Spoor: &f{trail}"]
+summary = ["&b&lStijl&r", "&7Raster: &f{grid}", "&7Filter: &f{filter}", "&7Frames: &f{ratio}", "&7Hz-limiet: &f{hz}", "&7Vasthouden: &f{state}", "&7Spoor: &f{trail}", "", "&8Klik om te bewerken."]
+switch = ["&b&l{label} &f&l{value}&r", "", "&8Klik om te wisselen."]
 
 [portal.menu.ambient_color]
 placard = ["&6&lOmgevingskleur&r", "&7Kleur van de omgevingsstofdeeltjes.", "", "&7Huidig: &f{color}"]
@@ -1614,6 +1636,7 @@ blackout = "Verduisteringskleur"
 ambient = "Omgevingskleur"
 skin = "Oppervlakteskin"
 coating = "Coating"
+style = "Stijl"
 cost = "Reiskosten"
 extensions = "Meer instellingen"
 destinations = "Bestemmingen"

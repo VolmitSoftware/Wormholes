@@ -1,6 +1,7 @@
 package art.arcane.wormholes.modded.client;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.wormholes.modded.MinecraftTestBase;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.modded.MinecraftProjectorBlocks;
@@ -86,7 +87,7 @@ public class ClientMirrorTest {
         harness.surface.set(1, 65, 13, GOLD);
         harness.surface.set(0, 64, 12, Blocks.OAK_STAIRS.defaultBlockState().rotate(Rotation.CLOCKWISE_90));
         harness.surface.set(2, 66, 12, Blocks.OAK_STAIRS.defaultBlockState().rotate(Rotation.CLOCKWISE_180));
-        harness.receive(new ViewStreamMessage.Portal(MIRROR_KEY, 1, mirror(0, List.of()), MirrorCoating.NONE), ViewStreamLimits.FLAG_LAST);
+        harness.receive(new ViewStreamMessage.Portal(MIRROR_KEY, 1, mirror(0, List.of()), ApertureCoating.NONE, ViewStyle.NONE), ViewStreamLimits.FLAG_LAST);
         harness.tick(EYE_X, EYE_Y, EYE_Z);
         ClientPortal portal = harness.session.portal(MIRROR_KEY);
         assertNotNull(harness.tick.mirror(MIRROR_KEY));
@@ -100,12 +101,12 @@ public class ClientMirrorTest {
     @Test
     public void coatingUpdatesReachTheClientPortalWithoutDirtyingItsContent() throws ViewStreamProtocolException {
         Harness harness = new Harness();
-        harness.receive(new ViewStreamMessage.Portal(MIRROR_KEY, 1, mirror(0, List.of()), MirrorCoating.NONE), ViewStreamLimits.FLAG_LAST);
+        harness.receive(new ViewStreamMessage.Portal(MIRROR_KEY, 1, mirror(0, List.of()), ApertureCoating.NONE, ViewStyle.NONE), ViewStreamLimits.FLAG_LAST);
         harness.tick(EYE_X, EYE_Y, EYE_Z);
         ClientPortal portal = harness.session.portal(MIRROR_KEY);
-        assertEquals(MirrorCoating.NONE, portal.coating());
-        MirrorCoating coating = new MirrorCoating(0.25F, 1.0F, 0x445566);
-        harness.receive(new ViewStreamMessage.Portal(MIRROR_KEY, 2, mirror(0, List.of()), coating), ViewStreamLimits.FLAG_LAST);
+        assertEquals(ApertureCoating.NONE, portal.coating());
+        ApertureCoating coating = new ApertureCoating(0.25F, 1.0F, 0x445566);
+        harness.receive(new ViewStreamMessage.Portal(MIRROR_KEY, 2, mirror(0, List.of()), coating, ViewStyle.NONE), ViewStreamLimits.FLAG_LAST);
         harness.tick(EYE_X, EYE_Y, EYE_Z);
         assertSame(portal, harness.session.portal(MIRROR_KEY));
         assertEquals(coating, portal.coating());
@@ -116,7 +117,7 @@ public class ClientMirrorTest {
     @Test
     public void rainOverAClientMirrorFallsInItsReflectedAir() throws ViewStreamProtocolException {
         Harness harness = new Harness();
-        harness.receive(new ViewStreamMessage.Portal(MIRROR_KEY, 1, mirror(0, List.of()), MirrorCoating.NONE), 0);
+        harness.receive(new ViewStreamMessage.Portal(MIRROR_KEY, 1, mirror(0, List.of()), ApertureCoating.NONE, ViewStyle.NONE), 0);
         harness.receive(new ViewStreamMessage.Atmosphere(MIRROR_KEY, 6000L, 0.8F, 0.0F, ViewStreamMessage.Atmosphere.FLAG_WEATHER),
             ViewStreamLimits.FLAG_LAST);
         for (int i = 0; i < ClientAtmosphere.WEATHER_BURST_TICKS * 40 && harness.tick.atmosphere().weatherParticles() == 0L; i++) {
@@ -129,7 +130,7 @@ public class ClientMirrorTest {
     @Test
     public void mirrorReflectsThePreProjectionShadowAndFollowsBlockChanges() throws ViewStreamProtocolException {
         Harness harness = new Harness();
-        harness.receive(new ViewStreamMessage.Portal(MIRROR_KEY, 1, mirror(0, List.of()), MirrorCoating.NONE), ViewStreamLimits.FLAG_LAST);
+        harness.receive(new ViewStreamMessage.Portal(MIRROR_KEY, 1, mirror(0, List.of()), ApertureCoating.NONE, ViewStyle.NONE), ViewStreamLimits.FLAG_LAST);
         harness.tick(EYE_X, EYE_Y, EYE_Z);
         ClientPortal portal = harness.session.portal(MIRROR_KEY);
         assertEquals(0, harness.assertReflection(portal));
@@ -158,7 +159,7 @@ public class ClientMirrorTest {
     public void droppingTheMirrorRevertsEveryReflectedCell() throws ViewStreamProtocolException {
         Harness harness = new Harness();
         harness.surface.set(1, 65, 13, GOLD);
-        harness.receive(new ViewStreamMessage.Portal(MIRROR_KEY, 1, mirror(0, List.of()), MirrorCoating.NONE), ViewStreamLimits.FLAG_LAST);
+        harness.receive(new ViewStreamMessage.Portal(MIRROR_KEY, 1, mirror(0, List.of()), ApertureCoating.NONE, ViewStyle.NONE), ViewStreamLimits.FLAG_LAST);
         harness.tick(EYE_X, EYE_Y, EYE_Z);
         assertTrue(harness.tick.overlay().size() > 0);
         harness.receive(new ViewStreamMessage.PortalDrop(MIRROR_KEY), ViewStreamLimits.FLAG_LAST);
@@ -171,7 +172,7 @@ public class ClientMirrorTest {
     @Test
     public void withoutTheClientMirrorCapabilityNothingIsDrawnLocally() throws ViewStreamProtocolException {
         Harness harness = new Harness(ClientViewHarness.PLATE_CAPS & ~ViewStreamCapability.CLIENT_MIRROR.mask());
-        harness.receive(new ViewStreamMessage.Portal(MIRROR_KEY, 1, mirror(0, List.of()), MirrorCoating.NONE), ViewStreamLimits.FLAG_LAST);
+        harness.receive(new ViewStreamMessage.Portal(MIRROR_KEY, 1, mirror(0, List.of()), ApertureCoating.NONE, ViewStyle.NONE), ViewStreamLimits.FLAG_LAST);
         harness.tick(EYE_X, EYE_Y, EYE_Z);
         assertNull(harness.tick.mirror(MIRROR_KEY));
         assertEquals(0, harness.tick.overlay().size());
@@ -394,8 +395,8 @@ public class ClientMirrorTest {
         private void streamNested() throws ViewStreamProtocolException {
             ApertureDescriptor child = child();
             receive(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(GOLD_ID, "minecraft:gold_block"))), 0);
-            receive(new ViewStreamMessage.Portal(MIRROR_KEY, 1, mirror(2, List.of(child)), MirrorCoating.NONE), 0);
-            receive(new ViewStreamMessage.Portal(CHILD_KEY, 1, child, MirrorCoating.NONE), 0);
+            receive(new ViewStreamMessage.Portal(MIRROR_KEY, 1, mirror(2, List.of(child)), ApertureCoating.NONE, ViewStyle.NONE), 0);
+            receive(new ViewStreamMessage.Portal(CHILD_KEY, 1, child, ApertureCoating.NONE, ViewStyle.NONE), 0);
             streamChildPlate();
         }
 

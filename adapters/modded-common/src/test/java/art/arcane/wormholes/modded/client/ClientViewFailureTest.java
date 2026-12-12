@@ -1,6 +1,7 @@
 package art.arcane.wormholes.modded.client;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.wormholes.modded.MinecraftTestBase;
 import art.arcane.optics.stream.ViewStreamCapability;
 import art.arcane.wormholes.network.client.ClientViewChannel;
@@ -37,7 +38,7 @@ public class ClientViewFailureTest extends MinecraftTestBase {
     @Test
     public void aPlateBoxTheSweepCannotHoldIsRefusedInsteadOfCrashingTheTick() throws ViewStreamProtocolException {
         ClientViewHarness harness = new ClientViewHarness();
-        harness.receive(new ViewStreamMessage.Portal(ClientViewHarness.PORTAL_KEY, 1, ClientViewHarness.geometry(), MirrorCoating.NONE), 0);
+        harness.receive(new ViewStreamMessage.Portal(ClientViewHarness.PORTAL_KEY, 1, ClientViewHarness.geometry(), ApertureCoating.NONE, ViewStyle.NONE), 0);
         BlockBox cells = new BlockBox(-8, 56, 0, 300, 200, 300);
         assertTrue(cells.cells() > ClientSweep.MAX_BOUNDS_CELLS);
         PlateSectionBox sections = PlateSectionBox.snap(cells);
@@ -178,7 +179,7 @@ public class ClientViewFailureTest extends MinecraftTestBase {
         }
         assertEquals(2L, harness.sent.stream().filter(message -> message instanceof ViewStreamMessage.Hello).count());
         harness.receive(new ViewStreamMessage.SessionReset(ViewStreamMessage.ResetReason.PROTOCOL), 0);
-        harness.receive(new ViewStreamMessage.Portal(ClientViewHarness.PORTAL_KEY, 2, ClientViewHarness.geometry(), MirrorCoating.NONE), 0);
+        harness.receive(new ViewStreamMessage.Portal(ClientViewHarness.PORTAL_KEY, 2, ClientViewHarness.geometry(), ApertureCoating.NONE, ViewStyle.NONE), 0);
         harness.receive(new ViewStreamMessage.MeshBegin(ClientViewHarness.PORTAL_KEY, 2, new BlockBox(-16, 48, -16, 48, 48, 48), 27), 0);
         harness.tick(EYE_X, EYE_Y, EYE_Z);
         assertEquals(ClientViewSession.State.CLIENT_VIEW, harness.session.state());

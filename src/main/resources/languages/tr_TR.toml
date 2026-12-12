@@ -49,11 +49,13 @@
 #   {facing}  Portalın bakış yönü
 #   {failed}  Başarısız işlem sayısı
 #   {fallback}  Alternatif seyahat sonucu
+#   {filter}  Görünüm stilinin örnekleme filtresi
 #   {fingerprint}  Açık anahtar parmak izi
 #   {free}  Rastgele hedefler için kullanılabilir yuvalar
-#   {fresnel}  Ayna kaplamasının yüzde olarak Fresnel payı
 #   {grace}  Saniye cinsinden projeksiyon ek süresi
+#   {grid}  Görünüm stilinin piksel ızgarası
 #   {group}  Dil düzenleyicisi kategorisi
+#   {hz}  Hz cinsinden yakalama hızı sınırı
 #   {id}  Nesne kimliği
 #   {incoming}  Gelen seyahat kuralı
 #   {item}  Seyahat için gereken eşya
@@ -62,6 +64,8 @@
 #   {kind}  Kapı erişim türü
 #   {label}  Görüntülenen etiket
 #   {large_step}  Shift ile tıklandığında değişim miktarı
+#   {level}  Aynanın yansıtması veya pencerenin opaklığı, yüzde olarak
+#   {level_label}  Yansıtma veya Opaklık
 #   {line}  İletideki satır numarası
 #   {locale}  Dil kodu
 #   {material}  Cep duvarlarının malzemesi
@@ -88,10 +92,10 @@
 #   {quality}  Projeksiyon akışının kalitesi
 #   {quantity}  Gereken eşya sayısı
 #   {range}  Blok cinsinden portal etkinleştirme menzili
+#   {ratio}  Görünümün yakalandığı karelerin oranı
 #   {readiness}  Rastgele hedeflerin hazırlık durumu
 #   {reason}  Hatanın veya kararın nedeni
 #   {receive}  Projeksiyon alma durumu
-#   {reflectance}  Ayna kaplamasının yüzde olarak yansıtması
 #   {refresh}  Tik cinsinden projeksiyon yenileme aralığı
 #   {remaining}  Bir sonraki dil denetimine kalan süre
 #   {reserved}  Rastgele hedefler için ayrılmış yuvalar
@@ -104,6 +108,7 @@
 #   {send}  Projeksiyon gönderme durumu
 #   {server}  Sunucu adı veya kimliği
 #   {shape}  Portal açıklığının şekli
+#   {sheen}  Kaplamanın yüzde olarak parlaklığı
 #   {size}  Blok cinsinden cep boyutu
 #   {skin}  Seçilen portal görünümü
 #   {skipped}  Atlanan işlem sayısı
@@ -112,6 +117,7 @@
 #   {step}  Tıklandığında değişim miktarı
 #   {style}  Görüntüleme stili
 #   {target}  Dil seçiminin uygulanacağı eklenti
+#   {trail}  İzin saniye cinsinden yarı ömrü
 #   {type}  Nesne veya parametre türü
 #   {up}  Projeksiyonun üst tarafındaki yön
 #   {updated}  Dil güncellemesiyle değiştirilen ileti sayısı
@@ -404,7 +410,6 @@ projection_changed = "Projeksiyon: {mode}"
 settings_sync_changed = "Ayar Eşitleme: {state}"
 access_changed = "Erişim: {mode}"
 mirror_select_first = "Görüntüyü döndürmeden önce Ayna modunu seçin."
-coating_mirror_only = "Kaplamayı düzenlemeden önce ayna modunu seç."
 mirror_rotation_changed = "Ayna dönüşü: {degrees} derece"
 rtp_cannot_link = "Rastgele ışınlanma portalları hedeflere bağlanmaz."
 
@@ -431,8 +436,20 @@ off = "Kapalı"
 
 [portal.label.coating]
 reflectance = "Yansıtma"
-fresnel = "Fresnel"
-base = "Taban rengi"
+opacity = "Opaklık"
+sheen = "Parlaklık"
+color = "Renk"
+
+[portal.label.style]
+grid_columns = "Izgara sütunları"
+grid_rows = "Izgara satırları"
+filter = "Filtre"
+filter_nearest = "En yakın"
+filter_smooth = "Yumuşak"
+frame_ratio = "Kare oranı"
+max_hz = "Hz sınırı"
+hold = "Dondur"
+trail = "İz"
 
 [portal.label.skin]
 none = "Yok"
@@ -527,7 +544,6 @@ destination = ["&6&lHedef&r", "&7Bağlanacak portalı seçin.", "&7Mevcut bağla
 "destination.empty" = ["&7Bağlanabilecek hedef yok."]
 render_mode = ["&b&lGörüntüleme modu &f&l{mode}&r", "&7Bu portalın hedef hacminin ne kadarını yansıttığı.", "", "&7Mod: &f{mode}", "", "&8PanOptic tüm hedef hacmi görüntüler.", "&8Venticular görünür opak yüzeylerin arkasındaki geometriyi gizler.", "", "&8Sol: modu değiştir."]
 ambient_particles = ["&b&lOrtam Parçacıkları&r", "&7Bu portalın etrafında süzülen dekoratif toz.", "", "&7Stil: &f{style} &8({color})", "", "&8Sol: stili değiştir.", "&8Sağ: bir renk seç."]
-mirror_coating = ["&b&lKaplama&r", "&7Yansıtma: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Taban: &f{color}", "", "&8Düzenlemek için tıkla."]
 aperture_shape = ["&b&lAçıklık Şekli&r", "&7Çerçevenin içindeki açıklığın dış hatları.", "", "&7Şekil: &f{shape}", "&7Açık hücreler: &f{cells}", "", "&8Sol: sonraki şekil.", "&8Sağ: 45 derece döndür.", "&8Shift + sağ: full olarak sıfırla."]
 "aperture_shape.label" = "Açıklık Şekli"
 "aperture_shape.too_small" = "&c{shape} bu çerçevede hiç açık hücre bırakmıyor."
@@ -597,8 +613,14 @@ quantity = ["&b&lAdet {quantity}&r", "&7Her geçişte kaç tam eşleşen", "&7e�
 vault_amount = ["&a&l{amount}&r", "&7Her geçişte çekilen para.", "", "&8Sol tıklama: başka bir miktar girin.", "&8Sağ tıklama: maliyeti temizleyin."]
 
 [portal.menu.coating]
-placard = ["&6&lKaplama&r", "&7Yansıtma: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Taban: &f{color}"]
+placard = ["&6&lKaplama&r", "&7{level_label}: &f{level}%", "&7Parlaklık: &f{sheen}%", "&7Renk: &f{color}"]
+summary = ["&b&lKaplama&r", "&7{level_label}: &f{level}%", "&7Parlaklık: &f{sheen}%", "&7Renk: &f{color}", "", "&8Düzenlemek için tıkla."]
 percent = ["&b&l{label} &f&l{value}%&r", "", "&8Sol tıklama: +{step}", "&8Sağ tıklama: -{step}", "&8Shift + sol tıklama: +{large_step}", "&8Shift + sağ tıklama: -{large_step}"]
+
+[portal.menu.style]
+placard = ["&6&lStil&r", "&7Izgara: &f{grid}", "&7Filtre: &f{filter}", "&7Kareler: &f{ratio}", "&7Hz sınırı: &f{hz}", "&7Dondur: &f{state}", "&7İz: &f{trail}"]
+summary = ["&b&lStil&r", "&7Izgara: &f{grid}", "&7Filtre: &f{filter}", "&7Kareler: &f{ratio}", "&7Hz sınırı: &f{hz}", "&7Dondur: &f{state}", "&7İz: &f{trail}", "", "&8Düzenlemek için tıkla."]
+switch = ["&b&l{label} &f&l{value}&r", "", "&8Değiştirmek için tıklayın."]
 
 [portal.menu.ambient_color]
 placard = ["&6&lOrtam Rengi&r", "&7Ortam toz parçacıklarının rengi.", "", "&7Mevcut: &f{color}"]
@@ -1614,6 +1636,7 @@ blackout = "Karartma rengi"
 ambient = "Ortam rengi"
 skin = "Yüzey görünümü"
 coating = "Kaplama"
+style = "Stil"
 cost = "Seyahat maliyeti"
 extensions = "Diğer ayarlar"
 destinations = "Hedefler"

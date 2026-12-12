@@ -1,6 +1,7 @@
 package art.arcane.wormholes.render.clientview;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -86,9 +87,15 @@ public final class BukkitClientViewPortalAccess implements ViewStreamEndpoints<C
     }
 
     @Override
-    public MirrorCoating coating(ClientViewObserver observer, UUID portalId) {
+    public ApertureCoating coating(ClientViewObserver observer, UUID portalId) {
         ILocalPortal portal = resolve(observer, portalId);
-        return portal == null || !portal.isMirrorMode() ? MirrorCoating.NONE : portal.getMirrorCoating();
+        return portal == null || portal.getCoating().isNone(portal.isMirrorMode()) ? ApertureCoating.NONE : portal.getCoating();
+    }
+
+    @Override
+    public ViewStyle style(ClientViewObserver observer, UUID portalId) {
+        ILocalPortal portal = resolve(observer, portalId);
+        return portal == null || portal.getStyle().isNone() ? ViewStyle.NONE : portal.getStyle();
     }
 
     @Override

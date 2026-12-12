@@ -9,7 +9,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.volmlib.util.localization.LinesKey;
 import art.arcane.volmlib.util.localization.MessageArgs;
 import art.arcane.volmlib.util.localization.TextKey;
@@ -18,6 +19,7 @@ import art.arcane.wormholes.localization.WormholesMessages;
 import art.arcane.wormholes.menu.ButtonElement;
 import art.arcane.wormholes.menu.ChestLayout;
 import art.arcane.wormholes.menu.ChestPane;
+import art.arcane.wormholes.menu.CycleElement;
 import art.arcane.wormholes.menu.LabelElement;
 import art.arcane.wormholes.menu.ListEntryElement;
 import art.arcane.wormholes.menu.MenuAction;
@@ -45,6 +47,7 @@ import art.arcane.wormholes.menu.MenuStrings;
 import art.arcane.wormholes.menu.MenuValue;
 import art.arcane.wormholes.menu.NavigateMode;
 import art.arcane.wormholes.menu.NumberElement;
+import art.arcane.wormholes.menu.ToggleElement;
 import art.arcane.wormholes.menu.portal.PortalEdit;
 import art.arcane.wormholes.menu.portal.PortalEditOutcome;
 import art.arcane.wormholes.menu.portal.PortalMenuHost;
@@ -62,6 +65,8 @@ public final class CosmeticsMenuController implements MenuController {
         Map.entry(WormholesMessages.PORTAL_MENU_AMBIENT_COLOR_OPTION, 1),
         Map.entry(WormholesMessages.PORTAL_MENU_COATING_PLACARD, 0),
         Map.entry(WormholesMessages.PORTAL_MENU_COATING_PERCENT, 4),
+        Map.entry(WormholesMessages.PORTAL_MENU_STYLE_PLACARD, 0),
+        Map.entry(WormholesMessages.PORTAL_MENU_STYLE_SWITCH, 1),
         Map.entry(WormholesMessages.PORTAL_MENU_SURFACE_SKIN_PLACARD, 0),
         Map.entry(WormholesMessages.PORTAL_MENU_SURFACE_SKIN_GLASS, 1),
         Map.entry(WormholesMessages.PORTAL_MENU_SURFACE_SKIN_CLEAR, 1),
@@ -99,10 +104,6 @@ public final class CosmeticsMenuController implements MenuController {
         if (portal.isEmpty() || !portals.canManage(context.viewer(), portalId)) {
             return MenuDecision.denyAndClose(MenuNotices.hud(context.viewer(), WormholesMessages.PORTAL_EDIT_DENIED));
         }
-        if (CosmeticsRoutes.COATING.equals(context.route().screen()) && !portal.get().mirror()) {
-            return MenuDecision.redirect(PortalRoutes.settings(portalId), notice(context, portal.get(), WormholesMessages.PORTAL_COATING_MIRROR_ONLY,
-                MessageArgs.empty(), MenuFeedbackStyle.WARNING));
-        }
         return MenuDecision.allow();
     }
 
@@ -114,6 +115,7 @@ public final class CosmeticsMenuController implements MenuController {
             case CosmeticsRoutes.AMBIENT -> ambient(context, view);
             case CosmeticsRoutes.SKIN -> skin(context, view);
             case CosmeticsRoutes.COATING -> coating(context, view);
+            case CosmeticsRoutes.STYLE -> style(context, view);
             default -> throw new IllegalArgumentException("cosmetics menus have no screen " + context.route().screen());
         };
     }
@@ -188,17 +190,17 @@ public final class CosmeticsMenuController implements MenuController {
     private MenuBuild coating(MenuContext context, PortalMenuView view) {
         Parts parts = parts(context, view);
         MenuStrings strings = parts.strings();
-        MirrorCoating coating = view.mirrorCoating();
+        ApertureCoating coating = view.coating();
         parts.elements().add(new LabelElement(common("coating-placard", lines(strings, WormholesMessages.PORTAL_MENU_COATING_PLACARD,
-            coatingArgs(coating)), MenuIcon.item("minecraft:glass"), null, new MenuSlot(0, 0)).build()));
+            coatingArgs(strings, coating, view.mirror())), MenuIcon.item("minecraft:glass"), null, new MenuSlot(0, 0)).build()));
         for (CoatingPercent percent : CoatingPercent.values()) {
-            percent(parts, percent, percent.get(coating));
+            percent(parts, percent, percent.get(coating, view.mirror()), view.mirror());
         }
         for (CoatingChannel channel : CoatingChannel.values()) {
-            coatingChannel(parts, channel, coating.baseRgb());
+            coatingChannel(parts, channel, coating.rgb());
         }
         List<DyeSwatch> palette = cosmetics.dyePalette();
-        DyeSwatch nearest = nearest(palette, coating.baseRgb());
+        DyeSwatch nearest = nearest(palette, coating.rgb());
         for (int index = 0; index < palette.size(); index++) {
             DyeSwatch swatch = palette.get(index);
             boolean selected = swatch.equals(nearest);
@@ -212,18 +214,118 @@ public final class CosmeticsMenuController implements MenuController {
         return build(parts, CosmeticsRoutes.COATING, MenuMessages.TITLE_COATING, new ChestLayout(view.routerTitle(), 6, ChestPane.BLACK, null));
     }
 
-    public static MessageArgs coatingArgs(MirrorCoating coating) {
+    private MenuBuild style(MenuContext context, PortalMenuView view) {
+        Parts parts = parts(context, view);
+        MenuStrings strings = parts.strings();
+        ViewStyle style = view.style();
+        parts.elements().add(new LabelElement(common("style-placard", lines(strings, WormholesMessages.PORTAL_MENU_STYLE_PLACARD,
+            styleArgs(strings, style)), MenuIcon.item("minecraft:painting"), null, new MenuSlot(0, 0)).build()));
+        for (StyleNumber number : StyleNumber.values()) {
+            styleNumber(parts, number, style);
+        }
+        List<String> filters = List.of(PortalMenuText.plain(strings, WormholesMessages.PORTAL_LABEL_STYLE_FILTER_NEAREST),
+            PortalMenuText.plain(strings, WormholesMessages.PORTAL_LABEL_STYLE_FILTER_SMOOTH));
+        String filter = filters.get(style.filter().ordinal());
+        parts.elements().add(new CycleElement(common("style-filter", styleSwitchLines(strings, WormholesMessages.PORTAL_LABEL_STYLE_FILTER, filter),
+            MenuIcon.item("minecraft:map", 1, style.filter() == ViewStyle.Filter.SMOOTH), null, new MenuSlot(-2, 2)).interactions(PRESS).build(),
+            filters, style.filter().ordinal()));
+        parts.bindings().guard("style-filter", parts.manage()).on("style-filter", MenuInteraction.PRIMARY, (ctx, action) -> {
+            ViewStyle current = require(ctx).style();
+            ViewStyle.Filter next = current.filter() == ViewStyle.Filter.NEAREST ? ViewStyle.Filter.SMOOTH : ViewStyle.Filter.NEAREST;
+            return apply(ctx, new PortalEdit.StyleChange(current.withFilter(next)), WormholesMessages.PORTAL_LABEL_STYLE_FILTER,
+                filterName(ctx.strings(), next));
+        });
+        parts.elements().add(new ToggleElement(common("style-hold", styleSwitchLines(strings, WormholesMessages.PORTAL_LABEL_STYLE_HOLD,
+            PortalMenuText.onOff(strings, style.hold())), MenuIcon.item("minecraft:clock", 1, style.hold()), null, new MenuSlot(0, 2))
+            .interactions(PRESS).build(), style.hold()));
+        parts.bindings().guard("style-hold", parts.manage()).on("style-hold", MenuInteraction.PRIMARY, (ctx, action) -> {
+            ViewStyle current = require(ctx).style();
+            return apply(ctx, new PortalEdit.StyleChange(current.withHold(!current.hold())), WormholesMessages.PORTAL_LABEL_STYLE_HOLD,
+                PortalMenuText.onOff(ctx.strings(), !current.hold()));
+        });
+        back(parts, new MenuSlot(0, 3));
+        return build(parts, CosmeticsRoutes.STYLE, MenuMessages.TITLE_STYLE, new ChestLayout(view.routerTitle(), 4, ChestPane.BLACK, null));
+    }
+
+    public static MessageArgs styleArgs(MenuStrings strings, ViewStyle style) {
+        String off = PortalMenuText.onOff(strings, false);
         return MessageArgs.builder()
-            .untrusted("reflectance", percent(coating.reflectance()))
-            .untrusted("fresnel", percent(coating.fresnel()))
-            .untrusted("color", hex(coating.baseRgb()))
+            .untrusted("grid", style.grid() ? style.gridColumns() + " x " + style.gridRows() : off)
+            .untrusted("filter", filterName(strings, style.filter()))
+            .untrusted("ratio", StyleNumber.FRAME_RATIO.display(strings, style))
+            .untrusted("hz", StyleNumber.MAX_HZ.display(strings, style))
+            .untrusted("state", PortalMenuText.onOff(strings, style.hold()))
+            .untrusted("trail", StyleNumber.TRAIL.display(strings, style))
             .build();
     }
 
-    private void percent(Parts parts, CoatingPercent percent, int value) {
+    private void styleNumber(Parts parts, StyleNumber number, ViewStyle style) {
+        MenuStrings strings = parts.strings();
+        double value = number.get(style);
+        String display = number.display(strings, style);
+        MenuLines lines = lines(strings, WormholesMessages.PORTAL_MENU_AMBIENT_CHANNEL, MessageArgs.builder()
+            .untrusted("label", PortalMenuText.plain(strings, number.label()))
+            .untrusted("value", display)
+            .untrusted("step", stepText(number.step()))
+            .untrusted("large_step", stepText(number.bigStep()))
+            .build());
+        parts.elements().add(new NumberElement(common(number.id(), lines, MenuIcon.item(number.itemId(), 1, value > number.min()), null,
+            new MenuSlot(number.position(), number.row())).interactions(NUMBER).build(), value, number.min(), number.max(), number.step(),
+            number.bigStep(), display));
+        parts.bindings().guard(number.id(), parts.manage());
+        for (MenuInteraction interaction : NUMBER) {
+            parts.bindings().on(number.id(), interaction, (ctx, action) -> adjustStyle(ctx, action, number));
+        }
+    }
+
+    private MenuResult adjustStyle(MenuContext context, MenuAction action, StyleNumber number) {
+        PortalMenuView view = require(context);
+        double previous = number.get(view.style());
+        double target = Math.max(number.min(), Math.min(number.max(), switch (action.interaction()) {
+            case INCREMENT -> previous + number.step();
+            case DECREMENT -> previous - number.step();
+            case BIG_INCREMENT -> previous + number.bigStep();
+            case BIG_DECREMENT -> previous - number.bigStep();
+            case SET_VALUE -> ((MenuValue.Number) action.value()).number();
+            default -> previous;
+        }));
+        PortalEditOutcome outcome = portals.edit(context.viewer(), view.id(), new PortalEdit.StyleChange(number.set(view.style(), target)));
+        if (outcome instanceof PortalEditOutcome.Refused refused) {
+            return MenuResult.stay(notice(context, view, refused.reason(), refused.arguments(), MenuFeedbackStyle.WARNING));
+        }
+        PortalMenuView after = portals.portal(view.id()).orElse(view);
+        if (number.get(after.style()) == previous) {
+            return MenuResult.stay();
+        }
+        return MenuResult.stay(changed(context, after, number.label(), number.display(context.strings(), after.style())));
+    }
+
+    private static MenuLines styleSwitchLines(MenuStrings strings, TextKey label, String value) {
+        return lines(strings, WormholesMessages.PORTAL_MENU_STYLE_SWITCH, MessageArgs.builder()
+            .untrusted("label", PortalMenuText.plain(strings, label))
+            .untrusted("value", value)
+            .build());
+    }
+
+    private static String filterName(MenuStrings strings, ViewStyle.Filter filter) {
+        return PortalMenuText.plain(strings, filter == ViewStyle.Filter.SMOOTH
+            ? WormholesMessages.PORTAL_LABEL_STYLE_FILTER_SMOOTH
+            : WormholesMessages.PORTAL_LABEL_STYLE_FILTER_NEAREST);
+    }
+
+    public static MessageArgs coatingArgs(MenuStrings strings, ApertureCoating coating, boolean mirror) {
+        return MessageArgs.builder()
+            .untrusted("level_label", PortalMenuText.plain(strings, CoatingPercent.LEVEL.label(mirror)))
+            .untrusted("level", CoatingPercent.LEVEL.get(coating, mirror))
+            .untrusted("sheen", CoatingPercent.SHEEN.get(coating, mirror))
+            .untrusted("color", hex(coating.rgb()))
+            .build();
+    }
+
+    private void percent(Parts parts, CoatingPercent percent, int value, boolean mirror) {
         MenuStrings strings = parts.strings();
         MenuLines lines = lines(strings, WormholesMessages.PORTAL_MENU_COATING_PERCENT, MessageArgs.builder()
-            .untrusted("label", PortalMenuText.plain(strings, percent.label()))
+            .untrusted("label", PortalMenuText.plain(strings, percent.label(mirror)))
             .untrusted("value", value)
             .untrusted("step", PERCENT_STEP)
             .untrusted("large_step", PERCENT_BIG_STEP)
@@ -315,39 +417,39 @@ public final class CosmeticsMenuController implements MenuController {
 
     private MenuResult chooseBase(MenuContext context, DyeSwatch swatch) {
         PortalMenuView view = require(context);
-        return apply(context, new PortalEdit.MirrorCoatingChange(view.mirrorCoating().withBaseRgb(swatch.rgb())),
-            WormholesMessages.PORTAL_LABEL_COATING_BASE, swatch.displayName());
+        return apply(context, new PortalEdit.CoatingChange(view.coating().withRgb(swatch.rgb())),
+            WormholesMessages.PORTAL_LABEL_COATING_COLOR, swatch.displayName());
     }
 
     private MenuResult adjustPercent(MenuContext context, MenuAction action, CoatingPercent percent) {
         PortalMenuView view = require(context);
-        int previous = percent.get(view.mirrorCoating());
+        int previous = percent.get(view.coating(), view.mirror());
         int target = Math.max(0, Math.min(PERCENT_MAX, percentTarget(previous, action)));
         PortalEditOutcome outcome = portals.edit(context.viewer(), view.id(),
-            new PortalEdit.MirrorCoatingChange(percent.set(view.mirrorCoating(), target)));
+            new PortalEdit.CoatingChange(percent.set(view.coating(), target, view.mirror())));
         if (outcome instanceof PortalEditOutcome.Refused refused) {
             return MenuResult.stay(notice(context, view, refused.reason(), refused.arguments(), MenuFeedbackStyle.WARNING));
         }
         PortalMenuView after = portals.portal(view.id()).orElse(view);
-        int current = percent.get(after.mirrorCoating());
+        int current = percent.get(after.coating(), after.mirror());
         if (current == previous) {
             return MenuResult.stay();
         }
-        return MenuResult.stay(changed(context, after, percent.label(), current + "%"));
+        return MenuResult.stay(changed(context, after, percent.label(after.mirror()), current + "%"));
     }
 
     private MenuResult adjustCoatingChannel(MenuContext context, MenuAction action, AmbientChannel channel) {
         PortalMenuView view = require(context);
-        MirrorCoating coating = view.mirrorCoating();
-        int previous = channel.get(coating.baseRgb());
+        ApertureCoating coating = view.coating();
+        int previous = channel.get(coating.rgb());
         int target = Math.max(0, Math.min(CHANNEL_MAX, target(previous, action)));
         PortalEditOutcome outcome = portals.edit(context.viewer(), view.id(),
-            new PortalEdit.MirrorCoatingChange(coating.withBaseRgb(channel.set(coating.baseRgb(), target))));
+            new PortalEdit.CoatingChange(coating.withRgb(channel.set(coating.rgb(), target))));
         if (outcome instanceof PortalEditOutcome.Refused refused) {
             return MenuResult.stay(notice(context, view, refused.reason(), refused.arguments(), MenuFeedbackStyle.WARNING));
         }
         PortalMenuView after = portals.portal(view.id()).orElse(view);
-        int current = channel.get(after.mirrorCoating().baseRgb());
+        int current = channel.get(after.coating().rgb());
         if (current == previous) {
             return MenuResult.stay();
         }
@@ -462,6 +564,10 @@ public final class CosmeticsMenuController implements MenuController {
         return new MenuSlot(-4 + index % GRID_WIDTH, firstRow + index / GRID_WIDTH);
     }
 
+    private static String stepText(double step) {
+        return step == Math.rint(step) ? Long.toString((long) step) : Double.toString(step);
+    }
+
     private static String hex(int rgb) {
         return String.format(Locale.ROOT, "#%06X", rgb);
     }
@@ -526,9 +632,10 @@ public final class CosmeticsMenuController implements MenuController {
         }
     }
 
+    /** A mirror shows its opacity as reflectance, the share of the reflection left visible. */
     private enum CoatingPercent {
-        REFLECTANCE("coating-reflectance", WormholesMessages.PORTAL_LABEL_COATING_REFLECTANCE, "minecraft:glass", -1),
-        FRESNEL("coating-fresnel", WormholesMessages.PORTAL_LABEL_COATING_FRESNEL, "minecraft:spyglass", 1);
+        LEVEL("coating-opacity", WormholesMessages.PORTAL_LABEL_COATING_OPACITY, "minecraft:glass", -1),
+        SHEEN("coating-sheen", WormholesMessages.PORTAL_LABEL_COATING_SHEEN, "minecraft:spyglass", 1);
 
         private final String id;
         private final TextKey label;
@@ -546,8 +653,8 @@ public final class CosmeticsMenuController implements MenuController {
             return id;
         }
 
-        TextKey label() {
-            return label;
+        TextKey label(boolean mirror) {
+            return this == LEVEL && mirror ? WormholesMessages.PORTAL_LABEL_COATING_REFLECTANCE : label;
         }
 
         String itemId() {
@@ -558,13 +665,19 @@ public final class CosmeticsMenuController implements MenuController {
             return position;
         }
 
-        int get(MirrorCoating coating) {
-            return percent(this == REFLECTANCE ? coating.reflectance() : coating.fresnel());
+        int get(ApertureCoating coating, boolean mirror) {
+            if (this == SHEEN) {
+                return percent(coating.sheen());
+            }
+            int opacity = percent(coating.opacity());
+            return mirror ? PERCENT_MAX - opacity : opacity;
         }
 
-        MirrorCoating set(MirrorCoating coating, int percent) {
-            float fraction = percent / (float) PERCENT_MAX;
-            return this == REFLECTANCE ? coating.withReflectance(fraction) : coating.withFresnel(fraction);
+        ApertureCoating set(ApertureCoating coating, int percent, boolean mirror) {
+            if (this == SHEEN) {
+                return coating.withSheen(percent / (float) PERCENT_MAX);
+            }
+            return coating.withOpacity((mirror ? PERCENT_MAX - percent : percent) / (float) PERCENT_MAX);
         }
     }
 
@@ -587,6 +700,105 @@ public final class CosmeticsMenuController implements MenuController {
 
         AmbientChannel channel() {
             return channel;
+        }
+    }
+
+    /** Frame ratio is shown and edited as a whole percentage of rendered frames. */
+    private enum StyleNumber {
+        GRID_COLUMNS("style-grid-columns", WormholesMessages.PORTAL_LABEL_STYLE_GRID_COLUMNS, "minecraft:iron_bars", -3, 1, 0, ViewStyle.MAX_GRID, 1, 16),
+        GRID_ROWS("style-grid-rows", WormholesMessages.PORTAL_LABEL_STYLE_GRID_ROWS, "minecraft:chain", -1, 1, 0, ViewStyle.MAX_GRID, 1, 16),
+        FRAME_RATIO("style-frame-ratio", WormholesMessages.PORTAL_LABEL_STYLE_FRAME_RATIO, "minecraft:repeater", 1, 1, 1, PERCENT_MAX, 5, 25),
+        MAX_HZ("style-max-hz", WormholesMessages.PORTAL_LABEL_STYLE_MAX_HZ, "minecraft:comparator", 3, 1, 0, (int) ViewStyle.MAX_HZ, 1, 10),
+        TRAIL("style-trail", WormholesMessages.PORTAL_LABEL_STYLE_TRAIL, "minecraft:phantom_membrane", 2, 2, 0, (int) ViewStyle.MAX_TRAIL_HALF_LIFE, 0.5D, 5);
+
+        private final String id;
+        private final TextKey label;
+        private final String itemId;
+        private final int position;
+        private final int row;
+        private final double min;
+        private final double max;
+        private final double step;
+        private final double bigStep;
+
+        StyleNumber(String id, TextKey label, String itemId, int position, int row, double min, double max, double step, double bigStep) {
+            this.id = id;
+            this.label = label;
+            this.itemId = itemId;
+            this.position = position;
+            this.row = row;
+            this.min = min;
+            this.max = max;
+            this.step = step;
+            this.bigStep = bigStep;
+        }
+
+        String id() {
+            return id;
+        }
+
+        TextKey label() {
+            return label;
+        }
+
+        String itemId() {
+            return itemId;
+        }
+
+        int position() {
+            return position;
+        }
+
+        int row() {
+            return row;
+        }
+
+        double min() {
+            return min;
+        }
+
+        double max() {
+            return max;
+        }
+
+        double step() {
+            return step;
+        }
+
+        double bigStep() {
+            return bigStep;
+        }
+
+        double get(ViewStyle style) {
+            return switch (this) {
+                case GRID_COLUMNS -> style.gridColumns();
+                case GRID_ROWS -> style.gridRows();
+                case FRAME_RATIO -> Math.max(1, Math.round(style.frameRatio() * PERCENT_MAX));
+                case MAX_HZ -> Math.round(style.maxHz());
+                case TRAIL -> Math.round(style.trailHalfLife() * 10.0F) / 10.0D;
+            };
+        }
+
+        ViewStyle set(ViewStyle style, double value) {
+            return switch (this) {
+                case GRID_COLUMNS -> style.withGrid((int) Math.round(value), style.gridRows());
+                case GRID_ROWS -> style.withGrid(style.gridColumns(), (int) Math.round(value));
+                case FRAME_RATIO -> style.withFrameRatio(Math.round(value) / (float) PERCENT_MAX);
+                case MAX_HZ -> style.withMaxHz(Math.round(value));
+                case TRAIL -> style.withTrailHalfLife(Math.round(value * 10.0D) / 10.0F);
+            };
+        }
+
+        String display(MenuStrings strings, ViewStyle style) {
+            double value = get(style);
+            if (this != FRAME_RATIO && value <= 0.0D) {
+                return PortalMenuText.onOff(strings, false);
+            }
+            return switch (this) {
+                case FRAME_RATIO -> (long) value + "%";
+                case TRAIL -> String.format(Locale.ROOT, "%.1fs", value);
+                default -> Long.toString((long) value);
+            };
         }
     }
 

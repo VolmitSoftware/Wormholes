@@ -49,11 +49,13 @@
 #   {facing}  傳送門朝向
 #   {failed}  失敗的操作數量
 #   {fallback}  備用傳送結果
+#   {filter}  視圖樣式的取樣過濾
 #   {fingerprint}  公開金鑰指紋
 #   {free}  可用隨機目的地欄位數量
-#   {fresnel}  鏡子鍍層的菲涅耳權重（百分比）
 #   {grace}  投影寬限時間（秒）
+#   {grid}  視圖樣式的像素網格
 #   {group}  語言編輯器類別
+#   {hz}  擷取頻率上限（Hz）
 #   {id}  物件識別碼
 #   {incoming}  傳入傳送原則
 #   {item}  通行所需物品
@@ -62,6 +64,8 @@
 #   {kind}  門存取類型
 #   {label}  顯示標籤
 #   {large_step}  按住 Shift 點擊時的調整量
+#   {level}  鏡子的反射率或窗戶的不透明度（百分比）
+#   {level_label}  反射率或不透明度
 #   {line}  訊息內的行號
 #   {locale}  語言代碼
 #   {material}  口袋空間牆壁材質
@@ -88,10 +92,10 @@
 #   {quality}  投影資料流品質
 #   {quantity}  所需物品數量
 #   {range}  傳送門啟用範圍（方塊）
+#   {ratio}  擷取視圖的影格所佔比例
 #   {readiness}  隨機目的地就緒狀態
 #   {reason}  錯誤或決定的原因
 #   {receive}  投影接收狀態
-#   {reflectance}  鏡子鍍層的反射率（百分比）
 #   {refresh}  投影更新間隔（刻）
 #   {remaining}  距下次語言檢查的剩餘時間
 #   {reserved}  已保留隨機目的地欄位數量
@@ -104,6 +108,7 @@
 #   {send}  投影傳送狀態
 #   {server}  伺服器名稱或識別碼
 #   {shape}  傳送門開口形狀
+#   {sheen}  鍍層的光澤（百分比）
 #   {size}  口袋空間大小（方塊）
 #   {skin}  所選傳送門外觀
 #   {skipped}  已略過操作數量
@@ -112,6 +117,7 @@
 #   {step}  點擊時的調整量
 #   {style}  顯示樣式
 #   {target}  套用語言選擇的外掛
+#   {trail}  拖影的半衰期（秒）
 #   {type}  物件或參數類型
 #   {up}  投影頂部方向
 #   {updated}  語言更新中變更的訊息數
@@ -404,7 +410,6 @@ projection_changed = "投影：{mode}"
 settings_sync_changed = "設定同步：{state}"
 access_changed = "存取模式：{mode}"
 mirror_select_first = "旋轉影像前請先選擇鏡像模式。"
-coating_mirror_only = "編輯鍍層前請先選擇鏡子模式。"
 mirror_rotation_changed = "鏡像旋轉：{degrees} 度"
 rtp_cannot_link = "隨機傳送門不會連結到固定目的地。"
 
@@ -431,8 +436,20 @@ off = "關閉"
 
 [portal.label.coating]
 reflectance = "反射率"
-fresnel = "菲涅耳"
-base = "底色"
+opacity = "不透明度"
+sheen = "光澤"
+color = "顏色"
+
+[portal.label.style]
+grid_columns = "網格欄數"
+grid_rows = "網格列數"
+filter = "過濾"
+filter_nearest = "最近鄰"
+filter_smooth = "平滑"
+frame_ratio = "影格比例"
+max_hz = "Hz 上限"
+hold = "定格"
+trail = "拖影"
 
 [portal.label.skin]
 none = "無"
@@ -527,7 +544,6 @@ destination = ["&6&l目的地&r", "&7選擇要連結的傳送門。", "&7目前�
 "destination.empty" = ["&7沒有可連結的目的地。"]
 render_mode = ["&b&l渲染模式 &f&l{mode}&r", "&7此傳送門投影多少目的地區域。", "", "&7模式：&f{mode}", "", "&8PanOptic 渲染完整的目的地區域。", "&8Venticular 保留可見表面，省略被遮擋的目的地幾何體。", "", "&8左鍵：切換模式。"]
 ambient_particles = ["&b&l環境粒子&r", "&7在此傳送門周圍漂浮的裝飾性塵埃。", "", "&7樣式：&f{style} &8（{color}）", "", "&8左鍵：切換樣式。", "&8右鍵：選擇顏色。"]
-mirror_coating = ["&b&l鍍層&r", "&7反射率：&f{reflectance}%", "&7菲涅耳：&f{fresnel}%", "&7底色：&f{color}", "", "&8點擊以編輯。"]
 aperture_shape = ["&b&l開口形狀&r", "&7框架內開口的輪廓。", "", "&7形狀：&f{shape}", "&7開放格數：&f{cells}", "", "&8左鍵：下一個形狀。", "&8右鍵：旋轉 45 度。", "&8Shift + 右鍵：重設為 full。"]
 "aperture_shape.label" = "開口形狀"
 "aperture_shape.too_small" = "&c{shape} 在此框架中沒有留下任何開放格。"
@@ -597,8 +613,14 @@ quantity = ["&b&l數量 {quantity}&r", "&7每次通過消耗的", "&7完全相�
 vault_amount = ["&a&l{amount}&r", "&7每次通過扣除的貨幣。", "", "&8左鍵：輸入其他金額。", "&8右鍵：清除費用。"]
 
 [portal.menu.coating]
-placard = ["&6&l鍍層&r", "&7反射率：&f{reflectance}%", "&7菲涅耳：&f{fresnel}%", "&7底色：&f{color}"]
+placard = ["&6&l鍍層&r", "&7{level_label}：&f{level}%", "&7光澤：&f{sheen}%", "&7顏色：&f{color}"]
+summary = ["&b&l鍍層&r", "&7{level_label}：&f{level}%", "&7光澤：&f{sheen}%", "&7顏色：&f{color}", "", "&8點擊以編輯。"]
 percent = ["&b&l{label} &f&l{value}%&r", "", "&8左鍵點擊：+{step}", "&8右鍵點擊：-{step}", "&8Shift + 左鍵點擊：+{large_step}", "&8Shift + 右鍵點擊：-{large_step}"]
+
+[portal.menu.style]
+placard = ["&6&l樣式&r", "&7網格：&f{grid}", "&7過濾：&f{filter}", "&7影格：&f{ratio}", "&7Hz 上限：&f{hz}", "&7定格：&f{state}", "&7拖影：&f{trail}"]
+summary = ["&b&l樣式&r", "&7網格：&f{grid}", "&7過濾：&f{filter}", "&7影格：&f{ratio}", "&7Hz 上限：&f{hz}", "&7定格：&f{state}", "&7拖影：&f{trail}", "", "&8點擊以編輯。"]
+switch = ["&b&l{label} &f&l{value}&r", "", "&8點擊切換。"]
 
 [portal.menu.ambient_color]
 placard = ["&6&l環境顏色&r", "&7環境塵埃粒子的顏色。", "", "&7目前：&f{color}"]
@@ -1614,6 +1636,7 @@ blackout = "遮蔽顏色"
 ambient = "環境顏色"
 skin = "表面外觀"
 coating = "鍍層"
+style = "樣式"
 cost = "通行費用"
 extensions = "更多設定"
 destinations = "目的地"

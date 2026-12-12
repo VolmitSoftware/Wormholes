@@ -21,9 +21,11 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.wormholes.menu.ChestLayout;
 import art.arcane.wormholes.menu.ChestPane;
+import art.arcane.wormholes.menu.CycleElement;
 import art.arcane.wormholes.menu.FakeMenuHost;
 import art.arcane.wormholes.menu.ListEntryElement;
 import art.arcane.wormholes.menu.MenuAction;
@@ -39,6 +41,7 @@ import art.arcane.wormholes.menu.MenuService;
 import art.arcane.wormholes.menu.MenuValue;
 import art.arcane.wormholes.menu.NoticeChannel;
 import art.arcane.wormholes.menu.NumberElement;
+import art.arcane.wormholes.menu.ToggleElement;
 import art.arcane.wormholes.menu.portal.PortalRoutes;
 import art.arcane.wormholes.menu.portal.StubController;
 import art.arcane.wormholes.menu.protocol.MenuClientMessage;
@@ -180,7 +183,7 @@ final class CosmeticsMenuControllerTest {
 
     @Test
     void coatingMatchesTheChestWindow() {
-        portals.view = FakePortalHosts.base().mirror(true).mirrorCoating(new MirrorCoating(0.5F, 0.25F, 0x3AB3DA)).build();
+        portals.view = FakePortalHosts.base().mirror(true).coating(new ApertureCoating(0.5F, 0.25F, 0x3AB3DA)).build();
         service.open(VIEWER, CosmeticsRoutes.coating(PORTAL));
         MenuBuild build = host.chest.last();
 
@@ -188,8 +191,8 @@ final class CosmeticsMenuControllerTest {
         assertEquals("Coating", build.screen().title());
         Map<String, String> expected = new LinkedHashMap<>();
         expected.put("coating-placard", "Label 0,0 minecraft:glass - {}");
-        expected.put("coating-reflectance", "Number -1,1 minecraft:glass - {}");
-        expected.put("coating-fresnel", "Number 1,1 minecraft:spyglass - {}");
+        expected.put("coating-opacity", "Number -1,1 minecraft:glass - {}");
+        expected.put("coating-sheen", "Number 1,1 minecraft:spyglass - {}");
         expected.put("coating-red", "Number -2,2 minecraft:red_dye - {}");
         expected.put("coating-green", "Number 0,2 minecraft:green_dye - {}");
         expected.put("coating-blue", "Number 2,2 minecraft:blue_dye - {}");
@@ -200,9 +203,9 @@ final class CosmeticsMenuControllerTest {
         }
         expected.put("back-to-settings", "Button 0,5 minecraft:arrow - {} hidden");
         assertEquals(expected, layout(build.screen()));
-        assertEquals(List.of("§7Reflectance: §f50%", "§7Fresnel: §f25%", "§7Base: §f#3AB3DA"),
+        assertEquals(List.of("§7Reflectance: §f50%", "§7Sheen: §f25%", "§7Color: §f#3AB3DA"),
             element(build.screen(), "coating-placard").description());
-        NumberElement reflectance = (NumberElement) element(build.screen(), "coating-reflectance");
+        NumberElement reflectance = (NumberElement) element(build.screen(), "coating-opacity");
         assertEquals(List.of(50.0D, 0.0D, 100.0D, 5.0D, 25.0D), List.of(reflectance.value(), reflectance.min(), reflectance.max(),
             reflectance.step(), reflectance.bigStep()));
         assertEquals("§b§lReflectance §f§l50%§r", reflectance.label());
@@ -212,39 +215,166 @@ final class CosmeticsMenuControllerTest {
     }
 
     @Test
+    void aWindowShowsOpacityWhereAMirrorShowsReflectance() {
+        portals.view = FakePortalHosts.base().coating(new ApertureCoating(0.2F, 0.75F, 0x3AB3DA)).build();
+        service.open(VIEWER, CosmeticsRoutes.coating(PORTAL));
+        MenuBuild build = host.chest.last();
+
+        assertEquals(CosmeticsRoutes.COATING, build.screen().screenId());
+        assertEquals(List.of("§7Opacity: §f20%", "§7Sheen: §f75%", "§7Color: §f#3AB3DA"),
+            element(build.screen(), "coating-placard").description());
+        NumberElement opacity = (NumberElement) element(build.screen(), "coating-opacity");
+        assertEquals(20.0D, opacity.value());
+        assertEquals("§b§lOpacity §f§l20%§r", opacity.label());
+        assertEquals(75.0D, ((NumberElement) element(build.screen(), "coating-sheen")).value());
+        assertBound(build);
+    }
+
+    @Test
     void coatingEditsKeepTheOtherFieldsAndAnnounceRealChanges() {
         portals.view = FakePortalHosts.base().mirror(true).build();
         service.open(VIEWER, CosmeticsRoutes.coating(PORTAL));
 
-        chest("coating-reflectance", MenuInteraction.INCREMENT);
-        chest("coating-reflectance", MenuInteraction.BIG_DECREMENT);
-        chest("coating-fresnel", MenuInteraction.BIG_INCREMENT);
+        chest("coating-opacity", MenuInteraction.INCREMENT);
+        chest("coating-opacity", MenuInteraction.BIG_DECREMENT);
+        chest("coating-sheen", MenuInteraction.BIG_INCREMENT);
         chest("coating-color-light_blue", MenuInteraction.PRIMARY);
         chest("coating-red", MenuInteraction.DECREMENT);
 
-        assertEquals(new MirrorCoating(0.75F, 0.25F, 0x32B3DA), portals.view.mirrorCoating());
-        assertEquals(List.of("§aAlpha: §rReflectance 75%", "§aAlpha: §rFresnel 25%", "§aAlpha: §rBase Color Light Blue", "§aAlpha: §rRed 50"),
+        assertEquals(new ApertureCoating(0.25F, 0.25F, 0x32B3DA), portals.view.coating());
+        assertEquals(List.of("§aAlpha: §rReflectance 75%", "§aAlpha: §rSheen 25%", "§aAlpha: §rColor Light Blue", "§aAlpha: §rRed 50"),
             noticeTexts());
-        assertEquals(75.0D, ((NumberElement) element(host.chest.screen(), "coating-reflectance")).value());
+        assertEquals(75.0D, ((NumberElement) element(host.chest.screen(), "coating-opacity")).value());
     }
 
     @Test
-    void coatingNeedsAMirror() {
-        service.open(VIEWER, PortalRoutes.settings(PORTAL));
-        assertFalse(layout(host.chest.screen()).containsKey("mirror-coating"));
+    void windowEditsSetTheOpacityDirectly() {
         service.open(VIEWER, CosmeticsRoutes.coating(PORTAL));
-        assertEquals(PortalRoutes.SETTINGS_MAIN, host.chest.screen().screenId());
-        assertTrue(portals.edits.isEmpty());
 
-        portals.view = FakePortalHosts.base().mirror(true).build();
+        chest("coating-opacity", MenuInteraction.DECREMENT);
+        chest("coating-opacity", MenuInteraction.BIG_INCREMENT);
+        chest("coating-sheen", MenuInteraction.INCREMENT);
+
+        assertEquals(new ApertureCoating(0.25F, 0.05F, 0), portals.view.coating());
+        assertEquals(List.of("§aAlpha: §rOpacity 25%", "§aAlpha: §rSheen 5%"), noticeTexts());
+    }
+
+    @Test
+    void everyPortalOffersTheCoating() {
         service.open(VIEWER, PortalRoutes.settings(PORTAL));
-        assertEquals("Button 1,2 minecraft:glass cosmetics {}", layout(host.chest.screen()).get("mirror-coating"));
-        assertEquals(List.of("§7Reflectance: §f100%", "§7Fresnel: §f0%", "§7Base: §f#000000"),
-            element(host.chest.screen(), "mirror-coating").description());
-        chest("mirror-coating", MenuInteraction.PRIMARY);
+        assertEquals("Button 1,2 minecraft:glass cosmetics {}", layout(host.chest.screen()).get("coating"));
+        assertEquals(List.of("§7Opacity: §f0%", "§7Sheen: §f0%", "§7Color: §f#000000"),
+            element(host.chest.screen(), "coating").description());
+        chest("coating", MenuInteraction.PRIMARY);
         assertEquals(CosmeticsRoutes.COATING, host.chest.screen().screenId());
         chest("back-to-settings", MenuInteraction.PRIMARY);
         assertEquals(PortalRoutes.SETTINGS_MAIN, host.chest.screen().screenId());
+
+        portals.view = FakePortalHosts.base().mirror(true).build();
+        service.open(VIEWER, PortalRoutes.settings(PORTAL));
+        assertEquals("Button 1,2 minecraft:glass cosmetics {}", layout(host.chest.screen()).get("coating"));
+        assertEquals(List.of("§7Reflectance: §f100%", "§7Sheen: §f0%", "§7Color: §f#000000"),
+            element(host.chest.screen(), "coating").description());
+        chest("coating", MenuInteraction.PRIMARY);
+        assertEquals(CosmeticsRoutes.COATING, host.chest.screen().screenId());
+        assertTrue(portals.edits.isEmpty());
+    }
+
+    @Test
+    void styleMatchesTheChestWindow() {
+        portals.view = FakePortalHosts.base().style(new ViewStyle(4, 1, ViewStyle.Filter.SMOOTH, 0.25F, 20.0F, true, 1.5F)).build();
+        service.open(VIEWER, CosmeticsRoutes.style(PORTAL));
+        MenuBuild build = host.chest.last();
+
+        assertEquals(new ChestLayout("§0§lAlpha", 4, ChestPane.BLACK, null), build.chest());
+        assertEquals("Style", build.screen().title());
+        Map<String, String> expected = new LinkedHashMap<>();
+        expected.put("style-placard", "Label 0,0 minecraft:painting - {}");
+        expected.put("style-grid-columns", "Number -3,1 minecraft:iron_bars* - {}");
+        expected.put("style-grid-rows", "Number -1,1 minecraft:chain* - {}");
+        expected.put("style-frame-ratio", "Number 1,1 minecraft:repeater* - {}");
+        expected.put("style-max-hz", "Number 3,1 minecraft:comparator* - {}");
+        expected.put("style-trail", "Number 2,2 minecraft:phantom_membrane* - {}");
+        expected.put("style-filter", "Cycle -2,2 minecraft:map* - {}");
+        expected.put("style-hold", "Toggle 0,2 minecraft:clock* - {}");
+        expected.put("back-to-settings", "Button 0,3 minecraft:arrow - {} hidden");
+        assertEquals(expected, layout(build.screen()));
+        assertEquals(List.of("§7Grid: §f4 x 1", "§7Filter: §fSmooth", "§7Frames: §f25%", "§7Hz cap: §f20", "§7Hold: §fOn", "§7Trail: §f1.5s"),
+            element(build.screen(), "style-placard").description());
+        NumberElement ratio = (NumberElement) element(build.screen(), "style-frame-ratio");
+        assertEquals(List.of(25.0D, 1.0D, 100.0D, 5.0D, 25.0D), List.of(ratio.value(), ratio.min(), ratio.max(), ratio.step(), ratio.bigStep()));
+        assertEquals("§b§lFrame ratio §f§l25%§r", ratio.label());
+        NumberElement trail = (NumberElement) element(build.screen(), "style-trail");
+        assertEquals(List.of(1.5D, 0.0D, 30.0D, 0.5D, 5.0D), List.of(trail.value(), trail.min(), trail.max(), trail.step(), trail.bigStep()));
+        assertEquals(List.of("", "§8Left click: +0.5", "§8Right click: -0.5", "§8Shift-left: +5", "§8Shift-right: -5"), chestLore(trail));
+        NumberElement columns = (NumberElement) element(build.screen(), "style-grid-columns");
+        assertEquals(List.of(4.0D, 0.0D, 512.0D, 1.0D, 16.0D), List.of(columns.value(), columns.min(), columns.max(), columns.step(), columns.bigStep()));
+        assertEquals(List.of("Nearest", "Smooth"), ((CycleElement) element(build.screen(), "style-filter")).options());
+        assertEquals(1, ((CycleElement) element(build.screen(), "style-filter")).index());
+        assertTrue(((ToggleElement) element(build.screen(), "style-hold")).value());
+        assertBound(build);
+    }
+
+    @Test
+    void anUnstyledPortalShowsEveryStyleControlOff() {
+        service.open(VIEWER, CosmeticsRoutes.style(PORTAL));
+        MenuBuild build = host.chest.last();
+
+        assertEquals(List.of("§7Grid: §fOff", "§7Filter: §fNearest", "§7Frames: §f100%", "§7Hz cap: §fOff", "§7Hold: §fOff", "§7Trail: §fOff"),
+            element(build.screen(), "style-placard").description());
+        assertEquals("§b§lGrid columns §f§lOff§r", element(build.screen(), "style-grid-columns").label());
+        assertEquals("§b§lHz cap §f§lOff§r", element(build.screen(), "style-max-hz").label());
+        assertEquals("§b§lTrail §f§lOff§r", element(build.screen(), "style-trail").label());
+        assertEquals("§b§lHold §f§lOff§r", element(build.screen(), "style-hold").label());
+        assertEquals(List.of("", "§8Click to toggle."), chestLore(element(build.screen(), "style-hold")));
+        assertBound(build);
+    }
+
+    @Test
+    void styleEditsKeepTheOtherFieldsAndAnnounceRealChanges() {
+        service.open(VIEWER, CosmeticsRoutes.style(PORTAL));
+
+        chest("style-grid-columns", MenuInteraction.INCREMENT);
+        chest("style-grid-columns", MenuInteraction.INCREMENT);
+        chest("style-grid-rows", MenuInteraction.BIG_INCREMENT);
+        chest("style-frame-ratio", MenuInteraction.BIG_DECREMENT);
+        chest("style-frame-ratio", MenuInteraction.INCREMENT);
+        chest("style-max-hz", MenuInteraction.BIG_INCREMENT);
+        chest("style-max-hz", MenuInteraction.DECREMENT);
+        chest("style-trail", MenuInteraction.INCREMENT);
+        chest("style-filter", MenuInteraction.PRIMARY);
+        chest("style-hold", MenuInteraction.PRIMARY);
+
+        assertEquals(new ViewStyle(2, 16, ViewStyle.Filter.SMOOTH, 0.8F, 9.0F, true, 0.5F), portals.view.style());
+        assertEquals(List.of("§aAlpha: §rGrid columns 1", "§aAlpha: §rGrid columns 2", "§aAlpha: §rGrid rows 16", "§aAlpha: §rFrame ratio 75%",
+            "§aAlpha: §rFrame ratio 80%", "§aAlpha: §rHz cap 10", "§aAlpha: §rHz cap 9", "§aAlpha: §rTrail 0.5s", "§aAlpha: §rFilter Smooth",
+            "§aAlpha: §rHold On"), noticeTexts());
+
+        int notices = host.chest.notices.size();
+        chest("style-frame-ratio", MenuInteraction.BIG_INCREMENT);
+        chest("style-frame-ratio", MenuInteraction.BIG_INCREMENT);
+        assertEquals(1.0F, portals.view.style().frameRatio());
+        assertEquals(notices + 1, host.chest.notices.size());
+        service.chestAction(VIEWER, new MenuChestAction("style-trail", MenuInteraction.SET_VALUE, MenuValue.number(12.25D), false, null));
+        assertEquals(12.3F, portals.view.style().trailHalfLife());
+    }
+
+    @Test
+    void everyPortalOffersTheStyle() {
+        service.open(VIEWER, PortalRoutes.settings(PORTAL));
+        assertEquals("Button 2,3 minecraft:painting cosmetics {}", layout(host.chest.screen()).get("style"));
+        assertEquals(List.of("§7Grid: §fOff", "§7Filter: §fNearest", "§7Frames: §f100%", "§7Hz cap: §fOff", "§7Hold: §fOff", "§7Trail: §fOff"),
+            element(host.chest.screen(), "style").description());
+        chest("style", MenuInteraction.PRIMARY);
+        assertEquals(CosmeticsRoutes.STYLE, host.chest.screen().screenId());
+        chest("back-to-settings", MenuInteraction.PRIMARY);
+        assertEquals(PortalRoutes.SETTINGS_MAIN, host.chest.screen().screenId());
+
+        portals.view = FakePortalHosts.base().mirror(true).style(new ViewStyle(8, 8, ViewStyle.Filter.NEAREST, 1.0F, 0.0F, false, 0.0F)).build();
+        service.open(VIEWER, PortalRoutes.settings(PORTAL));
+        assertEquals("Button 2,3 minecraft:painting* cosmetics {}", layout(host.chest.screen()).get("style"));
+        chest("style", MenuInteraction.PRIMARY);
+        assertEquals(CosmeticsRoutes.STYLE, host.chest.screen().screenId());
         assertTrue(portals.edits.isEmpty());
     }
 
@@ -317,7 +447,7 @@ final class CosmeticsMenuControllerTest {
         portals.skinEditors.add(VIEWER);
         portals.view = FakePortalHosts.base().surfaceSkin("minecraft:stone").mirror(true).build();
         for (MenuRoute route : List.of(CosmeticsRoutes.blackout(PORTAL), CosmeticsRoutes.ambient(PORTAL), CosmeticsRoutes.skin(PORTAL),
-            CosmeticsRoutes.coating(PORTAL))) {
+            CosmeticsRoutes.coating(PORTAL), CosmeticsRoutes.style(PORTAL))) {
             portals.managers.clear();
             int denied = host.chest.notices.size();
             service.open(VIEWER, route);

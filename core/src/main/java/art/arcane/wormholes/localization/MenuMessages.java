@@ -19,6 +19,7 @@ public final class MenuMessages {
     public static final TextKey TITLE_AMBIENT = GROUP.text("menu.native.title.ambient", "Ambient Color");
     public static final TextKey TITLE_SKIN = GROUP.text("menu.native.title.skin", "Surface Skin");
     public static final TextKey TITLE_COATING = GROUP.text("menu.native.title.coating", "Coating");
+    public static final TextKey TITLE_STYLE = GROUP.text("menu.native.title.style", "Style");
     public static final TextKey TITLE_COST = GROUP.text("menu.native.title.cost", "Travel Cost");
     public static final TextKey TITLE_EXTENSIONS = GROUP.text("menu.native.title.extensions", "More Settings");
     public static final TextKey TITLE_DESTINATIONS = GROUP.text("menu.native.title.destinations", "Destinations");

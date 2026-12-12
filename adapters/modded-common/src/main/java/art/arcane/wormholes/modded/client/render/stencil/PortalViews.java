@@ -1,7 +1,8 @@
 package art.arcane.wormholes.modded.client.render.stencil;
 
 import art.arcane.optics.aperture.ApertureDescriptor;
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.frame.Frame;
 import art.arcane.optics.frame.Similarity;
 import art.arcane.optics.math.Vec3d;
@@ -99,12 +100,14 @@ public final class PortalViews {
                 track(new MirrorKey(dimension, cameraGeometry(geometry)), PortalView.Kind.MIRROR, home, home, geometry,
                     Similarity.of(PortalSurface.mirrorTransform(geometry), 1.0D), recursion);
                 current.getLast().coating(portal.coating());
+                current.getLast().style(portal.style());
             }
         }
         if (crossing != null && crossing.level() != home) {
             track(new CrossingKey(enteredKey(crossing.key(), arms)), PortalView.Kind.CROSSING, crossing.level(), home, crossing.surface().through(crossing.toward()),
                 crossing.toward().inverse(), depth(crossing.surface().geometry(), recursion));
         }
+        coatArms(portals);
         keepReturn(home, eye);
         continueRearmed(previousArms);
         if (recursion && !portals.isEmpty() && !current.isEmpty()) {
@@ -552,6 +555,7 @@ public final class PortalViews {
             PortalView replacement = new PortalView(view.kind(), new PortalView.Identity(view.key(), proven.get(entry.getKey())),
                 view.source(), view.destination(), view.surface(), view.toDestination(), view.recursion());
             replacement.coating(view.coating());
+            replacement.style(view.style());
             view.close();
             entry.setValue(replacement);
             replacements.put(entry.getKey(), replacement);
@@ -570,6 +574,42 @@ public final class PortalViews {
             }
             branch.setValue(List.copyOf(rebound));
         }
+    }
+
+    /** Gives each arm the coating and style of the streamed portal it opens through; arms only know the portal by its place. */
+    private void coatArms(Collection<ClientPortal> portals) {
+        boolean coated = false;
+        for (ClientPortal portal : portals) {
+            coated |= !portal.coating().isNone(portal.geometry().mirror()) || !portal.style().isNone();
+        }
+        ClientViewSession session = coated ? WormholesClient.instance().session() : null;
+        for (PortalView view : current) {
+            if (view.kind() != PortalView.Kind.ARM) {
+                continue;
+            }
+            ClientPortal root = session == null ? null : armRoot(view, portals, session);
+            view.coating(root == null ? ApertureCoating.NONE : root.coating());
+            view.style(root == null ? ViewStyle.NONE : root.style());
+        }
+    }
+
+    private static ClientPortal armRoot(PortalView view, Collection<ClientPortal> portals, ClientViewSession session) {
+        ApertureDescriptor geometry = view.surface().geometry();
+        ClientPortal matched = null;
+        for (ClientPortal portal : portals) {
+            ApertureDescriptor candidate = portal.geometry();
+            if (portal.nested() || candidate.mirror() || !session.matchesSource(portal.portalKey(), view.source())
+                || candidate.originX() != geometry.originX() || candidate.originY() != geometry.originY()
+                || candidate.originZ() != geometry.originZ() || candidate.facing() != geometry.facing()
+                || candidate.apertureWidth() != geometry.apertureWidth() || candidate.apertureHeight() != geometry.apertureHeight()) {
+                continue;
+            }
+            if (matched != null) {
+                return null;
+            }
+            matched = portal;
+        }
+        return matched;
     }
 
     private static ClientPortal mirrorRoot(PortalView view, Collection<ClientPortal> portals, ClientViewSession session) {
@@ -720,7 +760,8 @@ public final class PortalViews {
             PortalView child = retain(key, geometry.mirror() ? PortalView.Kind.MIRROR : PortalView.Kind.ARM, parent.destination(),
                 destination, PortalSurface.of(geometry), transform, ceiling);
             streamKeys.put(key, portal.portalKey());
-            child.coating(geometry.mirror() ? portal.coating() : MirrorCoating.NONE);
+            child.coating(portal.coating());
+            child.style(portal.style());
             discovered.add(child);
             if (geometry.recursionDepth() > 0) {
                 descend(child, portal.portalKey(), depth + 1, discovery);

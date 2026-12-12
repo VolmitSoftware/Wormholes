@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client.render;
 
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.math.Face;
 import art.arcane.optics.shape.ShapeDescriptor;
@@ -23,6 +24,7 @@ public class ClientEndPortalSurfaceTest {
         renderer.clear();
         try {
             PortalScene scene = mock(PortalScene.class);
+            when(scene.style()).thenReturn(ViewStyle.NONE);
             when(scene.geometry()).thenReturn(geometry(ApertureKind.VANILLA_REPLACEMENT, 0));
             renderer.replaceScene(7, scene);
             Field portalsField = ClientPortalRenderer.class.getDeclaredField("portals");

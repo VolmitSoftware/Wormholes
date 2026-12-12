@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client;
 
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.wormholes.modded.MinecraftTestBase;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
 import art.arcane.wormholes.modded.client.render.PortalEnvironmentTest;
@@ -277,6 +278,7 @@ public class ClientProjectedMeshReuseTest extends MinecraftTestBase {
 
         private Object portal(int key, ClientMeshSections.View view) throws Exception {
             scene = mock(PortalScene.class);
+            when(scene.style()).thenReturn(ViewStyle.NONE);
             ApertureDescriptor geometry = new ApertureDescriptor(0, 64, 0, Face.S.ordinal(), true, 0, true,
                 1, 2, new long[]{3}, ShapeDescriptor.FULL, 0, 0, 1, 64, 3, 0, 0, 0, 0, 0, ApertureKind.FRAME, 0.0D, 0, 77, List.of());
             when(scene.geometry()).thenReturn(geometry);

@@ -1,6 +1,7 @@
 package art.arcane.wormholes.menu.portal;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -49,7 +50,8 @@ public record PortalMenuView(
     ProjectionRenderMode renderMode,
     AmbientParticleStyle ambientStyle,
     int ambientColor,
-    MirrorCoating mirrorCoating,
+    ApertureCoating coating,
+    ViewStyle style,
     ShapeDescriptor apertureShape,
     int openCellCount,
     String surfaceSkin,
@@ -77,7 +79,8 @@ public record PortalMenuView(
         Objects.requireNonNull(blackoutColor, "blackoutColor");
         Objects.requireNonNull(renderMode, "renderMode");
         Objects.requireNonNull(ambientStyle, "ambientStyle");
-        Objects.requireNonNull(mirrorCoating, "mirrorCoating");
+        Objects.requireNonNull(coating, "coating");
+        Objects.requireNonNull(style, "style");
         Objects.requireNonNull(apertureShape, "apertureShape");
         Objects.requireNonNull(surfaceSkin, "surfaceSkin");
         Objects.requireNonNull(fallbackBlock, "fallbackBlock");
@@ -121,7 +124,8 @@ public record PortalMenuView(
             .renderMode(renderMode)
             .ambientStyle(ambientStyle)
             .ambientColor(ambientColor)
-            .mirrorCoating(mirrorCoating)
+            .coating(coating)
+            .style(style)
             .apertureShape(apertureShape)
             .openCellCount(openCellCount)
             .surfaceSkin(surfaceSkin)
@@ -214,7 +218,8 @@ public record PortalMenuView(
         private ProjectionRenderMode renderMode = ProjectionRenderMode.PANOPTIC;
         private AmbientParticleStyle ambientStyle = AmbientParticleStyle.SPARKS;
         private int ambientColor;
-        private MirrorCoating mirrorCoating = MirrorCoating.NONE;
+        private ApertureCoating coating = ApertureCoating.NONE;
+        private ViewStyle style = ViewStyle.NONE;
         private ShapeDescriptor apertureShape = ShapeDescriptor.FULL;
         private int openCellCount;
         private String surfaceSkin = "";
@@ -361,8 +366,13 @@ public record PortalMenuView(
             return this;
         }
 
-        public Builder mirrorCoating(MirrorCoating mirrorCoating) {
-            this.mirrorCoating = mirrorCoating;
+        public Builder coating(ApertureCoating coating) {
+            this.coating = coating;
+            return this;
+        }
+
+        public Builder style(ViewStyle style) {
+            this.style = style;
             return this;
         }
 
@@ -420,7 +430,7 @@ public record PortalMenuView(
             return new PortalMenuView(id, name, owner, type, mirror, mirrorRotation, frame, dimensionalKind, twoWayEnd, projection, destination,
                 routerTitle, permissionMode, permissionNode, travelMode, quality, networkViewDepth, networkViewHeartbeatTicks,
                 networkViewEntityIntervalTicks, networkViewUnsubscribeGraceSeconds, settingsSync, blackout, blackoutColor,
-                activationRange, renderMode, ambientStyle, ambientColor, mirrorCoating, apertureShape, openCellCount, surfaceSkin,
+                activationRange, renderMode, ambientStyle, ambientColor, coating, style, apertureShape, openCellCount, surfaceSkin,
                 surfaceSkinItemId, fallbackBlock, publicLookLabel, arrivalMode, cost, accessibleCount, rtp);
         }
     }

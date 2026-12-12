@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client.render;
 
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.frame.AxisPermutation;
 import art.arcane.optics.frame.OpticTransform;
@@ -54,7 +55,9 @@ public class ClientPortalRendererNestedTest extends MinecraftTestBase {
         ClientLevel home = mock(ClientLevel.class);
         ClientLevel resident = mock(ClientLevel.class);
         PortalScene parent = mock(PortalScene.class);
+        when(parent.style()).thenReturn(ViewStyle.NONE);
         PortalScene child = mock(PortalScene.class);
+        when(child.style()).thenReturn(ViewStyle.NONE);
         when(parent.geometry()).thenReturn(geometry(Face.S, 0));
         when(child.geometry()).thenReturn(geometry(Face.U, 17));
         when(parent.sourceLevel()).thenReturn(home);

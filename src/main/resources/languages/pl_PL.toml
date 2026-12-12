@@ -49,11 +49,13 @@
 #   {facing}  Orientacja portalu
 #   {failed}  Liczba nieudanych operacji
 #   {fallback}  Alternatywny wynik podróży
+#   {filter}  Filtr próbkowania stylu widoku
 #   {fingerprint}  Odcisk klucza publicznego
 #   {free}  Wolne miejsca na losowe cele
-#   {fresnel}  Udział Fresnela w powłoce lustra w procentach
 #   {grace}  Okres podtrzymania projekcji w sekundach
+#   {grid}  Siatka pikseli stylu widoku
 #   {group}  Kategoria edytora języka
+#   {hz}  Limit częstotliwości przechwytywania w Hz
 #   {id}  Identyfikator obiektu
 #   {incoming}  Zasady podróży przychodzących
 #   {item}  Przedmiot wymagany do podróży
@@ -62,6 +64,8 @@
 #   {kind}  Rodzaj dostępu przez drzwi
 #   {label}  Wyświetlana etykieta
 #   {large_step}  Wielkość zmiany po kliknięciu z klawiszem Shift
+#   {level}  Odbicie lustra lub krycie okna w procentach
+#   {level_label}  Odbicie lub Krycie
 #   {line}  Numer wiersza w wiadomości
 #   {locale}  Kod języka
 #   {material}  Materiał ścian kieszeni
@@ -88,10 +92,10 @@
 #   {quality}  Jakość strumienia projekcji
 #   {quantity}  Wymagana liczba przedmiotów
 #   {range}  Zasięg aktywacji portalu w blokach
+#   {ratio}  Udział klatek, w których widok jest przechwytywany
 #   {readiness}  Stan gotowości losowych celów
 #   {reason}  Przyczyna błędu lub decyzji
 #   {receive}  Stan odbierania projekcji
-#   {reflectance}  Odbicie powłoki lustra w procentach
 #   {refresh}  Odstęp odświeżania projekcji w tickach
 #   {remaining}  Czas pozostały do kolejnego dozwolonego sprawdzenia języków
 #   {reserved}  Zarezerwowane miejsca na losowe cele
@@ -104,6 +108,7 @@
 #   {send}  Stan wysyłania projekcji
 #   {server}  Nazwa lub identyfikator serwera
 #   {shape}  Kształt otworu portalu
+#   {sheen}  Połysk powłoki w procentach
 #   {size}  Rozmiar kieszeni w blokach
 #   {skin}  Wybrany wygląd portalu
 #   {skipped}  Liczba pominiętych operacji
@@ -112,6 +117,7 @@
 #   {step}  Wielkość zmiany po kliknięciu
 #   {style}  Styl wyświetlania
 #   {target}  Wtyczka, dla której wybierany jest język
+#   {trail}  Czas połowicznego zaniku smugi w sekundach
 #   {type}  Typ obiektu lub parametru
 #   {up}  Kierunek u góry projekcji
 #   {updated}  Liczba komunikatów zmienionych przez aktualizację języka
@@ -409,8 +415,20 @@ off = "Wyłączone"
 
 [portal.label.coating]
 reflectance = "Odbicie"
-fresnel = "Fresnel"
-base = "Kolor podkładu"
+opacity = "Krycie"
+sheen = "Połysk"
+color = "Kolor"
+
+[portal.label.style]
+grid_columns = "Kolumny siatki"
+grid_rows = "Wiersze siatki"
+filter = "Filtr"
+filter_nearest = "Najbliższy"
+filter_smooth = "Gładki"
+frame_ratio = "Udział klatek"
+max_hz = "Limit Hz"
+hold = "Zatrzymaj"
+trail = "Smuga"
 
 [portal.label.skin]
 none = "Brak"
@@ -491,7 +509,6 @@ destination = ["&6&lCel&r", "&7Wybierz portal do połączenia.", "&7Bieżące po
 "destination.empty" = ["&7Brak celów dostępnych do połączenia."]
 render_mode = ["&b&lTryb renderowania &f&l{mode}&r", "&7Jaką część docelowej objętości projektuje ten portal.", "", "&7Tryb: &f{mode}", "", "&8PanOptic renderuje całą docelową objętość.", "&8Venticular zachowuje widoczne powierzchnie i pomija ukrytą geometrię celu.", "", "&8Lewy: zmień tryb."]
 ambient_particles = ["&b&lCząstki otoczenia&r", "&7Dekoracyjny pył unoszący się wokół tego portalu.", "", "&7Styl: &f{style} &8({color})", "", "&8Lewy: zmień styl.", "&8Prawy: wybierz kolor."]
-mirror_coating = ["&b&lPowłoka&r", "&7Odbicie: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Podkład: &f{color}", "", "&8Kliknij, aby edytować."]
 aperture_shape = ["&b&lKształt otworu&r", "&7Obrys otworu wewnątrz ramy.", "", "&7Kształt: &f{shape}", "&7Otwarte komórki: &f{cells}", "", "&8Lewy: następny kształt.", "&8Prawy: obróć o 45 stopni.", "&8Shift + prawy: przywróć kształt full."]
 "aperture_shape.label" = "Kształt otworu"
 "aperture_shape.too_small" = "&c{shape} nie pozostawia w tej ramie żadnej otwartej komórki."
@@ -548,8 +565,14 @@ available = ["&e&lLustro&r", "&7Odbija lokalny świat.", "&7Widzisz siebie patrz
 flip = ["&7Lustra ścienne obracają się co 180 stopni,", "&7aby odbite byty pozostały wyrównane.", "&8Prawy przycisk: odwróć odbity obraz."]
 
 [portal.menu.coating]
-placard = ["&6&lPowłoka&r", "&7Odbicie: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Podkład: &f{color}"]
+placard = ["&6&lPowłoka&r", "&7{level_label}: &f{level}%", "&7Połysk: &f{sheen}%", "&7Kolor: &f{color}"]
+summary = ["&b&lPowłoka&r", "&7{level_label}: &f{level}%", "&7Połysk: &f{sheen}%", "&7Kolor: &f{color}", "", "&8Kliknij, aby edytować."]
 percent = ["&b&l{label} &f&l{value}%&r", "", "&8Lewy przycisk: +{step}", "&8Prawy przycisk: -{step}", "&8Shift + lewy przycisk: +{large_step}", "&8Shift + prawy przycisk: -{large_step}"]
+
+[portal.menu.style]
+placard = ["&6&lStyl&r", "&7Siatka: &f{grid}", "&7Filtr: &f{filter}", "&7Klatki: &f{ratio}", "&7Limit Hz: &f{hz}", "&7Zatrzymaj: &f{state}", "&7Smuga: &f{trail}"]
+summary = ["&b&lStyl&r", "&7Siatka: &f{grid}", "&7Filtr: &f{filter}", "&7Klatki: &f{ratio}", "&7Limit Hz: &f{hz}", "&7Zatrzymaj: &f{state}", "&7Smuga: &f{trail}", "", "&8Kliknij, aby edytować."]
+switch = ["&b&l{label} &f&l{value}&r", "", "&8Kliknij, aby przełączyć."]
 
 [portal.menu.ambient_color]
 placard = ["&6&lKolor otoczenia&r", "&7Kolor cząstek pyłu otoczenia.", "", "&7Bieżący: &f{color}"]
@@ -646,7 +669,6 @@ cost_vault_changed = "Koszt podróży: {amount}"
 cost_vault_invalid = "Wpisz dodatnią kwotę waluty nie większą niż {maximum}."
 cost_vault_unavailable = "Dostawca ekonomii musi być dostępny przed wybraniem tego kosztu."
 mirror_select_first = "Wybierz tryb Lustro przed obróceniem obrazu."
-coating_mirror_only = "Wybierz tryb lustra przed edycją powłoki."
 mirror_rotation_changed = "Obrót lustra: {degrees} stopni"
 rtp_cannot_link = "Portale losowej teleportacji nie łączą się z celami."
 
@@ -1614,6 +1636,7 @@ blackout = "Kolor zaciemnienia"
 ambient = "Kolor otoczenia"
 skin = "Skórka powierzchni"
 coating = "Powłoka"
+style = "Styl"
 cost = "Koszt podróży"
 extensions = "Więcej ustawień"
 destinations = "Cele"

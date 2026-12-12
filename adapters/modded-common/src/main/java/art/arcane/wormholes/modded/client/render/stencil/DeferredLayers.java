@@ -6,8 +6,8 @@
  */
 package art.arcane.wormholes.modded.client.render.stencil;
 
-import art.arcane.optics.aperture.MirrorCoating;
-import art.arcane.wormholes.modded.client.render.MirrorCoatingUniforms;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.wormholes.modded.client.render.CoatingUniforms;
 import art.arcane.wormholes.modded.client.render.PortalGpuMesh;
 import art.arcane.wormholes.modded.client.render.PortalShaderScope;
 import com.mojang.blaze3d.ProjectionType;
@@ -100,9 +100,9 @@ final class DeferredLayers implements AutoCloseable {
         }
     }
 
-    void coat(int outer, int inner, MirrorCoating coating, PortalGpuMesh mesh, boolean shaped, Matrix4f aperture, Matrix4fc projectionMatrix,
+    void coat(int outer, int inner, ApertureCoating coating, boolean mirror, PortalGpuMesh mesh, boolean shaped, Matrix4f aperture, Matrix4fc projectionMatrix,
               Vector4fc clipPlane) {
-        if (coating.isNone()) {
+        if (coating.isNone(mirror)) {
             return;
         }
         GpuBufferSlice previousProjection = RenderSystem.getProjectionMatrixBuffer();
@@ -110,12 +110,12 @@ final class DeferredLayers implements AutoCloseable {
         RenderSystem.setProjectionMatrix(projection(projectionMatrix, clipPlane == null ? NO_PLANE : clipPlane), ProjectionType.PERSPECTIVE);
         PortalStencil.clipping(clipPlane != null);
         try (PortalShaderScope scope = PortalShaderScope.rendering();
-             RenderPass pass = open(targets[outer], "Wormholes deferred mirror coating")) {
+             RenderPass pass = open(targets[outer], "Wormholes deferred aperture coating")) {
             PortalStencil.limit(inner);
             pass.setPipeline(RenderSystem.getCompiledPipeline(StencilPipelines.coating(shaped)));
             RenderSystem.bindDefaultUniforms(pass);
             pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(aperture));
-            pass.setUniform("Coating", MirrorCoatingUniforms.buffer(coating));
+            pass.setUniform("Coating", CoatingUniforms.buffer(coating, mirror));
             mesh.draw(pass);
         } finally {
             PortalStencil.clipping(false);

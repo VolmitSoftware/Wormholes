@@ -93,7 +93,8 @@ public final class SettingsMenuController implements MenuController {
         Map.entry(WormholesMessages.PORTAL_MENU_AMBIENT_PARTICLES, 2),
         Map.entry(WormholesMessages.PORTAL_MENU_APERTURE_SHAPE, 3),
         Map.entry(WormholesMessages.PORTAL_MENU_SURFACE_SKIN, 2),
-        Map.entry(WormholesMessages.PORTAL_MENU_MIRROR_COATING, 1),
+        Map.entry(WormholesMessages.PORTAL_MENU_COATING_SUMMARY, 1),
+        Map.entry(WormholesMessages.PORTAL_MENU_STYLE_SUMMARY, 1),
         Map.entry(WormholesMessages.PORTAL_MENU_FALLBACK_BLOCK, 2),
         Map.entry(WormholesMessages.PORTAL_MENU_PUBLIC_LOOK_LABEL, 1),
         Map.entry(WormholesMessages.PORTAL_MENU_ARRIVAL_MODE, 1),
@@ -185,6 +186,7 @@ public final class SettingsMenuController implements MenuController {
             fallback(parts, new MenuSlot(0, 3));
             surfaceSkin(parts, new MenuSlot(2, 3));
             coating(parts, new MenuSlot(3, 3));
+            style(parts, new MenuSlot(3, 4));
             activation(parts, new MenuSlot(4, 3));
             arrivalMode(parts, new MenuSlot(-4, 4));
             renderMode(parts, new MenuSlot(-2, 4));
@@ -199,6 +201,7 @@ public final class SettingsMenuController implements MenuController {
             aperture(parts, new MenuSlot(3, 2));
             surfaceSkin(parts, new MenuSlot(4, 2));
             coating(parts, new MenuSlot(1, 2));
+            style(parts, new MenuSlot(2, 3));
             arrivalMode(parts, new MenuSlot(-3, 3));
             lookLabel(parts, new MenuSlot(-1, 3));
             cost(parts, new MenuSlot(1, 3));
@@ -473,15 +476,24 @@ public final class SettingsMenuController implements MenuController {
 
     private void coating(Parts parts, MenuSlot slot) {
         PortalMenuView view = parts.view();
-        if (!view.mirror()) {
-            return;
-        }
-        MenuLines lines = lines(parts.strings(), WormholesMessages.PORTAL_MENU_MIRROR_COATING, CosmeticsMenuController.coatingArgs(view.mirrorCoating()));
-        parts.elements().add(new ButtonElement(common("mirror-coating", lines, MenuIcon.item("minecraft:glass", 1, !view.mirrorCoating().isNone()),
+        MenuLines lines = lines(parts.strings(), WormholesMessages.PORTAL_MENU_COATING_SUMMARY,
+            CosmeticsMenuController.coatingArgs(parts.strings(), view.coating(), view.mirror()));
+        parts.elements().add(new ButtonElement(common("coating", lines, MenuIcon.item("minecraft:glass", 1, !view.coating().isNone(view.mirror())),
             "cosmetics", slot).interactions(PRESS).build()));
         UUID portalId = view.id();
-        parts.bindings().guard("mirror-coating", parts.manage())
-            .on("mirror-coating", MenuInteraction.PRIMARY, (ctx, action) -> leave(ctx, MenuResult.push(CosmeticsRoutes.coating(portalId))));
+        parts.bindings().guard("coating", parts.manage())
+            .on("coating", MenuInteraction.PRIMARY, (ctx, action) -> leave(ctx, MenuResult.push(CosmeticsRoutes.coating(portalId))));
+    }
+
+    private void style(Parts parts, MenuSlot slot) {
+        PortalMenuView view = parts.view();
+        MenuLines lines = lines(parts.strings(), WormholesMessages.PORTAL_MENU_STYLE_SUMMARY,
+            CosmeticsMenuController.styleArgs(parts.strings(), view.style()));
+        parts.elements().add(new ButtonElement(common("style", lines, MenuIcon.item("minecraft:painting", 1, !view.style().isNone()),
+            "cosmetics", slot).interactions(PRESS).build()));
+        UUID portalId = view.id();
+        parts.bindings().guard("style", parts.manage())
+            .on("style", MenuInteraction.PRIMARY, (ctx, action) -> leave(ctx, MenuResult.push(CosmeticsRoutes.style(portalId))));
     }
 
     private void fallback(Parts parts, MenuSlot slot) {

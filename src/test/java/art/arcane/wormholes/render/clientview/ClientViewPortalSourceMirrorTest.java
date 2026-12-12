@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 import com.github.retrooper.packetevents.protocol.ConnectionState;
 
 import art.arcane.optics.aperture.ApertureDescriptor;
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
 import art.arcane.optics.frame.OpticTransform;
 import art.arcane.optics.frame.QuarterTurn;
 import art.arcane.optics.frame.ViewWindow;
@@ -53,11 +53,25 @@ final class ClientViewPortalSourceMirrorTest {
             long uncoated = source.geometryRevision();
             ApertureDescriptor geometry = source.geometry(palette, 1L);
 
-            when(fixture.portal.getMirrorCoating()).thenReturn(new MirrorCoating(0.5F, 0.0F, 0xFF0000));
+            when(fixture.portal.getCoating()).thenReturn(new ApertureCoating(0.5F, 0.0F, 0xFF0000));
             source.update(fixture.player, fixture.eye, null, 2L, true);
 
             assertNotEquals(uncoated, source.geometryRevision());
             assertEquals(geometry, source.geometry(palette, 1L));
+        }
+    }
+
+    @Test
+    void aMirrorWithoutOpacityKeepsTheUncoatedRevision() {
+        try (ClientViewFixture fixture = new ClientViewFixture(ClientViewFixture.options(true, false, 100), ConnectionState.PLAY)) {
+            ClientViewPortalSource source = new ClientViewPortalSource(fixture.portal, fixture.views, fixture.plates);
+            source.update(fixture.player, fixture.eye, null, 1L, true);
+            long uncoated = source.geometryRevision();
+
+            when(fixture.portal.getCoating()).thenReturn(new ApertureCoating(0.0F, 1.0F, 0xFF0000));
+            source.update(fixture.player, fixture.eye, null, 2L, true);
+
+            assertEquals(uncoated, source.geometryRevision());
         }
     }
 }

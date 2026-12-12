@@ -1,6 +1,7 @@
 package art.arcane.wormholes.modded.client;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.math.Face;
 import art.arcane.optics.shape.ShapeDescriptor;
@@ -27,7 +28,7 @@ public class ClientViewAffineTest extends MinecraftTestBase {
     public void staleSamplesCannotRewindAndDropRemovesTheTransform() throws Exception {
         ClientViewSession session = session(ViewStreamCapability.of(ViewStreamCapability.MESH_RENDER, ViewStreamCapability.AFFINE_PORTALS));
         ClientViewSession.Sink sink = mock(ClientViewSession.Sink.class);
-        session.handle(new ViewStreamMessage.Portal(1, 1, GEOMETRY, MirrorCoating.NONE), sink);
+        session.handle(new ViewStreamMessage.Portal(1, 1, GEOMETRY, ApertureCoating.NONE, ViewStyle.NONE), sink);
         ViewStreamMessage.PortalAffine latest = sample(4L);
         session.handle(latest, sink);
         session.handle(sample(3L), sink);
@@ -45,7 +46,7 @@ public class ClientViewAffineTest extends MinecraftTestBase {
         ClientViewSession.Sink sink = mock(ClientViewSession.Sink.class);
         for (long caps : new long[] {ViewStreamCapability.MESH_RENDER.mask(), ViewStreamCapability.AFFINE_PORTALS.mask()}) {
             ClientViewSession session = session(caps);
-            session.handle(new ViewStreamMessage.Portal(1, 1, GEOMETRY, MirrorCoating.NONE), sink);
+            session.handle(new ViewStreamMessage.Portal(1, 1, GEOMETRY, ApertureCoating.NONE, ViewStyle.NONE), sink);
             assertThrows(ViewStreamProtocolException.class, () -> session.handle(sample(1L), sink));
             assertNull(session.affine(1));
         }

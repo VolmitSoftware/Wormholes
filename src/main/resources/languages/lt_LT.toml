@@ -49,11 +49,13 @@
 #   {facing}  Portalo orientacija
 #   {failed}  Nepavykusių operacijų skaičius
 #   {fallback}  Alternatyvus kelionės rezultatas
+#   {filter}  Vaizdo stiliaus atrankos filtras
 #   {fingerprint}  Viešojo rakto kontrolinis atspaudas
 #   {free}  Laisvos atsitiktinių tikslų vietos
-#   {fresnel}  Veidrodžio dangos Fresnelio dalis procentais
 #   {grace}  Projekcijos atidėjimo laikotarpis sekundėmis
+#   {grid}  Vaizdo stiliaus pikselių tinklelis
 #   {group}  Kalbos rengyklės kategorija
+#   {hz}  Fiksavimo dažnio riba hercais
 #   {id}  Objekto identifikatorius
 #   {incoming}  Atvykstančių kelionių taisyklė
 #   {item}  Kelionei reikalingas daiktas
@@ -62,6 +64,8 @@
 #   {kind}  Prieigos prie durų tipas
 #   {label}  Rodoma žyma
 #   {large_step}  Keitimo dydis spustelėjus laikant Shift
+#   {level}  Veidrodžio atspindys arba lango nepermatomumas procentais
+#   {level_label}  Atspindys arba Nepermatomumas
 #   {line}  Eilutės numeris pranešime
 #   {locale}  Kalbos kodas
 #   {material}  Kišeninės erdvės sienų medžiaga
@@ -88,10 +92,10 @@
 #   {quality}  Projekcijos srauto kokybė
 #   {quantity}  Reikalingų daiktų skaičius
 #   {range}  Portalo aktyvavimo atstumas blokais
+#   {ratio}  Kadrų, kuriuose vaizdas užfiksuojamas, dalis
 #   {readiness}  Atsitiktinio tikslo parengties būsena
 #   {reason}  Klaidos arba sprendimo priežastis
 #   {receive}  Projekcijos gavimo būsena
-#   {reflectance}  Veidrodžio dangos atspindys procentais
 #   {refresh}  Projekcijos atnaujinimo intervalas tickais
 #   {remaining}  Laikas iki kito leidžiamo kalbų tikrinimo
 #   {reserved}  Rezervuotos atsitiktinių tikslų vietos
@@ -104,6 +108,7 @@
 #   {send}  Projekcijos siuntimo būsena
 #   {server}  Serverio pavadinimas arba identifikatorius
 #   {shape}  Portalo angos forma
+#   {sheen}  Dangos blizgesys procentais
 #   {size}  Kišeninės erdvės dydis blokais
 #   {skin}  Pasirinkta portalo išvaizda
 #   {skipped}  Praleistų operacijų skaičius
@@ -112,6 +117,7 @@
 #   {step}  Keitimo dydis spustelėjus
 #   {style}  Rodymo stilius
 #   {target}  Kalbos pasirinkimą gaunantis papildinys
+#   {trail}  Pėdsako pusėjimo trukmė sekundėmis
 #   {type}  Objekto arba parametro tipas
 #   {up}  Kryptis projekcijos viršuje
 #   {updated}  Kalbos atnaujinimo pakeistų pranešimų skaičius
@@ -409,8 +415,20 @@ off = "Išjungta"
 
 [portal.label.coating]
 reflectance = "Atspindys"
-fresnel = "Fresnelis"
-base = "Pagrindo spalva"
+opacity = "Nepermatomumas"
+sheen = "Blizgesys"
+color = "Spalva"
+
+[portal.label.style]
+grid_columns = "Tinklelio stulpeliai"
+grid_rows = "Tinklelio eilutės"
+filter = "Filtras"
+filter_nearest = "Artimiausias"
+filter_smooth = "Glotnus"
+frame_ratio = "Kadrų dalis"
+max_hz = "Hz riba"
+hold = "Sustabdyti"
+trail = "Pėdsakas"
 
 [portal.label.skin]
 none = "Nėra"
@@ -491,7 +509,6 @@ destination = ["&6&lTikslas&r", "&7Pasirinkite susietiną portalą.", "&7Dabarti
 "destination.empty" = ["&7Nėra tikslų, kuriuos būtų galima susieti."]
 render_mode = ["&b&lAtvaizdavimo režimas &f&l{mode}&r", "&7Kiek tikslo tūrio projektuoja šis portalas.", "", "&7Režimas: &f{mode}", "", "&8PanOptic atvaizduoja visą tikslo tūrį.", "&8Venticular išlaiko matomus paviršius ir praleidžia paslėptą tikslo geometriją.", "", "&8Kairysis: keisti režimą."]
 ambient_particles = ["&b&lAplinkos dalelės&r", "&7Dekoratyvios dulkės, sklandančios aplink šį portalą.", "", "&7Stilius: &f{style} &8({color})", "", "&8Kairys: keisti stilių.", "&8Dešinys: pasirinkti spalvą."]
-mirror_coating = ["&b&lDanga&r", "&7Atspindys: &f{reflectance}%", "&7Fresnelis: &f{fresnel}%", "&7Pagrindas: &f{color}", "", "&8Spustelėkite, kad redaguotumėte."]
 aperture_shape = ["&b&lAngos forma&r", "&7Angos kontūras rėmo viduje.", "", "&7Forma: &f{shape}", "&7Atviri langeliai: &f{cells}", "", "&8Kairys: kita forma.", "&8Dešinys: pasukti 45 laipsnius.", "&8Shift + dešinys: atkurti formą full."]
 "aperture_shape.label" = "Angos forma"
 "aperture_shape.too_small" = "&c{shape} šiame rėme nepalieka nė vieno atviro langelio."
@@ -548,8 +565,14 @@ available = ["&e&lVeidrodis&r", "&7Atspindi vietinį pasaulį.", "&7Žiūrėdami
 flip = ["&7Sieniniai veidrodžiai apverčiami 180 laipsnių žingsniais,", "&7kad atspindėtos esybės išliktų sulygiuotos.", "&8Dešinysis spustelėjimas: apversti atspindėtą vaizdą."]
 
 [portal.menu.coating]
-placard = ["&6&lDanga&r", "&7Atspindys: &f{reflectance}%", "&7Fresnelis: &f{fresnel}%", "&7Pagrindas: &f{color}"]
+placard = ["&6&lDanga&r", "&7{level_label}: &f{level}%", "&7Blizgesys: &f{sheen}%", "&7Spalva: &f{color}"]
+summary = ["&b&lDanga&r", "&7{level_label}: &f{level}%", "&7Blizgesys: &f{sheen}%", "&7Spalva: &f{color}", "", "&8Spustelėkite, kad redaguotumėte."]
 percent = ["&b&l{label} &f&l{value}%&r", "", "&8Kairysis spustelėjimas: +{step}", "&8Dešinysis spustelėjimas: -{step}", "&8Shift + kairysis spustelėjimas: +{large_step}", "&8Shift + dešinysis spustelėjimas: -{large_step}"]
+
+[portal.menu.style]
+placard = ["&6&lStilius&r", "&7Tinklelis: &f{grid}", "&7Filtras: &f{filter}", "&7Kadrai: &f{ratio}", "&7Hz riba: &f{hz}", "&7Sustabdyti: &f{state}", "&7Pėdsakas: &f{trail}"]
+summary = ["&b&lStilius&r", "&7Tinklelis: &f{grid}", "&7Filtras: &f{filter}", "&7Kadrai: &f{ratio}", "&7Hz riba: &f{hz}", "&7Sustabdyti: &f{state}", "&7Pėdsakas: &f{trail}", "", "&8Spustelėkite, kad redaguotumėte."]
+switch = ["&b&l{label} &f&l{value}&r", "", "&8Spustelėkite, kad perjungtumėte."]
 
 [portal.menu.ambient_color]
 placard = ["&6&lAplinkos spalva&r", "&7Aplinkos dulkių dalelių spalva.", "", "&7Dabartinė: &f{color}"]
@@ -646,7 +669,6 @@ cost_vault_changed = "Kelionės kaina: {amount}"
 cost_vault_invalid = "Įveskite teigiamą valiutos sumą, ne didesnę nei {maximum}."
 cost_vault_unavailable = "Prieš pasirenkant šią kainą turi būti pasiekiamas ekonomikos teikėjas."
 mirror_select_first = "Prieš sukdami vaizdą pasirinkite Veidrodžio režimą."
-coating_mirror_only = "Prieš redaguodami dangą pasirinkite veidrodžio režimą."
 mirror_rotation_changed = "Veidrodžio pasukimas: {degrees}°"
 rtp_cannot_link = "Atsitiktinio teleportavimo portalai nesiejami su tikslais."
 
@@ -1614,6 +1636,7 @@ blackout = "Užtemdymo spalva"
 ambient = "Aplinkos spalva"
 skin = "Paviršiaus apdanga"
 coating = "Danga"
+style = "Stilius"
 cost = "Kelionės kaina"
 extensions = "Daugiau nuostatų"
 destinations = "Tikslai"

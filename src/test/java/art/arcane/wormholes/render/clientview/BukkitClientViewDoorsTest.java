@@ -1,6 +1,7 @@
 package art.arcane.wormholes.render.clientview;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.wormholes.Settings;
 
 import art.arcane.wormholes.door.view.DoorProjectionAdapter;
@@ -282,6 +283,8 @@ final class BukkitClientViewDoorsTest {
         when(door.getRenderMode()).thenReturn(ProjectionRenderMode.PANOPTIC);
         when(door.getNetworkViewDepth()).thenReturn(24);
         when(door.getNetworkViewLateralPad()).thenReturn(4);
+        when(door.getCoating()).thenReturn(ApertureCoating.NONE);
+        when(door.getStyle()).thenReturn(ViewStyle.NONE);
         when(door.isOpen()).thenReturn(true);
         return door;
     }
@@ -304,9 +307,10 @@ final class BukkitClientViewDoorsTest {
         when(aperture.getNetworkViewDepth()).thenReturn(24);
         when(aperture.getNetworkViewLateralPad()).thenReturn(4);
         when(aperture.isOpen()).thenReturn(true);
+        when(aperture.getCoating()).thenReturn(ApertureCoating.NONE);
+        when(aperture.getStyle()).thenReturn(ViewStyle.NONE);
         if (kind == Opening.MIRROR) {
             when(aperture.isMirrorMode()).thenReturn(true);
-            when(aperture.getMirrorCoating()).thenReturn(MirrorCoating.NONE);
             when(aperture.getMirrorRotation()).thenReturn(QuarterTurn.DEGREES_0);
         } else if (kind == Opening.LINKED) {
             ILocalPortal destination = mock(ILocalPortal.class);

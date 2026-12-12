@@ -6,6 +6,7 @@ import art.arcane.optics.render.counters.FrameSnapshot;
 import art.arcane.optics.render.counters.FrameWindow;
 import art.arcane.optics.render.counters.GpuSpan;
 import art.arcane.optics.render.counters.GpuTiming;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.render.counters.WindowStat;
 import art.arcane.wormholes.modded.MinecraftDyedItems;
 import art.arcane.wormholes.modded.MinecraftPortal;
@@ -71,7 +72,8 @@ import static art.arcane.wormholes.clientgametest.NativeClientViewAssertions.run
  * (default 1,4,16,64), the window from {@code wormholes.streamedBench.frames}, taken {@code wormholes.streamedBench.rounds}
  * times per path with the paths alternating, so load that drifts during the run falls on both. With
  * {@code wormholes.streamedBench.sky=none} the destinations sit in the nether, whose dimension draws no sky, walled in stone
- * so no lava reaches them. Views stay streamed because seamless
+ * so no lava reaches them. With {@code wormholes.streamedBench.styles=true} each N also times every path with the source
+ * portals styled. Views stay streamed because seamless
  * travel is off, so no armed world views exist. Run by name: gametest.py StreamedProjectionBench.
  */
 public final class StreamedProjectionBenchClientGameTest implements FabricClientGameTest {
@@ -106,6 +108,7 @@ public final class StreamedProjectionBenchClientGameTest implements FabricClient
         int rounds = Integer.getInteger("wormholes.streamedBench.rounds", 3);
         int settleTimeout = Integer.getInteger("wormholes.streamedBench.settleTicks", 6000);
         boolean sky = !"none".equals(System.getProperty("wormholes.streamedBench.sky", "on"));
+        boolean styled = Boolean.getBoolean("wormholes.streamedBench.styles");
         int largest = counts.stream().mapToInt(Integer::intValue).max().orElseThrow();
         double distance = cameraDistance(largest);
         Vec3 eye = new Vec3(0.5D, SOURCE_Y + gridHeight(largest) / 2.0D, SOURCE_Z + 0.5D + distance);
@@ -210,6 +213,9 @@ public final class StreamedProjectionBenchClientGameTest implements FabricClient
                     if (StreamedPathComparison.beyondMergedTolerance(comparison, "mergedVsPerProjection")) {
                         failures.add("n=" + count + " merged path differs from per-projection path beyond its tolerance: " + comparison);
                     }
+                    if (styled) {
+                        run.add("styles", styles(context, server, player, portals, order, frames));
+                    }
                     write(output, report);
                 } else {
                     failures.add("n=" + count + " did not settle in " + settleTimeout + " ticks: " + settle.line());
@@ -227,6 +233,50 @@ public final class StreamedProjectionBenchClientGameTest implements FabricClient
                 throw new AssertionError(String.join("; ", failures));
             }
         }
+    }
+
+    /**
+     * Times every source portal under each bench style, per path: unstyled, a style capturing every frame, a quarter of frames,
+     * a quarter of frames into a 64 by 64 grid, and a held capture. Leaves the portals unstyled.
+     */
+    private static JsonObject styles(ClientGameTestContext context, TestServerContext server, ServerPlayer player, List<UUID> portals,
+                                     List<String> order, int frames) {
+        Map<String, ViewStyle> variants = new LinkedHashMap<>();
+        variants.put("unstyled", ViewStyle.NONE);
+        variants.put("live", ViewStyle.NONE.withMaxHz(ViewStyle.MAX_HZ));
+        variants.put("quarter", ViewStyle.NONE.withFrameRatio(0.25F));
+        variants.put("quarterGrid64", ViewStyle.NONE.withFrameRatio(0.25F).withGrid(64, 64));
+        variants.put("held", ViewStyle.NONE.withHold(true));
+        JsonObject styles = new JsonObject();
+        for (Map.Entry<String, ViewStyle> variant : variants.entrySet()) {
+            restyle(context, server, player, portals, variant.getValue());
+            JsonObject paths = new JsonObject();
+            for (String path : order) {
+                StreamedPathComparison.select(context, path);
+                FrameWindow window = new FrameWindow(frames);
+                record(context, window, frames, true);
+                paths.add(path, counters(window));
+            }
+            styles.add(variant.getKey(), paths);
+            LOGGER.info("{} style={} paths={}", LINE, variant.getKey(), paths);
+        }
+        restyle(context, server, player, portals, ViewStyle.NONE);
+        return styles;
+    }
+
+    /** Styles every source portal, the even entries of {@code portals}, and waits until the client has each style. */
+    private static void restyle(ClientGameTestContext context, TestServerContext server, ServerPlayer player, List<UUID> portals, ViewStyle style) {
+        server.runOnServer(minecraftServer -> {
+            for (int index = 0; index < portals.size(); index += 2) {
+                if (!runtime(minecraftServer).portals().update(player, portals.get(index), portal -> portal.setStyle(style))) {
+                    throw new AssertionError("bench style update refused");
+                }
+            }
+        });
+        int sources = portals.size() / 2;
+        context.waitFor(minecraft -> WormholesClient.instance().session().portals().values().stream()
+            .filter(portal -> portal.style().equals(style)).count() >= sources, TIMEOUT_TICKS);
+        context.waitTicks(STABLE_TICKS);
     }
 
     /** Render-thread CPU time of one thread CPU clock read, the cost of each phase boundary the counters time. */
@@ -310,6 +360,9 @@ public final class StreamedProjectionBenchClientGameTest implements FabricClient
         counters.add("elements", stat(window.stat(FrameSnapshot::elements)));
         counters.add("instances", stat(window.stat(FrameSnapshot::instances)));
         counters.add("projections", stat(window.stat(FrameSnapshot::projections)));
+        counters.add("captures", stat(window.stat(FrameSnapshot::captures)));
+        counters.add("surfaceDraws", stat(window.stat(FrameSnapshot::surfaceDraws)));
+        counters.addProperty("capturesMean", mean(window, FrameSnapshot::captures));
         int depths = (int) window.stat(FrameSnapshot::depths).max();
         JsonArray byDepth = new JsonArray();
         for (int depth = 0; depth < depths; depth++) {
@@ -347,6 +400,17 @@ public final class StreamedProjectionBenchClientGameTest implements FabricClient
             counters.addProperty("gpuTotalNanos", "unavailable");
         }
         return counters;
+    }
+
+    /** The counter's mean over the window, summed from how many frames reach each value. */
+    private static double mean(FrameWindow window, ToLongFunction<FrameSnapshot> counter) {
+        long highest = window.stat(counter).max();
+        long total = 0L;
+        for (long value = 1L; value <= highest; value++) {
+            long reached = value;
+            total += window.count(frame -> counter.applyAsLong(frame) >= reached);
+        }
+        return total / (double) window.size();
     }
 
     private static JsonObject stat(FractionStat stat) {

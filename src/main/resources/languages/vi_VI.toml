@@ -49,11 +49,13 @@
 #   {facing}  Hướng của cổng
 #   {failed}  Số thao tác thất bại
 #   {fallback}  Kết quả di chuyển thay thế
+#   {filter}  Bộ lọc lấy mẫu của kiểu hiển thị
 #   {fingerprint}  Dấu vân tay khóa công khai
 #   {free}  Số chỗ điểm đến ngẫu nhiên còn trống
-#   {fresnel}  Tỷ trọng Fresnel của lớp phủ gương theo phần trăm
 #   {grace}  Thời gian duy trì hình chiếu tính bằng giây
+#   {grid}  Lưới điểm ảnh của kiểu hiển thị
 #   {group}  Danh mục của trình sửa ngôn ngữ
+#   {hz}  Giới hạn tần số chụp theo Hz
 #   {id}  Mã định danh đối tượng
 #   {incoming}  Chính sách di chuyển vào
 #   {item}  Vật phẩm cần để di chuyển
@@ -62,6 +64,8 @@
 #   {kind}  Loại truy cập cửa
 #   {label}  Nhãn hiển thị
 #   {large_step}  Mức điều chỉnh khi nhấp cùng Shift
+#   {level}  Độ phản xạ của gương hoặc độ mờ đục của cửa sổ theo phần trăm
+#   {level_label}  Độ phản xạ hoặc Độ mờ đục
 #   {line}  Số dòng trong thông báo
 #   {locale}  Mã ngôn ngữ
 #   {material}  Vật liệu tường không gian túi
@@ -88,10 +92,10 @@
 #   {quality}  Chất lượng luồng hình chiếu
 #   {quantity}  Số vật phẩm cần thiết
 #   {range}  Phạm vi kích hoạt cổng theo khối
+#   {ratio}  Tỷ lệ khung hình mà góc nhìn được chụp
 #   {readiness}  Trạng thái sẵn sàng của điểm đến ngẫu nhiên
 #   {reason}  Lý do lỗi hoặc quyết định
 #   {receive}  Trạng thái nhận hình chiếu
-#   {reflectance}  Độ phản xạ của lớp phủ gương theo phần trăm
 #   {refresh}  Chu kỳ làm mới hình chiếu theo tick
 #   {remaining}  Thời gian còn lại đến lần kiểm tra ngôn ngữ tiếp theo
 #   {reserved}  Số chỗ điểm đến ngẫu nhiên đã giữ
@@ -104,6 +108,7 @@
 #   {send}  Trạng thái gửi hình chiếu
 #   {server}  Tên hoặc mã định danh máy chủ
 #   {shape}  Hình dạng lỗ mở của cổng
+#   {sheen}  Độ bóng của lớp phủ theo phần trăm
 #   {size}  Kích thước không gian túi theo khối
 #   {skin}  Diện mạo cổng đã chọn
 #   {skipped}  Số thao tác đã bỏ qua
@@ -112,6 +117,7 @@
 #   {step}  Mức điều chỉnh khi nhấp
 #   {style}  Kiểu hiển thị
 #   {target}  Plugin nhận lựa chọn ngôn ngữ
+#   {trail}  Chu kỳ bán rã của vệt tính bằng giây
 #   {type}  Loại đối tượng hoặc tham số
 #   {up}  Hướng ở phía trên hình chiếu
 #   {updated}  Thông báo được thay đổi bởi bản cập nhật ngôn ngữ
@@ -404,7 +410,6 @@ projection_changed = "Hình chiếu: {mode}"
 settings_sync_changed = "Đồng bộ cài đặt {state}"
 access_changed = "Quyền truy cập {mode}"
 mirror_select_first = "Hãy chọn chế độ Gương trước khi xoay hình ảnh."
-coating_mirror_only = "Hãy chọn chế độ gương trước khi chỉnh lớp phủ."
 mirror_rotation_changed = "Góc xoay gương: {degrees} độ"
 rtp_cannot_link = "Cổng dịch chuyển ngẫu nhiên không liên kết với điểm đến."
 
@@ -431,8 +436,20 @@ off = "Tắt"
 
 [portal.label.coating]
 reflectance = "Độ phản xạ"
-fresnel = "Fresnel"
-base = "Màu nền"
+opacity = "Độ mờ đục"
+sheen = "Độ bóng"
+color = "Màu"
+
+[portal.label.style]
+grid_columns = "Cột lưới"
+grid_rows = "Hàng lưới"
+filter = "Bộ lọc"
+filter_nearest = "Gần nhất"
+filter_smooth = "Mượt"
+frame_ratio = "Tỷ lệ khung hình"
+max_hz = "Giới hạn Hz"
+hold = "Giữ"
+trail = "Vệt"
 
 [portal.label.skin]
 none = "Không có"
@@ -527,7 +544,6 @@ destination = ["&6&lĐiểm đến&r", "&7Chọn cổng để liên kết.", "&7
 "destination.empty" = ["&7Không có điểm đến nào để liên kết."]
 render_mode = ["&b&lChế độ kết xuất &f&l{mode}&r", "&7Cổng này chiếu bao nhiêu phần của khối tích đích.", "", "&7Chế độ: &f{mode}", "", "&8PanOptic kết xuất toàn bộ khối tích đích.", "&8Venticular giữ các bề mặt nhìn thấy được và bỏ qua phần hình học bị che khuất của điểm đến.", "", "&8Trái: đổi chế độ."]
 ambient_particles = ["&b&lHạt môi trường&r", "&7Bụi trang trí bay lơ lửng quanh cổng này.", "", "&7Kiểu: &f{style} &8({color})", "", "&8Trái: đổi kiểu.", "&8Phải: chọn màu."]
-mirror_coating = ["&b&lLớp phủ&r", "&7Độ phản xạ: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Nền: &f{color}", "", "&8Nhấp để chỉnh sửa."]
 aperture_shape = ["&b&lHình dạng lỗ mở&r", "&7Đường viền của lỗ mở bên trong khung cổng.", "", "&7Hình dạng: &f{shape}", "&7Ô mở: &f{cells}", "", "&8Trái: hình dạng tiếp theo.", "&8Phải: xoay 45 độ.", "&8Shift + phải: đặt lại thành lỗ mở đầy đủ."]
 "aperture_shape.label" = "Hình dạng lỗ mở"
 "aperture_shape.too_small" = "&c{shape} không để lại ô mở nào trong khung cổng này."
@@ -597,8 +613,14 @@ quantity = ["&b&lSố lượng {quantity}&r", "&7Số vật phẩm khớp chính
 vault_amount = ["&a&l{amount}&r", "&7Số tiền bị trừ mỗi lượt đi qua.", "", "&8Nhấp trái: nhập số tiền khác.", "&8Nhấp phải: xóa chi phí."]
 
 [portal.menu.coating]
-placard = ["&6&lLớp phủ&r", "&7Độ phản xạ: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Nền: &f{color}"]
+placard = ["&6&lLớp phủ&r", "&7{level_label}: &f{level}%", "&7Độ bóng: &f{sheen}%", "&7Màu: &f{color}"]
+summary = ["&b&lLớp phủ&r", "&7{level_label}: &f{level}%", "&7Độ bóng: &f{sheen}%", "&7Màu: &f{color}", "", "&8Nhấp để chỉnh sửa."]
 percent = ["&b&l{label} &f&l{value}%&r", "", "&8Nhấp trái: +{step}", "&8Nhấp phải: -{step}", "&8Shift + nhấp trái: +{large_step}", "&8Shift + nhấp phải: -{large_step}"]
+
+[portal.menu.style]
+placard = ["&6&lKiểu&r", "&7Lưới: &f{grid}", "&7Bộ lọc: &f{filter}", "&7Khung hình: &f{ratio}", "&7Giới hạn Hz: &f{hz}", "&7Giữ: &f{state}", "&7Vệt: &f{trail}"]
+summary = ["&b&lKiểu&r", "&7Lưới: &f{grid}", "&7Bộ lọc: &f{filter}", "&7Khung hình: &f{ratio}", "&7Giới hạn Hz: &f{hz}", "&7Giữ: &f{state}", "&7Vệt: &f{trail}", "", "&8Nhấp để chỉnh sửa."]
+switch = ["&b&l{label} &f&l{value}&r", "", "&8Nhấp để chuyển đổi."]
 
 [portal.menu.ambient_color]
 placard = ["&6&lMàu môi trường&r", "&7Màu của các hạt bụi môi trường.", "", "&7Hiện tại: &f{color}"]
@@ -1614,6 +1636,7 @@ blackout = "Màu che kín"
 ambient = "Màu môi trường"
 skin = "Lớp phủ bề mặt"
 coating = "Lớp phủ"
+style = "Kiểu"
 cost = "Chi phí di chuyển"
 extensions = "Cài đặt khác"
 destinations = "Điểm đến"

@@ -1,6 +1,7 @@
 package art.arcane.wormholes.modded.client;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.wormholes.modded.MinecraftTestBase;
 import art.arcane.optics.stream.Brick;
 import art.arcane.optics.stream.ViewStreamCapability;
@@ -32,7 +33,7 @@ public class ClientViewAckTest extends MinecraftTestBase {
     public void everyClosedGroupOfATickCollapsesIntoOneCumulativeAck() throws ViewStreamProtocolException {
         ClientViewHarness harness = new ClientViewHarness();
         harness.stream();
-        harness.receive(new ViewStreamMessage.Portal(ClientViewHarness.PORTAL_KEY, 2, ClientViewHarness.geometry(), MirrorCoating.NONE), ViewStreamLimits.FLAG_LAST);
+        harness.receive(new ViewStreamMessage.Portal(ClientViewHarness.PORTAL_KEY, 2, ClientViewHarness.geometry(), ApertureCoating.NONE, ViewStyle.NONE), ViewStreamLimits.FLAG_LAST);
         harness.receive(new ViewStreamMessage.Atmosphere(ClientViewHarness.PORTAL_KEY, 6000L, 0.0F, 0.0F, ViewStreamMessage.Atmosphere.FLAG_TIME),
             ViewStreamLimits.FLAG_LAST);
         harness.tick(ClientViewHarness.EYE_X, ClientViewHarness.EYE_Y, ClientViewHarness.EYE_Z);
@@ -48,7 +49,7 @@ public class ClientViewAckTest extends MinecraftTestBase {
     public void framesWithoutTheLastFlagAreNeverAcknowledged() throws ViewStreamProtocolException {
         ClientViewHarness harness = new ClientViewHarness();
         harness.receive(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(ClientViewHarness.STONE_ID, "minecraft:stone"))), 0);
-        harness.receive(new ViewStreamMessage.Portal(ClientViewHarness.PORTAL_KEY, 1, ClientViewHarness.geometry(), MirrorCoating.NONE), 0);
+        harness.receive(new ViewStreamMessage.Portal(ClientViewHarness.PORTAL_KEY, 1, ClientViewHarness.geometry(), ApertureCoating.NONE, ViewStyle.NONE), 0);
         streamPlate(harness, ClientViewHarness.PORTAL_KEY, 0);
         for (int tick = 0; tick < 5; tick++) {
             harness.receive(new ViewStreamMessage.Atmosphere(ClientViewHarness.PORTAL_KEY, 6000L + tick, 0.0F, 0.0F,
@@ -63,7 +64,7 @@ public class ClientViewAckTest extends MinecraftTestBase {
     public void appliedCellsAccumulateUntilTheNextAck() throws ViewStreamProtocolException {
         ClientViewHarness harness = new ClientViewHarness();
         harness.receive(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(ClientViewHarness.STONE_ID, "minecraft:stone"))), 0);
-        harness.receive(new ViewStreamMessage.Portal(ClientViewHarness.PORTAL_KEY, 1, ClientViewHarness.geometry(), MirrorCoating.NONE), 0);
+        harness.receive(new ViewStreamMessage.Portal(ClientViewHarness.PORTAL_KEY, 1, ClientViewHarness.geometry(), ApertureCoating.NONE, ViewStyle.NONE), 0);
         streamPlate(harness, ClientViewHarness.PORTAL_KEY, 0);
         harness.tick(ClientViewHarness.EYE_X, ClientViewHarness.EYE_Y, ClientViewHarness.EYE_Z);
         int applied = harness.tick.overlay().size();
@@ -85,8 +86,8 @@ public class ClientViewAckTest extends MinecraftTestBase {
     public void everyManifestOfATickIsAnsweredByOneBrickMissMessage() throws ViewStreamProtocolException {
         ClientViewHarness harness = new ClientViewHarness();
         harness.receive(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(ClientViewHarness.STONE_ID, "minecraft:stone"))), 0);
-        harness.receive(new ViewStreamMessage.Portal(ClientViewHarness.PORTAL_KEY, 1, ClientViewHarness.geometry(), MirrorCoating.NONE), 0);
-        harness.receive(new ViewStreamMessage.Portal(SECOND_KEY, 1, ClientViewHarness.geometry(), MirrorCoating.NONE), 0);
+        harness.receive(new ViewStreamMessage.Portal(ClientViewHarness.PORTAL_KEY, 1, ClientViewHarness.geometry(), ApertureCoating.NONE, ViewStyle.NONE), 0);
+        harness.receive(new ViewStreamMessage.Portal(SECOND_KEY, 1, ClientViewHarness.geometry(), ApertureCoating.NONE, ViewStyle.NONE), 0);
         harness.receive(new ViewStreamMessage.PlateBegin(ClientViewHarness.PORTAL_KEY, 1, ClientViewHarness.SECTIONS, ClientViewHarness.PLATE,
             ClientViewHarness.STONE_ID, ClientViewHarness.SECTIONS.brickCount(), hashes(0x5000L)), 0);
         harness.receive(new ViewStreamMessage.PlateBegin(SECOND_KEY, 1, ClientViewHarness.SECTIONS, ClientViewHarness.PLATE,
@@ -116,7 +117,7 @@ public class ClientViewAckTest extends MinecraftTestBase {
         harness.receive(new ViewStreamMessage.Accept(2, ViewStreamCapability.ALL, 20, ViewStreamLimits.DEFAULT_MAX_FRAME_BYTES, 9L, 8),
             ViewStreamLimits.FLAG_LAST);
         harness.seq = 0;
-        harness.receive(new ViewStreamMessage.Portal(ClientViewHarness.PORTAL_KEY, 1, ClientViewHarness.geometry(), MirrorCoating.NONE), ViewStreamLimits.FLAG_LAST);
+        harness.receive(new ViewStreamMessage.Portal(ClientViewHarness.PORTAL_KEY, 1, ClientViewHarness.geometry(), ApertureCoating.NONE, ViewStyle.NONE), ViewStreamLimits.FLAG_LAST);
         harness.tick(ClientViewHarness.EYE_X, ClientViewHarness.EYE_Y, ClientViewHarness.EYE_Z);
         List<ViewStreamMessage.Ack> acks = harness.acks();
         assertEquals(1, acks.size());

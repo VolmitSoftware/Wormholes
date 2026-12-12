@@ -25,10 +25,12 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 final class PortalPipelines implements AutoCloseable {
     private static final BindGroupLayout PORTAL = BindGroupLayout.builder().withUniform("Portal", UniformType.UNIFORM_BUFFER).build();
     private static final BindGroupLayout FEATHER = BindGroupLayout.builder().withUniform("Feather", UniformType.UNIFORM_BUFFER).build();
+    private static final BindGroupLayout SURFACE = BindGroupLayout.builder().withUniform("Surface", UniformType.UNIFORM_BUFFER).build();
     private final EnumMap<ChunkSectionLayer, RenderPipeline> terrain = new EnumMap<>(ChunkSectionLayer.class);
     private final EnumMap<ChunkSectionLayer, RenderPipeline> reflectedTerrain = new EnumMap<>(ChunkSectionLayer.class);
     private final EnumMap<ChunkSectionLayer, RenderPipeline> rgssTerrain = new EnumMap<>(ChunkSectionLayer.class);
@@ -39,6 +41,9 @@ final class PortalPipelines implements AutoCloseable {
     private final RenderPipeline coating;
     private final RenderPipeline coatingShape;
     private final RenderPipeline layer;
+    private final RenderPipeline surface;
+    private final RenderPipeline surfaceShape;
+    private final RenderPipeline resolve;
     private final List<RenderPipeline> descriptors;
     private final Map<RenderPipeline, CompiledRenderPipeline> compiled = new IdentityHashMap<>(16);
     private boolean prepared;
@@ -53,6 +58,9 @@ final class PortalPipelines implements AutoCloseable {
         coating = coatingPipeline(false);
         coatingShape = coatingPipeline(true);
         layer = layerPipeline();
+        surface = surfacePipeline(false);
+        surfaceShape = surfacePipeline(true);
+        resolve = resolvePipeline();
         List<RenderPipeline> all = new ArrayList<>(16);
         all.addAll(terrain.values());
         all.addAll(reflectedTerrain.values());
@@ -112,6 +120,35 @@ final class PortalPipelines implements AutoCloseable {
             return builder.withVertexBinding(0, DefaultVertexFormat.POSITION_TEX).withPrimitiveTopology(PrimitiveTopology.TRIANGLES).build();
         }
         return builder.withVertexBinding(0, DefaultVertexFormat.POSITION).withPrimitiveTopology(PrimitiveTopology.QUADS).build();
+    }
+
+    /** An aperture drawn from its style surface, read by the aperture-plane position; compiled on first use only. */
+    static RenderPipeline surfacePipeline(boolean shaped) {
+        RenderPipeline.Builder builder = RenderPipeline.builder()
+            .withLocation(Identifier.fromNamespaceAndPath("wormholes", shaped ? "portal_surface_shape" : "portal_surface"))
+            .withVertexShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_composite"))
+            .withFragmentShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_surface"))
+            .withShaderDefine("PORTAL_SURFACE")
+            .withBindGroupLayout(BindGroupLayout.builder().withUniform("Projection", UniformType.UNIFORM_BUFFER)
+                .withUniform("DynamicTransforms", UniformType.UNIFORM_BUFFER)
+                .withSampler("Sampler0").build())
+            .withBindGroupLayout(PORTAL).withBindGroupLayout(SURFACE).withDepthStencilState(DepthStencilState.DEFAULT)
+            .withColorTargetState(ColorTargetState.DEFAULT).withCull(false);
+        if (shaped) {
+            builder.withShaderDefine("PORTAL_SHAPE");
+            return builder.withVertexBinding(0, DefaultVertexFormat.POSITION_TEX).withPrimitiveTopology(PrimitiveTopology.TRIANGLES).build();
+        }
+        return builder.withVertexBinding(0, DefaultVertexFormat.POSITION).withPrimitiveTopology(PrimitiveTopology.QUADS).build();
+    }
+
+    /** Resolves a rendered view into a style surface, blending over what the surface held by the trail weight. */
+    static RenderPipeline resolvePipeline() {
+        return RenderPipeline.builder().withLocation(Identifier.fromNamespaceAndPath("wormholes", "portal_surface_resolve"))
+            .withVertexShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_layer"))
+            .withFragmentShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_surface_resolve"))
+            .withBindGroupLayout(BindGroupLayout.builder().withUniform("Resolve", UniformType.UNIFORM_BUFFER).withSampler("Sampler0").build())
+            .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT)).withDepthStencilState(Optional.empty())
+            .withCull(false).withVertexBinding(0, DefaultVertexFormat.POSITION).withPrimitiveTopology(PrimitiveTopology.QUADS).build();
     }
 
     static RenderPipeline layerPipeline() {
@@ -174,7 +211,18 @@ final class PortalPipelines implements AutoCloseable {
 
     /** Compiled on first use, so banks that never draw a coated mirror never build it. */
     RenderPipeline coating(boolean shaped) {
-        RenderPipeline pipeline = shaped ? coatingShape : coating;
+        return lazy(shaped ? coatingShape : coating);
+    }
+
+    RenderPipeline surface(boolean shaped) {
+        return lazy(shaped ? surfaceShape : surface);
+    }
+
+    RenderPipeline resolve() {
+        return lazy(resolve);
+    }
+
+    private RenderPipeline lazy(RenderPipeline pipeline) {
         if (prepared && !closed && !compiled.containsKey(pipeline)) {
             CompiledRenderPipeline result = RenderSystem.getDevice().precompilePipeline(pipeline, Minecraft.getInstance().getShaderManager()::getShader);
             if (!result.isValid()) {

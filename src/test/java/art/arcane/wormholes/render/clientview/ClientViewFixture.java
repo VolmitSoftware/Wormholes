@@ -1,6 +1,7 @@
 package art.arcane.wormholes.render.clientview;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -111,7 +112,8 @@ final class ClientViewFixture implements AutoCloseable {
         when(portal.getStructure()).thenReturn(structure);
         when(portal.isOpen()).thenReturn(true);
         when(portal.isMirrorMode()).thenReturn(true);
-        when(portal.getMirrorCoating()).thenReturn(MirrorCoating.NONE);
+        when(portal.getCoating()).thenReturn(ApertureCoating.NONE);
+        when(portal.getStyle()).thenReturn(ViewStyle.NONE);
         when(portal.getMirrorRotation()).thenReturn(QuarterTurn.DEGREES_0);
         when(portal.getRenderMode()).thenReturn(ProjectionRenderMode.PANOPTIC);
         when(portal.getNetworkViewDepth()).thenReturn(8);
@@ -190,6 +192,8 @@ final class ClientViewFixture implements AutoCloseable {
         when(linked.id()).thenCallRealMethod();
         when(linked.getStructure()).thenReturn(structure);
         when(linked.isOpen()).thenReturn(true);
+        when(linked.getCoating()).thenReturn(ApertureCoating.NONE);
+        when(linked.getStyle()).thenReturn(ViewStyle.NONE);
         when(linked.getTunnel()).thenReturn(tunnel);
         when(linked.getRenderMode()).thenReturn(ProjectionRenderMode.PANOPTIC);
         when(linked.getNetworkViewDepth()).thenReturn(8);

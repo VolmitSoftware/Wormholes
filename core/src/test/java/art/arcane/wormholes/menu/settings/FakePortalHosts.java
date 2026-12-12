@@ -168,7 +168,8 @@ public final class FakePortalHosts implements PortalMenuHost, CosmeticsMenuHost,
             case PortalEdit.RenderMode mode -> next.renderMode(mode.mode()).build();
             case PortalEdit.AmbientStyle style -> next.ambientStyle(style.style()).build();
             case PortalEdit.AmbientColor color -> next.ambientColor(Math.max(0, Math.min(0xFFFFFF, color.rgb()))).build();
-            case PortalEdit.MirrorCoatingChange coating -> next.mirrorCoating(coating.coating()).build();
+            case PortalEdit.CoatingChange coating -> next.coating(coating.coating()).build();
+            case PortalEdit.StyleChange style -> next.style(style.style()).build();
             case PortalEdit.ApertureShape shape -> next.apertureShape(shape.shape()).build();
             case PortalEdit.SurfaceSkin skin -> next.surfaceSkin(skin.skin()).surfaceSkinItemId(skin.skin().isEmpty() ? "minecraft:glass" : skin.skin()).build();
             case PortalEdit.FallbackBlock block -> next.fallbackBlock(normalizeBlock(block.blockState())).build();

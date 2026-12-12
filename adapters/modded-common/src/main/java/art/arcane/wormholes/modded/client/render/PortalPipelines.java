@@ -36,10 +36,12 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 final class PortalPipelines implements AutoCloseable {
     private static final BindGroupLayout PORTAL = BindGroupLayout.builder().withUniform("Portal", UniformType.UNIFORM_BUFFER).build();
     private static final BindGroupLayout FEATHER = BindGroupLayout.builder().withUniform("Feather", UniformType.UNIFORM_BUFFER).build();
+    private static final BindGroupLayout SURFACE = BindGroupLayout.builder().withUniform("Surface", UniformType.UNIFORM_BUFFER).build();
     private static final BindGroupLayout COATING = BindGroupLayout.builder().withUniform("Coating", UniformType.UNIFORM_BUFFER).build();
     private final EnumMap<ChunkSectionLayer, RenderPipeline> terrain = new EnumMap<>(ChunkSectionLayer.class);
     private final EnumMap<ChunkSectionLayer, RenderPipeline> reflectedTerrain = new EnumMap<>(ChunkSectionLayer.class);
@@ -52,6 +54,11 @@ final class PortalPipelines implements AutoCloseable {
     private final RenderPipeline coatingShape;
     private final RenderPipeline layer;
     private final RenderPipeline sky;
+    private final RenderPipeline surface;
+    private final RenderPipeline surfaceShape;
+    private final RenderPipeline surfaceDepth;
+    private final RenderPipeline surfaceDepthShape;
+    private final RenderPipeline resolve;
     private final GpuFormat colorFormat;
     private final Sources sources;
     private final GpuDevice device;
@@ -74,6 +81,11 @@ final class PortalPipelines implements AutoCloseable {
         coatingShape = coatingPipeline(colorFormat, true);
         layer = layerPipeline();
         sky = skyPipeline(colorFormat);
+        surface = surfacePipeline("portal_surface", target(ColorTargetState.DEFAULT, colorFormat), DepthStencilState.DEFAULT, false);
+        surfaceShape = surfacePipeline("portal_surface", target(ColorTargetState.DEFAULT, colorFormat), DepthStencilState.DEFAULT, true);
+        surfaceDepth = surfacePipeline("portal_surface_depth", PLANE_DEPTH_COLOR, new DepthStencilState(CompareOp.ALWAYS_PASS, true), false);
+        surfaceDepthShape = surfacePipeline("portal_surface_depth", PLANE_DEPTH_COLOR, new DepthStencilState(CompareOp.ALWAYS_PASS, true), true);
+        resolve = resolvePipeline(colorFormat);
         List<RenderPipeline> all = new ArrayList<>(17);
         all.addAll(terrain.values());
         all.addAll(reflectedTerrain.values());
@@ -139,6 +151,40 @@ final class PortalPipelines implements AutoCloseable {
             return builder.withVertexBinding(0, DefaultVertexFormat.POSITION_TEX).withPrimitiveTopology(PrimitiveTopology.TRIANGLES).build();
         }
         return builder.withVertexBinding(0, DefaultVertexFormat.POSITION).withPrimitiveTopology(PrimitiveTopology.QUADS).build();
+    }
+
+    /** The view depth target's colour, which a plane-depth draw leaves alone. */
+    private static final ColorTargetState PLANE_DEPTH_COLOR = new ColorTargetState(Optional.empty(), GpuFormat.RGBA8_UNORM,
+        ColorTargetState.WRITE_NONE);
+
+    /** An aperture drawn from its style surface, read by the aperture-plane position; compiled on first use only. */
+    static RenderPipeline surfacePipeline(String name, ColorTargetState color, DepthStencilState depth, boolean shaped) {
+        RenderPipeline.Builder builder = RenderPipeline.builder()
+            .withLocation(Identifier.fromNamespaceAndPath("wormholes", name + (shaped ? "_shape" : "")))
+            .withVertexShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_composite"))
+            .withFragmentShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_surface"))
+            .withShaderDefine("PORTAL_SURFACE")
+            .withBindGroupLayout(BindGroupLayout.builder().withUniform("Projection", UniformType.UNIFORM_BUFFER)
+                .withUniform("DynamicTransforms", UniformType.UNIFORM_BUFFER)
+                .withUniform("Sampler0", UniformType.COMBINED_IMAGE_SAMPLER).build())
+            .withBindGroupLayout(PORTAL).withBindGroupLayout(SURFACE).withDepthStencilState(depth)
+            .withColorTargetState(color).withCull(false);
+        if (shaped) {
+            builder.withShaderDefine("PORTAL_SHAPE");
+            return builder.withVertexBinding(0, DefaultVertexFormat.POSITION_TEX).withPrimitiveTopology(PrimitiveTopology.TRIANGLES).build();
+        }
+        return builder.withVertexBinding(0, DefaultVertexFormat.POSITION).withPrimitiveTopology(PrimitiveTopology.QUADS).build();
+    }
+
+    /** Resolves a rendered view into a style surface, blending over what the surface held by the trail weight. */
+    static RenderPipeline resolvePipeline(GpuFormat colorFormat) {
+        return RenderPipeline.builder().withLocation(Identifier.fromNamespaceAndPath("wormholes", "portal_surface_resolve"))
+            .withVertexShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_layer"))
+            .withFragmentShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_surface_resolve"))
+            .withBindGroupLayout(BindGroupLayout.builder().withUniform("Resolve", UniformType.UNIFORM_BUFFER)
+                .withUniform("Sampler0", UniformType.COMBINED_IMAGE_SAMPLER).build())
+            .withColorTargetState(target(new ColorTargetState(BlendFunction.TRANSLUCENT), colorFormat)).withDepthStencilState(Optional.empty())
+            .withCull(false).withVertexBinding(0, DefaultVertexFormat.POSITION).withPrimitiveTopology(PrimitiveTopology.QUADS).build();
     }
 
     static RenderPipeline layerPipeline() {
@@ -222,7 +268,22 @@ final class PortalPipelines implements AutoCloseable {
 
     /** Compiled on first use, so banks that never draw a coated mirror never build it. */
     CompiledRenderPipeline coating(boolean shaped) {
-        RenderPipeline pipeline = shaped ? coatingShape : coating;
+        return lazy(shaped ? coatingShape : coating);
+    }
+
+    CompiledRenderPipeline surface(boolean shaped) {
+        return lazy(shaped ? surfaceShape : surface);
+    }
+
+    CompiledRenderPipeline surfaceDepth(boolean shaped) {
+        return lazy(shaped ? surfaceDepthShape : surfaceDepth);
+    }
+
+    CompiledRenderPipeline resolve() {
+        return lazy(resolve);
+    }
+
+    private CompiledRenderPipeline lazy(RenderPipeline pipeline) {
         if (!prepared || closed) {
             throw new IllegalStateException("Portal pipeline bank is not prepared");
         }

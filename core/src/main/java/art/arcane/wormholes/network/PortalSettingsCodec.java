@@ -1,6 +1,7 @@
 package art.arcane.wormholes.network;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.wormholes.portal.AmbientParticleStyle;
 import art.arcane.wormholes.portal.BlackoutColor;
 import art.arcane.optics.frame.QuarterTurn;
@@ -32,9 +33,16 @@ public final class PortalSettingsCodec {
     public static final String KEY_RENDER_MODE = "renderMode";
     public static final String KEY_AMBIENT_STYLE = "ambientStyle";
     public static final String KEY_AMBIENT_COLOR = "ambientColor";
-    public static final String KEY_MIRROR_REFLECTANCE = "mirrorReflectance";
-    public static final String KEY_MIRROR_FRESNEL = "mirrorFresnel";
-    public static final String KEY_MIRROR_BASE_COLOR = "mirrorBaseColor";
+    public static final String KEY_COATING_OPACITY = "coatingOpacity";
+    public static final String KEY_COATING_SHEEN = "coatingSheen";
+    public static final String KEY_COATING_COLOR = "coatingColor";
+    public static final String KEY_STYLE_GRID_COLUMNS = "styleGridColumns";
+    public static final String KEY_STYLE_GRID_ROWS = "styleGridRows";
+    public static final String KEY_STYLE_FILTER = "styleFilter";
+    public static final String KEY_STYLE_FRAME_RATIO = "styleFrameRatio";
+    public static final String KEY_STYLE_MAX_HZ = "styleMaxHz";
+    public static final String KEY_STYLE_HOLD = "styleHold";
+    public static final String KEY_STYLE_TRAIL_HALF_LIFE = "styleTrailHalfLife";
     public static final String KEY_SURFACE_SKIN = "surfaceSkin";
     public static final String KEY_SETTINGS_SYNC = "settingsSyncEnabled";
     public static final String KEY_REMOTE_CACHE_ONLY = "remoteCacheOnly";
@@ -73,8 +81,10 @@ public final class PortalSettingsCodec {
                 case KEY_RENDER_MODE -> remote.setMirroredRenderMode(ProjectionRenderMode.fromName(value, remote.getMirroredRenderMode()));
                 case KEY_AMBIENT_STYLE -> remote.setMirroredAmbientStyle(AmbientParticleStyle.fromName(value, remote.getMirroredAmbientStyle()));
                 case KEY_AMBIENT_COLOR -> remote.setMirroredAmbientColor(parseIntOr(value, remote.getMirroredAmbientColor()));
-                case KEY_MIRROR_REFLECTANCE, KEY_MIRROR_FRESNEL, KEY_MIRROR_BASE_COLOR ->
-                    remote.setMirroredMirrorCoating(coatingWith(remote.getMirroredMirrorCoating(), key, value));
+                case KEY_COATING_OPACITY, KEY_COATING_SHEEN, KEY_COATING_COLOR ->
+                    remote.setMirroredCoating(coatingWith(remote.getMirroredCoating(), key, value));
+                case KEY_STYLE_GRID_COLUMNS, KEY_STYLE_GRID_ROWS, KEY_STYLE_FILTER, KEY_STYLE_FRAME_RATIO, KEY_STYLE_MAX_HZ, KEY_STYLE_HOLD,
+                     KEY_STYLE_TRAIL_HALF_LIFE -> remote.setMirroredStyle(styleWith(remote.getMirroredStyle(), key, value));
                 case KEY_SURFACE_SKIN -> remote.setMirroredSurfaceSkin(value);
                 default -> remote.putMirroredExtensionSetting(key, value);
             }
@@ -132,13 +142,39 @@ public final class PortalSettingsCodec {
         }
     }
 
-    private static MirrorCoating coatingWith(MirrorCoating current, String key, String value) {
+    private static ApertureCoating coatingWith(ApertureCoating current, String key, String value) {
         return switch (key) {
-            case KEY_MIRROR_REFLECTANCE -> current.withReflectance(parseFloatOr(value, current.reflectance()));
-            case KEY_MIRROR_FRESNEL -> current.withFresnel(parseFloatOr(value, current.fresnel()));
-            case KEY_MIRROR_BASE_COLOR -> current.withBaseRgb(parseIntOr(value, current.baseRgb()));
+            case KEY_COATING_OPACITY -> current.withOpacity(parseFloatOr(value, current.opacity()));
+            case KEY_COATING_SHEEN -> current.withSheen(parseFloatOr(value, current.sheen()));
+            case KEY_COATING_COLOR -> current.withRgb(parseIntOr(value, current.rgb()));
             default -> current;
         };
+    }
+
+    /** The style with one stored setting applied; a value that does not parse leaves the setting as it was. */
+    public static ViewStyle styleWith(ViewStyle current, String key, String value) {
+        return switch (key) {
+            case KEY_STYLE_GRID_COLUMNS -> current.withGrid(parseIntOr(value, current.gridColumns()), current.gridRows());
+            case KEY_STYLE_GRID_ROWS -> current.withGrid(current.gridColumns(), parseIntOr(value, current.gridRows()));
+            case KEY_STYLE_FILTER -> current.withFilter(parseFilter(value, current.filter()));
+            case KEY_STYLE_FRAME_RATIO -> current.withFrameRatio(parseFloatOr(value, current.frameRatio()));
+            case KEY_STYLE_MAX_HZ -> current.withMaxHz(parseFloatOr(value, current.maxHz()));
+            case KEY_STYLE_HOLD -> {
+                Boolean hold = parseBoolean(value);
+                yield hold == null ? current : current.withHold(hold.booleanValue());
+            }
+            case KEY_STYLE_TRAIL_HALF_LIFE -> current.withTrailHalfLife(parseFloatOr(value, current.trailHalfLife()));
+            default -> current;
+        };
+    }
+
+    private static ViewStyle.Filter parseFilter(String value, ViewStyle.Filter fallback) {
+        for (ViewStyle.Filter filter : ViewStyle.Filter.values()) {
+            if (filter.name().equalsIgnoreCase(value)) {
+                return filter;
+            }
+        }
+        return fallback;
     }
 
     public static int parseIntOr(String value, int fallback) {
@@ -169,10 +205,18 @@ public final class PortalSettingsCodec {
         settings.put(KEY_RENDER_MODE, portal.getRenderMode().name());
         settings.put(KEY_AMBIENT_STYLE, portal.getAmbientStyle().name());
         settings.put(KEY_AMBIENT_COLOR, Integer.toString(portal.getAmbientColor()));
-        MirrorCoating coating = portal.getMirrorCoating();
-        settings.put(KEY_MIRROR_REFLECTANCE, Float.toString(coating.reflectance()));
-        settings.put(KEY_MIRROR_FRESNEL, Float.toString(coating.fresnel()));
-        settings.put(KEY_MIRROR_BASE_COLOR, Integer.toString(coating.baseRgb()));
+        ApertureCoating coating = portal.getCoating();
+        settings.put(KEY_COATING_OPACITY, Float.toString(coating.opacity()));
+        settings.put(KEY_COATING_SHEEN, Float.toString(coating.sheen()));
+        settings.put(KEY_COATING_COLOR, Integer.toString(coating.rgb()));
+        ViewStyle style = portal.getStyle();
+        settings.put(KEY_STYLE_GRID_COLUMNS, Integer.toString(style.gridColumns()));
+        settings.put(KEY_STYLE_GRID_ROWS, Integer.toString(style.gridRows()));
+        settings.put(KEY_STYLE_FILTER, style.filter().name());
+        settings.put(KEY_STYLE_FRAME_RATIO, Float.toString(style.frameRatio()));
+        settings.put(KEY_STYLE_MAX_HZ, Float.toString(style.maxHz()));
+        settings.put(KEY_STYLE_HOLD, Boolean.toString(style.hold()));
+        settings.put(KEY_STYLE_TRAIL_HALF_LIFE, Float.toString(style.trailHalfLife()));
         settings.put(KEY_SURFACE_SKIN, portal.getSurfaceSkin());
         settings.put(KEY_SETTINGS_SYNC, Boolean.toString(portal.isSettingsSyncEnabled()));
         return settings;
@@ -217,8 +261,10 @@ public final class PortalSettingsCodec {
             case KEY_RENDER_MODE -> portal.setRenderMode(ProjectionRenderMode.fromName(value, portal.getRenderMode()));
             case KEY_AMBIENT_STYLE -> portal.setAmbientStyle(AmbientParticleStyle.fromName(value, portal.getAmbientStyle()));
             case KEY_AMBIENT_COLOR -> portal.setAmbientColor(parseIntOr(value, portal.getAmbientColor()));
-            case KEY_MIRROR_REFLECTANCE, KEY_MIRROR_FRESNEL, KEY_MIRROR_BASE_COLOR ->
-                portal.setMirrorCoating(coatingWith(portal.getMirrorCoating(), key, value));
+            case KEY_COATING_OPACITY, KEY_COATING_SHEEN, KEY_COATING_COLOR ->
+                portal.setCoating(coatingWith(portal.getCoating(), key, value));
+            case KEY_STYLE_GRID_COLUMNS, KEY_STYLE_GRID_ROWS, KEY_STYLE_FILTER, KEY_STYLE_FRAME_RATIO, KEY_STYLE_MAX_HZ, KEY_STYLE_HOLD,
+                 KEY_STYLE_TRAIL_HALF_LIFE -> portal.setStyle(styleWith(portal.getStyle(), key, value));
             case KEY_SURFACE_SKIN -> portal.setSurfaceSkin(value);
             case KEY_SETTINGS_SYNC -> portal.setSettingsSyncEnabled(Boolean.parseBoolean(value));
             default -> {

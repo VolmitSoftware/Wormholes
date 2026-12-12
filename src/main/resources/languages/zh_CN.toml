@@ -49,11 +49,13 @@
 #   {facing}  传送门朝向
 #   {failed}  失败的操作数量
 #   {fallback}  备用传送结果
+#   {filter}  视图样式的采样过滤
 #   {fingerprint}  公钥指纹
 #   {free}  空闲随机目的地槽位数量
-#   {fresnel}  镜子镀层的菲涅耳权重（百分比）
 #   {grace}  投影宽限时间（秒）
+#   {grid}  视图样式的像素网格
 #   {group}  语言编辑器类别
+#   {hz}  捕获频率上限（Hz）
 #   {id}  对象标识符
 #   {incoming}  入站传送策略
 #   {item}  通行所需物品
@@ -62,6 +64,8 @@
 #   {kind}  门访问类型
 #   {label}  显示标签
 #   {large_step}  按住 Shift 点击时的调整量
+#   {level}  镜子的反射率或窗户的不透明度（百分比）
+#   {level_label}  反射率或不透明度
 #   {line}  消息内的行号
 #   {locale}  语言代码
 #   {material}  口袋空间墙壁材质
@@ -88,10 +92,10 @@
 #   {quality}  投影数据流质量
 #   {quantity}  所需物品数量
 #   {range}  传送门激活范围（方块）
+#   {ratio}  捕获视图的帧所占比例
 #   {readiness}  随机目的地就绪状态
 #   {reason}  错误或决定的原因
 #   {receive}  投影接收状态
-#   {reflectance}  镜子镀层的反射率（百分比）
 #   {refresh}  投影刷新间隔（刻）
 #   {remaining}  距下次语言检查的剩余时间
 #   {reserved}  已预留随机目的地槽位数量
@@ -104,6 +108,7 @@
 #   {send}  投影发送状态
 #   {server}  服务器名称或标识符
 #   {shape}  传送门开口形状
+#   {sheen}  镀层的光泽（百分比）
 #   {size}  口袋空间大小（方块）
 #   {skin}  所选传送门皮肤
 #   {skipped}  已跳过操作数量
@@ -112,6 +117,7 @@
 #   {step}  点击时的调整量
 #   {style}  显示样式
 #   {target}  应用语言选择的插件
+#   {trail}  拖影的半衰期（秒）
 #   {type}  对象或参数类型
 #   {up}  投影顶部方向
 #   {updated}  语言更新中更改的消息数
@@ -404,7 +410,6 @@ projection_changed = "投影：{mode}"
 settings_sync_changed = "设置同步：{state}"
 access_changed = "访问模式：{mode}"
 mirror_select_first = "旋转图像前请先选择镜像模式。"
-coating_mirror_only = "编辑镀层前请先选择镜子模式。"
 mirror_rotation_changed = "镜像旋转：{degrees} 度"
 rtp_cannot_link = "随机传送门不会链接到固定目的地。"
 
@@ -431,8 +436,20 @@ off = "关闭"
 
 [portal.label.coating]
 reflectance = "反射率"
-fresnel = "菲涅耳"
-base = "底色"
+opacity = "不透明度"
+sheen = "光泽"
+color = "颜色"
+
+[portal.label.style]
+grid_columns = "网格列数"
+grid_rows = "网格行数"
+filter = "过滤"
+filter_nearest = "最近邻"
+filter_smooth = "平滑"
+frame_ratio = "帧比例"
+max_hz = "Hz 上限"
+hold = "定格"
+trail = "拖影"
 
 [portal.label.skin]
 none = "无"
@@ -527,7 +544,6 @@ destination = ["&6&l目的地&r", "&7选择要链接的传送门。", "&7当前�
 "destination.empty" = ["&7没有可链接的目的地。"]
 render_mode = ["&b&l渲染模式 &f&l{mode}&r", "&7此传送门投影多少目的地区域。", "", "&7模式：&f{mode}", "", "&8PanOptic 渲染完整的目的地区域。", "&8Venticular 保留可见表面，省略被遮挡的目的地几何体。", "", "&8左键：切换模式。"]
 ambient_particles = ["&b&l环境粒子&r", "&7在此传送门周围漂浮的装饰性尘埃。", "", "&7样式：&f{style} &8（{color}）", "", "&8左键：切换样式。", "&8右键：选择颜色。"]
-mirror_coating = ["&b&l镀层&r", "&7反射率：&f{reflectance}%", "&7菲涅耳：&f{fresnel}%", "&7底色：&f{color}", "", "&8点击编辑。"]
 aperture_shape = ["&b&l开口形状&r", "&7框架内开口的轮廓。", "", "&7形状：&f{shape}", "&7开放格数：&f{cells}", "", "&8左键：下一个形状。", "&8右键：旋转 45 度。", "&8Shift + 右键：重置为 full。"]
 "aperture_shape.label" = "开口形状"
 "aperture_shape.too_small" = "&c{shape} 在此框架中没有留下任何开放格。"
@@ -597,8 +613,14 @@ quantity = ["&b&l数量 {quantity}&r", "&7每次通过消耗的", "&7完全匹�
 vault_amount = ["&a&l{amount}&r", "&7每次通过扣除的货币。", "", "&8左键：输入其他金额。", "&8右键：清除费用。"]
 
 [portal.menu.coating]
-placard = ["&6&l镀层&r", "&7反射率：&f{reflectance}%", "&7菲涅耳：&f{fresnel}%", "&7底色：&f{color}"]
+placard = ["&6&l镀层&r", "&7{level_label}：&f{level}%", "&7光泽：&f{sheen}%", "&7颜色：&f{color}"]
+summary = ["&b&l镀层&r", "&7{level_label}：&f{level}%", "&7光泽：&f{sheen}%", "&7颜色：&f{color}", "", "&8点击编辑。"]
 percent = ["&b&l{label} &f&l{value}%&r", "", "&8左键点击：+{step}", "&8右键点击：-{step}", "&8Shift + 左键点击：+{large_step}", "&8Shift + 右键点击：-{large_step}"]
+
+[portal.menu.style]
+placard = ["&6&l样式&r", "&7网格：&f{grid}", "&7过滤：&f{filter}", "&7帧：&f{ratio}", "&7Hz 上限：&f{hz}", "&7定格：&f{state}", "&7拖影：&f{trail}"]
+summary = ["&b&l样式&r", "&7网格：&f{grid}", "&7过滤：&f{filter}", "&7帧：&f{ratio}", "&7Hz 上限：&f{hz}", "&7定格：&f{state}", "&7拖影：&f{trail}", "", "&8点击编辑。"]
+switch = ["&b&l{label} &f&l{value}&r", "", "&8点击切换。"]
 
 [portal.menu.ambient_color]
 placard = ["&6&l环境颜色&r", "&7环境尘埃粒子的颜色。", "", "&7当前：&f{color}"]
@@ -1614,6 +1636,7 @@ blackout = "遮蔽颜色"
 ambient = "环境颜色"
 skin = "表面皮肤"
 coating = "镀层"
+style = "样式"
 cost = "通行费用"
 extensions = "更多设置"
 destinations = "目的地"

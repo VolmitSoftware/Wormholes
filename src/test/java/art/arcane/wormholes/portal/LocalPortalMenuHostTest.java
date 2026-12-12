@@ -1,6 +1,7 @@
 package art.arcane.wormholes.portal;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -295,7 +296,8 @@ class LocalPortalMenuHostTest {
         host.edit(owner, portal.getId(), new PortalEdit.RenderMode(ProjectionRenderMode.VENTICULAR));
         host.edit(owner, portal.getId(), new PortalEdit.ActivationRange(64));
         host.edit(owner, portal.getId(), new PortalEdit.PublicLookLabel(true));
-        host.edit(owner, portal.getId(), new PortalEdit.MirrorCoatingChange(new MirrorCoating(0.5F, 1.0F, 0x101010)));
+        host.edit(owner, portal.getId(), new PortalEdit.CoatingChange(new ApertureCoating(0.5F, 1.0F, 0x101010)));
+        host.edit(owner, portal.getId(), new PortalEdit.StyleChange(new ViewStyle(4, 1, ViewStyle.Filter.SMOOTH, 0.5F, 10.0F, true, 2.0F)));
 
         PortalMenuView view = host.portal(portal.getId()).orElseThrow();
         assertTrue(view.blackout());
@@ -305,8 +307,10 @@ class LocalPortalMenuHostTest {
         assertEquals(ProjectionRenderMode.VENTICULAR, view.renderMode());
         assertEquals(64, view.activationRange());
         assertTrue(view.publicLookLabel());
-        assertEquals(new MirrorCoating(0.5F, 1.0F, 0x101010), view.mirrorCoating());
-        assertEquals(new MirrorCoating(0.5F, 1.0F, 0x101010), portal.getMirrorCoating());
+        assertEquals(new ApertureCoating(0.5F, 1.0F, 0x101010), view.coating());
+        assertEquals(new ApertureCoating(0.5F, 1.0F, 0x101010), portal.getCoating());
+        assertEquals(new ViewStyle(4, 1, ViewStyle.Filter.SMOOTH, 0.5F, 10.0F, true, 2.0F), view.style());
+        assertEquals(new ViewStyle(4, 1, ViewStyle.Filter.SMOOTH, 0.5F, 10.0F, true, 2.0F), portal.getStyle());
     }
 
     @Test

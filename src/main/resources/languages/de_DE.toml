@@ -49,11 +49,13 @@
 #   {facing}  Blickrichtung des Portals
 #   {failed}  Anzahl fehlgeschlagener Aktionen
 #   {fallback}  Alternatives Reiseergebnis
+#   {filter}  Abtastfilter des Ansichtsstils
 #   {fingerprint}  Fingerabdruck des öffentlichen Schlüssels
 #   {free}  Freie Plätze für Zufallsziele
-#   {fresnel}  Fresnel-Anteil der Spiegelbeschichtung in Prozent
 #   {grace}  Nachlaufzeit der Projektion in Sekunden
+#   {grid}  Pixelraster des Ansichtsstils
 #   {group}  Kategorie im Spracheditor
+#   {hz}  Obergrenze der Erfassungsrate in Hz
 #   {id}  Objektkennung
 #   {incoming}  Regel für eingehende Reisen
 #   {item}  Für die Reise benötigter Gegenstand
@@ -62,6 +64,8 @@
 #   {kind}  Zugriffstyp der Tür
 #   {label}  Anzeigebeschriftung
 #   {large_step}  Änderungsschritt mit gedrückter Umschalttaste
+#   {level}  Reflexion eines Spiegels oder Deckkraft eines Fensters in Prozent
+#   {level_label}  Reflexion oder Deckkraft
 #   {line}  Zeilennummer innerhalb einer Nachricht
 #   {locale}  Sprachcode
 #   {material}  Wandmaterial des Taschenraums
@@ -88,10 +92,10 @@
 #   {quality}  Übertragungsqualität der Projektion
 #   {quantity}  Benötigte Anzahl an Gegenständen
 #   {range}  Aktivierungsreichweite des Portals in Blöcken
+#   {ratio}  Anteil der Bilder, in denen die Ansicht erfasst wird
 #   {readiness}  Bereitschaftsstatus der Zufallsziele
 #   {reason}  Grund eines Fehlers oder einer Entscheidung
 #   {receive}  Empfangsstatus der Projektion
-#   {reflectance}  Reflexion der Spiegelbeschichtung in Prozent
 #   {refresh}  Aktualisierungsintervall der Projektion in Ticks
 #   {remaining}  Verbleibende Wartezeit bis zur nächsten Sprachprüfung
 #   {reserved}  Reservierte Plätze für Zufallsziele
@@ -104,6 +108,7 @@
 #   {send}  Sendestatus der Projektion
 #   {server}  Servername oder -kennung
 #   {shape}  Form der Portalöffnung
+#   {sheen}  Glanz der Beschichtung in Prozent
 #   {size}  Taschenraumgröße in Blöcken
 #   {skin}  Ausgewähltes Portaldesign
 #   {skipped}  Anzahl übersprungener Aktionen
@@ -112,6 +117,7 @@
 #   {step}  Änderungsschritt beim Klicken
 #   {style}  Anzeigestil
 #   {target}  Plugin, für das die Sprache gewählt wird
+#   {trail}  Halbwertszeit der Spur in Sekunden
 #   {type}  Objekt- oder Parametertyp
 #   {up}  Richtung am oberen Rand der Projektion
 #   {updated}  Durch eine Sprachaktualisierung geänderte Nachrichten
@@ -404,7 +410,6 @@ projection_changed = "Projektion: {mode}"
 settings_sync_changed = "Einstellungssynchronisierung: {state}"
 access_changed = "Zugriff: {mode}"
 mirror_select_first = "Wähle zuerst den Spiegelmodus, bevor du das Bild drehst."
-coating_mirror_only = "Wähle zuerst den Spiegelmodus, bevor du die Beschichtung bearbeitest."
 mirror_rotation_changed = "Spiegeldrehung: {degrees} Grad"
 rtp_cannot_link = "Portale zur Zufallsteleportation werden nicht mit Zielen verknüpft."
 
@@ -431,8 +436,20 @@ off = "Aus"
 
 [portal.label.coating]
 reflectance = "Reflexion"
-fresnel = "Fresnel"
-base = "Grundfarbe"
+opacity = "Deckkraft"
+sheen = "Glanz"
+color = "Farbe"
+
+[portal.label.style]
+grid_columns = "Rasterspalten"
+grid_rows = "Rasterzeilen"
+filter = "Filter"
+filter_nearest = "Nächster"
+filter_smooth = "Weich"
+frame_ratio = "Bildanteil"
+max_hz = "Hz-Grenze"
+hold = "Halten"
+trail = "Spur"
 
 [portal.label.skin]
 none = "Keine"
@@ -527,7 +544,6 @@ destination = ["&6&lZiel&r", "&7Wähle ein Portal zum Verknüpfen.", "&7Aktuell 
 "destination.empty" = ["&7Keine Ziele zum Verknüpfen verfügbar."]
 render_mode = ["&b&lRender-Modus &f&l{mode}&r", "&7Wie viel vom Zielvolumen dieses Portal projiziert.", "", "&7Modus: &f{mode}", "", "&8PanOptic rendert das gesamte Zielvolumen.", "&8Venticular behält sichtbare Oberflächen und lässt verdeckte Zielgeometrie weg.", "", "&8Links: Modus wechseln."]
 ambient_particles = ["&b&lUmgebungspartikel&r", "&7Dekorativer Staub, der um dieses Portal schwebt.", "", "&7Stil: &f{style} &8({color})", "", "&8Links: Stil wechseln.", "&8Rechts: Farbe wählen."]
-mirror_coating = ["&b&lBeschichtung&r", "&7Reflexion: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Grundfarbe: &f{color}", "", "&8Klicken zum Bearbeiten."]
 aperture_shape = ["&b&lÖffnungsform&r", "&7Der Umriss der Öffnung innerhalb des Rahmens.", "", "&7Form: &f{shape}", "&7Offene Zellen: &f{cells}", "", "&8Links: nächste Form.", "&8Rechts: um 45 Grad drehen.", "&8Umschalttaste + Rechts: auf volle Öffnung zurücksetzen."]
 "aperture_shape.label" = "Öffnungsform"
 "aperture_shape.too_small" = "&c{shape} lässt in diesem Rahmen keine offene Zelle übrig."
@@ -597,8 +613,14 @@ quantity = ["&b&lAnzahl {quantity}&r", "&7Wie viele exakt passende Gegenstände"
 vault_amount = ["&a&l{amount}&r", "&7Pro Durchquerung abgebuchte Währung.", "", "&8Links: einen anderen Betrag eingeben.", "&8Rechts: Kosten entfernen."]
 
 [portal.menu.coating]
-placard = ["&6&lBeschichtung&r", "&7Reflexion: &f{reflectance}%", "&7Fresnel: &f{fresnel}%", "&7Grundfarbe: &f{color}"]
+placard = ["&6&lBeschichtung&r", "&7{level_label}: &f{level}%", "&7Glanz: &f{sheen}%", "&7Farbe: &f{color}"]
+summary = ["&b&lBeschichtung&r", "&7{level_label}: &f{level}%", "&7Glanz: &f{sheen}%", "&7Farbe: &f{color}", "", "&8Klicken zum Bearbeiten."]
 percent = ["&b&l{label} &f&l{value}%&r", "", "&8Linksklick: +{step}", "&8Rechtsklick: -{step}", "&8Umschalttaste + Linksklick: +{large_step}", "&8Umschalttaste + Rechtsklick: -{large_step}"]
+
+[portal.menu.style]
+placard = ["&6&lStil&r", "&7Raster: &f{grid}", "&7Filter: &f{filter}", "&7Bilder: &f{ratio}", "&7Hz-Grenze: &f{hz}", "&7Halten: &f{state}", "&7Spur: &f{trail}"]
+summary = ["&b&lStil&r", "&7Raster: &f{grid}", "&7Filter: &f{filter}", "&7Bilder: &f{ratio}", "&7Hz-Grenze: &f{hz}", "&7Halten: &f{state}", "&7Spur: &f{trail}", "", "&8Klicken zum Bearbeiten."]
+switch = ["&b&l{label} &f&l{value}&r", "", "&8Klicken, um umzuschalten."]
 
 [portal.menu.ambient_color]
 placard = ["&6&lUmgebungsfarbe&r", "&7Farbe der Umgebungs-Staubpartikel.", "", "&7Aktuell: &f{color}"]
@@ -1614,6 +1636,7 @@ blackout = "Verdunkelungsfarbe"
 ambient = "Umgebungsfarbe"
 skin = "Oberflächen-Skin"
 coating = "Beschichtung"
+style = "Stil"
 cost = "Reisekosten"
 extensions = "Weitere Einstellungen"
 destinations = "Ziele"

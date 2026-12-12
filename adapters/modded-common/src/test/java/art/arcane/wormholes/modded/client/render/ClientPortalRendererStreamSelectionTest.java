@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client.render;
 
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.frame.OpticTransform;
 import art.arcane.optics.frame.Similarity;
@@ -123,6 +124,7 @@ public class ClientPortalRendererStreamSelectionTest extends MinecraftTestBase {
 
         private PortalScene portal(ApertureDescriptor geometry) {
             PortalScene scene = mock(PortalScene.class);
+            when(scene.style()).thenReturn(ViewStyle.NONE);
             when(scene.geometry()).thenReturn(geometry);
             when(scene.sourceLevel()).thenReturn(home);
             when(scene.environment()).thenReturn(environment);

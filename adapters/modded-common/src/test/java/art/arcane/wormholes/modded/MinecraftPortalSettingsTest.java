@@ -1,6 +1,7 @@
 package art.arcane.wormholes.modded;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.portal.NetworkViewQuality;
 import art.arcane.optics.frame.QuarterTurn;
@@ -175,24 +176,79 @@ public class MinecraftPortalSettingsTest extends MinecraftTestBase {
     }
 
     @Test
-    public void mirrorCoatingSurvivesPersistenceAndSettingsSyncAndIsOnlyStoredWhenSet() {
+    public void coatingSurvivesPersistenceAndSettingsSyncAndIsOnlyStoredWhenSet() {
         WormholesModRuntime runtime = mock(WormholesModRuntime.class);
         when(runtime.portals()).thenReturn(mock(MinecraftPortalRegistry.class));
         MinecraftPortalSyncAccess sync = new MinecraftPortalSyncAccess(runtime);
         MinecraftPortal source = portal();
-        assertEquals(MirrorCoating.NONE, source.getMirrorCoating());
-        assertFalse(source.write().containsKey("mirrorCoating.reflectance"));
-        MirrorCoating coating = new MirrorCoating(0.45F, 0.7F, 0x305070);
-        source.setMirrorMode(true);
-        source.setMirrorCoating(coating);
+        assertEquals(ApertureCoating.NONE, source.getCoating());
+        assertFalse(source.write().containsKey("coating.opacity"));
+        ApertureCoating coating = new ApertureCoating(0.45F, 0.7F, 0x305070);
+        source.setCoating(coating);
+        assertEquals(0.45F, ((Number) source.write().get("coating.opacity")).floatValue(), 0.0F);
+        assertEquals(0.7F, ((Number) source.write().get("coating.sheen")).floatValue(), 0.0F);
+        assertEquals(0x305070, ((Number) source.write().get("coating.color")).intValue());
         MinecraftPortal loaded = MinecraftPortal.read(source.write());
-        assertEquals(coating, loaded.getMirrorCoating());
+        assertEquals(coating, loaded.getCoating());
         MinecraftPortal destination = portal();
         sync.applySettings(destination, sync.collectSettings(loaded));
-        assertEquals(coating, destination.getMirrorCoating());
-        loaded.setMirrorCoating(MirrorCoating.NONE);
-        assertFalse(loaded.write().containsKey("mirrorCoating.reflectance"));
-        assertEquals(MirrorCoating.NONE, MinecraftPortal.read(loaded.write()).getMirrorCoating());
+        assertEquals(coating, destination.getCoating());
+        loaded.setCoating(ApertureCoating.NONE);
+        assertFalse(loaded.write().containsKey("coating.opacity"));
+        assertEquals(ApertureCoating.NONE, MinecraftPortal.read(loaded.write()).getCoating());
+    }
+
+    @Test
+    public void aPortalSavedWithoutCoatingKeysLoadsUncoatedWithOtherSettingsUnchanged() {
+        MinecraftPortal source = portal();
+        source.setMirrorMode(true);
+        source.setAmbientColor(0x123456);
+        Map<String, Object> saved = source.write();
+        assertTrue(saved.keySet().stream().noneMatch(key -> key.startsWith("coating.")));
+
+        MinecraftPortal loaded = MinecraftPortal.read(saved);
+
+        assertEquals(ApertureCoating.NONE, loaded.getCoating());
+        assertTrue(loaded.getCoating().isNone(true));
+        assertEquals(saved, loaded.write());
+    }
+
+    @Test
+    public void styleSurvivesPersistenceAndSettingsSyncAndIsOnlyStoredWhenSet() {
+        WormholesModRuntime runtime = mock(WormholesModRuntime.class);
+        when(runtime.portals()).thenReturn(mock(MinecraftPortalRegistry.class));
+        MinecraftPortalSyncAccess sync = new MinecraftPortalSyncAccess(runtime);
+        MinecraftPortal source = portal();
+        assertEquals(ViewStyle.NONE, source.getStyle());
+        assertTrue(source.write().keySet().stream().noneMatch(key -> key.startsWith("style.")));
+        ViewStyle style = new ViewStyle(64, 32, ViewStyle.Filter.SMOOTH, 0.25F, 20.0F, true, 1.5F);
+        source.setStyle(style);
+        assertEquals(64, ((Number) source.write().get("style.gridColumns")).intValue());
+        assertEquals("SMOOTH", source.write().get("style.filter"));
+        assertEquals(Boolean.TRUE, source.write().get("style.hold"));
+        MinecraftPortal loaded = MinecraftPortal.read(source.write());
+        assertEquals(style, loaded.getStyle());
+        MinecraftPortal destination = portal();
+        sync.applySettings(destination, sync.collectSettings(loaded));
+        assertEquals(style, destination.getStyle());
+        loaded.setStyle(ViewStyle.NONE);
+        assertTrue(loaded.write().keySet().stream().noneMatch(key -> key.startsWith("style.")));
+        assertEquals(ViewStyle.NONE, MinecraftPortal.read(loaded.write()).getStyle());
+    }
+
+    @Test
+    public void aPortalSavedWithoutStyleKeysLoadsUnstyledWithOtherSettingsUnchanged() {
+        MinecraftPortal source = portal();
+        source.setCoating(new ApertureCoating(0.45F, 0.7F, 0x305070));
+        source.setAmbientColor(0x123456);
+        Map<String, Object> saved = source.write();
+        assertTrue(saved.keySet().stream().noneMatch(key -> key.startsWith("style.")));
+
+        MinecraftPortal loaded = MinecraftPortal.read(saved);
+
+        assertEquals(ViewStyle.NONE, loaded.getStyle());
+        assertTrue(loaded.getStyle().isNone());
+        assertEquals(saved, loaded.write());
     }
 
     @Test

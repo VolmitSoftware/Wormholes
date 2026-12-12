@@ -1,6 +1,7 @@
 package art.arcane.wormholes.modded.client;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.stream.BrickLightSource;
 import art.arcane.optics.stream.Brick;
 import art.arcane.optics.stream.BrickCodec;
@@ -92,7 +93,7 @@ final class ClientViewHarness {
 
     void stream() throws ViewStreamProtocolException {
         receive(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(STONE_ID, "minecraft:stone"))), 0);
-        receive(new ViewStreamMessage.Portal(PORTAL_KEY, 1, geometry(), MirrorCoating.NONE), 0);
+        receive(new ViewStreamMessage.Portal(PORTAL_KEY, 1, geometry(), ApertureCoating.NONE, ViewStyle.NONE), 0);
         Brick[] bricks = new Brick[SECTIONS.brickCount()];
         for (int index = 0; index < bricks.length; index++) {
             bricks[index] = plateBrick(index);

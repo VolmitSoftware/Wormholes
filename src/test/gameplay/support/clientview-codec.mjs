@@ -1,7 +1,9 @@
 import { deflateSync, inflateSync } from 'node:zlib'
 
-export const CHANNEL = 'wormholes:v11'
-export const WIRE_VERSION = 10
+export const CHANNEL = 'wormholes:v12'
+export const WIRE_VERSION = 12
+export const COATING_NONE = Object.freeze({ opacity: 0, sheen: 0, rgb: 0 })
+export const STYLE_NONE = Object.freeze({ gridColumns: 0, gridRows: 0, filter: 'NEAREST', frameRatio: 1, maxHz: 0, hold: false, trailHalfLife: 0 })
 export const S2C_HEADER_BYTES = 6
 export const FLAG_DEFLATED = 1
 export const FLAG_LAST = 2
@@ -745,6 +747,68 @@ export function packBrick(brickIndex, cells) {
   return { brickIndex, encoding: 'PALETTED', bitsPerIndex, flags: 0, singlePaletteId: PALETTE_AIR, localPalette: [...local.keys()], packed, blockLight: null, skyLight: null, blockEntities: [] }
 }
 
+function validCoating(opacity, sheen, rgb) {
+  return opacity >= 0 && opacity <= 1 && sheen >= 0 && sheen <= 1 && Number.isInteger(rgb) && rgb >= 0 && rgb <= 0xffffff
+}
+
+function readCoating(reader) {
+  const opacity = reader.f32()
+  const sheen = reader.f32()
+  const rgb = reader.i32()
+  if (!validCoating(opacity, sheen, rgb)) throw new ClientViewProtocolError(`invalid aperture coating ${opacity}/${sheen}/${(rgb >>> 0).toString(16)}`)
+  return { opacity, sheen, rgb }
+}
+
+function writeCoating(writer, coating) {
+  if (!validCoating(coating.opacity, coating.sheen, coating.rgb)) throw new ClientViewProtocolError(`invalid aperture coating ${coating.opacity}/${coating.sheen}/${coating.rgb}`)
+  writer.f32(coating.opacity)
+  writer.f32(coating.sheen)
+  writer.i32(coating.rgb)
+}
+
+const STYLE_FILTERS = Object.freeze(['NEAREST', 'SMOOTH'])
+const STYLE_MAX_GRID = 512
+const STYLE_MIN_FRAME_RATIO = 1 / 1024
+const STYLE_MIN_HZ = Math.fround(0.05)
+const STYLE_MAX_HZ = 240
+const STYLE_MAX_TRAIL_HALF_LIFE = 30
+
+function validStyle(style) {
+  return Number.isInteger(style.gridColumns) && style.gridColumns >= 0 && style.gridColumns <= STYLE_MAX_GRID
+    && Number.isInteger(style.gridRows) && style.gridRows >= 0 && style.gridRows <= STYLE_MAX_GRID
+    && STYLE_FILTERS.includes(style.filter)
+    && style.frameRatio >= STYLE_MIN_FRAME_RATIO && style.frameRatio <= 1
+    && (style.maxHz === 0 || (style.maxHz >= STYLE_MIN_HZ && style.maxHz <= STYLE_MAX_HZ))
+    && typeof style.hold === 'boolean'
+    && style.trailHalfLife >= 0 && style.trailHalfLife <= STYLE_MAX_TRAIL_HALF_LIFE
+}
+
+function readStyle(reader) {
+  const gridColumns = reader.u16()
+  const gridRows = reader.u16()
+  const filterIndex = reader.u8()
+  const frameRatio = reader.f32()
+  const maxHz = reader.f32()
+  const holdByte = reader.u8()
+  const trailHalfLife = reader.f32()
+  const style = { gridColumns, gridRows, filter: STYLE_FILTERS[filterIndex], frameRatio, maxHz, hold: holdByte === 1, trailHalfLife }
+  if (holdByte > 1 || !validStyle(style)) {
+    throw new ClientViewProtocolError(`invalid view style ${gridColumns}x${gridRows}/${filterIndex}/${frameRatio}/${maxHz}/${holdByte}/${trailHalfLife}`)
+  }
+  return style
+}
+
+function writeStyle(writer, style) {
+  if (!validStyle(style)) throw new ClientViewProtocolError(`invalid view style ${JSON.stringify(style)}`)
+  writer.u16(style.gridColumns)
+  writer.u16(style.gridRows)
+  writer.u8(STYLE_FILTERS.indexOf(style.filter))
+  writer.f32(style.frameRatio)
+  writer.f32(style.maxHz)
+  writer.u8(style.hold ? 1 : 0)
+  writer.f32(style.trailHalfLife)
+}
+
 function readGeometry(reader, depth) {
   if (depth >= MAX_GEOMETRY_DEPTH) throw new ClientViewProtocolError(`portal geometry nested deeper than ${MAX_GEOMETRY_DEPTH}`)
   const geometry = {
@@ -1440,7 +1504,7 @@ export function readBody(reader, type, caps) {
       return { type, entries }
     }
     case 'PORTAL':
-      return { type, portalKey: reader.varint(), geometryRevision: reader.u32(), geometry: readGeometry(reader, 0) }
+      return { type, portalKey: reader.varint(), geometryRevision: reader.u32(), geometry: readGeometry(reader, 0), coating: readCoating(reader), style: readStyle(reader) }
     case 'PORTAL_AFFINE': {
       if (!hasCapability(caps, 'AFFINE_PORTALS')) throw new ClientViewProtocolError('Affine portal capability was not negotiated')
       const message = { type, portalKey: reader.varint(), sampleRevision: reader.i64(),
@@ -1691,6 +1755,8 @@ export function writeBody(writer, message) {
       writer.varint(message.portalKey)
       writer.u32(message.geometryRevision)
       writeGeometry(writer, message.geometry, 0)
+      writeCoating(writer, message.coating ?? COATING_NONE)
+      writeStyle(writer, message.style ?? STYLE_NONE)
       return
     case 'PORTAL_AFFINE':
       validatePortalAffine(message)

@@ -1,6 +1,7 @@
 package art.arcane.wormholes.door.view;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.math.Vec3d;
 
 import art.arcane.volmlib.util.json.JSONObject;
@@ -201,8 +202,13 @@ public abstract class AbstractApertureFacade implements ILocalPortal {
     }
 
     @Override
-    public MirrorCoating getMirrorCoating() {
-        return MirrorCoating.NONE;
+    public ApertureCoating getCoating() {
+        return ApertureCoating.NONE;
+    }
+
+    @Override
+    public ViewStyle getStyle() {
+        return ViewStyle.NONE;
     }
 
     @Override
@@ -442,7 +448,11 @@ public abstract class AbstractApertureFacade implements ILocalPortal {
     }
 
     @Override
-    public void setMirrorCoating(MirrorCoating coating) {
+    public void setCoating(ApertureCoating coating) {
+    }
+
+    @Override
+    public void setStyle(ViewStyle style) {
     }
 
     @Override

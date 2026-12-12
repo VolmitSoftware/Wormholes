@@ -1,6 +1,7 @@
 package art.arcane.wormholes.modded;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.crossing.ScaleRule;
 import art.arcane.wormholes.network.PortalSettingsTarget;
 import art.arcane.optics.math.Vec3d;
@@ -59,9 +60,16 @@ import org.slf4j.LoggerFactory;
 public final class MinecraftPortal extends Portal implements PortalSettingsTarget {
     private static final Logger LOGGER = LoggerFactory.getLogger("Wormholes");
     private static final String APERTURE_SHAPE = "apertureShape";
-    private static final String COATING_REFLECTANCE = "mirrorCoating.reflectance";
-    private static final String COATING_FRESNEL = "mirrorCoating.fresnel";
-    private static final String COATING_BASE_COLOR = "mirrorCoating.baseColor";
+    private static final String COATING_OPACITY = "coating.opacity";
+    private static final String COATING_SHEEN = "coating.sheen";
+    private static final String COATING_COLOR = "coating.color";
+    private static final String STYLE_GRID_COLUMNS = "style.gridColumns";
+    private static final String STYLE_GRID_ROWS = "style.gridRows";
+    private static final String STYLE_FILTER = "style.filter";
+    private static final String STYLE_FRAME_RATIO = "style.frameRatio";
+    private static final String STYLE_MAX_HZ = "style.maxHz";
+    private static final String STYLE_HOLD = "style.hold";
+    private static final String STYLE_TRAIL_HALF_LIFE = "style.trailHalfLife";
 
     private final ApertureCells built;
     private final ApertureCells geometry = new ApertureCells();
@@ -412,23 +420,52 @@ public final class MinecraftPortal extends Portal implements PortalSettingsTarge
     }
 
     @Override
-    public MirrorCoating getMirrorCoating() {
-        return new MirrorCoating(floatValue(COATING_REFLECTANCE, MirrorCoating.DEFAULT_REFLECTANCE),
-            floatValue(COATING_FRESNEL, MirrorCoating.DEFAULT_FRESNEL), intValue(COATING_BASE_COLOR, MirrorCoating.DEFAULT_BASE_RGB));
+    public ApertureCoating getCoating() {
+        return new ApertureCoating(floatValue(COATING_OPACITY, ApertureCoating.DEFAULT_OPACITY),
+            floatValue(COATING_SHEEN, ApertureCoating.DEFAULT_SHEEN), intValue(COATING_COLOR, ApertureCoating.DEFAULT_RGB));
     }
 
     @Override
-    public void setMirrorCoating(MirrorCoating coating) {
-        MirrorCoating next = coating == null ? MirrorCoating.NONE : coating;
-        if (next.equals(MirrorCoating.NONE)) {
-            values.remove(COATING_REFLECTANCE);
-            values.remove(COATING_FRESNEL);
-            values.remove(COATING_BASE_COLOR);
+    public void setCoating(ApertureCoating coating) {
+        ApertureCoating next = coating == null ? ApertureCoating.NONE : coating;
+        if (next.equals(ApertureCoating.NONE)) {
+            values.remove(COATING_OPACITY);
+            values.remove(COATING_SHEEN);
+            values.remove(COATING_COLOR);
             return;
         }
-        values.put(COATING_REFLECTANCE, (double) next.reflectance());
-        values.put(COATING_FRESNEL, (double) next.fresnel());
-        values.put(COATING_BASE_COLOR, next.baseRgb());
+        values.put(COATING_OPACITY, (double) next.opacity());
+        values.put(COATING_SHEEN, (double) next.sheen());
+        values.put(COATING_COLOR, next.rgb());
+    }
+
+    @Override
+    public ViewStyle getStyle() {
+        return new ViewStyle(intValue(STYLE_GRID_COLUMNS, 0), intValue(STYLE_GRID_ROWS, 0),
+            enumValue(ViewStyle.Filter.class, STYLE_FILTER, ViewStyle.Filter.NEAREST), floatValue(STYLE_FRAME_RATIO, 1.0F),
+            floatValue(STYLE_MAX_HZ, 0.0F), flag(STYLE_HOLD, false), floatValue(STYLE_TRAIL_HALF_LIFE, 0.0F));
+    }
+
+    @Override
+    public void setStyle(ViewStyle style) {
+        ViewStyle next = style == null ? ViewStyle.NONE : style;
+        if (next.equals(ViewStyle.NONE)) {
+            values.remove(STYLE_GRID_COLUMNS);
+            values.remove(STYLE_GRID_ROWS);
+            values.remove(STYLE_FILTER);
+            values.remove(STYLE_FRAME_RATIO);
+            values.remove(STYLE_MAX_HZ);
+            values.remove(STYLE_HOLD);
+            values.remove(STYLE_TRAIL_HALF_LIFE);
+            return;
+        }
+        values.put(STYLE_GRID_COLUMNS, next.gridColumns());
+        values.put(STYLE_GRID_ROWS, next.gridRows());
+        values.put(STYLE_FILTER, next.filter().name());
+        values.put(STYLE_FRAME_RATIO, (double) next.frameRatio());
+        values.put(STYLE_MAX_HZ, (double) next.maxHz());
+        values.put(STYLE_HOLD, next.hold());
+        values.put(STYLE_TRAIL_HALF_LIFE, (double) next.trailHalfLife());
     }
 
     @Override

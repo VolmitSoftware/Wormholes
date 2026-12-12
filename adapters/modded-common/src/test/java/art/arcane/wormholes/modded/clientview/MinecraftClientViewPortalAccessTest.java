@@ -1,6 +1,8 @@
 package art.arcane.wormholes.modded.clientview;
 
+import art.arcane.optics.aperture.ApertureCoating;
 import art.arcane.optics.client.MeshPlan;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.stream.ViewStreamEndpoints;
 import art.arcane.optics.stream.ViewStreamMessage;
@@ -359,6 +361,22 @@ public class MinecraftClientViewPortalAccessTest extends MinecraftTestBase {
         assertNotEquals(effect, portals.effectGeometryRevision(fixture.peer(), id));
         assertEquals(ShapeDescriptor.parse("circle"), portals.geometry(fixture.peer(), id, palette).shape());
         assertEquals(ShapeDescriptor.parse("circle"), portals.effectGeometry(fixture.peer(), id, palette).shape());
+    }
+
+    @Test
+    public void aStyleChangesTheGeometryRevisionAndIsSentOnlyWhenItShowsSomething() {
+        Fixture fixture = fixture(PortalType.PORTAL);
+        MinecraftClientViewPortalAccess portals = new MinecraftClientViewPortalAccess(fixture.runtime());
+        UUID id = fixture.source().getId();
+        long unstyled = portals.geometryRevision(fixture.peer(), id);
+        assertEquals(ViewStyle.NONE, portals.style(fixture.peer(), id));
+        when(fixture.source().getStyle()).thenReturn(ViewStyle.NONE.withFilter(ViewStyle.Filter.SMOOTH));
+        assertEquals(unstyled, portals.geometryRevision(fixture.peer(), id));
+        assertEquals(ViewStyle.NONE, portals.style(fixture.peer(), id));
+        ViewStyle styled = ViewStyle.NONE.withGrid(4, 1);
+        when(fixture.source().getStyle()).thenReturn(styled);
+        assertNotEquals(unstyled, portals.geometryRevision(fixture.peer(), id));
+        assertEquals(styled, portals.style(fixture.peer(), id));
     }
 
     @Test
@@ -813,6 +831,8 @@ public class MinecraftClientViewPortalAccessTest extends MinecraftTestBase {
         when(portal.getMirrorRotation()).thenReturn(QuarterTurn.DEGREES_0);
         when(portal.getRenderMode()).thenReturn(ProjectionRenderMode.PANOPTIC);
         when(portal.getType()).thenReturn(PortalType.PORTAL);
+        when(portal.getCoating()).thenReturn(ApertureCoating.NONE);
+        when(portal.getStyle()).thenReturn(ViewStyle.NONE);
         when(portal.isOpen()).thenReturn(true);
         return portal;
     }

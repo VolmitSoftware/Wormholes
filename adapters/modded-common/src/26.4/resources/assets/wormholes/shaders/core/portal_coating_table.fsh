@@ -15,7 +15,9 @@ void main() {
     gl_FragDepth = min(depth, 1.0);
     vec3 normal = normalize(cross(dFdx(portalViewPosition), dFdy(portalViewPosition)));
     float facing = min(abs(dot(normal, normalize(-portalViewPosition))), 1.0);
-    float reflectance = CoatingWeight.x;
-    float schlick = reflectance + (1.0 - reflectance) * pow(1.0 - facing, 5.0);
-    fragColor = vec4(CoatingBase.rgb, 1.0 - mix(reflectance, schlick, CoatingWeight.y));
+    float grazing = pow(1.0 - facing, 5.0);
+    float opacity = CoatingWeight.x;
+    // A mirror's reflection gains toward grazing angles; a window's tint thickens.
+    float alpha = CoatingWeight.z > 0.5 ? opacity * (1.0 - CoatingWeight.y * grazing) : opacity + (1.0 - opacity) * CoatingWeight.y * grazing;
+    fragColor = vec4(CoatingBase.rgb, alpha);
 }

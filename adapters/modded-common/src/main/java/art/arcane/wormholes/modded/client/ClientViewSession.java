@@ -577,11 +577,13 @@ public final class ClientViewSession {
         if (portal == null) {
             portal = new ClientPortal(message.portalKey(), message.geometry(), message.geometryRevision(), config.hysteresisBlocks);
             portal.coating(message.coating());
+            portal.style(message.style());
             portals.put(message.portalKey(), portal);
             return;
         }
         portal.geometry(message.geometry(), message.geometryRevision());
         portal.coating(message.coating());
+        portal.style(message.style());
         if (portal.contentDirty()) {
             dirtyPortals.add(portal.portalKey());
         }

@@ -1,6 +1,7 @@
 package art.arcane.wormholes.network;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.wormholes.portal.ILocalPortal;
 
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
@@ -365,21 +366,21 @@ class PortalSettingsSyncTest {
     }
 
     @Test
-    void mirrorCoatingSyncsBetweenLocalPortalsAndThroughDirectoryRefreshes() {
+    void coatingSyncsBetweenLocalPortalsAndThroughDirectoryRefreshes() {
         LocalPortal source = localPortal();
-        MirrorCoating coating = new MirrorCoating(0.3F, 0.9F, 0xA0B0C0);
-        source.setMirrorCoating(coating);
+        ApertureCoating coating = new ApertureCoating(0.3F, 0.9F, 0xA0B0C0);
+        source.setCoating(coating);
         LocalPortal target = localPortal();
         Map<String, String> collected = PortalSettingsCodec.collectSettings(source);
         Map<String, String> coatingKeys = new LinkedHashMap<>();
-        for (String key : List.of(PortalSettingsCodec.KEY_MIRROR_REFLECTANCE, PortalSettingsCodec.KEY_MIRROR_FRESNEL,
-            PortalSettingsCodec.KEY_MIRROR_BASE_COLOR)) {
+        for (String key : List.of(PortalSettingsCodec.KEY_COATING_OPACITY, PortalSettingsCodec.KEY_COATING_SHEEN,
+            PortalSettingsCodec.KEY_COATING_COLOR)) {
             coatingKeys.put(key, collected.get(key));
         }
 
         PortalSettingsCodec.applyToLocal(target, coatingKeys);
 
-        assertEquals(coating, target.getMirrorCoating());
+        assertEquals(coating, target.getCoating());
 
         RemotePortalRegistry registry = new RemotePortalRegistry();
         UUID portalId = UUID.randomUUID();
@@ -387,7 +388,34 @@ class PortalSettingsSyncTest {
         PortalSettingsCodec.applyToRemote(registry.get("alpha", portalId), PortalSettingsCodec.collectSettings(source));
         registry.applyDirectory("alpha", List.of(portalInfo(portalId, true)));
 
-        assertEquals(coating, registry.get("alpha", portalId).getMirroredMirrorCoating());
+        assertEquals(coating, registry.get("alpha", portalId).getMirroredCoating());
+    }
+
+    @Test
+    void styleSyncsBetweenLocalPortalsAndThroughDirectoryRefreshes() {
+        LocalPortal source = localPortal();
+        ViewStyle style = new ViewStyle(32, 16, ViewStyle.Filter.SMOOTH, 0.5F, 12.0F, true, 3.0F);
+        source.setStyle(style);
+        LocalPortal target = localPortal();
+        Map<String, String> collected = PortalSettingsCodec.collectSettings(source);
+        Map<String, String> styleKeys = new LinkedHashMap<>();
+        for (String key : List.of(PortalSettingsCodec.KEY_STYLE_GRID_COLUMNS, PortalSettingsCodec.KEY_STYLE_GRID_ROWS,
+            PortalSettingsCodec.KEY_STYLE_FILTER, PortalSettingsCodec.KEY_STYLE_FRAME_RATIO, PortalSettingsCodec.KEY_STYLE_MAX_HZ,
+            PortalSettingsCodec.KEY_STYLE_HOLD, PortalSettingsCodec.KEY_STYLE_TRAIL_HALF_LIFE)) {
+            styleKeys.put(key, collected.get(key));
+        }
+
+        PortalSettingsCodec.applyToLocal(target, styleKeys);
+
+        assertEquals(style, target.getStyle());
+
+        RemotePortalRegistry registry = new RemotePortalRegistry();
+        UUID portalId = UUID.randomUUID();
+        registry.applyUpsert("alpha", portalInfo(portalId, true));
+        PortalSettingsCodec.applyToRemote(registry.get("alpha", portalId), PortalSettingsCodec.collectSettings(source));
+        registry.applyDirectory("alpha", List.of(portalInfo(portalId, true)));
+
+        assertEquals(style, registry.get("alpha", portalId).getMirroredStyle());
     }
 
     @Test

@@ -86,7 +86,7 @@ class BukkitMenuTransportTest {
         byte[] frame = {32, 1};
 
         transport.onPluginMessageReceived("wormholes:menu", player, frame);
-        transport.onPluginMessageReceived("wormholes:v11", player, frame);
+        transport.onPluginMessageReceived("wormholes:v12", player, frame);
 
         verify(service).receive(viewerId, frame);
         verify(service, times(1)).receive(any(UUID.class), any(byte[].class));
@@ -112,7 +112,7 @@ class BukkitMenuTransportTest {
         assertTrue(transport.send(viewerId, ACCEPT));
         verify(player, never()).sendPluginMessage(any(Plugin.class), anyString(), any(byte[].class));
 
-        transport.on(new PlayerRegisterChannelEvent(player, "wormholes:v11"));
+        transport.on(new PlayerRegisterChannelEvent(player, "wormholes:v12"));
         verify(player, never()).sendPluginMessage(any(Plugin.class), anyString(), any(byte[].class));
 
         transport.on(new PlayerRegisterChannelEvent(player, MenuProtocol.CHANNEL));

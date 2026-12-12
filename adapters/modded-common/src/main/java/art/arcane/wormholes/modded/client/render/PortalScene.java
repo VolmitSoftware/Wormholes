@@ -1,7 +1,8 @@
 package art.arcane.wormholes.modded.client.render;
 
 import art.arcane.optics.aperture.ApertureDescriptor;
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.stream.EnvironmentState;
 import art.arcane.optics.stream.ViewStreamMessage;
 import it.unimi.dsi.fastutil.longs.LongIterable;
@@ -23,8 +24,12 @@ public interface PortalScene {
         return null;
     }
 
-    default MirrorCoating coating() {
-        return MirrorCoating.NONE;
+    default ApertureCoating coating() {
+        return ApertureCoating.NONE;
+    }
+
+    default ViewStyle style() {
+        return ViewStyle.NONE;
     }
 
     default ClientLevel sourceLevel() {

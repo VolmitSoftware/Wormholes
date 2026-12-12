@@ -4,7 +4,8 @@ import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
 import art.arcane.wormholes.modded.client.render.PortalScene;
 import art.arcane.wormholes.network.client.ClientViewExtensions;
 import art.arcane.optics.aperture.ApertureDescriptor;
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.math.BlockBox;
 import art.arcane.optics.stream.EnvironmentState;
 import art.arcane.optics.stream.ViewStreamMessage;
@@ -199,9 +200,15 @@ public final class ClientMeshViews {
         }
 
         @Override
-        public MirrorCoating coating() {
+        public ApertureCoating coating() {
             ClientPortal portal = session.portal(portalKey);
-            return portal == null ? MirrorCoating.NONE : portal.coating();
+            return portal == null ? ApertureCoating.NONE : portal.coating();
+        }
+
+        @Override
+        public ViewStyle style() {
+            ClientPortal portal = session.portal(portalKey);
+            return portal == null ? ViewStyle.NONE : portal.style();
         }
 
         @Override

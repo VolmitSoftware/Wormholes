@@ -1,6 +1,7 @@
 package art.arcane.wormholes.modded.client;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.stream.ViewStreamCapability;
 import art.arcane.optics.stream.ViewStreamLimits;
 import art.arcane.optics.stream.ViewStreamMessage;
@@ -24,15 +25,15 @@ public class ClientViewLocalDestinationTest extends MinecraftTestBase {
     public void ordinaryAndNestedDestinationsWaitForCurrentGeometryRevision() throws Exception {
         ClientViewSession session = session(ViewStreamCapability.ALL);
         ClientViewSession.Sink sink = mock(ClientViewSession.Sink.class);
-        session.handle(new ViewStreamMessage.Portal(7, 1, ClientViewHarness.geometry(), MirrorCoating.NONE), sink);
-        session.handle(new ViewStreamMessage.Portal(8, 1, ClientViewHarness.geometry().withParent(7), MirrorCoating.NONE), sink);
+        session.handle(new ViewStreamMessage.Portal(7, 1, ClientViewHarness.geometry(), ApertureCoating.NONE, ViewStyle.NONE), sink);
+        session.handle(new ViewStreamMessage.Portal(8, 1, ClientViewHarness.geometry().withParent(7), ApertureCoating.NONE, ViewStyle.NONE), sink);
         assertNull(session.localDestinationWorld(7));
         assertNull(session.localDestinationWorld(8));
         destination(session, sink, 7, 1, "minecraft:overworld");
         destination(session, sink, 8, 1, "minecraft:the_nether");
         assertEquals("minecraft:overworld", session.localDestinationWorld(7));
         assertEquals("minecraft:the_nether", session.localDestinationWorld(8));
-        session.handle(new ViewStreamMessage.Portal(8, 2, ClientViewHarness.geometry().withParent(7), MirrorCoating.NONE), sink);
+        session.handle(new ViewStreamMessage.Portal(8, 2, ClientViewHarness.geometry().withParent(7), ApertureCoating.NONE, ViewStyle.NONE), sink);
         assertNull(session.localDestinationWorld(8));
         destination(session, sink, 8, 1, "minecraft:the_nether");
         assertNull(session.localDestinationWorld(8));
@@ -44,7 +45,7 @@ public class ClientViewLocalDestinationTest extends MinecraftTestBase {
     public void conflictingAndFutureRevisionMetadataCannotReplaceTheCurrentOwnership() throws Exception {
         ClientViewSession session = session(ViewStreamCapability.ALL);
         ClientViewSession.Sink sink = mock(ClientViewSession.Sink.class);
-        session.handle(new ViewStreamMessage.Portal(7, 1, ClientViewHarness.geometry(), MirrorCoating.NONE), sink);
+        session.handle(new ViewStreamMessage.Portal(7, 1, ClientViewHarness.geometry(), ApertureCoating.NONE, ViewStyle.NONE), sink);
         destination(session, sink, 7, 1, "minecraft:overworld");
         assertThrows(ViewStreamProtocolException.class, () -> destination(session, sink, 7, 1, "minecraft:the_nether"));
         assertThrows(ViewStreamProtocolException.class, () -> destination(session, sink, 7, 2, "minecraft:the_nether"));
@@ -55,12 +56,12 @@ public class ClientViewLocalDestinationTest extends MinecraftTestBase {
     public void dropResetAndLateMessagesLeaveNoDestinationOwnership() throws Exception {
         ClientViewSession session = session(ViewStreamCapability.ALL);
         ClientViewSession.Sink sink = mock(ClientViewSession.Sink.class);
-        session.handle(new ViewStreamMessage.Portal(7, 1, ClientViewHarness.geometry(), MirrorCoating.NONE), sink);
+        session.handle(new ViewStreamMessage.Portal(7, 1, ClientViewHarness.geometry(), ApertureCoating.NONE, ViewStyle.NONE), sink);
         destination(session, sink, 7, 1, "minecraft:overworld");
         session.handle(new ViewStreamMessage.PortalDrop(7), sink);
         destination(session, sink, 7, 1, "minecraft:overworld");
         assertNull(session.localDestinationWorld(7));
-        session.handle(new ViewStreamMessage.Portal(7, 1, ClientViewHarness.geometry(), MirrorCoating.NONE), sink);
+        session.handle(new ViewStreamMessage.Portal(7, 1, ClientViewHarness.geometry(), ApertureCoating.NONE, ViewStyle.NONE), sink);
         assertNull(session.localDestinationWorld(7));
         destination(session, sink, 7, 1, "minecraft:the_nether");
         session.handle(new ViewStreamMessage.SessionReset(ViewStreamMessage.ResetReason.DIMENSION), sink);
@@ -71,7 +72,7 @@ public class ClientViewLocalDestinationTest extends MinecraftTestBase {
     public void destinationMetadataRequiresNegotiationAndTheModdedCodecOwnsItsFreeId() throws Exception {
         ClientViewSession session = session(ViewStreamCapability.ALL & ~ClientViewExtensions.LOCAL_DESTINATION);
         ClientViewSession.Sink sink = mock(ClientViewSession.Sink.class);
-        session.handle(new ViewStreamMessage.Portal(7, 1, ClientViewHarness.geometry(), MirrorCoating.NONE), sink);
+        session.handle(new ViewStreamMessage.Portal(7, 1, ClientViewHarness.geometry(), ApertureCoating.NONE, ViewStyle.NONE), sink);
         assertThrows(ViewStreamProtocolException.class, () -> destination(session, sink, 7, 1, "minecraft:overworld"));
         assertNull(session.localDestinationWorld(7));
         assertTrue((session.clientCapabilities() & ClientViewExtensions.LOCAL_DESTINATION) != 0L);

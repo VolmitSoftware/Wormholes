@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client.render;
 
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.wormholes.modded.MinecraftTestBase;
 import art.arcane.optics.frame.Frame;
 import art.arcane.optics.frame.OpticTransform;
@@ -701,6 +702,7 @@ public class ClientPortalRendererTest extends MinecraftTestBase {
 
     private static PortalScene scene(int parent, boolean front) {
         PortalScene scene = mock(PortalScene.class);
+        when(scene.style()).thenReturn(ViewStyle.NONE);
         ApertureCells aperture = new ApertureCells();
         aperture.setArea(new Box(0, 1.999, 0, 1.999, 0, 0.999));
         ApertureDescriptor geometry = ApertureDescriptor.fromPortal(new ApertureDescriptor.Source(aperture,

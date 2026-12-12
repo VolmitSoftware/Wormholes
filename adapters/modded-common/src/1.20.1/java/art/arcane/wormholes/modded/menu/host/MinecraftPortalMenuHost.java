@@ -1,6 +1,6 @@
 package art.arcane.wormholes.modded.menu.host;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
 import art.arcane.optics.frame.Frame;
 import art.arcane.optics.math.Face;
 import art.arcane.optics.math.Vec3d;
@@ -324,7 +324,8 @@ public final class MinecraftPortalMenuHost implements PortalMenuHost, AutoClosea
             case PortalEdit.RenderMode mode -> target -> target.setRenderMode(mode.mode());
             case PortalEdit.AmbientStyle style -> target -> target.setAmbientStyle(style.style());
             case PortalEdit.AmbientColor color -> target -> target.setAmbientColor(color.rgb());
-            case PortalEdit.MirrorCoatingChange coating -> target -> target.setMirrorCoating(coating.coating());
+            case PortalEdit.CoatingChange coating -> target -> target.setCoating(coating.coating());
+            case PortalEdit.StyleChange style -> target -> target.setStyle(style.style());
             case PortalEdit.ApertureShape shape -> target -> target.setApertureShape(shape.shape());
             case PortalEdit.SurfaceSkin skin -> target -> target.setSurfaceSkin(skin.skin());
             case PortalEdit.FallbackBlock block -> target -> target.setNetworkViewFallbackBlock(block.blockState());
@@ -386,7 +387,8 @@ public final class MinecraftPortalMenuHost implements PortalMenuHost, AutoClosea
             .renderMode(portal.getRenderMode())
             .ambientStyle(portal.getAmbientStyle())
             .ambientColor(portal.getAmbientColor())
-            .mirrorCoating(portal.getMirrorCoating())
+            .coating(portal.getCoating())
+            .style(portal.getStyle())
             .apertureShape(portal.getApertureShape())
             .openCellCount(portal.getGeometry().getBlockPositions().size())
             .surfaceSkin(portal.getSurfaceSkin())

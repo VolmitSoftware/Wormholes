@@ -1,7 +1,8 @@
 package art.arcane.wormholes.portal;
 
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import java.util.Collections;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -40,7 +41,8 @@ public class RemotePortal extends Portal implements IRemotePortal {
     private volatile ProjectionRenderMode mirroredRenderMode;
     private volatile AmbientParticleStyle mirroredAmbientStyle;
     private volatile int mirroredAmbientColor;
-    private volatile MirrorCoating mirroredMirrorCoating;
+    private volatile ApertureCoating mirroredCoating;
+    private volatile ViewStyle mirroredStyle;
     private volatile String mirroredSurfaceSkin;
 
     public RemotePortal(UUID id, RemoteWorld server, Vec3d origin, PortalType type, boolean open, Box area) {
@@ -67,7 +69,8 @@ public class RemotePortal extends Portal implements IRemotePortal {
         this.mirroredRenderMode = ProjectionRenderMode.VENTICULAR;
         this.mirroredAmbientStyle = AmbientParticleStyle.SPARKS;
         this.mirroredAmbientColor = 0xB969FF;
-        this.mirroredMirrorCoating = MirrorCoating.NONE;
+        this.mirroredCoating = ApertureCoating.NONE;
+        this.mirroredStyle = ViewStyle.NONE;
         this.mirroredSurfaceSkin = "";
     }
 
@@ -265,12 +268,20 @@ public class RemotePortal extends Portal implements IRemotePortal {
         this.mirroredAmbientColor = color;
     }
 
-    public MirrorCoating getMirroredMirrorCoating() {
-        return mirroredMirrorCoating;
+    public ApertureCoating getMirroredCoating() {
+        return mirroredCoating;
     }
 
-    public void setMirroredMirrorCoating(MirrorCoating coating) {
-        this.mirroredMirrorCoating = coating == null ? MirrorCoating.NONE : coating;
+    public void setMirroredCoating(ApertureCoating coating) {
+        this.mirroredCoating = coating == null ? ApertureCoating.NONE : coating;
+    }
+
+    public ViewStyle getMirroredStyle() {
+        return mirroredStyle;
+    }
+
+    public void setMirroredStyle(ViewStyle style) {
+        this.mirroredStyle = style == null ? ViewStyle.NONE : style;
     }
 
     public String getMirroredSurfaceSkin() {

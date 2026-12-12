@@ -1,6 +1,6 @@
 package art.arcane.wormholes.modded.client.render;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
 import art.arcane.optics.render.counters.FramePhase;
 import art.arcane.optics.render.table.FrameTable;
 import art.arcane.optics.render.table.LightmapAtlas;
@@ -318,7 +318,7 @@ final class MergedStreamedRenderer implements AutoCloseable {
             }
             if (projection.aperture != null) {
                 draws += projection.shaped && projection.feather > 0.0f ? 2 : 1;
-                draws += projection.coating.isNone() ? 0 : 1;
+                draws += projection.coating.isNone(projection.mirror) ? 0 : 1;
             }
         }
         return draws;
@@ -433,7 +433,7 @@ final class MergedStreamedRenderer implements AutoCloseable {
             }
             for (int row = levels.start(level); row < levels.end(level); row++) {
                 MergedProjection projection = rows.get(row);
-                if (projection.aperture == null || projection.coating.isNone()) {
+                if (projection.aperture == null || projection.coating.isNone(projection.mirror)) {
                     continue;
                 }
                 MergedMeshArena arena = projection.shaped ? shapedApertures : rectApertures;
@@ -441,6 +441,7 @@ final class MergedStreamedRenderer implements AutoCloseable {
                 Run coated = new Run(RunKind.COATING, null, level, false, projection.shaped, arena, arena.indexBuffer(placement), placement,
                     commandCount);
                 coated.coating = projection.coating;
+                coated.mirror = projection.mirror;
                 runs.add(coated);
                 command(commands, coated, placement, row);
             }
@@ -883,7 +884,7 @@ final class MergedStreamedRenderer implements AutoCloseable {
             pass.setPipeline(pipelines.coating(run.shaped, level == 0, pass));
             bindTables(pass);
             pass.setUniform(level == 0 ? "LayerDepth" : "Owner", test, nearest());
-            pass.setUniform("Coating", MirrorCoatingUniforms.buffer(run.coating));
+            pass.setUniform("Coating", CoatingUniforms.buffer(run.coating, run.mirror));
             pass.setVertexBuffer(0, run.arena.vertexBuffer().slice());
             pass.setIndexBuffer(run.indices, run.indexType);
             drawRun(pass, run);
@@ -947,7 +948,8 @@ final class MergedStreamedRenderer implements AutoCloseable {
         private final int first;
         private int count;
         private int vertices;
-        private MirrorCoating coating;
+        private ApertureCoating coating;
+        private boolean mirror;
 
         private Run(RunKind kind, ChunkSectionLayer layer, int level, boolean reflected, boolean shaped, MergedMeshArena arena, GpuBuffer indices,
                     MergedMeshArena.Placement placement, int first) {

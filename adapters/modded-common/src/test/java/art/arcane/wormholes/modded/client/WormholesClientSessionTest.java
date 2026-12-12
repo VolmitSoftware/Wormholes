@@ -1,6 +1,7 @@
 package art.arcane.wormholes.modded.client;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.wormholes.modded.MinecraftTestBase;
 import art.arcane.optics.stream.ViewStreamCapability;
 import art.arcane.optics.stream.EnvironmentState;
@@ -50,7 +51,7 @@ public class WormholesClientSessionTest extends MinecraftTestBase {
         EnvironmentState environment = PortalEnvironmentTest.environment(OpticTransform.IDENTITY);
         BlockBox bounds = new BlockBox(-32, -32, -32, 64, 64, 64);
         session.handle(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:stone"))), harness.tick);
-        session.handle(new ViewStreamMessage.Portal(1, 1, ClientViewHarness.geometry(), MirrorCoating.NONE), harness.tick);
+        session.handle(new ViewStreamMessage.Portal(1, 1, ClientViewHarness.geometry(), ApertureCoating.NONE, ViewStyle.NONE), harness.tick);
         session.handle(new ViewStreamMessage.MeshBegin(1, 1, bounds, 8), harness.tick);
         session.handle(new ViewStreamMessage.Environment(1, environment), harness.tick);
         session.handle(new ViewStreamMessage.MeshSection(1, 1, 0, 0, 0, 1, 3, Brick.single(0, 3), SectionBiomes.NONE), harness.tick);
@@ -88,7 +89,7 @@ public class WormholesClientSessionTest extends MinecraftTestBase {
             ClientViewSession.Sink sink = mock(ClientViewSession.Sink.class);
             ApertureDescriptor geometry = ClientViewHarness.geometry();
             EnvironmentState environment = PortalEnvironmentTest.environment(OpticTransform.IDENTITY);
-            session.handle(new ViewStreamMessage.Portal(1, 1, geometry, MirrorCoating.NONE), sink);
+            session.handle(new ViewStreamMessage.Portal(1, 1, geometry, ApertureCoating.NONE, ViewStyle.NONE), sink);
             session.handle(new ViewStreamMessage.MeshBegin(1, 1, new BlockBox(-32, -32, -32, 64, 64, 64), 8), sink);
             session.handle(new ViewStreamMessage.Environment(1, environment), sink);
             session.cacheClaims(1, List.of(new ViewStreamMessage.MeshClaim(0, 0, 0, 77)));
@@ -109,7 +110,7 @@ public class WormholesClientSessionTest extends MinecraftTestBase {
                     geometry.frustumCullingRatio(), geometry.depthBlocks(), geometry.recursionDepth(), geometry.blackoutPolicy(),
                     geometry.blackoutState(), geometry.maskAirPolicy(), geometry.lightingPolicy(), geometry.fidelityFlags(),
                     geometry.kind(), geometry.planeOffset(), geometry.parentPortalKey(), geometry.targetIdentity() + 1, geometry.nested());
-                session.handle(new ViewStreamMessage.Portal(1, 2, changed, MirrorCoating.NONE), sink);
+                session.handle(new ViewStreamMessage.Portal(1, 2, changed, ApertureCoating.NONE, ViewStyle.NONE), sink);
             } else if (change == 4) {
                 session.accept(new ViewStreamMessage.Accept(1, ViewStreamCapability.ALL, 20,
                     ViewStreamLimits.DEFAULT_MAX_FRAME_BYTES, 8L, 8));

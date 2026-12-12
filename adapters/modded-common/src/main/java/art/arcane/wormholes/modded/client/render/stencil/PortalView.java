@@ -2,7 +2,8 @@ package art.arcane.wormholes.modded.client.render.stencil;
 
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.aperture.AperturePolygon;
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.frame.Similarity;
 import art.arcane.optics.shape.ShapeMesh;
 import art.arcane.wormholes.modded.client.render.PortalApertureMesh;
@@ -25,7 +26,8 @@ public final class PortalView implements AutoCloseable {
     private PortalGpuMesh mesh;
     private int meshSubdivisions;
     private long failedUntil;
-    private MirrorCoating coating = MirrorCoating.NONE;
+    private ApertureCoating coating = ApertureCoating.NONE;
+    private ViewStyle style = ViewStyle.NONE;
 
     PortalView(Kind kind, Object key, ClientLevel source, ClientLevel destination, PortalSurface surface, Similarity toDestination, int recursion) {
         this(kind, new Identity(key, null), source, destination, surface, toDestination, recursion);
@@ -85,12 +87,21 @@ public final class PortalView implements AutoCloseable {
         return recursion;
     }
 
-    public MirrorCoating coating() {
+    public ApertureCoating coating() {
         return coating;
     }
 
-    void coating(MirrorCoating next) {
+    void coating(ApertureCoating next) {
         coating = Objects.requireNonNull(next, "next");
+    }
+
+    /** The view style of the streamed portal this view opens through; a styled view is drawn by the streamed renderer instead. */
+    public ViewStyle style() {
+        return style;
+    }
+
+    void style(ViewStyle next) {
+        style = Objects.requireNonNull(next, "next");
     }
 
     public boolean shaped() {
