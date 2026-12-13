@@ -94,7 +94,8 @@ public final class ClientViewSession {
             ViewStreamCapability.LOCAL_MESH, ViewStreamCapability.MESH_REUSE, ViewStreamCapability.AFFINE_PORTALS, ViewStreamCapability.MESH_EMPTY,
             ViewStreamCapability.CONTENT_REACH)
             | ClientViewExtensions.FX_EMITTERS
-            | ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL | ClientViewExtensions.PORTAL_USE | ClientViewExtensions.ROOT_SOURCE
+            | ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL | ClientViewExtensions.PORTAL_USE
+            | ClientViewExtensions.PORTAL_ACTION | ClientViewExtensions.PORTAL_EFFECTS | ClientViewExtensions.ROOT_SOURCE
             | ClientViewExtensions.LOCAL_DESTINATION | ClientViewExtensions.ARRIVAL_PREPARATION;
         if (uncompressedLink.getAsBoolean()) {
             capabilities |= ViewStreamCapability.LINK_UNCOMPRESSED.mask();

@@ -1,5 +1,7 @@
 package art.arcane.wormholes.modded.mixin.client;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import net.minecraft.client.particle.ParticleEngine;
 import art.arcane.wormholes.modded.client.ClientMeshEntities;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -17,6 +19,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(ClientLevel.class)
 public abstract class MeshParticleMixin {
+    // Terrain particles bypass doAddParticle and go directly to the Minecraft engine.
+    @ModifyExpressionValue(method = {"addBreakingParticles", "addBreakingBlockEffect", "lambda$addDestroyBlockEffect$0"},
+        at = @At(value = "FIELD", target = "Lnet/minecraft/client/Minecraft;particleEngine:Lnet/minecraft/client/particle/ParticleEngine;"),
+        require = 2)
+    private ParticleEngine wormholes$terrainParticles(ParticleEngine engine) {
+        ClientMeshEntities scene = ClientMeshEntities.inScope(this);
+        return scene == null ? engine : scene.particleEngine();
+    }
+
     @Inject(method = "doAddParticle", at = @At("HEAD"), cancellable = true)
     private void wormholes$viewParticle(ParticleOptions options, boolean always, boolean decreased, double x, double y, double z,
                                         double xa, double ya, double za, CallbackInfo callback) {

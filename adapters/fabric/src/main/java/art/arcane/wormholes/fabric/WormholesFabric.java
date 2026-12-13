@@ -12,6 +12,8 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
+import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
+import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
@@ -31,6 +33,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
 
 import java.util.List;
 
@@ -41,6 +44,15 @@ public final class WormholesFabric implements ModInitializer {
     public void onInitialize() {
         GravityFabric.initialize();
         runtime.seamlessEvents(new FabricSeamlessEvents());
+        runtime.clientViews().interactionHook((player, hand, hit, attack) -> {
+            if (hit instanceof EntityHitResult entity) {
+                return attack
+                    ? AttackEntityCallback.EVENT.invoker().interact(player, player.level(), hand, entity.getEntity(), entity)
+                    : UseEntityCallback.EVENT.invoker().interact(player, player.level(), hand, entity.getEntity(), entity);
+            }
+            var block = (BlockHitResult) hit;
+            return AttackBlockCallback.EVENT.invoker().interact(player, player.level(), hand, block.getBlockPos(), block.getDirection());
+        });
         MinecraftRecipeSerializers.register((id, serializer) -> Registry.register(BuiltInRegistries.RECIPE_SERIALIZER, id, serializer));
         FabricRecipeSync recipeSync = new FabricRecipeSync();
         recipeSync.install();

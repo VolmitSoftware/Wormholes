@@ -22,6 +22,7 @@ import java.util.Arrays;
 
 public final class PortalWalk implements ClientModInitializer {
     private static final boolean METAL = Boolean.getBoolean("wormholes.prism.metal");
+    private static final boolean NATIVE = Boolean.getBoolean("wormholes.prism.native");
     private static final boolean STREAMED = METAL || Boolean.getBoolean("wormholes.prism.streamed");
     private static final boolean BENCHMARK = PortalWalk.class.getResource("benchmark") != null;
     private static long[] intervals = new long[180];
@@ -32,12 +33,16 @@ public final class PortalWalk implements ClientModInitializer {
     private static long last;
     public static int draws;
     public static int width;
+    public static boolean stoneBroken;
 
+    private static final boolean INTERACTION = PortalWalk.class.getResource("interaction") != null;
     private boolean scaled;
     private volatile boolean saved;
     private boolean finishing;
     private int ticks;
     private int ready;
+    private int interactionTicks;
+    private int menuTicks;
     private int walking;
     private int landed;
     private int leg;
@@ -76,7 +81,7 @@ public final class PortalWalk implements ClientModInitializer {
             game.options.keyDown.setDown(false);
         }
         WormholesClient.instance().config().shadedViewScale = scaled ? 0.75 : 1.0;
-        if (!STREAMED && ready == 130 && !PortalStencilRenderer.instance().deferredActive()) {
+        if (!NATIVE && !STREAMED && ready == 130 && !PortalStencilRenderer.instance().deferredActive()) {
             stop(game, "FAIL Iris did not activate a deferred shader pipeline");
             return;
         }
@@ -96,12 +101,12 @@ public final class PortalWalk implements ClientModInitializer {
             stop(game, "FAIL inactive Metal shading");
             return;
         }
-        if (!STREAMED && expected > 0 && width != (scaled ? 1440 : 1920)) {
+        if (!NATIVE && !STREAMED && expected > 0 && width != (scaled ? 1440 : 1920)) {
             stop(game, "FAIL portal width " + width);
             return;
         }
         Arrays.sort(intervals);
-        System.out.println("PRISMCHECK views=" + expected + (panning ? " pan" : STREAMED ? "" : " width=" + width) + " frames=" + samples
+        System.out.println("PRISMCHECK views=" + expected + (panning ? " pan" : STREAMED || NATIVE ? "" : " width=" + width) + " frames=" + samples
             + " median_ms=" + intervals[samples / 2] / 1e6 + " p95_ms=" + intervals[samples * 95 / 100] / 1e6);
         capture(game, "views" + expected + (panning ? "pan" : scaled ? "scaled" : ""));
         samples = 0;
@@ -112,10 +117,10 @@ public final class PortalWalk implements ClientModInitializer {
         } else if (expected == 1) {
             game.options.keyDown.setDown(true);
             expected = 3;
-        } else if (STREAMED && !panning) {
+        } else if ((STREAMED || NATIVE) && !panning) {
             panning = true;
             intervals = new long[720];
-        } else if (!STREAMED && !scaled) {
+        } else if (!STREAMED && !NATIVE && !scaled) {
             scaled = true;
         } else {
             finishing = true;
@@ -150,6 +155,24 @@ public final class PortalWalk implements ClientModInitializer {
         WormholesClient client = WormholesClient.instance();
         if (walking > 0 && (screen != null || game.player == null || game.level == null)) {
             stop(game, "FAIL interrupted walk at " + screen);
+            return;
+        }
+        if (INTERACTION && game.player != null && game.player.containerMenu instanceof net.minecraft.world.inventory.ChestMenu menu) {
+            var input = net.minecraft.world.inventory.ContainerInput.QUICK_MOVE;
+            if (++menuTicks == 8) {
+                game.gameMode.handleContainerInput(menu.containerId, 0, 0, input, game.player);
+            } else if (menuTicks == 18) {
+                for (int i = 27; i < menu.slots.size(); i++) {
+                    if (menu.getSlot(i).getItem().is(net.minecraft.world.item.Items.EMERALD)) {
+                        game.gameMode.handleContainerInput(menu.containerId, i, 0, input, game.player);
+                        break;
+                    }
+                }
+            } else if (menuTicks == 25 || menuTicks == 29) {
+                game.gameMode.handleContainerInput(menu.containerId, 0, 0, net.minecraft.world.inventory.ContainerInput.PICKUP, game.player);
+            } else if (menuTicks == 36) {
+                capture(game, "chest");
+            }
             return;
         }
         if (game.player == null || game.level == null || screen != null || client == null || !client.session().active()) {
@@ -239,12 +262,59 @@ public final class PortalWalk implements ClientModInitializer {
         if (ready < 110 && !block.is(Blocks.NOTE_BLOCK)) {
             return;
         }
+        if (INTERACTION && ready == 110 && interactionTicks < 202) {
+            // Under load multiple client ticks can share one server tick. Wait for authoritative
+            // progress before sampling the last crack stage and for the break before releasing.
+            if (interactionTicks == 103 && !stoneBroken) {
+                var highlight = travel.interaction().highlight(arm.sourceGeometry());
+                if (highlight != null && highlight.stage() < 7) return;
+            }
+            if (interactionTicks == 111 && !stoneBroken) return;
+            switch (++interactionTicks) {
+                case 15, 41, 86 -> {
+                    KeyMapping.click(game.options.keyAttack.getDefaultKey());
+                    game.options.keyAttack.setDown(true);
+                }
+                case 22, 69, 114 -> game.options.keyAttack.setDown(false);
+                case 35, 79 -> {
+                    if (!block.is(Blocks.STONE) || game.player.getMainHandItem().getDamageValue() != 0) {
+                        stop(game, "FAIL cancelled or denied break at " + interactionTicks + " " + block);
+                    }
+                }
+                case 94, 99, 104 -> {
+                    var highlight = travel.interaction().highlight(arm.sourceGeometry());
+                    System.out.println("PRISMCHECK mining tick=" + interactionTicks
+                        + " stage=" + (highlight == null ? "missing" : highlight.stage()));
+                    capture(game, interactionTicks == 99 ? "cracks" : "cracks" + interactionTicks);
+                }
+                case 112 -> capture(game, "debris");
+                case 120 -> {
+                    if (!block.is(Blocks.CHEST)) {
+                        stop(game, "FAIL remote chest after break " + block);
+                    }
+                    KeyMapping.click(game.options.keyUse.getDefaultKey());
+                }
+                case 178 -> KeyMapping.click(game.options.keyUse.getDefaultKey());
+                case 134 -> capture(game, "closed");
+                case 150 -> {
+                    if (menuTicks < 40 || !block.is(Blocks.STONE) || game.player.getOffhandItem().isEmpty()) {
+                        stop(game, "FAIL menu did not survive and close " + block + " ticks=" + menuTicks);
+                    }
+                    KeyMapping.click(game.options.keyUse.getDefaultKey());
+                }
+            }
+            return;
+        }
         changed |= ready >= 110 && block.isAir();
         switch (++ready) {
             case 95 -> capture(game, "before");
             case 110 -> KeyMapping.click(game.options.keyUse.getDefaultKey());
             case 140 -> capture(game, "after");
             case 160 -> {
+                if (INTERACTION && game.player.getMainHandItem().getDamageValue() != 1) {
+                    stop(game, "FAIL remote survival mining " + block + " damage=" + game.player.getMainHandItem().getDamageValue());
+                    return;
+                }
                 if (!changed) {
                     stop(game, "FAIL remote use");
                     return;

@@ -125,7 +125,9 @@ public final class MinecraftProjectionService implements AutoCloseable {
                 sound.soundKey(), sound.volume(), sound.pitch(), sound.soundClass());
             long now = System.currentTimeMillis();
             for (Observer observer : observers.values()) {
-                observer.acoustics.onEvent(event, now);
+                if (!runtime.clientViews().interactionSound(observer.player, level, sound)) {
+                    observer.acoustics.onEvent(event, now);
+                }
             }
         }
         runtime.network().forwardSound(level, sound);

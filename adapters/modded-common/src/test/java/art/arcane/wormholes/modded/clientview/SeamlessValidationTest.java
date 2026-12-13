@@ -68,6 +68,12 @@ public class SeamlessValidationTest extends MinecraftTestBase {
 
         assertTrue(MinecraftSeamlessTravel.residentArrival(route, player(), new Vec3d(40.0D, 70.0D, 40.0D)));
         assertFalse(MinecraftSeamlessTravel.residentArrival(route, player(), new Vec3d(56.0D, 70.0D, 40.0D)));
+
+        var chest = new net.minecraft.core.BlockPos(40, 70, 40);
+        route.stream().changed(ChunkPos.pack(2, 2));
+        assertTrue(MinecraftSeamlessTravel.interactionColumn(route, player(), chest, true));
+        assertFalse(MinecraftSeamlessTravel.interactionColumn(route, player(), chest, false));
+        assertFalse(MinecraftSeamlessTravel.interactionColumn(route, player(), chest.east(16), true));
     }
 
     @Test

@@ -149,6 +149,39 @@ final class ClientViewTravelTest {
     }
 
     @Test
+    void actionsNeedNegotiationKeepOrderAndStopAtReset() throws ViewStreamProtocolException {
+        var target = new TravelMessage.PortalUse(PLAYER, 2L, false, 14L);
+        var first = new TravelMessage.PortalAction(target, 1, 0, TravelMessage.Input.START);
+        var last = new TravelMessage.PortalAction(target, 1, 1, TravelMessage.Input.CANCEL);
+        var old = open();
+        negotiate(old, SEAMLESS | ClientViewExtensions.PORTAL_USE);
+        assertFalse(ClientViewTravel.of(old).onExtension("observer", first));
+        var session = open();
+        negotiate(session, SEAMLESS | ClientViewExtensions.PORTAL_USE | ClientViewExtensions.PORTAL_ACTION);
+        var travel = ClientViewTravel.of(session);
+        assertTrue(travel.onExtension("observer", first));
+        assertTrue(travel.onExtension("observer", last));
+        assertEquals(first, travel.takeAction());
+        assertEquals(last, travel.takeAction());
+        assertTrue(travel.onExtension("observer", first));
+        travel.onReset("observer");
+        assertNull(travel.takeAction());
+    }
+
+    @Test
+    void onlyPeersNegotiatingEffectsReceiveBreakEvents() throws ViewStreamProtocolException {
+        long actions = SEAMLESS | ClientViewExtensions.PORTAL_USE | ClientViewExtensions.PORTAL_ACTION;
+        var broken = new TravelMessage.BlockBroken(new TravelMessage.PortalUse(PLAYER, 2L, false, 14L), 7);
+        var old = open();
+        negotiate(old, actions);
+        assertFalse(ClientViewTravel.of(old).sendTravel(broken));
+        var current = open();
+        negotiate(current, actions | ClientViewExtensions.PORTAL_EFFECTS);
+        assertTrue(ClientViewTravel.of(current).sendTravel(broken));
+        assertEquals(TravelExtension.INSTANCE.wrap(broken), CODEC.decodeS2C(frames.getLast(), ViewStreamCapability.ALL).message());
+    }
+
+    @Test
     void closingTheSessionDropsQueuedTravel() throws ViewStreamProtocolException {
         ViewStreamSession<String, String> session = open();
         ClientViewTravel<String> travel = ClientViewTravel.of(session);

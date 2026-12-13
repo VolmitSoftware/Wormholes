@@ -20,6 +20,7 @@ public final class ClientViewTravel<P> implements ViewStreamHooks<P> {
 
     private final ViewStreamSession<P, ?> session;
     private final ArrayDeque<TravelMessage.RemoteViewAck> acks = new ArrayDeque<>();
+    private final ArrayDeque<TravelMessage.PortalAction> actions = new ArrayDeque<>();
     private final AtomicReference<TravelMessage.PortalUse> use = new AtomicReference<>();
     private final ArrayDeque<TravelMessage.TravelCross> crosses = new ArrayDeque<>();
     private final ArrayDeque<TravelMessage.RemoteLevelReopen> reopens = new ArrayDeque<>();
@@ -77,6 +78,22 @@ public final class ClientViewTravel<P> implements ViewStreamHooks<P> {
         }
     }
 
+    private boolean actionsSelected() {
+        return seamlessSelected() && (session.caps() & ClientViewExtensions.PORTAL_ACTION) != 0L;
+    }
+
+    public TravelMessage.PortalAction takeAction() {
+        synchronized (actions) {
+            return actions.pollFirst();
+        }
+    }
+
+    private boolean queue(TravelMessage.PortalAction action) {
+        synchronized (actions) {
+            return actions.size() < MAX_PENDING_ACKS && actions.offerLast(action);
+        }
+    }
+
     public TravelMessage.PortalUse takeUse() {
         return use.getAndSet(null);
     }
@@ -94,6 +111,7 @@ public final class ClientViewTravel<P> implements ViewStreamHooks<P> {
     @Override
     public boolean onExtension(P peer, Object payload) {
         return switch (payload) {
+            case TravelMessage.PortalAction action -> actionsSelected() && queue(action);
             case TravelMessage.PortalUse request -> seamlessSelected() && (session.caps() & ClientViewExtensions.PORTAL_USE) != 0L
                 && use.compareAndSet(null, request);
             case TravelMessage.TravelCross cross -> seamlessSelected() && queue(cross);
@@ -110,11 +128,17 @@ public final class ClientViewTravel<P> implements ViewStreamHooks<P> {
     @Override
     public void onReset(P peer) {
         use.set(null);
+        synchronized (actions) {
+            actions.clear();
+        }
     }
 
     @Override
     public void onClose(P peer) {
         use.set(null);
+        synchronized (actions) {
+            actions.clear();
+        }
         synchronized (acks) {
             acks.clear();
         }
@@ -128,6 +152,8 @@ public final class ClientViewTravel<P> implements ViewStreamHooks<P> {
 
     private boolean sendable(TravelMessage message) {
         return switch (message) {
+            case TravelMessage.BlockBroken ignored -> actionsSelected() && (session.caps() & ClientViewExtensions.PORTAL_EFFECTS) != 0L;
+            case TravelMessage.BreakProgress ignored -> actionsSelected();
             case TravelMessage.TravelBegin ignored -> seamlessSelected();
             case TravelMessage.TravelCancel ignored -> seamlessSelected();
             case TravelMessage.TravelAccept ignored -> seamlessSelected();

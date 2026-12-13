@@ -41,7 +41,7 @@ def log(game):
     return path.read_text(errors="replace") if path.exists() else ""
 
 
-def fixture(game, side, name, benchmark, metal=False, door=False):
+def fixture(game, side, name, benchmark, metal=False, door=False, native=False):
     metadata = {"schemaVersion": 1, "version": "1.0.0", "id": "prismcheck" + side, "environment": side,
                 "entrypoints": {"main" if side == "server" else "client": ["prism." + name]}}
     entry = f"prism/{name}.class"
@@ -64,9 +64,14 @@ def fixture(game, side, name, benchmark, metal=False, door=False):
                 if benchmark:
                     mixins("probe.mixins.json", "prism.probes", ["FrameProbe", "StreamOnly", "TerrainProbe"])
             elif benchmark:
-                mixins("probe.mixins.json", "prism.probes", ["FrameProbe", "StreamProbe" if metal else "CompositeProbe"])
+                mixins("probe.mixins.json", "prism.probes", ["FrameProbe", "StreamProbe" if metal else "NativeProbe" if native else "CompositeProbe"])
+            elif MC == "26.4" and not door:
+                effects = ["SoundProbe", "ChestProbe", "DebrisProbe"]
+                mixins("probe.mixins.json", "prism.probes", effects + (["ColdArrivalProbe"] if metal else []))
             elif metal and not door:
                 mixins("probe.mixins.json", "prism.probes", ["ColdArrivalProbe"])
+        if MC == "26.4" and not door and not benchmark:
+            jar.writestr("prism/interaction", "")
         if door:
             jar.writestr("prism/door", "")
         if benchmark:
@@ -122,18 +127,18 @@ def prepare_client(profile, port, backend, mod, benchmark, source, pack, door, m
                            "org.lwjgl3": "3.4.3" if MC == "26.3" else "3.4.1"})
     entries, metadata = prism_runtime.classpath(components)
     options = gametest.owner_option_overrides() | {
-        "fullscreen": "false", "preferredGraphicsBackend": json.dumps("opengl" if backend == "opengl" else "default"),
+        "fullscreen": "false", "preferredGraphicsBackend": json.dumps("opengl" if backend in ("native", "opengl") else "default"),
         "key_key.use": "key.mouse.right", "key_key.forward": "key.keyboard.w",
     }
     if benchmark:
         # Minecraft's unlimited setting keeps its 120 FPS default from masking frame-time differences.
         options["maxFps"] = "260"
     exclusions = {"controlify": "physical controller prompts block unattended launch"}
-    if MC == "26.4":
+    if MC == "26.4" and backend != "native":
         _, manifest = owner_instance.prepare(game, game / "mods", options, pack, exclusions, source)
         environment = manifest["environment"]
     else:
-        # The owner's mod list is locked to 26.4. Older profiles use only matching dependencies.
+        # Plain native checks and older versions use only matching dependencies.
         (game / "mods").mkdir(parents=True)
         if metal_jar:
             shutil.copy2(metal_jar, game / "mods" / metal_jar.name)
@@ -155,13 +160,13 @@ def prepare_client(profile, port, backend, mod, benchmark, source, pack, door, m
         if settings.is_file():
             shutil.copy2(settings, game / "shaderpacks" / settings.name)
     shutil.copy2(mod, game / "mods/Wormholes.jar")
-    fixture(game, "client", "PortalWalk", benchmark, backend == "metal", door)
+    fixture(game, "client", "PortalWalk", benchmark, backend == "metal", door, backend == "native")
     # Prism's running GUI does not inherit the launcher's environment. Invoke its installed
     # runtime directly so the audio driver is disabled before any game or mod code runs.
     environment.update({"ALSOFT_DRIVERS": "null", "SDL_AUDIO_DRIVER": "dummy", "SDL_MAC_BACKGROUND_APP": "1"})
     args = gametest.client_jvm_args(gametest.quiet_agent(), [
         "-Dautomator.hidden=true", "-Dautomator.muted=true", "-Djava.awt.headless=true", "-Dapple.awt.UIElement=true",
-        f"-Dwormholes.prism.port={port}", f"-Dwormholes.prism.streamed={str(backend == 'streamed').lower()}",
+        f"-Dwormholes.prism.port={port}", f"-Dwormholes.prism.native={str(backend == 'native').lower()}", f"-Dwormholes.prism.streamed={str(backend == 'streamed').lower()}",
         f"-Dwormholes.prism.metal={str(backend == 'metal').lower()}", "--enable-native-access=ALL-UNNAMED"])
     player = uuid.UUID(bytes=hashlib.md5(b"OfflinePlayer:PrismProbe").digest(), version=3)
     command = [PRISM / "java/java-runtime-epsilon/bin/java", "-XstartOnFirstThread", *metadata["+jvmArgs"], *args,
@@ -181,7 +186,10 @@ def pixels(path, area):
 def check_gallery(path):
     # Each destination has a different pillar. Draw counts alone miss three copies of the same view.
     for name, channel, left in [("lapis", 2, 50), ("redstone", 0, 200), ("emerald", 1, 350)]:
+        # Photon can shade the emerald face down to RGB (12, 26, 19).
+        # Require strong relative saturation and a noise floor in that case.
         count = sum(color[channel] > max(color[:channel] + color[channel+1:]) + 20
+                    or (name == "emerald" and color[1] >= 20 and color[1] > 1.3 * max(color[0], color[2]))
                     for color in pixels(path, f"80:50:{left}:111"))
         if count < 120:
             raise RuntimeError(f"{path.name} missing {name} pillar ({count} pixels)")
@@ -190,6 +198,18 @@ def check_gallery(path):
 def check_walk_images(report, backend):
     def crop(name, area):
         return pixels(report / f"{backend}-{name}.png", area)
+
+    if MC == "26.4":
+        # Sample only the face of the stone, excluding the outline. Compare two stages
+        # relative to the lit stone in each frame to tolerate different shader exposure.
+        def cracks(name):
+            red = sorted(r for r, _, _ in crop(name, "34:34:223:118"))
+            lit = red[len(red) * 9 // 10]
+            return sum(value < 0.63 * lit for value in red)
+
+        early, late = cracks("cracks94"), cracks("cracks104")
+        if late < early + 45:
+            raise RuntimeError(f"Remote cracks did not spread ({early} to {late} dark pixels)")
 
     # The dust appears left of the note block. Keep the HUD and the reflective floor outside the sample.
     if backend == "opengl":
@@ -237,6 +257,28 @@ def check_walk_images(report, backend):
             raise RuntimeError(f"Missing Nether wall in {name} ({gold} gold pixels)")
 
 
+def check_interaction_effects(evidence, backend):
+    # The destination is 1024 blocks east. The listener stays on the source side throughout.
+    interaction = evidence.partition("PRISMCHECK before ")[2].partition("PRISMCHECK after ")[0]
+    point = " at 101.5 81.5 102.5"
+    sounds = re.findall(r"PRISMCHECK sound minecraft:block\.(.+)", interaction)
+    if sounds.count("stone.hit" + point) < 2:
+        raise RuntimeError("Missing repeated stone hits at the mapped location")
+    for event in ("stone.break" + point, "chest.open" + point, "chest.close" + point, "wood.place at 101.5 81.5 101.5"):
+        if sounds.count(event) != 1:
+            raise RuntimeError(f"Expected one {event}, got {sounds.count(event)}")
+
+    owner = "streamed" if backend == "metal" else "resident"
+    mining, _, chest = interaction.partition("minecraft:block.chest.open")
+    if f"PRISMCHECK debris {owner} 61" not in mining or "PRISMCHECK debris home " in mining:
+        raise RuntimeError(f"Missing break debris in the {owner} particle engine or particles leaked into the source")
+    opened, _, closed = chest.partition("minecraft:block.chest.close")
+    opening = re.findall(r"PRISMCHECK lid ([0-4])", opened)
+    closing = re.findall(r"PRISMCHECK lid ([0-4])", closed)
+    if not opening or opening[-1] != "4" or opening != sorted(opening) or not closing or closing[-1] != "0":
+        raise RuntimeError(f"Chest lid failed to stay open through item transfers or close cleanly ({opening}, {closing})")
+
+
 def run_client(profile, launch, backend, report, benchmark, pack, door):
     game = profile / "minecraft"
     command, environment = launch
@@ -259,7 +301,7 @@ def run_client(profile, launch, backend, report, benchmark, pack, door):
         renderer = f"Using shaderpack: {pack.name}"
     else:
         renderer = {"metal": "Using graphics backend Metal", "streamed": "views=3 pan frames=720",
-                    "native": "stencil=on views=1"}[backend]
+                    "native": "views=3 pan frames=720" if benchmark else "stencil=on views=1"}[backend]
     if not benchmark:
         for shot in (game / "screenshots").glob("*.png"):
             shutil.copy2(shot, report / f"{backend}-{shot.name}")
@@ -274,7 +316,7 @@ def run_client(profile, launch, backend, report, benchmark, pack, door):
             raise RuntimeError("Missing open pocket exit")
         return
     if benchmark:
-        for count in ([0, 1, 3, "3pan"] if backend in ("metal", "streamed") else [0, 1, 3, "3scaled"]):
+        for count in ([0, 1, 3, "3pan"] if backend in ("metal", "streamed", "native") else [0, 1, 3, "3scaled"]):
             shot = report / f"views{count}.png"
             shutil.copy2(game / "screenshots" / shot.name, shot)
             if str(count).startswith("3"):
@@ -291,6 +333,8 @@ def run_client(profile, launch, backend, report, benchmark, pack, door):
     for name in ["before", "after", "walk10", "arrival", "settled", "water", "sky", "settled2", "settled3", "settled4", "settled5"]:
         if not (report / f"{backend}-{name}.png").exists():
             raise RuntimeError(f"Missing {name} screenshot")
+    if MC == "26.4":
+        check_interaction_effects(evidence, backend)
     check_walk_images(report, backend)
 
 
@@ -298,6 +342,7 @@ def main():
     global MC, BUILD
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--native", action="store_true", help="Use the native renderer without extra client mods")
     mode.add_argument("--metal", action="store_true", help="Check the mcopt Metal renderer")
     scene = parser.add_mutually_exclusive_group()
     scene.add_argument("--door", action="store_true", help="Inspect the projected pocket door before travel")
@@ -320,6 +365,8 @@ def main():
         parser.error("26.3 requires --metal and a matching --metal-jar")
     if args.metal_jar and MC != "26.3":
         parser.error("--metal-jar is only used with 26.3")
+    if args.native and (args.shader_pack or (args.benchmark or args.benchmark_sky) and MC != "26.4"):
+        parser.error("--native requires no shader pack and benchmarks require 26.4")
     if args.metal and args.shader_pack:
         parser.error("--shader-pack requires Iris")
     source = args.source or SOURCE
@@ -329,7 +376,7 @@ def main():
                        if any((p / "minecraft/mods").glob(pattern))), SOURCE)
     print("Copying", source)
     pack = None
-    if not args.metal and not early:
+    if not args.metal and not early and not args.native:
         pack = args.shader_pack or Path(PACK)
         if len(pack.parts) == 1:
             pack = source / "minecraft/shaderpacks" / pack
@@ -349,7 +396,9 @@ def main():
                             "shadowJar", "compilePrismCheck"], cwd=ROOT, check=True)
     version = json.loads((BUILD / "resources/main/fabric.mod.json").read_text())["version"]
     mod = args.jar or BUILD / "libs" / f"Wormholes v{version} [Fabric] {MC}+0.20.1.jar"
-    if early:
+    if args.native:
+        backends = ("native",)
+    elif early:
         backends = ("streamed" if benchmark else "native",)
     elif args.metal:
         backends = ("metal",)
@@ -376,7 +425,13 @@ def main():
         mux("instance", "port", name, str(port))
         configure_server(server, mod, benchmark, door)
         mux("runtime", "start", name, "--no-console")
-        wait_for(lambda: "Wormholes runtime started" in log(server), "Fabric server startup")
+        def started():
+            output = log(server)
+            if "Failed to start the minecraft server" in output:
+                raise RuntimeError("Fabric startup failed")
+            return "Wormholes runtime started" in output
+
+        wait_for(started, "Fabric server startup")
         for backend in backends:
             start = len(log(server))
             with tempfile.TemporaryDirectory(prefix="WH-Check-") as temp:
@@ -385,12 +440,23 @@ def main():
                 run_client(profile, launch, backend, report, benchmark, pack, door)
             if benchmark or door:
                 continue
+            if MC == "26.4":
+                markers = ("PRISM_DENIED", "PRISM_REMOTE_MINE", "PRISM_MENU", "PRISM_OFFHAND", "PRISM_ENTITY")
+                events = log(server)[start:]
+                if any(f"PRISM_OPEN tick={tick} count=1" not in events for tick in range(10, 51, 10)):
+                    raise RuntimeError("Remote chest lost its opener during item transfers")
+                mining = [line for line in events.splitlines() if any(tag in line for tag in markers)]
+                (report / f"{backend}-mining.txt").write_text("\n".join(mining) + "\n")
+                if len(mining) != len(markers) or not all(tag in line for tag, line in zip(markers, mining)):
+                    raise RuntimeError("Missing survival mining evidence")
             uses = [line for line in log(server)[start:].splitlines() if "PRISM_REMOTE_USE" in line]
             (report / f"{backend}-server.txt").write_text("\n".join(uses) + "\n")
             if len(uses) != 1:
                 raise RuntimeError("Server did not observe use from the Overworld")
         print("Prism check passed. See", report)
     finally:
+        (report / "server-events.txt").write_text("\n".join(line for line in log(server).splitlines()
+            if "PRISM_" in line or "ERROR" in line or "Exception" in line)[-8000:])
         stop_server(name, server)
 
 

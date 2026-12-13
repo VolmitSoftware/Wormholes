@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.clientview;
 
+import art.arcane.optics.fidelity.AcousticsBridge;
 import art.arcane.optics.gravity.GravityRuntime;
 import art.arcane.wormholes.modded.gravity.PortalGravity;
 import art.arcane.optics.aperture.ApertureDescriptor;
@@ -15,6 +16,9 @@ import art.arcane.wormholes.modded.mixin.RemoteTrackedEntityAccess;
 import art.arcane.wormholes.modded.seamless.MinecraftSeamlessMove;
 import art.arcane.wormholes.modded.seamless.RemoteViewerConnection;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.phys.HitResult;
 import art.arcane.wormholes.modded.mixin.ServerConnectionAccess;
 import art.arcane.optics.stream.ViewStreamCapability;
 import art.arcane.optics.stream.ViewStreamMessage;
@@ -69,6 +73,7 @@ public final class MinecraftClientViewService implements AutoCloseable {
         ViewStreamCapability.VIEW_STATS, ViewStreamCapability.CLIENT_MIRROR, ViewStreamCapability.CLIENT_RECURSION, ViewStreamCapability.MESH_RENDER, ViewStreamCapability.LOCAL_MESH, ViewStreamCapability.MESH_REUSE,
         ViewStreamCapability.MESH_EMPTY)
         | ClientViewExtensions.FX_EMITTERS | ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL | ClientViewExtensions.PORTAL_USE
+        | ClientViewExtensions.PORTAL_ACTION | ClientViewExtensions.PORTAL_EFFECTS
         | ClientViewExtensions.ROOT_SOURCE | ClientViewExtensions.LOCAL_DESTINATION;
     private static final Logger LOGGER = LoggerFactory.getLogger("Wormholes");
     private static final long HANDLE_PURGE_INTERVAL_TICKS = 20L;
@@ -91,6 +96,16 @@ public final class MinecraftClientViewService implements AutoCloseable {
         this.transport = new MinecraftClientViewTransport();
         this.portals = new MinecraftClientViewPortalAccess(runtime);
         this.seamlessTravel = new MinecraftSeamlessTravel(runtime, portals);
+    }
+
+    /** Loader events normally dispatched by the incoming play packet handler. */
+    @FunctionalInterface
+    public interface InteractionHook {
+        InteractionResult interact(ServerPlayer player, InteractionHand hand, HitResult hit, boolean attack);
+    }
+
+    public void interactionHook(InteractionHook hook) {
+        seamlessTravel.hook = Objects.requireNonNull(hook);
     }
 
     public void packets(Function<ClientViewPayload, Packet<?>> factory) {
@@ -292,6 +307,14 @@ public final class MinecraftClientViewService implements AutoCloseable {
     public ApertureDescriptor seamlessGeometry(UUID traveler, UUID source) {
         ClientViewTravel<MinecraftClientViewPeer> travel = travel(traveler);
         return travel != null && travel.seamlessSelected() ? seamlessTravel.armedGeometry(traveler, source) : null;
+    }
+
+    public boolean interactionSound(ServerPlayer player, ServerLevel level, AcousticsBridge.Playback sound) {
+        return seamlessTravel.interactionSound(player, level, sound);
+    }
+
+    boolean menuInRange(ServerPlayer player, ServerLevel level, net.minecraft.core.BlockPos pos) {
+        return seamlessTravel.menuInRange(player, level, pos);
     }
 
     public boolean deferTravel(UUID traveler, UUID source) {

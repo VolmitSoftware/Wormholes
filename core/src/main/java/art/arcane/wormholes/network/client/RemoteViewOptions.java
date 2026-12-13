@@ -14,6 +14,6 @@ public record RemoteViewOptions(boolean enabled, int routes, int chunksPerTick, 
     }
 
     public long withheldCaps() {
-        return enabled ? 0L : ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL;
+        return enabled ? 0L : TravelExtension.INSTANCE.capabilities();
     }
 }

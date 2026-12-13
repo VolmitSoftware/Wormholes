@@ -1,5 +1,8 @@
 package art.arcane.wormholes.modded.client;
 
+import art.arcane.wormholes.render.client.session.SeamlessCrossCheck;
+import art.arcane.wormholes.network.client.TravelMessage;
+import java.util.function.Consumer;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
 import art.arcane.wormholes.modded.client.render.PortalScene;
 import art.arcane.wormholes.network.client.ClientViewExtensions;
@@ -133,6 +136,37 @@ public final class ClientMeshViews {
     private static long neighbor(long section, int index) {
         return SectionPos.asLong(SectionPos.x(section) + index % 3 - 1, SectionPos.y(section) + index / 9 - 1,
             SectionPos.z(section) + index / 3 % 3 - 1);
+    }
+
+    void inDestination(ClientLevel destination, Consumer<ClientLevel> action) {
+        var client = WormholesClient.instance();
+        var residents = client.seamlessTravel().residents();
+        var source = residents.activeLevel();
+        for (var arm : client.seamlessTravel().arms()) {
+            if ((arm.resident() ? residents.level(arm.levelHandle()) : source) == destination) {
+                inView(arm, source, action);
+            }
+        }
+    }
+
+    public void blockEvent(ClientLevel destination, net.minecraft.network.protocol.game.ClientboundBlockEventPacket event) {
+        inDestination(destination, home -> {
+            var blockEntity = home.getBlockEntity(event.getPos());
+            if (blockEntity != null && blockEntity.getBlockState().is(event.getBlock())) {
+                blockEntity.triggerEvent(event.getB0(), event.getB1());
+            }
+        });
+    }
+
+    /** Dispatch destination effects only to the visible snapshot of this route. */
+    void inView(TravelMessage.TravelBegin arm, ClientLevel source, Consumer<ClientLevel> action) {
+        for (Scene scene : scenes.values()) {
+            if (scene.level == source && scene.features.drawn() && !scene.sourceExpired()
+                && scene.surfaceGeometry.parentPortalKey() == 0
+                && SeamlessCrossCheck.sameSurface(arm.sourceGeometry(), scene.surfaceGeometry)) {
+                scene.features.inDestinationWorld(() -> action.accept(source));
+            }
+        }
     }
 
     public boolean tickEntity(int portalKey, Entity entity) {

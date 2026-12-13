@@ -6,6 +6,8 @@ import art.arcane.wormholes.modded.MinecraftPortal;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.phys.BlockHitResult;
 import java.util.UUID;
 import art.arcane.wormholes.modded.WormholesModRuntime;
@@ -33,10 +35,40 @@ public final class PortalRoom implements ModInitializer {
     private static final BlockPos NOTE = EXIT.offset(1, 1, 2);
     private static final DustParticleOptions DUST = new DustParticleOptions(0xff00ff, 2.5f);
     private ServerPlayer player;
+    private boolean mining;
+    private boolean denied;
+    private int menuTicks;
+    private int closing;
+    private boolean tookItem;
+    private boolean returnedItem;
+    private boolean pickedUp;
+    private boolean putDown;
+    private boolean placed;
+    private ArmorStand stand;
+    private net.minecraft.world.item.ItemStack pickaxe;
+    private static final BlockPos WALL = SOURCE.offset(1, 1, -1);
+    private static final boolean INTERACTION = PortalRoom.class.getResource("interaction") != null;
+    private static final BlockPos CONTROL = SOURCE.offset(-3, 1, -3);
+
+    private static int drops(ServerLevel level, BlockPos pos) {
+        return level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+            new net.minecraft.world.phys.AABB(pos).inflate(2)).stream().map(e -> e.getItem())
+            .filter(item -> item.is(Items.COBBLESTONE)).mapToInt(item -> item.getCount()).sum();
+    }
 
     @Override
     public void onInitialize() {
         ServerTickEvents.END_SERVER_TICK.register(this::tick);
+        if (INTERACTION) {
+            net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.BEFORE.register((world, actor, pos, state, blockEntity) -> {
+                if (world.dimension() == Level.NETHER && NOTE.equals(pos) && !denied) {
+                    denied = true;
+                    System.out.println("PRISM_DENIED actorWorld=" + actor.level().dimension());
+                    return false;
+                }
+                return true;
+            });
+        }
     }
 
     private void tick(MinecraftServer server) {
@@ -80,6 +112,11 @@ public final class PortalRoom implements ModInitializer {
                 }
             }
             player = current;
+            denied = false;
+            menuTicks = closing = 0;
+            tookItem = returnedItem = pickedUp = putDown = false;
+            placed = false;
+            stand = null;
             nether.setBlockAndUpdate(NOTE, Blocks.NOTE_BLOCK.defaultBlockState());
             nether.setBlockAndUpdate(EXIT.offset(0, 0, 3), Blocks.CAMPFIRE.defaultBlockState());
             // Cast across the dry strip and water on the return walk.
@@ -115,8 +152,62 @@ public final class PortalRoom implements ModInitializer {
         var block = nether.getBlockState(NOTE);
         if (block.is(Blocks.NOTE_BLOCK) && block.getValue(NoteBlock.NOTE) == 1 && current.level() == server.overworld()) {
             System.out.println("PRISM_REMOTE_USE " + current.position() + " -> " + NOTE);
-            // Expose the gold wall only after a real use. The client waits for the corresponding block update.
+            if (INTERACTION) {
+                server.overworld().setBlockAndUpdate(CONTROL, Blocks.STONE.defaultBlockState());
+                player.setItemInHand(InteractionHand.MAIN_HAND, Items.WOODEN_PICKAXE.getDefaultInstance());
+                player.gameMode.destroyBlock(CONTROL);
+                if (player.getMainHandItem().getDamageValue() != 1 || drops(server.overworld(), CONTROL) != 1) {
+                    throw new AssertionError("Invalid local break control");
+                }
+                player.setItemInHand(InteractionHand.MAIN_HAND, Items.WOODEN_PICKAXE.getDefaultInstance());
+                nether.setBlockAndUpdate(NOTE, Blocks.STONE.defaultBlockState());
+                mining = true;
+            } else {
+                nether.setBlockAndUpdate(NOTE, Blocks.AIR.defaultBlockState());
+            }
+        } else if (mining && block.isAir()) {
+            mining = false;
+            if (denied && player.level() == server.overworld() && player.getMainHandItem().getDamageValue() == 1 && drops(nether, NOTE) == 1) {
+                System.out.println("PRISM_REMOTE_MINE survival local=1 remote=1 durability=1 player=overworld");
+                nether.setBlockAndUpdate(NOTE, Blocks.CHEST.defaultBlockState());
+                ((net.minecraft.world.Container) nether.getBlockEntity(NOTE)).setItem(0, Items.EMERALD.getDefaultInstance());
+            }
+        } else if (INTERACTION && block.is(Blocks.CHEST)) {
+            if (player.containerMenu != player.inventoryMenu) {
+                var chest = (net.minecraft.world.level.block.entity.ChestBlockEntity) nether.getBlockEntity(NOTE);
+                menuTicks++;
+                if (menuTicks % 10 == 0) System.out.println("PRISM_OPEN tick=" + menuTicks + " count="
+                    + net.minecraft.world.level.block.entity.ChestBlockEntity.getOpenCount(nether, NOTE));
+                tookItem |= chest.getItem(0).isEmpty() && player.getInventory().contains(Items.EMERALD.getDefaultInstance());
+                returnedItem |= tookItem && chest.getItem(0).is(Items.EMERALD) && !player.getInventory().contains(Items.EMERALD.getDefaultInstance());
+                var carried = player.containerMenu.getCarried();
+                pickedUp |= returnedItem && chest.getItem(0).isEmpty() && carried.is(Items.EMERALD);
+                putDown |= pickedUp && chest.getItem(0).is(Items.EMERALD) && carried.isEmpty();
+                if (menuTicks == 50) server.overworld().setBlockAndUpdate(WALL, Blocks.STONE.defaultBlockState());
+            } else if (menuTicks >= 50 && putDown) {
+                if (++closing == 1) server.overworld().setBlockAndUpdate(WALL, Blocks.AIR.defaultBlockState());
+                if (closing < 17) return;
+                nether.setBlockAndUpdate(NOTE, Blocks.STONE.defaultBlockState());
+                player.setItemInHand(InteractionHand.OFF_HAND, Items.OAK_STAIRS.getDefaultInstance());
+                System.out.println("PRISM_MENU shift-click and pickup both returned emerald, closed on occlusion ticks=" + menuTicks);
+            }
+        } else if (INTERACTION && menuTicks >= 50 && !placed && nether.getBlockState(NOTE.north()).is(Blocks.OAK_STAIRS)
+            && player.getOffhandItem().isEmpty()) {
+            placed = true;
+            System.out.println("PRISM_OFFHAND " + nether.getBlockState(NOTE.north()));
+            nether.setBlockAndUpdate(NOTE.north(), Blocks.AIR.defaultBlockState());
             nether.setBlockAndUpdate(NOTE, Blocks.AIR.defaultBlockState());
+            stand = new ArmorStand(nether, 1125.5, 80, 101.45);
+            stand.setNoGravity(true);
+            nether.addFreshEntity(stand);
+            pickaxe = player.getMainHandItem();
+            player.setItemInHand(InteractionHand.MAIN_HAND, Items.IRON_HELMET.getDefaultInstance());
+        } else if (stand != null && stand.getItemBySlot(EquipmentSlot.HEAD).is(Items.IRON_HELMET)
+            && player.getMainHandItem().isEmpty() && player.level() == server.overworld()) {
+            System.out.println("PRISM_ENTITY equipped once");
+            player.setItemInHand(InteractionHand.MAIN_HAND, pickaxe);
+            stand.discard();
+            stand = null;
         }
     }
 

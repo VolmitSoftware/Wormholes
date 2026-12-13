@@ -509,7 +509,7 @@ final class TravelExtensionCodecTest {
                 assertThrows(ViewStreamProtocolException.class, () -> decode(c2s, false), "C2S " + id);
             }
         }
-        assertThrows(ViewStreamProtocolException.class, () -> TRAVEL.decode(60, null));
+        assertThrows(ViewStreamProtocolException.class, () -> TRAVEL.decode(63, null));
     }
 
     @Test
@@ -539,6 +539,25 @@ final class TravelExtensionCodecTest {
     }
 
     @Test
+    void orderedPortalActionsRoundTrip() throws ViewStreamProtocolException {
+        var target = new TravelMessage.PortalUse(TOKEN, 3, false, -100);
+        for (var input : TravelMessage.Input.values()) {
+            var message = TRAVEL.wrap(new TravelMessage.PortalAction(target, 1, input.ordinal(), input));
+            assertEquals(message, decode(encode(message), false));
+            assertThrows(ViewStreamProtocolException.class, () -> decode(encode(message), true));
+        }
+        var broken = TRAVEL.wrap(new TravelMessage.BlockBroken(new TravelMessage.PortalUse(target.token(), 1, false, 32), 123));
+        assertEquals(broken, decode(encode(broken), true));
+        assertThrows(ViewStreamProtocolException.class, () -> decode(encode(broken), false));
+        for (int stage = -1; stage <= 9; stage++) {
+            var message = TRAVEL.wrap(new TravelMessage.BreakProgress(3, stage));
+            assertEquals(message, decode(encode(message), true));
+        }
+        assertThrows(IllegalArgumentException.class, () -> new TravelMessage.BreakProgress(1, 10));
+        assertThrows(IllegalArgumentException.class, () -> new TravelMessage.PortalAction(target, 1, 0, TravelMessage.Input.HOLD));
+    }
+
+    @Test
     void directionsFollowTheProtocol() {
         List<Integer> serverbound = new ArrayList<>();
         List<Integer> clientbound = new ArrayList<>();
@@ -550,11 +569,12 @@ final class TravelExtensionCodecTest {
                 clientbound.add(id);
             }
         }
-        assertEquals(List.of(47, 55, 56, 59), serverbound);
-        assertEquals(List.of(41, 46, 51, 52, 53, 54, 57, 58), clientbound);
+        assertEquals(List.of(47, 55, 56, 59, 60), serverbound);
+        assertEquals(List.of(41, 46, 51, 52, 53, 54, 57, 58, 61, 62), clientbound);
         assertEquals(41, TRAVEL.firstId());
         assertEquals(63, TRAVEL.lastId());
-        assertEquals(ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL | ClientViewExtensions.PORTAL_USE, TRAVEL.capabilities());
+        assertEquals(ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL | ClientViewExtensions.PORTAL_USE
+            | ClientViewExtensions.PORTAL_ACTION | ClientViewExtensions.PORTAL_EFFECTS, TRAVEL.capabilities());
     }
 
     private static boolean identified(TravelMessage message) {

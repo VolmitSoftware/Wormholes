@@ -44,6 +44,7 @@ import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.fog.FogData;
 import net.minecraft.client.renderer.state.GameRenderState;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import art.arcane.wormholes.modded.client.render.PortalHighlight;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.attribute.EnvironmentAttributeProbe;
@@ -251,6 +252,10 @@ final class PortalWorldRenderer {
                 state.playerCompiledSectionCallback = null;
                 state.shouldShowEntityOutlines = false;
                 CrossPortalEntities.inner(view, state, previousLevel, partialTicks);
+                PortalHighlight highlight = depth == 1 ? PortalHighlight.forSurface(view.surface().geometry()) : null;
+                if (highlight != null) {
+                    highlight.submit(state, layer.submits());
+                }
                 renderer.render(gameAccess.wormholes$resourcePool(), false, state.cameraRenderState, fogSlice, false);
             } finally {
                 try {

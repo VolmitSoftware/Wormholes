@@ -268,6 +268,11 @@ public final class ResidentLevels {
         return true;
     }
 
+    boolean viewed(ClientLevel level) {
+        ResidentLevel resident = find(level);
+        return resident != null && resident.particleEye() != null;
+    }
+
     public boolean muted(Object level) {
         if (!(level instanceof ClientLevel clientLevel) || clientLevel == activeLevel()) {
             return false;
@@ -365,6 +370,10 @@ public final class ResidentLevels {
         }
         try {
             if (packet instanceof ClientboundLevelParticlesPacket && resident.level() != activeLevel()) {
+                var client = WormholesClient.instance();
+                if (client != null) {
+                    client.meshViews().inDestination(resident.level(), home -> packet.handle(connection));
+                }
                 if (resident.particleEye() != null) {
                     withLevel(resident.level(), () -> particles.withLevel((ParticleEngineAccess) Minecraft.getInstance().particleEngine,
                         resident.level(), () -> packet.handle(connection)));

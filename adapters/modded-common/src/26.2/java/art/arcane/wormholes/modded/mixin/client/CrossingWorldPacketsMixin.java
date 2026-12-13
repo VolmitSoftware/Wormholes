@@ -33,6 +33,9 @@ public abstract class CrossingWorldPacketsMixin {
         ClientLevel crossingSource = residents == null ? null : residents.redirectTarget();
         if (crossingSource == null) {
             original.call(packet);
+            if (client != null && packet instanceof net.minecraft.network.protocol.game.ClientboundBlockEventPacket event) {
+                client.meshViews().blockEvent(net.minecraft.client.Minecraft.getInstance().level, event);
+            }
             return;
         }
         residents.withLevel(crossingSource, () -> original.call(packet));

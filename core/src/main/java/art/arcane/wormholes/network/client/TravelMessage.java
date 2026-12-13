@@ -30,6 +30,9 @@ public sealed interface TravelMessage {
     int ENTITY_CROSSED = 57;
     int ENTITY_GRAVITY = 58;
     int PORTAL_USE = 59;
+    int PORTAL_ACTION = 60;
+    int BREAK_PROGRESS = 61;
+    int BLOCK_BROKEN = 62;
     int FIRST_ID = 41;
     int LAST_ID = 63;
 
@@ -168,6 +171,51 @@ public sealed interface TravelMessage {
         @Override
         public int id() {
             return PORTAL_USE;
+        }
+    }
+
+    enum Input { START, HOLD, CANCEL }
+
+    record PortalAction(PortalUse target, long action, long sequence, Input input) implements TravelMessage {
+        public PortalAction {
+            Objects.requireNonNull(target);
+            Objects.requireNonNull(input);
+            if (action <= 0 || sequence < 0 || (sequence == 0) != (input == Input.START)) {
+                throw new IllegalArgumentException("Invalid portal action sequence");
+            }
+        }
+
+        @Override
+        public int id() {
+            return PORTAL_ACTION;
+        }
+    }
+
+    /** The pre-break state survives a faster block update. Only the server can confirm a break. */
+    record BlockBroken(PortalUse target, int state) implements TravelMessage {
+        public BlockBroken {
+            if (target.entity() || state < 0) {
+                throw new IllegalArgumentException("Invalid broken block");
+            }
+        }
+
+        @Override
+        public int id() {
+            return BLOCK_BROKEN;
+        }
+    }
+
+    /** -1 clears the action, including denials and completion. */
+    record BreakProgress(long action, int stage) implements TravelMessage {
+        public BreakProgress {
+            if (action <= 0 || stage < -1 || stage > 9) {
+                throw new IllegalArgumentException("Invalid break progress");
+            }
+        }
+
+        @Override
+        public int id() {
+            return BREAK_PROGRESS;
         }
     }
 

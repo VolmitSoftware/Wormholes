@@ -22,9 +22,7 @@ import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
 import art.arcane.wormholes.modded.MinecraftScaleAccess;
 import art.arcane.wormholes.modded.seamless.StraddleCollision;
 import art.arcane.wormholes.modded.seamless.StraddleTracker;
-import art.arcane.wormholes.modded.MinecraftPortalTools;
-import art.arcane.wormholes.modded.clientview.PortalPick;
-import art.arcane.wormholes.network.client.ClientViewExtensions;
+import art.arcane.wormholes.render.client.session.SeamlessCrossCheck;
 import art.arcane.wormholes.network.client.TravelMessage;
 import art.arcane.wormholes.portal.ArrivalClearance;
 import art.arcane.wormholes.portal.OpeningRest;
@@ -67,6 +65,7 @@ public final class ClientSeamlessTravel {
 
     private final Consumer<TravelMessage> sender;
     private final ResidentLevels residents;
+    private final ClientPortalInteraction interaction;
     private final Map<UUID, TravelMessage.TravelBegin> arms = new LinkedHashMap<>();
     private final ArrayDeque<Crossing> pending = new ArrayDeque<>();
     private final ClientEntityCrossings entities = new ClientEntityCrossings();
@@ -81,6 +80,7 @@ public final class ClientSeamlessTravel {
 
     public ClientSeamlessTravel(Consumer<TravelMessage> sender, ResidentLevels residents) {
         this.sender = sender;
+        this.interaction = new ClientPortalInteraction(this, sender);
         this.residents = residents;
         this.view = new ClientCrossingView(residents);
     }
@@ -108,6 +108,17 @@ public final class ClientSeamlessTravel {
 
     public boolean receive(TravelMessage message) {
         return switch (message) {
+            case TravelMessage.BlockBroken broken -> {
+                var route = arm(broken.target().token(), broken.target().generation());
+                if (route != null && !pending()) {
+                    interaction.broken(route, broken);
+                }
+                yield true;
+            }
+            case TravelMessage.BreakProgress progress -> {
+                interaction.progress(progress);
+                yield true;
+            }
             case TravelMessage.RemoteLevelOpen open -> {
                 residents.open(open);
                 yield true;
@@ -144,21 +155,21 @@ public final class ClientSeamlessTravel {
         };
     }
 
+    public ClientPortalInteraction interaction() {
+        return interaction;
+    }
+
+    boolean hasSurface(ApertureDescriptor surface) {
+        for (var arm : arms.values()) {
+            if (SeamlessCrossCheck.sameSurface(arm.sourceGeometry(), surface)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public boolean useThroughPortal(ClientViewSession session) {
-        Minecraft minecraft = Minecraft.getInstance();
-        LocalPlayer player = minecraft.player;
-        if (arms.isEmpty() || pending() || !session.active() || !session.has(ClientViewExtensions.PORTAL_USE)
-            || player == null || player != minecraft.getCameraEntity() || player.isSpectator()
-            || MinecraftPortalTools.isWand(player.getMainHandItem())) {
-            return false;
-        }
-        PortalPick pick = PortalPick.trace(player, arms.values(),
-            arm -> arm.resident() ? residents.level(arm.levelHandle()) : minecraft.level);
-        if (pick == null) {
-            return false;
-        }
-        sender.accept(pick.request());
-        return true;
+        return interaction.use(session);
     }
 
     public boolean armed() {
@@ -277,6 +288,7 @@ public final class ClientSeamlessTravel {
     }
 
     public void clear() {
+        interaction.clear();
         arms.clear();
         pending.clear();
         entities.clear();

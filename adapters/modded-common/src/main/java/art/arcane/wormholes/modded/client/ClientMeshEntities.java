@@ -438,6 +438,14 @@ public final class ClientMeshEntities {
         return view.section(SectionPos.asLong(display[0] >> 4, display[1] >> 4, display[2] >> 4));
     }
 
+    boolean drawn() {
+        return drawn;
+    }
+
+    public net.minecraft.client.particle.ParticleEngine particleEngine() {
+        return particles().engine();
+    }
+
     private ViewParticles particles() {
         if (particles == null) {
             particles = new ViewParticles(level);

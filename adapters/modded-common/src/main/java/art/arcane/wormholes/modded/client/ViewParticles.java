@@ -64,6 +64,10 @@ final class ViewParticles {
         return state;
     }
 
+    ParticleEngine engine() {
+        return engine;
+    }
+
     void clear() {
         engine.clearParticles();
         state.reset();

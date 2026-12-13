@@ -1,6 +1,9 @@
 package art.arcane.wormholes.modded.clientview;
 
-import art.arcane.optics.frame.Similarity;
+import art.arcane.optics.aperture.ApertureDescriptor;
+import art.arcane.optics.interaction.ViewPick;
+import art.arcane.optics.interaction.ViewPick.Opening;
+import art.arcane.optics.interaction.ViewPick.Segment;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.network.client.TravelMessage;
 import net.minecraft.core.BlockPos;
@@ -15,9 +18,15 @@ import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Function;
 
-public record PortalPick(TravelMessage.TravelBegin portal, HitResult hit) {
+public record PortalPick(TravelMessage.TravelBegin portal, Vec3d entry, HitResult hit) {
+    public boolean crosses(ApertureDescriptor surface) {
+        return surface.crossingFraction(portal.sourceToDestination().point(entry), vector(hit.getLocation())) < 1;
+    }
+
     public TravelMessage.PortalUse request() {
         return hit instanceof EntityHitResult entity
             ? new TravelMessage.PortalUse(portal.token(), portal.generation(), true, entity.getEntity().getId())
@@ -26,49 +35,47 @@ public record PortalPick(TravelMessage.TravelBegin portal, HitResult hit) {
 
     public static PortalPick trace(Player player, Iterable<TravelMessage.TravelBegin> portals,
                                    Function<TravelMessage.TravelBegin, Level> destination) {
-        Vec3 eye = player.getEyePosition();
-        double reach = Math.max(player.blockInteractionRange(), player.entityInteractionRange());
-        Vec3 end = eye.add(player.getLookAngle().normalize().scale(reach));
-        Vec3d from = vector(eye);
-        Vec3d to = vector(end);
+        return aim(player, portals, destination, List.of()).target();
+    }
+
+    public record Aim(ViewPick.Outcome outcome, PortalPick target) {
+        public static final Aim LOCAL = new Aim(ViewPick.Outcome.LOCAL, null);
+
+        public boolean captured() {
+            return outcome != ViewPick.Outcome.LOCAL;
+        }
+    }
+
+    public static Aim aim(Player player, Iterable<TravelMessage.TravelBegin> portals,
+                          Function<TravelMessage.TravelBegin, Level> destination,
+                          List<Opening<TravelMessage.TravelBegin>> barriers) {
+        List<Opening<TravelMessage.TravelBegin>> openings = new ArrayList<>(barriers);
         String dimension = player.level().dimension().identifier().toString();
-        double first = Double.POSITIVE_INFINITY;
-        TravelMessage.TravelBegin selected = null;
-        for (TravelMessage.TravelBegin portal : portals) {
-            if (!portal.sourceWorld().equals(dimension)) {
-                continue;
-            }
-            double fraction = portal.sourceGeometry().crossingFraction(from, to);
-            if (fraction < first) {
-                first = fraction;
-                selected = portal;
+        for (var portal : portals) {
+            if (portal.sourceWorld().equals(dimension)) {
+                openings.add(new Opening<>(portal.sourcePortal(), portal.generation(), portal.sourceGeometry(),
+                    portal.sourceToDestination(), portal));
             }
         }
-        if (selected == null || first >= 1.0D) {
-            return null;
+        if (openings.isEmpty()) {
+            return Aim.LOCAL;
         }
-        Vec3 entry = eye.lerp(end, first);
-        if (!player.level().hasChunksAt(BlockPos.containing(eye), BlockPos.containing(entry))
-            || pick(player.level(), player, eye, entry, player.entityInteractionRange()) != null) {
-            return null;
-        }
-        Level level = destination.apply(selected);
-        if (level == null || !level.dimension().identifier().toString().equals(selected.world().dimension())) {
-            return null;
-        }
-        Similarity transform = selected.sourceToDestination();
-        Vec3 start = point(transform, vector(entry));
-        Vec3 finish = point(transform, to);
-        if (!level.hasChunksAt(BlockPos.containing(start), BlockPos.containing(finish))) {
-            return null;
-        }
-        double spent = eye.distanceTo(entry);
-        HitResult target = pick(level, player, start, finish, (player.entityInteractionRange() - spent) * transform.scale());
-        if (target == null || target instanceof BlockHitResult
-            && start.distanceTo(target.getLocation()) > (player.blockInteractionRange() - spent) * transform.scale()) {
-            return null;
-        }
-        return new PortalPick(selected, target);
+        var reach = new ViewPick.Reach(player.blockInteractionRange(), player.entityInteractionRange());
+        ViewPick<TravelMessage.TravelBegin, HitResult> result = ViewPick.trace(vector(player.getEyePosition()),
+            vector(player.getLookAngle()), reach, openings, (route, start, end, limits) -> {
+                Level world = route == null ? player.level() : destination.apply(route);
+                if (world == null || route != null && !route.world().dimension().equals(world.dimension().identifier().toString())
+                    || !world.hasChunksAt(BlockPos.containing(point(start)), BlockPos.containing(point(end)))) {
+                    return Segment.unavailable();
+                }
+                HitResult hit = pick(world, player, point(start), point(end), limits.entity());
+                if (route != null && hit instanceof BlockHitResult && point(start).distanceTo(hit.getLocation()) > limits.block()) {
+                    hit = null;
+                }
+                return new Segment<>(true, hit);
+            });
+        return new Aim(result.outcome(), result.outcome() == ViewPick.Outcome.HIT
+            ? new PortalPick(result.opening().route(), result.entry(), result.hit()) : null);
     }
 
     private static HitResult pick(Level level, Player player, Vec3 from, Vec3 to, double entityReach) {
@@ -89,12 +96,11 @@ public record PortalPick(TravelMessage.TravelBegin portal, HitResult hit) {
         return nearest;
     }
 
-    private static Vec3d vector(Vec3 point) {
+    static Vec3d vector(Vec3 point) {
         return new Vec3d(point.x, point.y, point.z);
     }
 
-    private static Vec3 point(Similarity transform, Vec3d point) {
-        Vec3d mapped = transform.point(point);
-        return new Vec3(mapped.x(), mapped.y(), mapped.z());
+    private static Vec3 point(Vec3d point) {
+        return new Vec3(point.x(), point.y(), point.z());
     }
 }

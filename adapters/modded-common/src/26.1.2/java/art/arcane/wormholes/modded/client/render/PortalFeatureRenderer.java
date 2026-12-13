@@ -67,7 +67,8 @@ public final class PortalFeatureRenderer implements AutoCloseable {
         closeFrame();
         prepareParticles(scene, camera, frustum);
         prepareWeather(scene, camera);
-        if (scene.entities().isEmpty() && scene.blockEntities().isEmpty()) {
+        PortalHighlight highlight = PortalHighlight.forSurface(scene.geometry());
+        if (highlight == null && scene.entities().isEmpty() && scene.blockEntities().isEmpty()) {
             return;
         }
         Minecraft minecraft = Minecraft.getInstance();
@@ -75,7 +76,7 @@ public final class PortalFeatureRenderer implements AutoCloseable {
             buffers = new RenderBuffers(0);
             dispatcher = PortalRenderBuffers.dispatcher(minecraft, submits, buffers, ClientRenderAccess.gameState(minecraft));
         }
-        submit(scene, camera, minecraft, entities, blockEntities, frustum);
+        submit(scene, camera, minecraft, entities, blockEntities, frustum, highlight);
         view.set(camera.viewRotationMatrix);
         reflected = reflected(camera, scene.environment() == null ? null : scene.environment().transform());
         prepared = true;
@@ -278,7 +279,7 @@ public final class PortalFeatureRenderer implements AutoCloseable {
         }
     }
 
-    private void submit(PortalScene scene, CameraRenderState camera, Minecraft minecraft, boolean includeEntities, boolean includeBlockEntities, Frustum frustum) {
+    private void submit(PortalScene scene, CameraRenderState camera, Minecraft minecraft, boolean includeEntities, boolean includeBlockEntities, Frustum frustum, PortalHighlight highlight) {
         PoseStack pose = new PoseStack();
         Vec3 eye = camera.pos;
         EnvironmentState environment = scene.environment();
@@ -300,6 +301,12 @@ public final class PortalFeatureRenderer implements AutoCloseable {
                 entities.submit(state, featureCamera, 0, 0, 0, pose, submits);
                 pose.popPose();
             }
+        }
+        if (highlight != null && transform != null) {
+            pose.pushPose();
+            blockPose(pose, highlight.outline().pos(), eye, transform, rotation);
+            PortalHighlightDraw.submit(highlight, pose, submits);
+            pose.popPose();
         }
         BlockEntityRenderDispatcher blocks = minecraft.getBlockEntityRenderDispatcher();
         for (BlockEntityRenderState state : includeBlockEntities ? scene.blockEntities() : List.<BlockEntityRenderState>of()) {

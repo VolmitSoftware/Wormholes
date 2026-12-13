@@ -599,6 +599,29 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
         if (player == null || portals == null || portals.world(portal) != player.level()) {
             return null;
         }
+        return interactionGeometry(peer, portal, front);
+    }
+
+    /** A ray cannot pass through a read-only projection or a second opening. */
+    boolean blocked(MinecraftClientViewPeer peer, ServerLevel world, UUID except, Vec3d from, Vec3d to) {
+        var access = peer.portals();
+        for (var portal : candidates(peer)) {
+            if (portal.getId().equals(except) || !portal.isOpen() || access.world(portal) != world) {
+                continue;
+            }
+            boolean front = front(from.x(), from.y(), from.z(), portal);
+            if (front == front(to.x(), to.y(), to.z(), portal) || !access.eligible(portal)) {
+                continue;
+            }
+            var surface = interactionGeometry(peer, portal, front);
+            if (surface != null && surface.crossingFraction(from, to) < 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private ApertureDescriptor interactionGeometry(MinecraftClientViewPeer peer, MinecraftPortal portal, boolean front) {
         ProjectionConfig projection = runtime.configuration().settings().getProjection();
         int kind = kind(peer, portal);
         ApertureDescriptor.Source source = new ApertureDescriptor.Source(portal.getGeometry(), portal.getFrame(), front, false, 0,
