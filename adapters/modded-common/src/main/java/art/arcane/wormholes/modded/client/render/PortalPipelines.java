@@ -49,10 +49,15 @@ final class PortalPipelines implements AutoCloseable {
     private final EnumMap<ChunkSectionLayer, RenderPipeline> reflectedRgssTerrain = new EnumMap<>(ChunkSectionLayer.class);
     private final RenderPipeline composite;
     private final RenderPipeline compositeShape;
+    private final RenderPipeline motion;
+    private final RenderPipeline motionShape;
     private final RenderPipeline feather;
     private final RenderPipeline coating;
     private final RenderPipeline coatingShape;
     private final RenderPipeline layer;
+    static final int SECTION_OFFSET_BYTES = 16;
+    private final RenderPipeline shadow = shadowPipeline();
+    private final RenderPipeline sceneDepth;
     private final RenderPipeline sky;
     private final RenderPipeline surface;
     private final RenderPipeline surfaceShape;
@@ -76,10 +81,13 @@ final class PortalPipelines implements AutoCloseable {
         createTerrain(rgssTerrain, reflectedRgssTerrain, true, colorFormat);
         composite = compositePipeline(colorFormat);
         compositeShape = compositeShapePipeline(colorFormat);
+        motion = compositePipeline(colorFormat, false, true);
+        motionShape = compositePipeline(colorFormat, true, true);
         feather = featherPipeline(colorFormat);
         coating = coatingPipeline(colorFormat, false);
         coatingShape = coatingPipeline(colorFormat, true);
         layer = layerPipeline();
+        sceneDepth = sceneDepthPipeline(colorFormat);
         sky = skyPipeline(colorFormat);
         surface = surfacePipeline("portal_surface", target(ColorTargetState.DEFAULT, colorFormat), DepthStencilState.DEFAULT, false);
         surfaceShape = surfacePipeline("portal_surface", target(ColorTargetState.DEFAULT, colorFormat), DepthStencilState.DEFAULT, true);
@@ -91,7 +99,7 @@ final class PortalPipelines implements AutoCloseable {
         all.addAll(reflectedTerrain.values());
         all.addAll(rgssTerrain.values());
         all.addAll(reflectedRgssTerrain.values());
-        all.addAll(List.of(composite, compositeShape, feather, layer, sky));
+        all.addAll(List.of(composite, compositeShape, feather, layer, sky, sceneDepth));
         descriptors = List.copyOf(all);
         device = RenderSystem.getDevice();
         sources = new Sources(Minecraft.getInstance().getResourceManager());
@@ -102,26 +110,31 @@ final class PortalPipelines implements AutoCloseable {
     }
 
     static RenderPipeline compositePipeline(GpuFormat colorFormat) {
-        return RenderPipeline.builder().withLocation(Identifier.fromNamespaceAndPath("wormholes", "portal_composite"))
-            .withVertexShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_composite")).withFragmentShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_composite"))
-            .withBindGroupLayout(BindGroupLayout.builder().withUniform("Projection", UniformType.UNIFORM_BUFFER)
-                .withUniform("DynamicTransforms", UniformType.UNIFORM_BUFFER)
-                .withUniform("Sampler0", UniformType.COMBINED_IMAGE_SAMPLER).build())
-            .withBindGroupLayout(PORTAL).withDepthStencilState(DepthStencilState.DEFAULT)
-            .withColorTargetState(target(ColorTargetState.DEFAULT, colorFormat)).withCull(false)
-            .withVertexBinding(0, DefaultVertexFormat.POSITION).withPrimitiveTopology(PrimitiveTopology.QUADS).build();
+        return compositePipeline(colorFormat, false, false);
     }
 
     static RenderPipeline compositeShapePipeline(GpuFormat colorFormat) {
-        return RenderPipeline.builder().withLocation(Identifier.fromNamespaceAndPath("wormholes", "portal_composite_shape"))
-            .withVertexShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_composite")).withFragmentShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_composite"))
-            .withShaderDefine("PORTAL_SHAPE")
-            .withBindGroupLayout(BindGroupLayout.builder().withUniform("Projection", UniformType.UNIFORM_BUFFER)
-                .withUniform("DynamicTransforms", UniformType.UNIFORM_BUFFER)
-                .withUniform("Sampler0", UniformType.COMBINED_IMAGE_SAMPLER).build())
-            .withBindGroupLayout(PORTAL).withDepthStencilState(DepthStencilState.DEFAULT)
-            .withColorTargetState(target(ColorTargetState.DEFAULT, colorFormat)).withCull(false)
-            .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX).withPrimitiveTopology(PrimitiveTopology.TRIANGLES).build();
+        return compositePipeline(colorFormat, true, false);
+    }
+
+    private static RenderPipeline compositePipeline(GpuFormat colorFormat, boolean shaped, boolean motion) {
+        String name = (motion ? "portal_motion" : "portal_composite") + (shaped ? "_shape" : "");
+        var bindings = BindGroupLayout.builder().withUniform("Projection", UniformType.UNIFORM_BUFFER)
+            .withUniform("DynamicTransforms", UniformType.UNIFORM_BUFFER).withUniform("Sampler0", UniformType.COMBINED_IMAGE_SAMPLER);
+        var builder = RenderPipeline.builder().withLocation(Identifier.fromNamespaceAndPath("wormholes", name))
+            .withVertexShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_composite"))
+            .withFragmentShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_composite"));
+        if (shaped) {
+            builder.withShaderDefine("PORTAL_SHAPE");
+        }
+        if (motion) {
+            builder.withShaderDefine("PORTAL_MOTION");
+            bindings.withUniform("Sampler1", UniformType.COMBINED_IMAGE_SAMPLER).withUniform("ViewDepth", UniformType.UNIFORM_BUFFER);
+        }
+        return builder.withBindGroupLayout(bindings.build()).withBindGroupLayout(PORTAL)
+            .withDepthStencilState(DepthStencilState.DEFAULT).withColorTargetState(target(ColorTargetState.DEFAULT, colorFormat)).withCull(false)
+            .withVertexBinding(0, shaped ? DefaultVertexFormat.POSITION_TEX : DefaultVertexFormat.POSITION)
+            .withPrimitiveTopology(shaped ? PrimitiveTopology.TRIANGLES : PrimitiveTopology.QUADS).build();
     }
 
     static RenderPipeline featherPipeline(GpuFormat colorFormat) {
@@ -198,7 +211,35 @@ final class PortalPipelines implements AutoCloseable {
             .withVertexBinding(0, DefaultVertexFormat.POSITION).withPrimitiveTopology(PrimitiveTopology.QUADS).build();
     }
 
-    /** The destination sky drawn by the renderer that shades streamed views, over the whole viewport before its terrain. */
+    /** A view's scene depth re-projected from its clipped projection to its unclipped one, written over the view before the shading renderer copies its scene. */
+    static RenderPipeline sceneDepthPipeline(GpuFormat colorFormat) {
+        return RenderPipeline.builder().withLocation(Identifier.fromNamespaceAndPath("wormholes", "portal_scene_depth"))
+            .withVertexShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_layer"))
+            .withFragmentShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_scene_depth"))
+            .withBindGroupLayout(BindGroupLayout.builder().withUniform("SceneDepth", UniformType.UNIFORM_BUFFER)
+                .withUniform("Sampler0", UniformType.COMBINED_IMAGE_SAMPLER).build())
+            .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, true))
+            .withColorTargetState(new ColorTargetState(Optional.empty(), colorFormat, ColorTargetState.WRITE_NONE)).withCull(false)
+            .withVertexBinding(0, DefaultVertexFormat.POSITION).withPrimitiveTopology(PrimitiveTopology.QUADS).build();
+    }
+
+    private static RenderPipeline shadowPipeline() {
+        Identifier shader = Identifier.fromNamespaceAndPath("wormholes", "core/portal_shadow");
+        return RenderPipeline.builder().withLocation(Identifier.fromNamespaceAndPath("wormholes", "portal_shadow"))
+            .withVertexShader(shader).withFragmentShader(shader)
+            .withBindGroupLayout(BindGroupLayout.builder().withUniform("ShadowProjection", UniformType.UNIFORM_BUFFER)
+                .withUniform("Sampler0", UniformType.COMBINED_IMAGE_SAMPLER).build())
+            .withShaderDefine("ALPHA_CUTOUT", Float.parseFloat(RenderPipelines.CUTOUT_BLOCK.getShaderDefines().values().get("ALPHA_CUTOUT")))
+            .withPushConstantSize(SECTION_OFFSET_BYTES).withDepthStencilState(DepthStencilState.DEFAULT)
+            .withColorTargetState(target(ColorTargetState.DEFAULT, GpuFormat.R32_FLOAT)).withCull(false)
+            .withVertexBinding(0, DefaultVertexFormat.BLOCK).withPrimitiveTopology(PrimitiveTopology.QUADS).build();
+    }
+
+    CompiledRenderPipeline shadow() {
+        return lazy(shadow);
+    }
+
+    /** The sky quad sits at reversed depth zero, shading only pixels still clear after opaque terrain. */
     static RenderPipeline skyPipeline(GpuFormat colorFormat) {
         return RenderPipeline.builder().withLocation(Identifier.fromNamespaceAndPath("wormholes", "portal_sky"))
             .withVertexShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_sky"))
@@ -208,7 +249,7 @@ final class PortalPipelines implements AutoCloseable {
                 .withUniform("Fog", UniformType.UNIFORM_BUFFER)
                 .withUniform("CloudWeather", UniformType.COMBINED_IMAGE_SAMPLER)
                 .withUniform("CloudNoise", UniformType.COMBINED_IMAGE_SAMPLER).build())
-            .withBindGroupLayout(PORTAL).withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, false)).withColorTargetState(target(ColorTargetState.DEFAULT, colorFormat)).withCull(false)
+            .withBindGroupLayout(PORTAL).withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false)).withColorTargetState(target(ColorTargetState.DEFAULT, colorFormat)).withCull(false)
             .withVertexBinding(0, DefaultVertexFormat.POSITION).withPrimitiveTopology(PrimitiveTopology.QUADS).build();
     }
 
@@ -247,6 +288,10 @@ final class PortalPipelines implements AutoCloseable {
         return compiled(sky);
     }
 
+    CompiledRenderPipeline sceneDepth() {
+        return compiled(sceneDepth);
+    }
+
     CompiledRenderPipeline terrain(ChunkSectionLayer layer, boolean reflected, boolean rgss) {
         EnumMap<ChunkSectionLayer, RenderPipeline> bank = rgss
             ? reflected ? reflectedRgssTerrain : rgssTerrain
@@ -260,6 +305,10 @@ final class PortalPipelines implements AutoCloseable {
 
     CompiledRenderPipeline compositeShape() {
         return compiled(compositeShape);
+    }
+
+    CompiledRenderPipeline motion(boolean shaped) {
+        return lazy(shaped ? motionShape : motion);
     }
 
     CompiledRenderPipeline feather() {
@@ -339,8 +388,10 @@ final class PortalPipelines implements AutoCloseable {
         for (BindGroupLayout layout : original.getBindGroupLayouts()) {
             builder.withBindGroupLayout(layout);
         }
+        builder.withPushConstantSize(SECTION_OFFSET_BYTES).withShaderDefine("PORTAL_SHADOW")
+            .withBindGroupLayout(BindGroupLayout.builder().withUniform("PortalShadow", UniformType.COMBINED_IMAGE_SAMPLER).build());
         if (name.startsWith("cutout")) {
-            builder.withShaderDefine("ALPHA_CUTOUT", 0.1f);
+            builder.withShaderDefine("ALPHA_CUTOUT", Float.parseFloat(RenderPipelines.CUTOUT_BLOCK.getShaderDefines().values().get("ALPHA_CUTOUT")));
         }
         if (rgss) {
             builder.withShaderDefine("USE_RGSS");

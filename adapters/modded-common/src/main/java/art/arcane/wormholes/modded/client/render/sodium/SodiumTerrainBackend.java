@@ -24,13 +24,23 @@ public final class SodiumTerrainBackend implements TerrainBackend {
         return SodiumClipShaders.ready() || shaderTerrain();
     }
 
+    // Iris already sets up terrain and shadow lists for a dedicated destination renderer.
+    // A shared renderer must preserve the enclosing view. Plain Sodium needs the layer's clip uniform.
+    static boolean needsLayer(boolean shared, boolean shaders) {
+        return shared || !shaders;
+    }
+
     @Override
     public void beginLayer(PortalLayer layer) {
-        SodiumLayers.begin(layer);
+        if (needsLayer(layer.shared(), shaderTerrain())) {
+            SodiumLayers.begin(layer);
+        }
     }
 
     @Override
     public void endLayer(PortalLayer layer) {
-        SodiumLayers.end(layer);
+        if (SodiumLayers.slot() == layer.depth()) {
+            SodiumLayers.end(layer);
+        }
     }
 }

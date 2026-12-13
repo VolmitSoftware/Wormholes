@@ -13,6 +13,7 @@ public final class ClientViewExtensions {
     public static final long ROOT_SOURCE = FX_EMITTERS << 5;
     public static final long LOCAL_DESTINATION = FX_EMITTERS << 6;
     public static final long ARRIVAL_PREPARATION = FX_EMITTERS << 7;
+    public static final long PORTAL_USE = FX_EMITTERS << 8;
     public static final List<ViewStreamExtension<?>> ALL = List.of(FxExtension.INSTANCE, RootSourceExtension.INSTANCE, ArrivalExtension.INSTANCE);
     public static final ViewStreamCodec CODEC = new ViewStreamCodec(ALL);
 

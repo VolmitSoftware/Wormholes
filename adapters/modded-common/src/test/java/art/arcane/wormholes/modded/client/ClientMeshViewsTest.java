@@ -379,7 +379,7 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
             assertNull(first.meshContext());
             assertFalse(first.matchesMeshIdentity(0L, firstProof));
             fixture.views.update(fixture.session, fixture.level, world -> null);
-            verify(fixture.renderer, times(2)).replaceScene(eq(7), captured.capture());
+            verify(fixture.renderer).refreshScene(eq(7), captured.capture(), eq(false));
             PortalScene second = captured.getValue();
             assertNotNull(second.meshContext());
             assertNotSame(firstContext, second.meshContext());
@@ -389,7 +389,7 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
             assertNull(second.meshContext());
             assertFalse(second.matchesMeshIdentity(0L, firstProof));
             fixture.views.update(fixture.session, fixture.level, world -> null);
-            verify(fixture.renderer, times(3)).replaceScene(eq(7), captured.capture());
+            verify(fixture.renderer, times(2)).replaceScene(eq(7), captured.capture());
             PortalScene third = captured.getValue();
             assertNotNull(third.meshContext());
             when(fixture.environment.dimension()).thenReturn(new EnvironmentState.Dimension(-32, 256, false,
@@ -397,20 +397,20 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
             assertNull(third.meshContext());
             assertFalse(third.matchesMeshIdentity(0L, firstProof));
             fixture.views.update(fixture.session, fixture.level, world -> null);
-            verify(fixture.renderer, times(4)).replaceScene(eq(7), captured.capture());
+            verify(fixture.renderer, times(3)).replaceScene(eq(7), captured.capture());
             PortalScene fourth = captured.getValue();
             assertNotNull(fourth.meshContext());
             when(fixture.environment.transform()).thenReturn(OpticTransform.of(AxisPermutation.of(Face.E, Face.U, Face.S), 16, 0, 0));
             assertNull(fourth.meshContext());
             assertFalse(fourth.matchesMeshIdentity(0L, firstProof));
             fixture.views.update(fixture.session, fixture.level, world -> null);
-            verify(fixture.renderer, times(5)).replaceScene(eq(7), captured.capture());
+            verify(fixture.renderer, times(4)).replaceScene(eq(7), captured.capture());
             PortalScene awaitingBinding = captured.getValue();
             assertNull(awaitingBinding.meshContext());
             rebound = new ClientMeshSections.Identity(fixture.environment, 1, 2);
             when(fixture.view.identity()).thenReturn(rebound);
             fixture.views.update(fixture.session, fixture.level, world -> null);
-            verify(fixture.renderer, times(6)).replaceScene(eq(7), captured.capture());
+            verify(fixture.renderer, times(5)).replaceScene(eq(7), captured.capture());
             assertNotNull(captured.getValue().meshContext());
             when(fixture.world.dimensionKey()).thenReturn("minecraft:the_nether");
             assertNull(captured.getValue().meshContext());
@@ -479,7 +479,7 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
         ClientPalette palette = new ClientPalette(BuiltInRegistries.BLOCK);
         palette.apply(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:stone"),
             new ViewStreamMessage.PaletteEntry(4, "minecraft:dirt"))));
-        ClientMeshSections store = new ClientMeshSections(palette, 1024 * 1024);
+        ClientMeshSections store = new ClientMeshSections(palette);
         BlockBox bounds = fixture.view.bounds();
         ClientMeshSections.Identity identity = new ClientMeshSections.Identity(fixture.environment, 1, 1);
         store.begin(7, 1, bounds, 64);
@@ -602,7 +602,7 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
         ClientPalette palette = new ClientPalette(BuiltInRegistries.BLOCK);
         palette.apply(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:stone"),
             new ViewStreamMessage.PaletteEntry(4, "minecraft:dirt"))));
-        ClientMeshSections store = new ClientMeshSections(palette, 1024 * 1024);
+        ClientMeshSections store = new ClientMeshSections(palette);
         store.begin(7, 1, fixture.view.bounds(), 64);
         store.bind(7, fixture.view.identity());
         when(fixture.meshes.view(7)).thenReturn(store.view(7));
@@ -667,7 +667,7 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
         Fixture fixture = new Fixture();
         ClientPalette palette = new ClientPalette(BuiltInRegistries.BLOCK);
         palette.apply(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:stone"))));
-        ClientMeshSections store = new ClientMeshSections(palette, 1024 * 1024);
+        ClientMeshSections store = new ClientMeshSections(palette);
         store.begin(7, 1, fixture.view.bounds(), 64);
         store.bind(7, fixture.view.identity());
         when(fixture.meshes.view(7)).thenReturn(store.view(7));
@@ -720,7 +720,7 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
     private static ClientMeshSections.Section stone() throws ViewStreamProtocolException {
         ClientPalette palette = new ClientPalette(BuiltInRegistries.BLOCK);
         palette.apply(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:stone"))));
-        return new ClientMeshSections(palette, 1024 * 1024).localSection(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 1, 3,
+        return new ClientMeshSections(palette).localSection(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 1, 3,
             Brick.single(0, 3), SectionBiomes.NONE));
     }
 

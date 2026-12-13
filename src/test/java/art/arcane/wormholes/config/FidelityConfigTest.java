@@ -50,12 +50,12 @@ class FidelityConfigTest {
         assertTrue(emitted.contains("lighting-fidelity = false"));
         assertTrue(emitted.contains("entity-cap = 8"));
         assertTrue(emitted.contains("shared-plate = true"));
-        assertTrue(emitted.contains("plate-max-bytes = 33554432"));
+        assertFalse(emitted.contains("plate-max-bytes"));
         assertTrue(emitted.contains("plate-workers = 2"));
         assertTrue(emitted.contains("block-entities = true"));
         assertTrue(emitted.contains("block-entity-budget-per-tick = 64"));
         assertTrue(emitted.contains("block-entity-containers = false"));
-        assertTrue(emitted.contains("block-entity-types = [\"sign\", \"hanging_sign\", \"banner\", \"skull\", \"decorated_pot\", \"bell\", \"spawner\"]"));
+        assertTrue(emitted.contains("block-entity-types = [\"sign\", \"hanging_sign\", \"banner\", \"skull\", \"decorated_pot\", \"bell\", \"spawner\", \"end_gateway\"]"));
 
         assertEquals("off", settings.getAtmosphere().modeDefault);
         assertFalse(settings.getAtmosphere().biomeTint);
@@ -66,7 +66,6 @@ class FidelityConfigTest {
         assertEquals("ambient", settings.getAcoustics().profileDefault);
         assertEquals(8, settings.getBedrock().entityCap);
         assertTrue(settings.getProjection().sharedPlate);
-        assertEquals(33_554_432L, settings.getProjection().plateMaxBytes);
         assertFalse(settings.getRender().blockEntityContainers);
         assertEquals(RenderConfig.DEFAULT_BLOCK_ENTITY_TYPES, settings.getRender().blockEntityTypes);
     }

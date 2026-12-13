@@ -280,7 +280,7 @@ public final class MinecraftClientViewGameTest {
     }
 
     private static byte[] hello(ViewStreamMessage.Offer offer, int dataVersion, long caps) throws ViewStreamProtocolException {
-        return MinecraftClientViewExtensions.CODEC.encodeC2S(ViewStreamHandshake.clientHello(offer, dataVersion, caps, 512 * 1024, 256, 0L, "fabric"));
+        return MinecraftClientViewExtensions.CODEC.encodeC2S(ViewStreamHandshake.clientHello(offer, dataVersion, caps, 512 * 1024, 0L, "fabric"));
     }
 
     private static int dataVersion() {

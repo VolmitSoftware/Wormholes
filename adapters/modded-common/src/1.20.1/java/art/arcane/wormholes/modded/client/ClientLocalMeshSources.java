@@ -38,6 +38,7 @@ import net.minecraft.world.level.chunk.ChunkStatus;
 import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -46,17 +47,27 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
 public final class ClientLocalMeshSources {
     private static final long SNAPSHOT_BUDGET = 64 * 1024 * 1024L;
     private static final int SECTION_ATTEMPTS = 16;
+    private static final Executor PLANNER = Executors.newSingleThreadExecutor(task -> {
+        Thread thread = new Thread(task, "Wormholes mesh planner");
+        thread.setDaemon(true);
+        thread.setPriority(Thread.NORM_PRIORITY - 1);
+        return thread;
+    });
     private final LinkedHashMap<SnapshotKey, Snapshot> snapshots = new LinkedHashMap<>(128, 0.75F, true);
     private final LinkedHashMap<SnapshotKey, WeakReference<ClientLevel>> pendingSnapshots = new LinkedHashMap<>();
     private final Map<Integer, Route> routes = new HashMap<>();
     private final Consumer<ViewStreamMessage> sender;
     private final LongSupplier nanoTime;
+    private final Executor planner;
     private ClientLevel level;
     private int nextRoute;
     private long snapshotBytes;
@@ -65,12 +76,13 @@ public final class ClientLocalMeshSources {
     private boolean epochKnown;
 
     public ClientLocalMeshSources(Consumer<ViewStreamMessage> sender) {
-        this(sender, System::nanoTime);
+        this(sender, System::nanoTime, PLANNER);
     }
 
-    ClientLocalMeshSources(Consumer<ViewStreamMessage> sender, LongSupplier nanoTime) {
+    ClientLocalMeshSources(Consumer<ViewStreamMessage> sender, LongSupplier nanoTime, Executor planner) {
         this.sender = sender;
         this.nanoTime = nanoTime;
+        this.planner = planner;
     }
 
     public long bytes() {
@@ -193,7 +205,7 @@ public final class ClientLocalMeshSources {
             }
             Route route = routes.get(portal.portalKey());
             if (route == null || route.generation != view.generation() || !route.transform.equals(environment.transform()) || route.local != local) {
-                Route replacement = new Route(portal, view, environment.transform(), eye, tick, environment.world().dimensionKey(), local);
+                Route replacement = new Route(portal, view, environment.transform(), environment.world().dimensionKey(), local);
                 if (route != null && route.view == view && route.transform.equals(environment.transform()) && route.local == local) {
                     for (Long2ObjectMap.Entry<Derived> entry : route.derived.long2ObjectEntrySet()) {
                         replacement.put(entry.getLongKey(), entry.getValue());
@@ -211,9 +223,10 @@ public final class ClientLocalMeshSources {
                 route = replacement;
                 routes.put(portal.portalKey(), route);
             }
-            if (tick - route.plannedTick >= 8 && route.eye.distance(eye) > 0.5) {
-                route.plan(portal.geometry(), eye, tick);
+            if (route.planning == null && (route.eye == null || tick - route.plannedTick >= 8 && route.eye.distance(eye) > 0.5)) {
+                route.plan(portal.geometry(), eye, tick, planner);
             }
+            route.adopt();
             if (route.replanned) {
                 for (Iterator<Long2ObjectMap.Entry<Derived>> iterator = route.derived.long2ObjectEntrySet().iterator(); iterator.hasNext();) {
                     Long2ObjectMap.Entry<Derived> entry = iterator.next();
@@ -251,12 +264,15 @@ public final class ClientLocalMeshSources {
                 nextRoute = 0;
             }
             Route route = active.get(nextRoute++);
+            if (!route.planned) {
+                continue;
+            }
             Long section = route.dirty.isEmpty() ? null : Long.valueOf(route.dirty.removeFirstLong());
             if (section == null) {
-                if (route.cursor >= route.selection.size()) {
+                if (route.cursor >= route.selection.length) {
                     continue;
                 }
-                section = route.selection.get(route.cursor++);
+                section = route.selection[route.cursor++];
             }
             if (!route.inBounds(section) || !route.selected.contains(section.longValue())) {
                 continue;
@@ -536,8 +552,10 @@ public final class ClientLocalMeshSources {
         private final String world;
         private final boolean local;
         private final List<ViewStreamMessage.MeshClaim> cached = new ArrayList<>();
-        private final List<Long> selection = new ArrayList<>();
-        private final LongOpenHashSet selected = new LongOpenHashSet();
+        private long[] selection = new long[0];
+        private LongOpenHashSet selected = new LongOpenHashSet();
+        private CompletableFuture<Plan> planning;
+        private boolean planned;
         private final LongLinkedOpenHashSet dirty = new LongLinkedOpenHashSet();
         private final LongOpenHashSet refreshing = new LongOpenHashSet();
         private final Long2ObjectOpenHashMap<Derived> derived = new Long2ObjectOpenHashMap<>();
@@ -554,7 +572,10 @@ public final class ClientLocalMeshSources {
         private boolean replanned;
 
         private boolean inBounds(long section) {
-            BlockBox bounds = view.bounds();
+            return inBounds(view.bounds(), section);
+        }
+
+        private static boolean inBounds(BlockBox bounds, long section) {
             long x = (long) SectionPos.x(section) << 4;
             long y = (long) SectionPos.y(section) << 4;
             long z = (long) SectionPos.z(section) << 4;
@@ -598,7 +619,7 @@ public final class ClientLocalMeshSources {
             }
         }
 
-        private Route(ClientPortal portal, ClientMeshSections.View view, OpticTransform transform, Vec3d eye, long tick, String world, boolean local) {
+        private Route(ClientPortal portal, ClientMeshSections.View view, OpticTransform transform, String world, boolean local) {
             this.world = world;
             this.local = local;
             this.key = portal.portalKey();
@@ -607,23 +628,44 @@ public final class ClientLocalMeshSources {
             this.transform = transform;
             this.display = transform.cellAligned();
             this.destination = display.inverse();
-            plan(portal.geometry(), eye, tick);
         }
 
-        private void plan(ApertureDescriptor geometry, Vec3d eye, long tick) {
+        /** Plans the sections seen from {@code eye} on {@code planner}; {@link #adopt} applies the plan once it lands. */
+        private void plan(ApertureDescriptor geometry, Vec3d eye, long tick, Executor planner) {
             this.eye = eye;
             plannedTick = tick;
-            selection.clear();
-            selected.clear();
-            for (MeshPlan.Section section : MeshPlan.visible(geometry, eye)) {
+            BlockBox bounds = view.bounds();
+            planning = CompletableFuture.supplyAsync(() -> Plan.of(geometry, bounds, eye), planner);
+        }
+
+        private void adopt() {
+            if (planning == null || !planning.isDone()) {
+                return;
+            }
+            Plan plan = planning.join();
+            planning = null;
+            selection = plan.order();
+            selected = plan.selected();
+            cursor = 0;
+            replanned = true;
+            planned = true;
+        }
+    }
+
+    private record Plan(long[] order, LongOpenHashSet selected) {
+        private static Plan of(ApertureDescriptor geometry, BlockBox bounds, Vec3d eye) {
+            List<MeshPlan.Section> sections = MeshPlan.visible(geometry, eye);
+            long[] order = new long[sections.size()];
+            LongOpenHashSet selected = new LongOpenHashSet(sections.size());
+            int count = 0;
+            for (MeshPlan.Section section : sections) {
                 long key = SectionPos.asLong(section.x(), section.y(), section.z());
-                if (inBounds(key)) {
-                    selection.add(key);
+                if (Route.inBounds(bounds, key)) {
+                    order[count++] = key;
                     selected.add(key);
                 }
             }
-            cursor = 0;
-            replanned = true;
+            return new Plan(Arrays.copyOf(order, count), selected);
         }
     }
 

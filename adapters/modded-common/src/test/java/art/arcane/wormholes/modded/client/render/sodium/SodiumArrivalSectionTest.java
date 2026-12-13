@@ -3,10 +3,11 @@ package art.arcane.wormholes.modded.client.render.sodium;
 import art.arcane.wormholes.modded.MinecraftTestBase;
 import art.arcane.wormholes.modded.mixin.client.SodiumArrivalSectionMixin;
 import net.caffeinemc.mods.sodium.client.render.chunk.ChunkUpdateTypes;
+import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionFlags;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.ChunkBuildOutput;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.ChunkSortOutput;
-import net.caffeinemc.mods.sodium.client.render.chunk.compile.executor.ChunkBuilder;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.executor.ChunkJob;
+import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
 import org.junit.Test;
 
 import java.lang.reflect.Field;
@@ -16,8 +17,6 @@ import java.util.List;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 public class SodiumArrivalSectionTest extends MinecraftTestBase {
@@ -56,19 +55,23 @@ public class SodiumArrivalSectionTest extends MinecraftTestBase {
     }
 
     @Test
-    public void fallbackStealsOnlyJobsThatHaveNotStartedAndRetainsTheirUploadBarrier() throws ReflectiveOperationException {
+    public void dirtySectionsWithGeometryStayDrawableWhileEmptyOrUnbuiltOnesDoNot() throws ReflectiveOperationException {
         Section section = new Section();
+        RenderRegion region = mock(RenderRegion.class);
+        set(section, "region", region);
+        set(section, "sectionIndex", 3);
+        set(section, "runningJobs", List.of(mock(ChunkJob.class)));
+        assertFalse(section.wormholes$drawable());
         section.built = true;
-        ChunkJob queued = mock(ChunkJob.class);
-        ChunkJob running = mock(ChunkJob.class);
-        when(running.isStarted()).thenReturn(true);
-        set(section, "runningJobs", List.of(queued, running));
-        ChunkBuilder builder = mock(ChunkBuilder.class);
-        section.wormholes$stealBuilds(builder);
-        verify(builder).tryStealTask(queued);
-        verify(builder, never()).tryStealTask(running);
-        assertTrue(section.wormholes$buildsPending());
+        assertTrue(section.wormholes$drawable());
+        set(section, "pendingUpdateType", ChunkUpdateTypes.REBUILD);
+        when(region.getSectionFlags(3)).thenReturn(RenderSectionFlags.MASK_IS_BUILT);
+        assertFalse(section.wormholes$drawable());
+        when(region.getSectionFlags(3)).thenReturn(RenderSectionFlags.MASK_IS_BUILT | RenderSectionFlags.MASK_HAS_BLOCK_GEOMETRY);
+        assertTrue(section.wormholes$drawable());
         assertFalse(section.wormholes$terrainComplete());
+        section.disposed = true;
+        assertFalse(section.wormholes$drawable());
     }
 
     private static void set(Section section, String name, Object value) throws ReflectiveOperationException {

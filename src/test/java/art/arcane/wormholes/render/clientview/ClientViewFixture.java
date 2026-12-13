@@ -143,7 +143,7 @@ final class ClientViewFixture implements AutoCloseable {
                 return true;
             }
         };
-        plates = new ViewPlateCache<BlockData, World>(1L << 30, jobs::add);
+        plates = new ViewPlateCache<BlockData, World>(null, jobs::add);
         user = packets.user(playerId, "Observer", state);
         user.owner = player;
         clientView = new BukkitClientView(new BukkitClientView.Options(views, plates, id -> id.equals(portal.getId()) ? portal : null,
@@ -173,7 +173,7 @@ final class ClientViewFixture implements AutoCloseable {
 
     ViewStreamInbound hello(long clientCaps) throws ViewStreamProtocolException {
         return c2s(new ViewStreamMessage.Hello(ViewStreamLimits.WIRE_VERSION, DATA_VERSION, clientCaps, ViewStreamLimits.DEFAULT_MAX_FRAME_BYTES,
-            256, 0L, "fabric"));
+            0L, "fabric"));
     }
 
     ILocalPortal linkedPortal(int z) {

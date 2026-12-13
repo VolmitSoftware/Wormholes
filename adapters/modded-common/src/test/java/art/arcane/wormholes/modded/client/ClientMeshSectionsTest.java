@@ -28,7 +28,7 @@ public class ClientMeshSectionsTest extends MinecraftTestBase {
 
     @Test
     public void largeViewBoundsAllocateOnlyReceivedSections() throws Exception {
-        ClientMeshSections store = store(1024 * 1024);
+        ClientMeshSections store = store();
         assertTrue(store.begin(7, 1, BOUNDS, 64));
         assertEquals(0, store.bytes());
         assertNull(store.view(7).section(SectionPos.asLong(0, 0, 0)));
@@ -45,7 +45,7 @@ public class ClientMeshSectionsTest extends MinecraftTestBase {
 
     @Test
     public void authoritativeLocalSectionsKeepTheirViewAndRendererRevisionAcrossSideGenerations() throws Exception {
-        ClientMeshSections store = store(1024 * 1024);
+        ClientMeshSections store = store();
         store.begin(7, 1, BOUNDS, 64);
         ClientMeshSections.Section local = store.localSection(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 1, 3,
             Brick.single(0, 3), SectionBiomes.NONE));
@@ -68,7 +68,7 @@ public class ClientMeshSectionsTest extends MinecraftTestBase {
 
     @Test
     public void remotePacketsDoNotDirtyAnAuthoritativeLocalOverride() throws Exception {
-        ClientMeshSections store = store(1024 * 1024);
+        ClientMeshSections store = store();
         store.begin(7, 1, BOUNDS, 64);
         ClientMeshSections.Section local = store.localSection(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 1, 3,
             Brick.single(0, 3), SectionBiomes.NONE));
@@ -84,7 +84,7 @@ public class ClientMeshSectionsTest extends MinecraftTestBase {
 
     @Test
     public void newGenerationDiscardsOldSectionsAndLateUpdates() throws Exception {
-        ClientMeshSections store = store(1024 * 1024);
+        ClientMeshSections store = store();
         store.begin(7, 1, BOUNDS, 64);
         store.put(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 1, 3, Brick.single(0, 3), SectionBiomes.NONE));
         assertTrue(store.begin(7, 2, BOUNDS, 64));
@@ -96,7 +96,7 @@ public class ClientMeshSectionsTest extends MinecraftTestBase {
 
     @Test
     public void residentLimitRefusesNewSectionsWithoutLosingExistingData() throws Exception {
-        ClientMeshSections store = store(1024 * 1024);
+        ClientMeshSections store = store();
         store.begin(7, 1, BOUNDS, 1);
         store.put(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 1, 3, Brick.single(0, 3), SectionBiomes.NONE));
         long bytes = store.bytes();
@@ -109,7 +109,7 @@ public class ClientMeshSectionsTest extends MinecraftTestBase {
 
     @Test
     public void incomingWireSectionsReplaceLocalOnlyResidentsAtTheUnionLimit() throws Exception {
-        ClientMeshSections store = store(1024 * 1024);
+        ClientMeshSections store = store();
         store.begin(7, 1, BOUNDS, 1);
         ClientMeshSections.Section local = store.localSection(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 1, 3,
             Brick.single(0, 3), SectionBiomes.NONE));
@@ -129,7 +129,7 @@ public class ClientMeshSectionsTest extends MinecraftTestBase {
 
     @Test
     public void wireReplacementPreservesItsLocalOverrideAtTheUnionLimit() throws Exception {
-        ClientMeshSections store = store(1024 * 1024);
+        ClientMeshSections store = store();
         store.begin(7, 1, BOUNDS, 1);
         ClientMeshSections.Section local = store.localSection(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 1, 3,
             Brick.single(0, 3), SectionBiomes.NONE));
@@ -146,21 +146,8 @@ public class ClientMeshSectionsTest extends MinecraftTestBase {
     }
 
     @Test
-    public void nonuniformLightStillCountsAgainstTheMemoryBudget() throws Exception {
-        ClientMeshSections store = store(2048);
-        store.begin(7, 1, BOUNDS, 64);
-        byte[] light = new byte[ViewStreamLimits.LIGHT_NIBBLE_BYTES];
-        light[0] = 1;
-        Brick litAir = Brick.empty(0).withLight(light, light);
-
-        assertEquals(ClientMeshSections.Result.REFUSED, store.put(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 1, 3, litAir, SectionBiomes.NONE)));
-        assertEquals(0, store.bytes());
-        assertTrue(store.view(7).sectionKeys().isEmpty());
-    }
-
-    @Test
     public void repeatedLightPreservesEveryNibbleWithoutFullArrays() throws Exception {
-        ClientMeshSections store = store(1024);
+        ClientMeshSections store = store();
         store.begin(7, 1, BOUNDS, 64);
         byte[] block = new byte[ViewStreamLimits.LIGHT_NIBBLE_BYTES];
         byte[] sky = new byte[ViewStreamLimits.LIGHT_NIBBLE_BYTES];
@@ -183,7 +170,7 @@ public class ClientMeshSectionsTest extends MinecraftTestBase {
 
     @Test
     public void mixedLightChannelsRetainTheirIndependentPatterns() throws Exception {
-        ClientMeshSections store = store(8192);
+        ClientMeshSections store = store();
         store.begin(7, 1, BOUNDS, 64);
         byte[] block = new byte[ViewStreamLimits.LIGHT_NIBBLE_BYTES];
         byte[] sky = new byte[ViewStreamLimits.LIGHT_NIBBLE_BYTES];
@@ -204,7 +191,7 @@ public class ClientMeshSectionsTest extends MinecraftTestBase {
 
     @Test
     public void replacementsAndDropsRespectRevisionAndMemoryAccounting() throws Exception {
-        ClientMeshSections store = store(1024 * 1024);
+        ClientMeshSections store = store();
         store.begin(7, 1, BOUNDS, 64);
         store.put(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 2, 3, Brick.single(0, 3), SectionBiomes.NONE));
         long bytes = store.bytes();
@@ -219,7 +206,7 @@ public class ClientMeshSectionsTest extends MinecraftTestBase {
 
     @Test
     public void rejectsUnknownPaletteAndOutOfBoundsCoordinates() throws Exception {
-        ClientMeshSections store = store(1024 * 1024);
+        ClientMeshSections store = store();
         store.begin(7, 1, BOUNDS, 64);
         assertThrows(ViewStreamProtocolException.class, () -> store.put(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 1, 3, Brick.single(0, 99), SectionBiomes.NONE)));
         assertThrows(ViewStreamProtocolException.class, () -> store.put(new ViewStreamMessage.MeshSection(7, 1, 100, 0, 0, 1, 3, Brick.single(0, 3), SectionBiomes.NONE)));
@@ -229,7 +216,7 @@ public class ClientMeshSectionsTest extends MinecraftTestBase {
 
     @Test
     public void removingOnePortalRetainsTheOthersAndClearReleasesAll() throws Exception {
-        ClientMeshSections store = store(1024 * 1024);
+        ClientMeshSections store = store();
         store.begin(7, 1, BOUNDS, 64);
         store.begin(8, 1, BOUNDS, 64);
         store.put(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 1, 3, Brick.single(0, 3), SectionBiomes.NONE));
@@ -245,19 +232,8 @@ public class ClientMeshSectionsTest extends MinecraftTestBase {
     }
 
     @Test
-    public void legacyPlateMemorySharesTheSectionBudget() throws Exception {
-        ClientMeshSections store = store(1024);
-        store.otherMemory(() -> 1000L);
-        store.begin(7, 1, BOUNDS, 64);
-        assertEquals(ClientMeshSections.Result.REFUSED, store.put(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 1, 3, Brick.single(0, 3), SectionBiomes.NONE)));
-        assertEquals(0, store.bytes());
-        store.otherMemory(() -> 0L);
-        assertEquals(ClientMeshSections.Result.APPLIED, store.put(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 1, 3, Brick.single(0, 3), SectionBiomes.NONE)));
-    }
-
-    @Test
     public void contentRevisionChangesOnlyForAcceptedSectionMutations() throws Exception {
-        ClientMeshSections store = store(1024 * 1024);
+        ClientMeshSections store = store();
         store.begin(7, 1, BOUNDS, 1);
         ClientMeshSections.View view = store.view(7);
         assertEquals(0, view.contentRevision());
@@ -282,7 +258,7 @@ public class ClientMeshSectionsTest extends MinecraftTestBase {
 
     @Test
     public void contentRevisionChangesWheneverTheSectionKeysDo() throws Exception {
-        ClientMeshSections store = store(1024 * 1024);
+        ClientMeshSections store = store();
         store.begin(7, 1, BOUNDS, 64);
         ClientMeshSections.View view = store.view(7);
         long localKey = SectionPos.asLong(1, 0, 0);
@@ -309,9 +285,9 @@ public class ClientMeshSectionsTest extends MinecraftTestBase {
         assertNotEquals(revision, view.contentRevision());
     }
 
-    private static ClientMeshSections store(long bytes) throws ViewStreamProtocolException {
+    private static ClientMeshSections store() throws ViewStreamProtocolException {
         ClientPalette palette = new ClientPalette(BuiltInRegistries.BLOCK);
         palette.apply(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:stone"))));
-        return new ClientMeshSections(palette, bytes);
+        return new ClientMeshSections(palette);
     }
 }

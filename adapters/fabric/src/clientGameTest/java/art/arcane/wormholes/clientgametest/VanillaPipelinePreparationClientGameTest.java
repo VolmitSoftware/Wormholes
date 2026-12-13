@@ -61,7 +61,8 @@ public final class VanillaPipelinePreparationClientGameTest implements FabricCli
                 VanillaPipelinePreparationTap.verifyReload(initial, replacement, completionsBefore, costBefore);
                 VanillaPipelinePreparationTap.verifyGetters(replacement, "after-actual-resource-reload");
             });
-            System.out.println("WORMHOLES_VANILLA_PIPELINE_PREPARATION_PASS fixedVariants=16 terrainVariants=12 auxiliaryVariants=4"
+            System.out.println("WORMHOLES_VANILLA_PIPELINE_PREPARATION_PASS fixedVariants=" + initial.products().size()
+                + " terrainVariants=12 auxiliaryVariants=" + (initial.products().size() - 12)
                 + " nativeGetterCompiles=0 nativeGetterLinks=0 actualResourceReload=true hiddenRenderer=true"
                 + " windowVisible=false windowFocused=false mouseGrabbed=false framesAdvance=true"
                 + " scope=fixed-vanilla-bank");

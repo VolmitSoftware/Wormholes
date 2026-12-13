@@ -97,6 +97,21 @@ public class IrisArrivalReadinessTest extends MinecraftTestBase {
     }
 
     @Test
+    public void preloadedCameraInheritsInitializedBlockMapsAndKeepsDestinationLighting() {
+        ChunkVertexType format = mock(ChunkVertexType.class);
+        IrisWorldSettings active = settings(format, 1F);
+        IrisWorldSettings preload = new IrisWorldSettings(null, null, null, null, format, 0.5F,
+            true, false, false, false, false, false);
+        IrisWorldSettings view = preload.withBlockIdsFrom(active);
+        assertSame(active.blocks(), view.blocks());
+        assertSame(active.blockTypes(), view.blockTypes());
+        assertTrue(view.directional());
+        assertFalse(view.matchesTerrain(active));
+        assertSame(view, view.withBlockIdsFrom(active));
+        assertSame(preload, preload.withBlockIdsFrom(preload));
+    }
+
+    @Test
     public void firstRenderingInitializesBlockIdsBeforeTerrainSettingsAreRetained() throws Exception {
         ClientLevel level = mock(ClientLevel.class);
         DimensionType type = mock(DimensionType.class);

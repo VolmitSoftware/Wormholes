@@ -119,7 +119,7 @@ public class MinecraftClientViewServiceTest extends MinecraftTestBase {
         assertTrue((offer.serverCaps() & ClientViewExtensions.SEAMLESS_TRAVEL) != 0L);
 
         byte[] hello = MinecraftClientViewExtensions.CODEC.encodeC2S(ViewStreamHandshake.clientHello(offer, offer.mcDataVersion(),
-            ViewStreamCapability.ALL, 512 * 1024, 256, 0L, "fabric"));
+            ViewStreamCapability.ALL, 512 * 1024, 0L, "fabric"));
         assertEquals(ViewStreamInbound.HELLO_ACCEPTED, service.receive(connection, hello));
         ViewStreamMessage.Accept accept = (ViewStreamMessage.Accept) message(sent.get(sent.size() - 1));
         assertTrue(ViewStreamCapability.LOCAL_MESH.in(accept.caps()));
@@ -134,7 +134,7 @@ public class MinecraftClientViewServiceTest extends MinecraftTestBase {
         service.channelRegistered(player(overworld));
         ViewStreamMessage.Offer offer = (ViewStreamMessage.Offer) message(sent.get(sent.size() - 1));
         byte[] hello = MinecraftClientViewExtensions.CODEC.encodeC2S(ViewStreamHandshake.clientHello(offer, offer.mcDataVersion(),
-            ViewStreamCapability.ALL & ~ClientViewExtensions.LOCAL_DESTINATION, 512 * 1024, 256, 0L, "fabric"));
+            ViewStreamCapability.ALL & ~ClientViewExtensions.LOCAL_DESTINATION, 512 * 1024, 0L, "fabric"));
         assertEquals(ViewStreamInbound.HELLO_ACCEPTED, service.receive(connection, hello));
         ViewStreamMessage.Accept accept = (ViewStreamMessage.Accept) message(sent.get(sent.size() - 1));
         assertEquals(0L, accept.caps() & ClientViewExtensions.LOCAL_DESTINATION);
@@ -207,7 +207,7 @@ public class MinecraftClientViewServiceTest extends MinecraftTestBase {
         service.channelRegistered(player);
         ViewStreamMessage.Offer offer = (ViewStreamMessage.Offer) message(sent.get(sent.size() - 1));
         byte[] hello = MinecraftClientViewExtensions.CODEC.encodeC2S(ViewStreamHandshake.clientHello(offer, offer.mcDataVersion(),
-            MinecraftClientViewService.PLATFORM_CAPS, 512 * 1024, 256, 0L, "fabric"));
+            MinecraftClientViewService.PLATFORM_CAPS, 512 * 1024, 0L, "fabric"));
         assertEquals(ViewStreamInbound.HELLO_ACCEPTED, service.receive(connection, hello));
         assertTrue(service.nativeMesh(player));
         GravityFrame sideways = new GravityFrame(AxisPermutation.of(Face.D, Face.E, Face.S));
@@ -244,7 +244,7 @@ public class MinecraftClientViewServiceTest extends MinecraftTestBase {
 
     private void accept() throws ViewStreamProtocolException {
         ViewStreamMessage.Offer offer = (ViewStreamMessage.Offer) message(sent.get(sent.size() - 1));
-        byte[] hello = MinecraftClientViewExtensions.CODEC.encodeC2S(ViewStreamHandshake.clientHello(offer, offer.mcDataVersion(), HELLO_CAPS, 512 * 1024, 256, 0L,
+        byte[] hello = MinecraftClientViewExtensions.CODEC.encodeC2S(ViewStreamHandshake.clientHello(offer, offer.mcDataVersion(), HELLO_CAPS, 512 * 1024, 0L,
             "fabric"));
         assertEquals(ViewStreamInbound.HELLO_ACCEPTED, service.receive(connection, hello));
     }

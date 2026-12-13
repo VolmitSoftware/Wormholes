@@ -10,7 +10,7 @@ import org.joml.Matrix4fc;
 import java.util.List;
 
 record PortalViewport(int x, int y, int width, int height) {
-    private static final int TILE = 64;
+    private static final int TILE = 16;
 
     static PortalViewport coverage(AperturePolygon aperture, Matrix4dc transform, int width, int height) {
         double[] matrix = transform.get(new double[16]);

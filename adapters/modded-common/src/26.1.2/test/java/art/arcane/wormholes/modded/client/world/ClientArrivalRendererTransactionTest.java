@@ -50,8 +50,8 @@ public class ClientArrivalRendererTransactionTest extends MinecraftTestBase {
         try (MockedStatic<Minecraft> singleton = mockStatic(Minecraft.class);
              MockedStatic<SodiumSectionDiscovery> discovery = mockStatic(SodiumSectionDiscovery.class)) {
             singleton.when(Minecraft::getInstance).thenReturn(minecraft);
-            ClientWorldLoader.withWorldRenderer(prepared, () -> ClientWorldLoader.prepareArrivalTerrain(prepared, Vec3.ZERO, true));
-            discovery.verify(() -> SodiumSectionDiscovery.prepareArrival(incoming, Vec3.ZERO, true));
+            ClientWorldLoader.withWorldRenderer(prepared, () -> ClientWorldLoader.prepareArrivalTerrain(prepared, Vec3.ZERO));
+            discovery.verify(() -> SodiumSectionDiscovery.prepareArrival(incoming, Vec3.ZERO));
         } finally {
             worlds.clear();
             worlds.putAll(previousWorlds);

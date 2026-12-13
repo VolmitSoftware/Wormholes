@@ -1,7 +1,5 @@
 package art.arcane.wormholes.access;
 
-import java.util.Locale;
-
 /**
  * What one player may do with a frame portal. Roles live in {@link AccessPortalExtension}; a portal
  * with at least one {@link #USER} or {@link #CO_OWNER} entry is whitelist-only.
@@ -36,13 +34,15 @@ public enum PortalRole {
 
     /** Null when the stored value is not a role, so the caller drops the entry. */
     public static PortalRole fromName(String name) {
-        if (name == null || name.isBlank()) {
+        if (name == null) {
             return null;
         }
-        try {
-            return valueOf(name.trim().toUpperCase(Locale.ROOT));
-        } catch (IllegalArgumentException notARole) {
-            return null;
+        String trimmed = name.trim();
+        for (PortalRole role : CYCLE) {
+            if (role.name().equalsIgnoreCase(trimmed)) {
+                return role;
+            }
         }
+        return null;
     }
 }

@@ -95,6 +95,7 @@ public class ClientProjectedMeshReuseTest extends MinecraftTestBase {
             Object destination = fixture.portal(11, view);
             assertFalse(fixture.reuse(destination, 0L));
             assertTrue(fixture.cache().isEmpty());
+            closeRetired();
             verify(fixture.mesh).close();
         }
     }
@@ -138,6 +139,7 @@ public class ClientProjectedMeshReuseTest extends MinecraftTestBase {
             verify(fixture.mesh, never()).close();
             fixture.renderer.remove(7);
             assertTrue(fixture.cache().isEmpty());
+            closeRetired();
             verify(fixture.mesh).close();
         }
     }
@@ -173,6 +175,7 @@ public class ClientProjectedMeshReuseTest extends MinecraftTestBase {
             assertSame(fixture.gpuSection, fixture.sections(portal).get(0L));
             assertTrue(field(fixture.gpuSection, "identity") == null);
             fixture.complete(portal, submitted);
+            closeRetired();
             verify(fixture.mesh).close();
             assertTrue(field(fixture.sections(portal).get(0L), "identity") == null);
             assertTrue(((LongSet) field(portal, "dirty")).contains(0L));
@@ -196,6 +199,7 @@ public class ClientProjectedMeshReuseTest extends MinecraftTestBase {
             assertFalse(fixture.reuse(destination, 0L));
             verify(fixture.mesh, never()).close();
             fixture.renderer.resourceReload();
+            closeRetired();
             verify(fixture.mesh).close();
             assertTrue(fixture.cache().isEmpty());
             assertEquals(0L, field(fixture.renderer, "retainedProofBytes"));
@@ -215,6 +219,7 @@ public class ClientProjectedMeshReuseTest extends MinecraftTestBase {
             }).when(large).references(any());
             fixture.install(7, view, 0L, large);
             fixture.renderer.remove(7);
+            closeRetired();
             verify(fixture.mesh).close();
             assertTrue(fixture.cache().isEmpty());
             assertEquals(0L, field(fixture.renderer, "retainedProofBytes"));
@@ -252,7 +257,7 @@ public class ClientProjectedMeshReuseTest extends MinecraftTestBase {
             when(registry.lookupOrThrow(Registries.BIOME)).thenReturn(biomes);
             ClientPalette palette = new ClientPalette(BuiltInRegistries.BLOCK);
             palette.apply(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:stone"))));
-            store = new ClientMeshSections(palette, 1024 * 1024);
+            store = new ClientMeshSections(palette);
             store.epoch(1);
             store.begin(7, 1, BOUNDS, 27);
             store.bind(7, new ClientMeshSections.Identity(environment, 1, 77));
@@ -339,5 +344,16 @@ public class ClientProjectedMeshReuseTest extends MinecraftTestBase {
         public void close() {
             renderer.clear();
         }
+    }
+
+    /** Passes the two frames after which the renderer closes the meshes it dropped. */
+    private static void closeRetired() throws ReflectiveOperationException {
+        ClientPortalRenderer renderer = ClientPortalRenderer.instance();
+        Field frame = ClientPortalRenderer.class.getDeclaredField("preparedFrame");
+        frame.setAccessible(true);
+        frame.setLong(renderer, frame.getLong(renderer) + 2L);
+        Method close = ClientPortalRenderer.class.getDeclaredMethod("closeRetiredMeshes");
+        close.setAccessible(true);
+        close.invoke(renderer);
     }
 }

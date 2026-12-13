@@ -41,6 +41,7 @@ import art.arcane.wormholes.network.client.LocalDestination;
 import art.arcane.wormholes.network.client.LocalDestinationExtension;
 import art.arcane.wormholes.network.client.RootSource;
 import art.arcane.wormholes.network.client.RootSourceExtension;
+import art.arcane.optics.plate.PlateLease;
 import art.arcane.optics.plate.ViewPlate;
 import art.arcane.optics.math.BlockBox;
 import art.arcane.optics.view.ContentView;
@@ -49,6 +50,7 @@ import art.arcane.optics.math.Face;
 import art.arcane.wormholes.portal.ApertureKind;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.server.level.ServerLevel;
+import art.arcane.wormholes.modded.seamless.RemoteRoute;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -287,7 +289,27 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
             return context.destinationWorld() == player.level();
         }
         MinecraftPortal portal = portal(peer, contextId);
-        return portal != null && portal.isMirrorMode() && peer.portals().world(portal) == player.level();
+        MinecraftProjectorPortalAccess portals = peer.portals();
+        MinecraftPortal destination = portal == null || portals == null ? null
+            : portal.isMirrorMode() ? portal : portals.projectionDestination(portal);
+        ServerLevel world = destination == null ? null : portals.world(destination);
+        if (world == null) {
+            return false;
+        }
+        if (world == player.level()) {
+            return true;
+        }
+        for (RemoteRoute route : runtime.remoteRoutes().routes(player.getUUID())) {
+            if (route.level() == world) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public PlateLease holdMeshSection(MinecraftClientViewPeer peer, ViewPlate<BlockState> plate) {
+        return runtime.projections().plates().hold(plate.key());
     }
 
     @Override
@@ -588,16 +610,10 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
     }
 
     @Override
-    public boolean refused(MinecraftClientViewPeer peer, UUID portalId) {
+    public boolean plateless(MinecraftClientViewPeer peer, UUID portalId) {
         MinecraftPortal portal = portal(peer, portalId);
-        if (portal == null || !ownable(portal) || !FidelitySettings.sharedPlate
-            || portal.getType() == PortalType.RTP && !FidelitySettings.rtpPlates) {
-            return true;
-        }
-        ServerPlayer player = peer.player();
-        MinecraftViewPlates.Target target = player == null ? null : target(peer, portal, viewFront(peer, player, portal));
-        MinecraftViewPlates.Resolved resolved = target == null ? null : MinecraftViewPlates.resolve(runtime, target);
-        return resolved != null && runtime.projections().plates().isRefused(resolved.key(), resolved.transformRevision());
+        return portal == null || !ownable(portal) || !FidelitySettings.sharedPlate
+            || portal.getType() == PortalType.RTP && !FidelitySettings.rtpPlates;
     }
 
     @Override

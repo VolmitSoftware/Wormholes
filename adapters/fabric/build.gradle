@@ -216,6 +216,10 @@ sourceSets {
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
         runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
     }
+    test {
+        compileClasspath += clientGameTest.output.classesDirs
+        runtimeClasspath += clientGameTest.output.classesDirs
+    }
 }
 
 dependencies {

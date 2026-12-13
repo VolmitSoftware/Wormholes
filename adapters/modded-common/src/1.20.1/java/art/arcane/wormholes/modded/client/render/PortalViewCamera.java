@@ -18,6 +18,14 @@ record PortalViewCamera(Vec3 pos, BlockPos blockPos, Matrix4f viewRotation, Matr
             new Matrix4f(camera.projection()), camera.frustum(), camera.partialTicks());
     }
 
+    /**
+     * Whether content drawn with this camera has mirrored winding: through a reflecting portal chain, or with a reflected
+     * root camera such as a view nested in a mirror's stencil layer, where the streamed scope draws with the default front face.
+     */
+    boolean reflected() {
+        return viewRotation.determinant3x3() < 0;
+    }
+
     /** This camera seen through {@code toRoot}, the map from the view's space to the root camera's space. */
     PortalViewCamera transformed(Matrix4d toRoot, Matrix4f projection) {
         if (toRoot.equals(new Matrix4d())) {

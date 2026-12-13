@@ -150,6 +150,12 @@ public final class ClientBridge {
         if (capture != null) {
             capture.frame(client);
         }
+        PlaytestOps.endFrame(client, output, frames);
+    }
+
+    public static void beginFrame(Minecraft client) {
+        PlaytestOps.beginFrame();
+        updateLook(client);
     }
 
     public static void updateLook(Minecraft client) {
@@ -319,6 +325,27 @@ public final class ClientBridge {
             }
             case "capture" -> capture(client, input);
             case "shader" -> IrisStatus.configure(input);
+            case "create-world" -> PlaytestOps.createWorld(client, input);
+            case "trace" -> PlaytestOps.trace(output, input, frames);
+            case "mark" -> PlaytestOps.mark(text(input, "label"), frames);
+            case "burst" -> PlaytestOps.burst(input);
+            case "option" -> PlaytestOps.option(client, input);
+            case "reload" -> PlaytestOps.reload(client);
+            case "server-portals" -> {
+                JsonObject result = snapshot(client);
+                result.add("serverPortals", PlaytestOps.serverPortals(client));
+                return result;
+            }
+            case "probe" -> {
+                JsonObject result = snapshot(client);
+                result.addProperty("probe", PlaytestOps.probe(input));
+                return result;
+            }
+            case "pack-views" -> {
+                JsonObject result = snapshot(client);
+                result.addProperty("packViews", PlaytestOps.packViews(input));
+                return result;
+            }
             case "clear-errors" -> {
                 lastError = null;
                 windowError = null;

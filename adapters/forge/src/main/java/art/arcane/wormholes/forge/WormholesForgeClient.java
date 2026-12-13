@@ -4,6 +4,8 @@ import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.menu.ClientMenuSession;
 import art.arcane.wormholes.modded.client.menu.ClientMenus;
 import art.arcane.wormholes.modded.client.menu.NativeMenuListener;
+import art.arcane.wormholes.modded.client.render.ModelBlockTesselator;
+import art.arcane.wormholes.modded.client.render.PortalBlockTesselator;
 import art.arcane.wormholes.modded.clientview.ClientViewPayload;
 import art.arcane.wormholes.modded.menu.MenuPayload;
 import net.minecraft.client.Minecraft;
@@ -28,6 +30,7 @@ final class WormholesForgeClient {
     static void initialize(Channel<CustomPacketPayload> viewChannel, Channel<CustomPacketPayload> menus) {
         channel = viewChannel;
         menuChannel = menus;
+        PortalBlockTesselator.install(new ModelBlockTesselator());
         WormholesClient client = WormholesClient.initialize(FMLPaths.CONFIGDIR.get(), WormholesForgeClient::send);
         TickEvent.ClientTickEvent.Post.BUS.addListener(event -> client.tick(Minecraft.getInstance()));
         ClientPlayerNetworkEvent.LoggingIn.BUS.addListener(event -> client.connected());

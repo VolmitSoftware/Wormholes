@@ -60,6 +60,7 @@ public class PortalGpuMeshTest {
                      PortalGpuMesh second = new PortalGpuMesh(data, sorting)) {
                     first.sort(sortingBuffer, 0, 0, 0);
                     first.sort(sortingBuffer, 0, 0, 0);
+                    first.sort(sortingBuffer, 0.25f, 0.5f, 0.75f);
                     second.sort(sortingBuffer, 20, 0, 0);
                     first.sort(sortingBuffer, 20, 0, 0);
                     second.sort(sortingBuffer, 0, 0, 0);

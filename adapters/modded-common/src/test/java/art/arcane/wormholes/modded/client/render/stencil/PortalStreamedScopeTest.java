@@ -14,6 +14,7 @@ import art.arcane.wormholes.modded.client.render.PortalGpuMesh;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.GameRenderer;
 import org.joml.Matrix4f;
 import org.junit.Test;
@@ -56,6 +57,28 @@ public class PortalStreamedScopeTest extends MinecraftTestBase {
         assertTrue(surface.sameOpening(PortalSurface.of(geometry)));
         assertFalse(surface.sameOpening(shifted));
         assertFalse(surface.sameOpening(surface.through(Similarity.IDENTITY)));
+    }
+
+    @Test
+    public void aReturnViewClaimsTheStreamedApertureItIsSeenThrough() throws ReflectiveOperationException {
+        ApertureDescriptor departed = new ApertureDescriptor(0, 90, 0, Face.S.ordinal(), true, 0, false, 3, 3,
+            new long[] {511L}, ShapeDescriptor.FULL, 0, 0, 1, 64, 3, 0, 0, 0, 0, 0, ApertureKind.FRAME, 0.0D, 17, 11, List.of());
+        ApertureDescriptor arrival = new ApertureDescriptor(-1, 90, 0, Face.S.ordinal(), false, 0, false, 3, 3,
+            new long[] {511L}, ShapeDescriptor.FULL, 0, 0, 1, 64, 3, 0, 0, 0, 0, 0, ApertureKind.FRAME, 0.0D, 18, 11, List.of());
+        Similarity toArrival = Similarity.of(OpticTransform.of(AxisPermutation.IDENTITY, -1.0D, 0.0D, 0.0D), 1.0D);
+        PortalView returning = new PortalView(PortalView.Kind.RETURN, "return", mock(ClientLevel.class), mock(ClientLevel.class), PortalSurface.of(departed).through(toArrival),
+            toArrival.inverse(), 1);
+        PortalStencilRenderer renderer = PortalStencilRenderer.instance();
+        @SuppressWarnings("unchecked")
+        List<PortalView> claimed = (List<PortalView>) field("claimed").get(renderer);
+        claimed.clear();
+        claimed.add(returning);
+        try {
+            assertTrue(renderer.claims(arrival));
+            assertFalse(renderer.claims(departed));
+        } finally {
+            claimed.clear();
+        }
     }
 
     private static void checkShadedScope(boolean failure) throws ReflectiveOperationException {
@@ -110,7 +133,7 @@ public class PortalStreamedScopeTest extends MinecraftTestBase {
                 verify(deferred, never()).composite(any(), anyInt(), anyInt());
             } else {
                 verify(deferred).composite(main, 3, 2);
-                verify(deferred).writeDepth(2, aperture, false, view, (Matrix4f) field("projection").get(renderer), null);
+                verify(deferred).coat(2, 3, ApertureCoating.NONE, false, aperture, false, view, (Matrix4f) field("projection").get(renderer), null);
             }
             stencil.verify(() -> PortalStencil.restore(2));
         } finally {

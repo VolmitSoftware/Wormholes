@@ -15,8 +15,6 @@ import java.nio.file.Path;
 })
 public class WormholesClientConfig {
     public static final String FILE_NAME = "wormholes-client.toml";
-    public static final int MIN_PLATE_MEMORY_MB = 16;
-    public static final int MAX_PLATE_MEMORY_MB = 4096;
     public static final double MAX_HYSTERESIS_BLOCKS = 4.0D;
     public static final int MAX_SECTIONS_PER_TICK = 65535;
     public static final double MAX_ATMOSPHERE_DOMINANCE_BLOCKS = 16.0D;
@@ -31,8 +29,6 @@ public class WormholesClientConfig {
 
     @ConfigDescription("Portal renderer: native uses ClientView; block-packets uses the server's standard block and entity packets. Restart the game after changing it.")
     public String renderer = Renderer.NATIVE.key();
-    @ConfigDescription("Shared memory budget in MiB for received portal sections, plates and cached brick content. Updates that would exceed it are refused.")
-    public int maxPlateMemoryMb = 256;
     @ConfigDescription("Memory budget in MiB for destination worlds kept loaded behind portals on servers with seamless crossing. Closed destinations beyond it are released, oldest first.")
     public int residentLevelMemoryMb = 512;
     @ConfigDescription("Batch block writes for plate-based ClientView. The dedicated portal renderer does not write projected blocks into local chunks.")
@@ -57,7 +53,7 @@ public class WormholesClientConfig {
     public double portalEdgeFeather = 0.0D;
     @ConfigDescription("Seconds over which the camera tilt left over from crossing a twisted or upside-down portal pair eases back to level, 0 to 2. 0 levels the camera at once.")
     public double cameraRollEaseSeconds = DEFAULT_CAMERA_ROLL_EASE_SECONDS;
-    @ConfigDescription("Resolution of portal views shaded by a shader pack, as a fraction of the screen's, 0.5 to 1. Below 1 the view is upscaled with a sharpening filter, which costs less per frame at some loss of detail.")
+    @ConfigDescription("Shader pack view resolution, 0.5 to 1. Lower values trade detail for speed. Native OpenGL views on 26.4 return to full resolution as the opening fills the screen.")
     public double shadedViewScale = ViewResolution.DEFAULT_SHADED_SCALE;
     @ConfigDescription("Resolution of a portal or mirror seen through another, as a fraction of the view it is seen through, 0.25 to 1. Each level of nesting scales again, so deeper views cost less.")
     public double nestedViewScale = ViewResolution.DEFAULT_NESTED_SCALE;
@@ -77,7 +73,6 @@ public class WormholesClientConfig {
         public void normalize() {
         renderer = rendererMode().key();
         streamedViewPath = streamedViewPathMode().key();
-        maxPlateMemoryMb = Math.max(MIN_PLATE_MEMORY_MB, Math.min(MAX_PLATE_MEMORY_MB, maxPlateMemoryMb));
         residentLevelMemoryMb = Math.max(MIN_RESIDENT_LEVEL_MEMORY_MB, Math.min(MAX_RESIDENT_LEVEL_MEMORY_MB, residentLevelMemoryMb));
         if (!Double.isFinite(hysteresisBlocks) || hysteresisBlocks < 0.0D) {
             hysteresisBlocks = ClientSweep.DEFAULT_HYSTERESIS_BLOCKS;
@@ -114,16 +109,8 @@ public class WormholesClientConfig {
         return StreamedViewPath.parse(streamedViewPath);
     }
 
-    public long plateMemoryBytes() {
-        return (long) maxPlateMemoryMb * 1024L * 1024L;
-    }
-
     public long residentLevelMemoryBytes() {
         return (long) residentLevelMemoryMb * 1024L * 1024L;
-    }
-
-    public int plateMemoryMbForHello() {
-        return Math.min(65535, maxPlateMemoryMb);
     }
 
     public int maxFrameBytes() {

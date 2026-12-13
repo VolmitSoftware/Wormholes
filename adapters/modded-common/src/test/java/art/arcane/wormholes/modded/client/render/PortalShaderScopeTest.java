@@ -132,6 +132,17 @@ public class PortalShaderScopeTest {
     }
 
     @Test
+    public void gameProgramsDrawOnlyWhileIrisIsBypassed() {
+        assertFalse(bindings.gamePrograms());
+        try (PortalShaderScope scope = new PortalShaderScope(bindings, true)) {
+            assertTrue(bindings.gamePrograms());
+            bypass = false;
+            assertFalse(bindings.gamePrograms());
+        }
+        assertFalse(bindings.gamePrograms());
+    }
+
+    @Test
     public void absentIrisLeavesGlobalStateUntouched() {
         PortalShaderScope.BindingResult absent = new PortalShaderScope.BindingResult(null, null);
         try (PortalShaderScope scope = absent.open(true)) {

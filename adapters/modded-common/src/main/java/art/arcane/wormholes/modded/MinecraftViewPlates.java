@@ -71,7 +71,7 @@ public final class MinecraftViewPlates {
         WorldChangeTracker tracker = runtime.projections().changes();
         MinecraftPortal portal = target.portal();
         Vec3d origin = portal.getOrigin();
-        return plates.current(resolved.key(), resolved.destinationRevision(), resolved.transformRevision(), tracker, urgent, previous -> {
+        return plates.current(resolved.key(), resolved.destinationRevision(), resolved.transformRevision(), urgent, previous -> {
             ViewPlateBuilder.Request<BlockState, BlockState, ContentView<BlockState, BlockState>> request = new ViewPlateBuilder.Request<>(
                 resolved.key(), portal.getGeometry(), target.plateView().get(), portal.getFrame(), target.remoteFrame(), origin.x(), origin.y(),
                 origin.z(), target.originX(), target.originY(), target.originZ(), target.mirrorMode(), target.mirrorQuarterTurns(),
@@ -93,7 +93,7 @@ public final class MinecraftViewPlates {
         WorldChangeTracker tracker = runtime.projections().changes();
         MinecraftPortal portal = target.portal();
         Vec3d origin = portal.getOrigin();
-        return plates.current(key, resolved.destinationRevision(), transform, tracker, false, previous -> {
+        return plates.current(key, resolved.destinationRevision(), transform, false, previous -> {
             ViewPlateBuilder.Request<BlockState, BlockState, ContentView<BlockState, BlockState>> request = new ViewPlateBuilder.Request<>(
                 key, portal.getGeometry(), target.plateView().get(), portal.getFrame(), target.remoteFrame(), origin.x(), origin.y(),
                 origin.z(), target.originX(), target.originY(), target.originZ(), target.mirrorMode(), target.mirrorQuarterTurns(),

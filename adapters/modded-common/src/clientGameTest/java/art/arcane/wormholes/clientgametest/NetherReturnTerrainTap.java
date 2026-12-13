@@ -5,7 +5,6 @@ import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.render.PortalShaderScope;
 import com.google.gson.GsonBuilder;
 import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.systems.RenderSystem;
 import net.irisshaders.iris.Iris;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
@@ -14,7 +13,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
-import org.lwjgl.opengl.GL32C;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -60,7 +58,6 @@ public final class NetherReturnTerrainTap {
     private static final double SHADOW_REACH = 2.5D;
     private static final double DOOR_SLAB = 13.0D / 16.0D;
     private static final double POSE_TOLERANCE = 0.05D;
-    private static final long READBACK_TIMEOUT_NANOS = 5_000_000_000L;
     private static final long OUTSTANDING_TIMEOUT_NANOS = 20_000_000_000L;
     private static final String SCOPE = "Main framebuffer readback of a stationary first-person view of a concrete tile wall and floor with a closed dark oak door, "
         + "probed on an eight-pixel grid with 0.18-block tile margins and matching cardinal-neighbor ray hits. Control windows are captured before the Nether round trip "
@@ -138,7 +135,6 @@ public final class NetherReturnTerrainTap {
         readbacks.issue(System.nanoTime());
         Window target = window;
         Screenshot.takeScreenshot(ClientRenderAccess.mainTarget(minecraft), image -> queue(new Work(target, index, pose, image)));
-        completeReadback(index);
     }
 
     static synchronized void open(Minecraft minecraft) {
@@ -271,20 +267,6 @@ public final class NetherReturnTerrainTap {
 
     static int tile(int column, int row) {
         return ArrivalTerrainTap.tile(WORLD, column, row);
-    }
-
-    private static void completeReadback(int index) {
-        long sync = GL32C.glFenceSync(GL32C.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-        try {
-            int result = GL32C.glClientWaitSync(sync, GL32C.GL_SYNC_FLUSH_COMMANDS_BIT, READBACK_TIMEOUT_NANOS);
-            if (result != GL32C.GL_ALREADY_SIGNALED && result != GL32C.GL_CONDITION_SATISFIED) {
-                fail(new AssertionError("Nether return terrain readback " + index + " of window " + window.name + " did not reach the GPU: " + result));
-                return;
-            }
-        } finally {
-            GL32C.glDeleteSync(sync);
-        }
-        RenderSystem.executePendingTasks();
     }
 
     private static void queue(Work work) {

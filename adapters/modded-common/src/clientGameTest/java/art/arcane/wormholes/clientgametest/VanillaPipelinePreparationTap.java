@@ -155,8 +155,9 @@ public final class VanillaPipelinePreparationTap {
     public static Snapshot snapshot(BankAccess bank) {
         require(bank != null && bank.prepared() && !bank.closed(), "fixed bank is absent, unprepared or closed");
         List<Key> keys = bank.keys();
-        require(bank.descriptorCount() == keys.size() && bank.compiledCount() == keys.size(),
-            "fixed bank must contain its " + keys.size() + " terrain and auxiliary products");
+        require(bank.descriptorCount() == keys.size(),
+            "fixed bank must hold its " + keys.size() + " terrain and auxiliary descriptors, holds " + bank.descriptorCount());
+        requireCompiledAccounted(bank);
         List<Product> products = new ArrayList<>(keys.size());
         Set<Object> descriptors = Collections.newSetFromMap(new IdentityHashMap<>());
         Set<Object> compiled = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -176,6 +177,21 @@ public final class VanillaPipelinePreparationTap {
         return new Snapshot(bank, List.copyOf(products));
     }
 
+    /** Every program in the bank's own cache belongs to the fixed products or to one of the bank's named groups. */
+    private static void requireCompiledAccounted(BankAccess bank) {
+        Map<String, List<?>> groups = bank.compiledGroups();
+        for (Object descriptor : bank.compiledDescriptors()) {
+            boolean accounted = bank.containsDescriptor(descriptor);
+            for (List<?> group : groups.values()) {
+                for (Object member : group) {
+                    accounted |= member == descriptor;
+                }
+            }
+            require(accounted, "fixed bank compiled a program outside its fixed, " + String.join(", ", groups.keySet())
+                + " groups: " + descriptor);
+        }
+    }
+
     public static void verifyGetters(Snapshot expected, String phase) {
         require(renderer().bank() == expected.bank(), phase + " replaced the retained bank");
         stable(expected, snapshot(expected.bank()), phase);
@@ -186,8 +202,10 @@ public final class VanillaPipelinePreparationTap {
                 }
             }
         }
-        for (Key key : new Key[]{Key.COMPOSITE, Key.COMPOSITE_SHAPE, Key.FEATHER, Key.LAYER}) {
-            verifyGetter(expected, key, phase);
+        for (Product product : expected.products()) {
+            if (!product.key().terrain()) {
+                verifyGetter(expected, product.key(), phase);
+            }
         }
         requireNoClosures(expected, phase);
         System.out.println("Vanilla prepared bank phase=" + phase + " variants=" + expected.products().size() + " nativeGetterCompiles=0 nativeGetterLinks=0 frame=" + frames());
@@ -289,14 +307,28 @@ public final class VanillaPipelinePreparationTap {
 
         boolean closed();
 
-        /** The fixed products this version's bank holds; versions before 26.3 have no sky product. */
+        /**
+         * The fixed products this version's bank holds; versions before 26.3 have no sky or scene depth product and only 26.4
+         * resamples a shader pack's depth.
+         */
         default List<Key> keys() {
-            return List.of(Key.values());
+            List<Key> keys = new ArrayList<>(List.of(Key.values()));
+            keys.remove(Key.PACK_DEPTH);
+            keys.remove(Key.PACK_REGION_PROBE);
+            return keys;
         }
 
         int descriptorCount();
 
         int compiledCount();
+
+        /** The descriptor of every program in the bank's own compiled cache. */
+        List<Object> compiledDescriptors();
+
+        /** Descriptor groups the bank compiles besides its fixed products, by name; empty where it compiles nothing else. */
+        default Map<String, List<?>> compiledGroups() {
+            return Map.of();
+        }
 
         boolean containsDescriptor(Object descriptor);
 
@@ -310,7 +342,7 @@ public final class VanillaPipelinePreparationTap {
         SOLID_REFLECTED, CUTOUT_REFLECTED, TRANSLUCENT_REFLECTED,
         SOLID_RGSS, CUTOUT_RGSS, TRANSLUCENT_RGSS,
         SOLID_REFLECTED_RGSS, CUTOUT_REFLECTED_RGSS, TRANSLUCENT_REFLECTED_RGSS,
-        COMPOSITE, COMPOSITE_SHAPE, FEATHER, LAYER, SKY;
+        COMPOSITE, COMPOSITE_SHAPE, FEATHER, LAYER, SKY, SCENE_DEPTH, PACK_DEPTH, PACK_REGION_PROBE;
 
         public boolean terrain() {
             return ordinal() < COMPOSITE.ordinal();

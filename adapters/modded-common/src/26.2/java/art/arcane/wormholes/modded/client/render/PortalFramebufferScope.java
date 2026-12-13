@@ -28,16 +28,27 @@ public final class PortalFramebufferScope implements AutoCloseable {
     }
 
     public static PortalFramebufferScope capture() {
-        return PortalShaderScope.shaders() ? new PortalFramebufferScope(OPEN_GL) : null;
+        return PortalShaderScope.shaders() && WormholesRenderers.openGl() ? new PortalFramebufferScope(OPEN_GL) : null;
     }
 
     @Override
     public void close() {
-        bindings.framebuffer(GL30C.GL_DRAW_FRAMEBUFFER, drawFramebuffer);
-        bindings.drawBuffers(drawBuffers);
-        bindings.framebuffer(GL30C.GL_READ_FRAMEBUFFER, readFramebuffer);
-        bindings.readBuffer(readBuffer);
+        int draw = live(drawFramebuffer);
+        bindings.framebuffer(GL30C.GL_DRAW_FRAMEBUFFER, draw);
+        if (draw == drawFramebuffer) {
+            bindings.drawBuffers(drawBuffers);
+        }
+        int read = live(readFramebuffer);
+        bindings.framebuffer(GL30C.GL_READ_FRAMEBUFFER, read);
+        if (read == readFramebuffer) {
+            bindings.readBuffer(readBuffer);
+        }
         bindings.viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+    }
+
+    /** The captured framebuffer, or 0 when it was deleted inside the scope; rebinding a deleted name would recreate it. */
+    private int live(int framebuffer) {
+        return framebuffer == 0 || bindings.live(framebuffer) ? framebuffer : 0;
     }
 
     interface Bindings {
@@ -52,6 +63,8 @@ public final class PortalFramebufferScope implements AutoCloseable {
         void readBuffer(int buffer);
 
         void viewport(int x, int y, int width, int height);
+
+        boolean live(int framebuffer);
     }
 
     private static final class OpenGlBindings implements Bindings {
@@ -83,6 +96,11 @@ public final class PortalFramebufferScope implements AutoCloseable {
         @Override
         public void viewport(int x, int y, int width, int height) {
             GlStateManager._viewport(x, y, width, height);
+        }
+
+        @Override
+        public boolean live(int framebuffer) {
+            return GL30C.glIsFramebuffer(framebuffer);
         }
     }
 }

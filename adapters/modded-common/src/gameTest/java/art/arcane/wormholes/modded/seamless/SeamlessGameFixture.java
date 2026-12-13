@@ -43,7 +43,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 final class SeamlessGameFixture implements AutoCloseable {
     static final long CLIENT_CAPS = ViewStreamCapability.MESH_RENDER.mask() | ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL
-        | ClientViewExtensions.ROOT_SOURCE;
+        | ClientViewExtensions.ROOT_SOURCE | ClientViewExtensions.PORTAL_USE;
 
     private final WormholesModRuntime runtime;
     private final MinecraftGameTestPlayer player;
@@ -126,7 +126,7 @@ final class SeamlessGameFixture implements AutoCloseable {
         }
         caps = offer.serverCaps() & CLIENT_CAPS;
         byte[] hello = MinecraftClientViewExtensions.CODEC.encodeC2S(ViewStreamHandshake.clientHello(offer,
-            SharedConstants.getCurrentVersion().dataVersion().version(), CLIENT_CAPS, 512 * 1024, 256, 0L, "fabric"));
+            SharedConstants.getCurrentVersion().dataVersion().version(), CLIENT_CAPS, 512 * 1024, 0L, "fabric"));
         runtime.clientViews().receive(player().connection, hello);
         for (Object packet : player.drainPackets()) {
             if (frame(packet, ViewStreamCapability.ALL) instanceof ViewStreamMessage.Accept accept) {
@@ -260,7 +260,7 @@ final class SeamlessGameFixture implements AutoCloseable {
         }
     }
 
-    private void set(ServerLevel level, BlockPos position, BlockState state) {
+    void set(ServerLevel level, BlockPos position, BlockState state) {
         level.getChunk(position.getX() >> 4, position.getZ() >> 4);
         physical.computeIfAbsent(level, ignored -> new LinkedHashMap<>()).putIfAbsent(position.immutable(), level.getBlockState(position));
         level.setBlockAndUpdate(position, state);

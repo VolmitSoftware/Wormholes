@@ -41,7 +41,7 @@ public class RenderConfig {
     public int ambientParticleIntervalTicks = 1;
 
     public static final List<String> DEFAULT_BLOCK_ENTITY_TYPES = List.of(
-        "sign", "hanging_sign", "banner", "skull", "decorated_pot", "bell", "spawner");
+        "sign", "hanging_sign", "banner", "skull", "decorated_pot", "bell", "spawner", "end_gateway");
 
     public RenderConfig copy() {
         RenderConfig copy = new RenderConfig();

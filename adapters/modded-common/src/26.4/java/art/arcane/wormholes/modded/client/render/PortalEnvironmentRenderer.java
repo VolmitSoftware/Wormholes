@@ -47,6 +47,10 @@ final class PortalEnvironmentRenderer implements AutoCloseable {
     private boolean deferLight;
 
     void prepare(EnvironmentState environment, int contentReach, CameraRenderState camera) {
+        prepare(environment, contentReach, camera, true);
+    }
+
+    void prepare(EnvironmentState environment, int contentReach, CameraRenderState camera, boolean vanillaClouds) {
         Minecraft minecraft = Minecraft.getInstance();
         long now = minecraft.level.getGameTime();
         boolean changed = environment != previous;
@@ -75,7 +79,7 @@ final class PortalEnvironmentRenderer implements AutoCloseable {
             System.nanoTime()), minecraft.options.cloudRange().get());
         fog.updateBuffer(fogData);
         view.set(camera.viewRotationMatrix).mul(PortalProjection.rotation(environment.transform()));
-        cloudStatus = minecraft.options.cloudStatus().get();
+        cloudStatus = vanillaClouds ? minecraft.options.cloudStatus().get() : CloudStatus.OFF;
         if (cloudStatus != CloudStatus.OFF && environment.clouds().color().alpha() > 0.0f) {
             if (clouds == null) {
                 clouds = new PortalClouds(minecraft.getResourceManager());

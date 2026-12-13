@@ -18,9 +18,10 @@ import org.junit.Test;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
-import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -102,7 +103,7 @@ public class ClientMeshSectionsReuseTest extends MinecraftTestBase {
         int revision = original.revision();
         store.clear();
         assertNull(store.view(7));
-        assertTrue(store.bytes() > 0);
+        assertEquals(0, store.bytes());
         store.begin(9, 2, BOUNDS, 8);
         List<ViewStreamMessage.MeshClaim> claims = store.bind(9, new ClientMeshSections.Identity(ENVIRONMENT, 71, 11));
         assertEquals(1, claims.size());
@@ -231,7 +232,7 @@ public class ClientMeshSectionsReuseTest extends MinecraftTestBase {
     }
 
     @Test
-    public void interleavedHistoryRestoresMatchingContextInGlobalOrderAndRefreshesExistingEntries() throws Exception {
+    public void interleavedHistoryRestoresMatchingContextInRecencyOrderAndRefreshesExistingEntries() throws Exception {
         ClientMeshSections store = store();
         BlockBox bounds = new BlockBox(0, 0, 0, 64, 16, 16);
         ClientMeshSections.Identity first = new ClientMeshSections.Identity(ENVIRONMENT, 71, 11);
@@ -245,9 +246,9 @@ public class ClientMeshSectionsReuseTest extends MinecraftTestBase {
         store.put(at(7, 1, 1, 3));
         store.put(at(8, 1, 1, 3));
         store.put(at(7, 2, 1, 3));
-        List<Object> entries = historyEntries(store);
+        List<Object> entries = historyEntries(store, first);
         assertEquals(ClientMeshSections.Result.DUPLICATE, store.put(at(7, 0, 2, 3)));
-        List<Object> refreshed = historyEntries(store);
+        List<Object> refreshed = historyEntries(store, first);
         assertEquals(entries.size(), refreshed.size());
         assertSame(entries.getFirst(), refreshed.getLast());
         for (int index = 1; index < entries.size(); index++) {
@@ -264,10 +265,8 @@ public class ClientMeshSectionsReuseTest extends MinecraftTestBase {
     }
 
     @Test
-    public void globalEvictionAndReplacementKeepTheExactPayloadBudgetAcrossContexts() throws Exception {
-        ClientMeshSections sample = store();
-        long sectionBytes = sample.localSection(at(7, 0, 1, 3)).bytes();
-        ClientMeshSections store = store(sectionBytes * 9);
+    public void heldSectionsAloneCountAndReleasedHistoryOutlivesEveryViewAcrossContexts() throws Exception {
+        ClientMeshSections store = store();
         BlockBox bounds = new BlockBox(0, 0, 0, 64, 16, 16);
         for (int key : new int[]{7, 8, 9}) {
             store.begin(key, 1, bounds, 4);
@@ -276,48 +275,66 @@ public class ClientMeshSectionsReuseTest extends MinecraftTestBase {
         store.put(at(7, 0, 1, 3));
         store.put(at(8, 0, 1, 3));
         store.put(at(7, 1, 1, 3));
-        store.put(at(7, 0, 2, 3));
+        store.put(at(7, 0, 2, 4));
         store.put(at(8, 1, 1, 3));
         store.put(at(9, 0, 1, 3));
-        assertEquals(sectionBytes * 8, store.bytes());
+        assertEquals(held(store, 7) + held(store, 8) + held(store, 9), store.bytes());
+        ClientMeshSections.Section replaced = store.view(7).section(0L);
         store.clear();
-        assertEquals(sectionBytes * 3, store.bytes());
+        assertEquals(0, store.bytes());
         store.begin(10, 2, bounds, 4);
-        assertEquals(List.of(0), store.bind(10, new ClientMeshSections.Identity(ENVIRONMENT, 71, 7))
+        assertEquals(List.of(1, 0), store.bind(10, new ClientMeshSections.Identity(ENVIRONMENT, 71, 7))
             .stream().map(ViewStreamMessage.MeshClaim::x).toList());
+        assertSame(replaced, store.view(10).section(0L));
         store.begin(11, 2, bounds, 4);
-        assertEquals(List.of(1), store.bind(11, new ClientMeshSections.Identity(ENVIRONMENT, 71, 8))
+        assertEquals(List.of(0, 1), store.bind(11, new ClientMeshSections.Identity(ENVIRONMENT, 71, 8))
             .stream().map(ViewStreamMessage.MeshClaim::x).toList());
         store.begin(12, 2, bounds, 4);
         assertEquals(List.of(0), store.bind(12, new ClientMeshSections.Identity(ENVIRONMENT, 71, 9))
             .stream().map(ViewStreamMessage.MeshClaim::x).toList());
+        assertEquals(held(store, 10) + held(store, 11) + held(store, 12), store.bytes());
         store.epoch(72);
         assertEquals(0, store.bytes());
-        assertTrue(historyEntries(store).isEmpty());
         assertTrue(historyContexts(store).isEmpty());
+    }
 
-        ClientMeshSections replacing = populated();
-        Object entry = historyEntries(replacing).getFirst();
-        assertEquals(ClientMeshSections.Result.APPLIED, replacing.put(new ViewStreamMessage.MeshSection(7, 1,
-            0, 0, 0, 2, 0, Brick.empty(0), SectionBiomes.NONE)));
-        assertSame(entry, historyEntries(replacing).getFirst());
-        assertEquals(replacing.view(7).section(0L).bytes() * 2, replacing.bytes());
+    @Test
+    public void aReleasedSideStaysForTheRetentionAndIsForgottenAfter() throws Exception {
+        AtomicLong clock = new AtomicLong();
+        ClientMeshSections store = populated(clock);
+        store.clear();
+        clock.addAndGet(ClientMeshSections.RELEASED_RETENTION_NANOS - ClientMeshSections.SWEEP_NANOS);
+        store.sweep();
+        store.begin(7, 2, BOUNDS, 8);
+        assertEquals(1, store.bind(7, new ClientMeshSections.Identity(ENVIRONMENT, 71, 11)).size());
+        store.clear();
+        clock.addAndGet(ClientMeshSections.RELEASED_RETENTION_NANOS + ClientMeshSections.SWEEP_NANOS);
+        store.sweep();
+        assertTrue(historyContexts(store).isEmpty());
+        store.begin(7, 3, BOUNDS, 8);
+        assertTrue(store.bind(7, new ClientMeshSections.Identity(ENVIRONMENT, 71, 11)).isEmpty());
+        assertEquals(ClientMeshSections.Result.APPLIED, store.put(section(7, 3, 1, 3)));
+    }
+
+    @Test
+    public void aSideAViewIsBoundToStaysHoweverLongItIsBound() throws Exception {
+        AtomicLong clock = new AtomicLong();
+        ClientMeshSections store = populated(clock);
+        assertTrue(store.drop(7, 1, 0, 0, 0));
+        for (int second = 0; second < 600; second++) {
+            clock.addAndGet(ClientMeshSections.SWEEP_NANOS);
+            store.sweep();
+        }
+        assertEquals(1, historyContexts(store).size());
     }
 
     @Test
     public void recreatedContextAdoptsItsCanonicalIdentityWhileOlderActiveViewsRemainUsable() throws Exception {
-        long sectionBytes = store().localSection(at(7, 0, 1, 3)).bytes();
-        ClientMeshSections store = store(sectionBytes * 3);
+        ClientMeshSections store = store();
         BlockBox bounds = new BlockBox(0, 0, 0, 64, 16, 16);
         ClientMeshSections.Identity original = new ClientMeshSections.Identity(ENVIRONMENT, 71, 11);
         store.begin(7, 1, bounds, 4);
         store.bind(7, original);
-        store.put(at(7, 0, 1, 3));
-        store.begin(8, 1, bounds, 4);
-        store.bind(8, new ClientMeshSections.Identity(ENVIRONMENT, 71, 12));
-        store.put(at(8, 0, 1, 3));
-        assertEquals(1, historyContexts(store).size());
-        store.remove(8);
         ClientMeshSections.Identity recreated = new ClientMeshSections.Identity(ENVIRONMENT, 71, 11);
         store.begin(9, 1, bounds, 4);
         store.bind(9, recreated);
@@ -329,15 +346,95 @@ public class ClientMeshSectionsReuseTest extends MinecraftTestBase {
         assertEquals(1, historyContexts(store).size());
         store.clear();
         store.begin(10, 2, bounds, 4);
-        assertEquals(List.of(1), store.bind(10, new ClientMeshSections.Identity(ENVIRONMENT, 71, 11))
+        assertEquals(List.of(0, 1), store.bind(10, new ClientMeshSections.Identity(ENVIRONMENT, 71, 11))
             .stream().map(ViewStreamMessage.MeshClaim::x).toList());
         assertSame(recreated, store.view(10).identity());
     }
 
-    private static List<Object> historyEntries(ClientMeshSections store) throws Exception {
-        Field field = ClientMeshSections.class.getDeclaredField("history");
+    @Test
+    public void stationaryViewsKeepTheirSectionsAndClaimNothingFromHistory() throws Exception {
+        ClientMeshSections store = store();
+        BlockBox bounds = new BlockBox(0, 0, 0, 64, 16, 16);
+        for (int key = 7; key <= 8; key++) {
+            store.begin(key, 1, bounds, 4);
+            store.bind(key, new ClientMeshSections.Identity(ENVIRONMENT, 71, key));
+            for (int x = 0; x < 4; x++) {
+                assertEquals(ClientMeshSections.Result.APPLIED, store.put(at(key, x, 1, 3)));
+            }
+        }
+        long held = held(store, 7) + held(store, 8);
+        for (int refresh = 0; refresh < 200; refresh++) {
+            assertTrue(store.bind(7, new ClientMeshSections.Identity(ENVIRONMENT, 71, 7)).isEmpty());
+            assertTrue(store.bind(8, new ClientMeshSections.Identity(ENVIRONMENT, 71, 8)).isEmpty());
+            for (int x = 0; x < 4; x++) {
+                assertEquals(ClientMeshSections.Result.DUPLICATE, store.put(at(7, x, 1, 3)));
+            }
+        }
+        for (int key = 7; key <= 8; key++) {
+            assertEquals("a stationary view keeps every section it holds", 4, store.view(key).sectionKeys().size());
+        }
+        assertEquals(held, held(store, 7) + held(store, 8));
+        assertEquals(held, store.bytes());
+    }
+
+    @Test
+    public void sideFlipsRestoreTheReleasedSideFromHistoryAtOneFourAndSixteenViews() throws Exception {
+        for (int count : new int[]{1, 4, 16}) {
+            sideFlips(count);
+        }
+    }
+
+    private static void sideFlips(int count) throws Exception {
+        int perSide = 8;
+        AtomicLong clock = new AtomicLong();
+        ClientMeshSections store = store(clock);
+        BlockBox bounds = new BlockBox(0, 0, 0, 16 * perSide, 16, 16);
+        List<Map<Integer, List<ClientMeshSections.Section>>> seen = new ArrayList<>();
+        for (int view = 0; view < count; view++) {
+            int key = 100 + view;
+            store.begin(key, 1, bounds, perSide);
+            Map<Integer, List<ClientMeshSections.Section>> sides = new HashMap<>();
+            for (int side = 0; side < 2; side++) {
+                store.bind(key, new ClientMeshSections.Identity(ENVIRONMENT, 71, key * 2L + side));
+                List<ClientMeshSections.Section> sections = new ArrayList<>();
+                for (int x = 0; x < perSide; x++) {
+                    assertEquals(ClientMeshSections.Result.APPLIED, store.put(at(key, x, 1, 3 + side)));
+                    sections.add(store.view(key).section(SectionPos.asLong(x, 0, 0)));
+                }
+                sides.put(side, sections);
+            }
+            seen.add(sides);
+        }
+        for (int flip = 0; flip < 40; flip++) {
+            clock.addAndGet(5 * ClientMeshSections.SWEEP_NANOS);
+            store.sweep();
+            int side = flip % 2;
+            for (int view = 0; view < count; view++) {
+                int key = 100 + view;
+                List<ViewStreamMessage.MeshClaim> claims = store.bind(key, new ClientMeshSections.Identity(ENVIRONMENT, 71, key * 2L + side));
+                assertEquals("n=" + count + " flip " + flip + " view " + view + " claims its whole released side", perSide, claims.size());
+                for (int x = 0; x < perSide; x++) {
+                    assertSame("n=" + count + " flip " + flip + " view " + view + " section " + x + " comes back as the same object",
+                        seen.get(view).get(side).get(x), store.view(key).section(SectionPos.asLong(x, 0, 0)));
+                }
+            }
+        }
+    }
+
+    private static long held(ClientMeshSections store, int portalKey) {
+        ClientMeshSections.View view = store.view(portalKey);
+        long bytes = 0;
+        for (long key : view.sectionKeys()) {
+            bytes += view.section(key).bytes();
+        }
+        return bytes;
+    }
+
+    private static List<Object> historyEntries(ClientMeshSections store, ClientMeshSections.Identity identity) throws Exception {
+        Object context = historyContexts(store).get(identity);
+        Field field = context.getClass().getDeclaredField("sections");
         field.setAccessible(true);
-        return new ArrayList<>((Collection<?>) field.get(store));
+        return new ArrayList<>(((Map<?, ?>) field.get(context)).values());
     }
 
     private static Map<?, ?> historyContexts(ClientMeshSections store) throws Exception {
@@ -351,7 +448,11 @@ public class ClientMeshSectionsReuseTest extends MinecraftTestBase {
     }
 
     private static ClientMeshSections populated() throws ViewStreamProtocolException {
-        ClientMeshSections store = store();
+        return populated(new AtomicLong());
+    }
+
+    private static ClientMeshSections populated(AtomicLong clock) throws ViewStreamProtocolException {
+        ClientMeshSections store = store(clock);
         store.epoch(71);
         store.begin(7, 1, BOUNDS, 8);
         store.bind(7, new ClientMeshSections.Identity(ENVIRONMENT, 71, 11));
@@ -360,14 +461,14 @@ public class ClientMeshSectionsReuseTest extends MinecraftTestBase {
     }
 
     private static ClientMeshSections store() throws ViewStreamProtocolException {
-        return store(1024 * 1024);
+        return store(new AtomicLong());
     }
 
-    private static ClientMeshSections store(long budget) throws ViewStreamProtocolException {
+    private static ClientMeshSections store(AtomicLong clock) throws ViewStreamProtocolException {
         ClientPalette palette = new ClientPalette(BuiltInRegistries.BLOCK);
         palette.apply(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:stone"),
             new ViewStreamMessage.PaletteEntry(4, "minecraft:dirt"))));
-        return new ClientMeshSections(palette, budget);
+        return new ClientMeshSections(palette, clock::get);
     }
 
     private static ViewStreamMessage.MeshSection section(int key, int generation, int revision, int state) {

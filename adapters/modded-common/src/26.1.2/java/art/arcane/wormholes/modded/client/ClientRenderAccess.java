@@ -5,11 +5,12 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.LevelLoadingScreen;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.WeatherEffectRenderer;
+import net.minecraft.client.renderer.state.level.WeatherRenderState;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.client.multiplayer.LevelLoadTracker;
-import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
-import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
 import net.minecraft.client.renderer.state.GameRenderState;
-import net.minecraft.world.level.block.entity.BlockEntity;
 
 public final class ClientRenderAccess {
     private ClientRenderAccess() {
@@ -17,6 +18,10 @@ public final class ClientRenderAccess {
 
     public static RenderTarget mainTarget(Minecraft minecraft) {
         return minecraft.getMainRenderTarget();
+    }
+
+    public static void extractWeather(WeatherEffectRenderer renderer, ClientLevel level, float partialTick, Vec3 eye, WeatherRenderState state) {
+        renderer.extractRenderState(level, (int) level.getGameTime(), partialTick, eye, state);
     }
 
     public static Camera mainCamera(Minecraft minecraft) {
@@ -42,10 +47,6 @@ public final class ClientRenderAccess {
         return entityId != 0;
     }
 
-    public static <E extends BlockEntity, S extends BlockEntityRenderState> S extractBlockEntity(BlockEntityRenderDispatcher dispatcher, E entity,
-                                                                                               float partialTick, boolean offScreen) {
-        return dispatcher.tryExtractRenderState(entity, partialTick, null);
-    }
 
     public static String backendName() {
         return RenderSystem.tryGetDevice() == null ? null : RenderSystem.tryGetDevice().getBackendName();

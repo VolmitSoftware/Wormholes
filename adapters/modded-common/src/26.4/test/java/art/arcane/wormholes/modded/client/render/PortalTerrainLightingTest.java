@@ -13,6 +13,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 
@@ -39,6 +41,24 @@ public class PortalTerrainLightingTest {
         assertEquals(occlusion, PortalTerrainLighting.ambientBrightness(0, occlusion));
         assertEquals(ARGB.scaleRGB(tint, occlusion), PortalTerrainLighting.vertexColor(tint, 0, occlusion));
         assertNull(PortalTerrainLighting.current());
+    }
+
+    @Test
+    public void rendererBrightnessMovesToAlphaOnlyWhenAoIsSeparate() {
+        int tint = ARGB.color(255, 200, 100, 50);
+        assertFalse(PortalTerrainLighting.separateAo());
+        try (PortalTerrainLighting scope = new PortalTerrainLighting(new PortalTerrainMaterials.Lighting(1.0F, true, false))) {
+            assertFalse(PortalTerrainLighting.separateAo());
+        }
+        try (PortalTerrainLighting scope = new PortalTerrainLighting(new PortalTerrainMaterials.Lighting(1.0F, true, true))) {
+            assertTrue(PortalTerrainLighting.separateAo());
+            int color = PortalTerrainLighting.ambientAlpha(tint, 0.5F);
+            assertEquals(ARGB.as8BitChannel(0.5F), ARGB.alpha(color));
+            assertEquals(200, ARGB.red(color));
+            assertEquals(100, ARGB.green(color));
+            assertEquals(50, ARGB.blue(color));
+        }
+        assertFalse(PortalTerrainLighting.separateAo());
     }
 
     @Test

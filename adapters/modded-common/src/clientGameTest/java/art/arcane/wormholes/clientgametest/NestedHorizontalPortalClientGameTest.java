@@ -2,10 +2,12 @@ package art.arcane.wormholes.clientgametest;
 
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.math.Face;
+import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.stream.ViewStreamCapability;
 import art.arcane.wormholes.modded.MinecraftPortal;
 import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.client.WormholesClient;
+import art.arcane.wormholes.modded.client.ClientMeshSections;
 import art.arcane.wormholes.modded.client.ClientPortal;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import art.arcane.wormholes.portal.AmbientParticleStyle;
@@ -52,10 +54,19 @@ public final class NestedHorizontalPortalClientGameTest {
     private static final Vec3 ORDINARY_POSITION = new Vec3(204.5D, 102.0D, 12.0D);
     private static final Vec3 MIRROR_POSITION = new Vec3(304.5D, 102.0D, 28.0D);
     private static final int TIMEOUT_TICKS = 600;
+    private static final int LANDMARK_RETRY_TICKS = 10;
+    private static final int SETTLE_TICKS = 40;
     private static final int CROP_RADIUS = 12;
     private static final int MIN_LANDMARK_PIXELS = 100;
     private static final int OUTSIDE_RADIUS = 4;
     private static final int MAX_OUTSIDE_PIXELS = 4;
+    /** Feet of a camera inside the source room, near the surfaces the mirror shows through the destination wall portal. */
+    private static final Vec3 DIRECT_POSITION = new Vec3(205.5D, 102.0D, 16.0D);
+    private static final Surface CEILING_UNDERSIDE = new Surface("ceiling-underside", new Vec3(206.5D, 108.0D, 14.5D), 3);
+    private static final Surface FLOOR_TOP = new Surface("floor-top", new Vec3(206.5D, 101.0D, 19.0D), 1);
+    private static final int MAX_SURFACE_CHANNEL_DIFFERENCE = 20;
+    /** Destination floor next to the lantern {@link #place} removes, two chunks of light reach across a chunk border. */
+    private static final Surface LANTERN_FLOOR = new Surface("lantern-floor", new Vec3(302.5D, 101.0D, 35.5D), 2);
 
     private NestedHorizontalPortalClientGameTest() {
     }
@@ -133,6 +144,7 @@ public final class NestedHorizontalPortalClientGameTest {
                     && WormholesClient.instance().session().has(ViewStreamCapability.CLIENT_RECURSION),
                     "Nested acceptance requires negotiated native mesh and recursion capabilities");
             });
+            List<SurfaceSample> nested = new ArrayList<>();
             for (boolean mirror : List.of(false, true)) {
                 for (boolean ceiling : List.of(false, true)) {
                     Viewpoint viewpoint = viewpoint(mirror, ceiling);
@@ -168,7 +180,22 @@ public final class NestedHorizontalPortalClientGameTest {
                         assertTrue(WormholesClient.instance().config().clientRecursion, "Nested acceptance requires enabled recursion");
                         hidden(minecraft);
                     });
-                    Capture capture = capture(client, viewpoint);
+                    // streamed views receive their sections nearest first after the views are drawn, so sample once the views stop changing
+                    Capture sampled = capture(client, viewpoint);
+                    long content = client.computeOnClient(minecraft -> shownContent(minecraft, viewpoint));
+                    int waited = 0;
+                    int quiet = 0;
+                    while ((sampled.pixels() < MIN_LANDMARK_PIXELS || quiet < SETTLE_TICKS) && waited < TIMEOUT_TICKS) {
+                        client.waitTicks(LANDMARK_RETRY_TICKS);
+                        waited += LANDMARK_RETRY_TICKS;
+                        long next = client.computeOnClient(minecraft -> shownContent(minecraft, viewpoint));
+                        boolean idle = client.computeOnClient(minecraft -> NativeClientViewAssertions.idle());
+                        quiet = next == content && idle ? quiet + LANDMARK_RETRY_TICKS : 0;
+                        content = next;
+                        sampled = capture(client, viewpoint);
+                    }
+                    Capture capture = sampled;
+                    LOGGER.info("[{}] landmark sampled after {} ticks of streaming, quiet for {}", viewpoint.name(), waited, quiet);
                     client.runOnClient(minecraft -> {
                         persist(minecraft, viewpoint, capture);
                         assertTrue(capture.pixels() >= MIN_LANDMARK_PIXELS, viewpoint.name() + ": missing visible nested destination landmark: "
@@ -183,9 +210,16 @@ public final class NestedHorizontalPortalClientGameTest {
                     });
                     LOGGER.info("[{}] nested {} landmark: {} pixels in frame {}", viewpoint.name(), ceiling ? "ceiling" : "floor",
                         capture.pixels(), capture.frame());
+                    if (mirror && !ceiling) {
+                        assertMirrorMatchesDirect(client, viewpoint, LANTERN_FLOOR);
+                    }
+                    if (mirror) {
+                        nested.addAll(nestedSurfaces(client, viewpoint, ceiling ? List.of(CEILING_UNDERSIDE) : List.of(CEILING_UNDERSIDE, FLOOR_TOP)));
+                    }
                     client.runOnClient(minecraft -> PortalEntityRenderTap.stop());
                 }
             }
+            assertMatchesDirect(client, place, nested);
             LOGGER.info("WORMHOLES_NESTED_HORIZONTAL_PORTAL_PASS ordinary and mirror parents each showed both horizontal child destinations");
         } finally {
             client.runOnClient(minecraft -> {
@@ -194,6 +228,126 @@ public final class NestedHorizontalPortalClientGameTest {
             });
             client.restoreDefaultGameOptions();
         }
+    }
+
+    /**
+     * Samples source-room surfaces that the mirror shows at depth two, through the destination wall portal: each one's
+     * image is where the mirror and that portal map it back into the player's world.
+     */
+    private static List<SurfaceSample> nestedSurfaces(SeamlessClient client, Viewpoint viewpoint, List<Surface> surfaces) {
+        AtomicReference<List<SurfaceSample>> result = new AtomicReference<>();
+        client.runOnClient(minecraft -> {
+            PortalView mirror = Objects.requireNonNull(parent(minecraft, MIRROR), viewpoint.name() + ": no mirror view");
+            PortalView wall = Objects.requireNonNull(parent(minecraft, DESTINATION), viewpoint.name() + ": no destination wall view");
+            List<int[]> pixels = new ArrayList<>(surfaces.size());
+            for (Surface surface : surfaces) {
+                Vec3d real = new Vec3d(surface.point().x, surface.point().y, surface.point().z);
+                Vec3d image = mirror.toDestination().inverse().point(wall.toDestination().inverse().point(real));
+                int[] pixel = FramebufferProbe.screen(minecraft, new Vec3(image.x(), image.y(), image.z()));
+                assertTrue(pixel != null, viewpoint.name() + ": the mirrored image of the " + surface.name() + " is off screen");
+                pixels.add(pixel);
+            }
+            FramebufferProbe.capture(minecraft, probe -> {
+                List<SurfaceSample> samples = new ArrayList<>(surfaces.size());
+                for (int index = 0; index < surfaces.size(); index++) {
+                    int[] pixel = pixels.get(index);
+                    samples.add(new SurfaceSample(surfaces.get(index), viewpoint.name(), pixel[0], pixel[1],
+                        probe.average(pixel[0], pixel[1], surfaces.get(index).radius())));
+                }
+                result.set(List.copyOf(samples));
+            });
+        });
+        client.waitFor(minecraft -> result.get() != null, TIMEOUT_TICKS);
+        return Objects.requireNonNull(result.get(), "nested surface samples");
+    }
+
+    /** Holds the mirror image of a surface the player also sees directly to that direct image in the same frame. */
+    private static void assertMirrorMatchesDirect(SeamlessClient client, Viewpoint viewpoint, Surface surface) {
+        AtomicReference<int[]> result = new AtomicReference<>();
+        client.runOnClient(minecraft -> {
+            PortalView mirror = Objects.requireNonNull(parent(minecraft, MIRROR), viewpoint.name() + ": no mirror view");
+            Vec3d image = mirror.toDestination().inverse().point(new Vec3d(surface.point().x, surface.point().y, surface.point().z));
+            int[] direct = FramebufferProbe.screen(minecraft, surface.point());
+            int[] mirrored = FramebufferProbe.screen(minecraft, new Vec3(image.x(), image.y(), image.z()));
+            assertTrue(direct != null && mirrored != null, viewpoint.name() + ": the " + surface.name() + " or its mirror image is off screen");
+            FramebufferProbe.capture(minecraft, probe -> result.set(new int[] {direct[0], direct[1], probe.average(direct[0], direct[1], surface.radius()),
+                mirrored[0], mirrored[1], probe.average(mirrored[0], mirrored[1], surface.radius())}));
+        });
+        client.waitFor(minecraft -> result.get() != null, TIMEOUT_TICKS);
+        int[] sample = Objects.requireNonNull(result.get(), "mirror surface sample");
+        int difference = channelDifference(sample[2], sample[5]);
+        LOGGER.info("[{}] {} drawn directly at {},{} reads {}, its mirror image at {},{} reads {}: largest channel difference {}", viewpoint.name(),
+            surface.name(), sample[0], sample[1], rgb(sample[2]), sample[3], sample[4], rgb(sample[5]), difference);
+        assertTrue(difference <= MAX_SURFACE_CHANNEL_DIFFERENCE, viewpoint.name() + ": the " + surface.name() + " reads " + rgb(sample[2])
+            + " directly but " + rgb(sample[5]) + " in the mirror, a channel difference of " + difference + ", allow at most " + MAX_SURFACE_CHANNEL_DIFFERENCE);
+    }
+
+    /** Holds every depth-two image to the same surface drawn directly by the world from inside the source room. */
+    private static void assertMatchesDirect(SeamlessClient client, Consumer<Viewpoint> place, List<SurfaceSample> nested) {
+        Viewpoint direct = new Viewpoint("direct", DIRECT_POSITION, SOURCE, DIRECT_POSITION, false);
+        int setupPositions = client.computeOnClient(minecraft -> TravelTap.positions());
+        place.accept(direct);
+        client.waitFor(minecraft -> minecraft.player != null && minecraft.player.position().distanceTo(direct.position()) < 0.05D
+            && TravelTap.positions() > setupPositions, TIMEOUT_TICKS);
+        // the crosshair sits on the sampled point
+        boolean hudHidden = client.computeOnClient(ClientGui::hudHidden);
+        client.runOnClient(minecraft -> hud(minecraft, true));
+        try {
+            matchDirect(client, direct, nested);
+        } finally {
+            client.runOnClient(minecraft -> hud(minecraft, hudHidden));
+        }
+    }
+
+    private static void hud(Minecraft minecraft, boolean hidden) {
+        if (ClientGui.hudHidden(minecraft) != hidden) {
+            ClientGui.toggleHud(minecraft);
+        }
+    }
+
+    private static void matchDirect(SeamlessClient client, Viewpoint direct, List<SurfaceSample> nested) {
+        for (Surface surface : List.of(CEILING_UNDERSIDE, FLOOR_TOP)) {
+            Vec3 eye = client.computeOnClient(minecraft -> minecraft.player.getEyePosition());
+            Vec3 direction = surface.point().subtract(eye);
+            client.lookAt((float) Math.toDegrees(Math.atan2(-direction.x, direction.z)),
+                (float) Math.toDegrees(Math.atan2(-direction.y, Math.hypot(direction.x, direction.z))));
+            client.waitForChunksRender();
+            client.waitTicks(SETTLE_TICKS);
+            AtomicReference<SurfaceSample> result = new AtomicReference<>();
+            client.runOnClient(minecraft -> {
+                int[] pixel = FramebufferProbe.screen(minecraft, surface.point());
+                assertTrue(pixel != null, "direct: the " + surface.name() + " is off screen");
+                Screenshot.grab(minecraft.gameDirectory, "nested-horizontal-direct-" + surface.name() + ".png", ClientRenderAccess.mainTarget(minecraft), 1,
+                    message -> LOGGER.info("Nested horizontal frame sample: {}", message.getString()));
+                FramebufferProbe.capture(minecraft, probe -> result.set(new SurfaceSample(surface, direct.name(), pixel[0], pixel[1],
+                    probe.average(pixel[0], pixel[1], surface.radius()))));
+            });
+            client.waitFor(minecraft -> result.get() != null, TIMEOUT_TICKS);
+            SurfaceSample reference = Objects.requireNonNull(result.get(), "direct surface sample");
+            for (SurfaceSample sample : nested) {
+                if (sample.surface() != surface) {
+                    continue;
+                }
+                int difference = channelDifference(sample.argb(), reference.argb());
+                LOGGER.info("[{}] depth-two {} at {},{} reads {}, direct at {},{} reads {}: largest channel difference {}", sample.viewpoint(),
+                    surface.name(), sample.x(), sample.y(), rgb(sample.argb()), reference.x(), reference.y(), rgb(reference.argb()), difference);
+                assertTrue(difference <= MAX_SURFACE_CHANNEL_DIFFERENCE, sample.viewpoint() + ": the " + surface.name() + " seen through the mirror and the wall portal reads "
+                    + rgb(sample.argb()) + " but " + rgb(reference.argb()) + " drawn directly, a channel difference of " + difference
+                    + ", allow at most " + MAX_SURFACE_CHANNEL_DIFFERENCE);
+            }
+        }
+    }
+
+    private static int channelDifference(int first, int second) {
+        int difference = 0;
+        for (int shift = 0; shift <= 16; shift += 8) {
+            difference = Math.max(difference, Math.abs((first >> shift & 255) - (second >> shift & 255)));
+        }
+        return difference;
+    }
+
+    private static String rgb(int argb) {
+        return (argb >> 16 & 255) + "/" + (argb >> 8 & 255) + "/" + (argb & 255);
     }
 
     private static Viewpoint viewpoint(boolean mirror, boolean ceiling) {
@@ -265,6 +419,17 @@ public final class NestedHorizontalPortalClientGameTest {
             }
         }
         return null;
+    }
+
+    /** Changes whenever the parent view or its intended horizontal child gains, loses or replaces a section. */
+    private static long shownContent(Minecraft minecraft, Viewpoint viewpoint) {
+        long content = 0L;
+        for (PortalView view : new PortalView[] {parent(minecraft, viewpoint.parent()), horizontalChild(minecraft, viewpoint)}) {
+            ClientMeshSections.View mesh = view == null ? null
+                : WormholesClient.instance().session().meshes().view(WormholesClient.instance().portalViews().streamKey(view));
+            content = content * 31L + (mesh == null ? 0L : (long) mesh.generation() << 40 ^ mesh.contentRevision());
+        }
+        return content;
     }
 
     private static boolean horizontalChildDrawn(Minecraft minecraft, Viewpoint viewpoint) {
@@ -395,6 +560,12 @@ public final class NestedHorizontalPortalClientGameTest {
     }
 
     record Viewpoint(String name, Vec3 position, BlockPos parent, Vec3 landmark, boolean ceiling) {
+    }
+
+    private record Surface(String name, Vec3 point, int radius) {
+    }
+
+    private record SurfaceSample(Surface surface, String viewpoint, int x, int y, int argb) {
     }
 
     private record Capture(int frame, int x, int y, int pixels, int outsideX, int outsideY, int outsidePixels, int averageArgb) {

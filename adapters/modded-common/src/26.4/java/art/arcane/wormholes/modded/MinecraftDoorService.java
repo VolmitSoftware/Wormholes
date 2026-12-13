@@ -135,6 +135,7 @@ public final class MinecraftDoorService implements AutoCloseable {
     private MinecraftServer server;
     private volatile WormholesModConfiguration configuration;
     private long generation;
+    private final MinecraftDoorPreview previews = new MinecraftDoorPreview();
     private final Map<UUID, ActiveDoor> doors = new LinkedHashMap<>();
     private final Set<UUID> pendingItems = new HashSet<>();
     private final Map<UUID, Flight> flights = new HashMap<>();
@@ -561,9 +562,11 @@ public final class MinecraftDoorService implements AutoCloseable {
         long now = System.currentTimeMillis();
         expireEndpointProjections(now);
         if (!enabled()) {
+            previews.releaseAll(this::closePreview);
             presentation.clear();
             return;
         }
+        previews.releaseClosed(this::previewActive, (exit, token) -> armClose(exit, token, 0));
         presentation.tick();
         rules.tick();
         pocketOperations.tick();
@@ -742,6 +745,7 @@ public final class MinecraftDoorService implements AutoCloseable {
             return;
         }
         runtime.requireServerThread();
+        previews.releaseAll(this::closePreview);
         closed = true;
         SERVICES.remove(server, this);
         generation++;
@@ -1448,6 +1452,42 @@ public final class MinecraftDoorService implements AutoCloseable {
     @FunctionalInterface
     private interface DoorMutation {
         boolean apply(DoorStateService state, PlacedDoorEndpoint endpoint) throws IOException;
+    }
+
+    private void closePreview(PlacedDoorEndpoint exit, long token) {
+        Snapshot current = capture(exit);
+        if (autoClose.decide(exit.identity().itemId(), token, current != null && current.active(), false, 0)
+            == DoorAutoCloseBook.Decision.CLOSE && current != null && !current.powered()) {
+            setOpen(current, false);
+        }
+    }
+
+    private boolean previewActive(PlacedDoorEndpoint endpoint) {
+        ActiveDoor door = doors.get(endpoint.identity().itemId());
+        Snapshot snapshot = door != null && door.endpoint.equals(endpoint) ? capture(endpoint) : null;
+        return snapshot != null && snapshot.active();
+    }
+
+    void openPreview(ServerPlayer observer, DoorView source, UUID destination) {
+        if (!source.active() || source.level() != observer.level() || autoClose.isArmed(source.endpoint().identity().itemId())) {
+            return;
+        }
+        ActiveDoor door = doors.get(destination);
+        if (door == null || !MinecraftDoorPreview.follows(source.endpoint(), door.endpoint) || autoClose.isArmed(destination)) {
+            return;
+        }
+        Snapshot exit = capture(door.endpoint);
+        if (exit == null || exit.open() || exit.powered() || !canAccess(observer, source.endpoint()) || !canAccess(observer, door.endpoint)) {
+            return;
+        }
+        if (door.endpoint.identity().kind() == DoorKind.RETURN) {
+            DoorwayPlane plane = source.plane();
+            BlockState entrance = source.level().getBlockState(new BlockPos(plane.blockX(), plane.blockY(), plane.blockZ()));
+            state.findPocketById(door.endpoint.identity().spaceId()).ifPresent(space ->
+                MinecraftDoorPreview.matchDefaultExit(exit.level(), exit.block(), entrance, space.shell()));
+        }
+        setOpen(exit, true);
+        previews.opened(source.endpoint(), door.endpoint, autoClose.arm(destination));
     }
 
     public List<DoorView> projectableViews() {

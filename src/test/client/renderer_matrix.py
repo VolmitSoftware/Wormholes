@@ -59,6 +59,8 @@ def combinations(args: argparse.Namespace) -> list[Combination]:
                     if distant_horizons else (), dh_requirement or dh_pack_requirement),
         Combination("vanilla+metal", ("--renderer", "vanilla", "--metal", str(metal)) if metal else (), "" if metal else "pass --metal <metal-shaders.jar>"),
         Combination("vanilla+vulkan", ("--renderer", "vanilla", "--graphics-backend", "vulkan")),
+        Combination("sodium+vulkan", ("--renderer", "sodium", "--graphics-backend", "vulkan")),
+        Combination("sodium+iris+pack+vulkan", ("--renderer", "sodium", "--shader-pack", str(pack), "--graphics-backend", "vulkan")),
     ]
     if args.only:
         wanted = set(args.only.split(","))

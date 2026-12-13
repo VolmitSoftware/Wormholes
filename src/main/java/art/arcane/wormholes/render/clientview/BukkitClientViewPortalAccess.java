@@ -35,6 +35,7 @@ import art.arcane.wormholes.render.ClientViewPortalSource;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.recursion.ClientRecursionPlanner;
 import art.arcane.optics.stream.ViewStreamEndpoints;
+import art.arcane.optics.plate.PlateLease;
 import art.arcane.optics.plate.ViewPlate;
 import art.arcane.optics.plate.ViewPlateCache;
 import art.arcane.wormholes.render.view.ProjectionWorldViewProvider;
@@ -118,9 +119,9 @@ public final class BukkitClientViewPortalAccess implements ViewStreamEndpoints<C
     }
 
     @Override
-    public boolean refused(ClientViewObserver observer, UUID portal) {
+    public boolean plateless(ClientViewObserver observer, UUID portal) {
         ClientViewPortalSource source = source(observer, portal);
-        return source == null || source.refused();
+        return source == null || source.plateless();
     }
 
     @Override
@@ -169,6 +170,11 @@ public final class BukkitClientViewPortalAccess implements ViewStreamEndpoints<C
         Location eye = observer.eye();
         return source != null && source.portal().isMirrorMode() && eye != null
             && eye.getWorld().equals(source.destinationWorld());
+    }
+
+    @Override
+    public PlateLease holdMeshSection(ClientViewObserver observer, ViewPlate<BlockData> plate) {
+        return plates.hold(plate.key());
     }
 
     @Override
@@ -301,7 +307,7 @@ public final class BukkitClientViewPortalAccess implements ViewStreamEndpoints<C
     @Override
     public ApertureDescriptor nestedGeometry(ClientViewObserver observer, UUID parent, UUID child, SessionPalette palette) {
         ClientViewPortalSource source = nestedSource(observer, parent, child);
-        return source == null || observer.meshDepth() == 0 && source.refused() ? null : source.geometry(palette, identitySalt.getAsLong());
+        return source == null || observer.meshDepth() == 0 && source.plateless() ? null : source.geometry(palette, identitySalt.getAsLong());
     }
 
     @Override

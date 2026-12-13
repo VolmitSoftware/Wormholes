@@ -6,6 +6,11 @@ import art.arcane.optics.aperture.ApertureCoating;
 import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.frame.Similarity;
 import art.arcane.optics.shape.ShapeMesh;
+import art.arcane.optics.math.Vec3d;
+import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
+import art.arcane.wormholes.modded.client.render.PortalShaderScope;
+import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import art.arcane.wormholes.modded.client.render.PortalApertureMesh;
 import art.arcane.wormholes.modded.client.render.PortalGpuMesh;
 import art.arcane.wormholes.modded.client.render.dh.DhPortalRendering;
@@ -26,6 +31,7 @@ public final class PortalView implements AutoCloseable {
     private PortalGpuMesh mesh;
     private int meshSubdivisions;
     private long failedUntil;
+    private boolean smallOpening;
     private ApertureCoating coating = ApertureCoating.NONE;
     private ViewStyle style = ViewStyle.NONE;
 
@@ -83,6 +89,20 @@ public final class PortalView implements AutoCloseable {
         return exit;
     }
 
+    boolean renderable(ClientLevel home, Vec3d eye, long now) {
+        if (failing(now) || !style.isNone() && !PortalShaderScope.shaders()
+            && !ClientPortalRenderer.styleLive(surface.geometry(), eye)) {
+            return false;
+        }
+        if (destination != home && destination != ClientWorldLoader.mainLevel()
+            && ClientWorldLoader.residentRenderer(destination) == null) {
+            return false;
+        }
+        // A resident renderer can exist before the first destination column arrives.
+        Vec3d opening = toDestination.point(surface.planePoint());
+        return destination.getChunkSource().getChunk(opening.blockX() >> 4, opening.blockZ() >> 4, ChunkStatus.FULL, false) != null;
+    }
+
     public int recursion() {
         return recursion;
     }
@@ -102,6 +122,11 @@ public final class PortalView implements AutoCloseable {
 
     void style(ViewStyle next) {
         style = Objects.requireNonNull(next, "next");
+    }
+
+    boolean smallOpening(PortalViewSelection.Window window) {
+        smallOpening = window != null && window.smallOpening(smallOpening);
+        return smallOpening;
     }
 
     public boolean shaped() {

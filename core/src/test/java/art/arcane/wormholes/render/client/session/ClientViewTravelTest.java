@@ -128,6 +128,27 @@ final class ClientViewTravelTest {
     }
 
     @Test
+    void portalUseRequiresBothPeersAndCannotSurviveReset() throws ViewStreamProtocolException {
+        TravelMessage.PortalUse request = new TravelMessage.PortalUse(PLAYER, 3L, false, -137L);
+        byte[] payload = CODEC.encodeC2S(TravelExtension.INSTANCE.wrap(request));
+        ViewStreamSession<String, String> old = open();
+        negotiate(old, SEAMLESS);
+        assertEquals(ViewStreamInbound.IGNORED, old.receive(payload, 0, payload.length));
+        assertNull(ClientViewTravel.of(old).takeUse());
+
+        ViewStreamSession<String, String> session = open();
+        negotiate(session, SEAMLESS | ClientViewExtensions.PORTAL_USE);
+        ClientViewTravel<String> travel = ClientViewTravel.of(session);
+        assertEquals(ViewStreamInbound.HANDLED, session.receive(payload, 0, payload.length));
+        assertEquals(request, travel.takeUse());
+        assertNull(travel.takeUse());
+        assertTrue(travel.onExtension("observer", new TravelMessage.PortalUse(PLAYER, 4L, true, 7L)));
+        travel.onReset("observer");
+        assertNull(travel.takeUse());
+        assertFalse(travel.sendTravel(request));
+    }
+
+    @Test
     void closingTheSessionDropsQueuedTravel() throws ViewStreamProtocolException {
         ViewStreamSession<String, String> session = open();
         ClientViewTravel<String> travel = ClientViewTravel.of(session);
@@ -163,7 +184,7 @@ final class ClientViewTravelTest {
         ViewStreamMessage.Offer offer = (ViewStreamMessage.Offer) CODEC.decodeS2C(frames.getLast(),
             ViewStreamCapability.NONE).message();
         byte[] hello = CODEC.encodeC2S(ViewStreamHandshake.clientHello(offer, DATA_VERSION, clientCaps,
-            ViewStreamLimits.DEFAULT_MAX_FRAME_BYTES, 256, 0L, "fabric"));
+            ViewStreamLimits.DEFAULT_MAX_FRAME_BYTES, 0L, "fabric"));
         assertEquals(ViewStreamInbound.HELLO_ACCEPTED, session.receive(hello, 0, hello.length));
     }
 
@@ -206,7 +227,7 @@ final class ClientViewTravelTest {
         }
 
         @Override
-        public boolean refused(String observer, UUID portal) {
+        public boolean plateless(String observer, UUID portal) {
             return false;
         }
 

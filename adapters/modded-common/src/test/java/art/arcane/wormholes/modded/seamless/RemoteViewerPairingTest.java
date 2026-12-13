@@ -57,7 +57,7 @@ public class RemoteViewerPairingTest extends MinecraftTestBase {
         RoutedSends sends = mock(RoutedSends.class);
         RemoteViewer.update(fixture.route, fixture.tracked, fixture.player, sends);
 
-        stream.lightChanged(ChunkPos.pack(0, 0), false);
+        stream.lightChanged(ChunkPos.pack(0, 0), false, true, 0);
         stream.changed(ChunkPos.pack(0, 0));
         RemoteViewer.update(fixture.route, fixture.tracked, fixture.player, sends);
 

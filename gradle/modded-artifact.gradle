@@ -18,7 +18,7 @@ abstract class VerifyModdedArtifact extends DefaultTask {
                                      'client.PreparedLevelAccess', 'client.PreparedLevelMetadataMixin',
                                      'client.ArrivalExtractorAccess', 'client.ArrivalPacketMixin',
                                      'client.ArrivalDispatcherAccess', 'client.ArrivalViewAreaAccess',
-                                     'client.CrossingCameraMixin', 'client.SodiumPortalUniformsMixin',
+                                     'client.CrossingCameraMixin', 'client.SodiumPortalUniformsMixin', 'client.SodiumTerrainProgramsMixin',
                                      'client.LocalMeshChunkMixin', 'client.StraddleOverlayMixin',
                                      'client.ClientWorldAtmosphereAccess', 'client.ClientWorldFogAccess',
                                      'client.ClientWorldGameRendererAccess', 'client.ClientWorldLightmapAccess',
@@ -37,7 +37,12 @@ abstract class VerifyModdedArtifact extends DefaultTask {
                                      'client.GravityRenderStateMixin', 'client.GravityEntityRendererMixin',
                                      'client.GravityLivingRendererMixin', 'client.GravityAvatarRendererMixin',
                                      'client.PortalBufferSourceAccess', 'client.PortalOutlineBufferAccess',
-                                     'client.IrisPortalProgramReserveMixin'] as Set
+                                     'client.MetalSlotExtractorMixin', 'client.MetalSlotLevelRendererMixin', 'client.MetalSlotNodeMapMixin',
+                                     'client.MetalSlotSectionMixin', 'client.MetalSlotViewAreaMixin',
+                                     'client.IrisPortalProgramReserveMixin', 'client.IrisDestinationCelestialMixin',
+                                     'client.IrisDestinationEndFlashMixin', 'client.IrisDestinationShadowMixin',
+                                     'client.MeshWeatherCullMixin', 'client.MeshWeatherMixin',
+                                     'client.EndGatewayProgramMixin', 'client.EndPortalProgramMixin'] as Set
 
     @InputFile
     @PathSensitive(PathSensitivity.NONE)

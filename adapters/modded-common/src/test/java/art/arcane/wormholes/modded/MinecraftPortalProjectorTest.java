@@ -313,7 +313,7 @@ public class MinecraftPortalProjectorTest extends MinecraftTestBase {
     public void localDestinationsScheduleCaptureJobsInsteadOfServerSteps() {
         PlateFixture fixture = plateFixture(PortalType.PORTAL, 48);
         List<ViewPlateBuilder.Job<BlockState, ServerLevel>> scheduled = new ArrayList<>();
-        ViewPlateCache<BlockState, ServerLevel> cache = new ViewPlateCache<>(FidelitySettings.plateMaxBytes, scheduled::add);
+        ViewPlateCache<BlockState, ServerLevel> cache = new ViewPlateCache<>(null, scheduled::add);
         try (MinecraftPortalProjector projector = fixture.projector(fixture.player(), cache)) {
             assertEquals(MinecraftPortalProjector.Result.READY, projector.update(1L, Long.MAX_VALUE));
         }
@@ -346,7 +346,7 @@ public class MinecraftPortalProjectorTest extends MinecraftTestBase {
         PlateFixture fixture = plateFixture(PortalType.RTP, 48);
         when(fixture.rtp().plateIdentity(any(), any())).thenReturn(77L);
         List<ViewPlateBuilder.Job<BlockState, ServerLevel>> scheduled = new ArrayList<>();
-        ViewPlateCache<BlockState, ServerLevel> cache = new ViewPlateCache<>(FidelitySettings.plateMaxBytes, scheduled::add);
+        ViewPlateCache<BlockState, ServerLevel> cache = new ViewPlateCache<>(null, scheduled::add);
         try (MinecraftPortalProjector first = fixture.projector(fixture.player(), cache);
              MinecraftPortalProjector second = fixture.projector(fixture.viewer(), cache)) {
             assertEquals(MinecraftPortalProjector.Result.READY, first.update(1L, Long.MAX_VALUE));
@@ -365,7 +365,7 @@ public class MinecraftPortalProjectorTest extends MinecraftTestBase {
         when(fixture.rtp().plateIdentity(fixture.player(), fixture.portal())).thenReturn(77L);
         when(fixture.rtp().plateIdentity(fixture.viewer(), fixture.portal())).thenReturn(78L);
         List<ViewPlateBuilder.Job<BlockState, ServerLevel>> scheduled = new ArrayList<>();
-        ViewPlateCache<BlockState, ServerLevel> cache = new ViewPlateCache<>(FidelitySettings.plateMaxBytes, scheduled::add);
+        ViewPlateCache<BlockState, ServerLevel> cache = new ViewPlateCache<>(null, scheduled::add);
         try (MinecraftPortalProjector first = fixture.projector(fixture.player(), cache);
              MinecraftPortalProjector second = fixture.projector(fixture.viewer(), cache)) {
             assertEquals(MinecraftPortalProjector.Result.READY, first.update(1L, Long.MAX_VALUE));
@@ -489,7 +489,7 @@ public class MinecraftPortalProjectorTest extends MinecraftTestBase {
 
     private static long predictedPlateBytes(PlateFixture fixture) {
         List<ViewPlateBuilder.Job<BlockState, ServerLevel>> scheduled = new ArrayList<>();
-        ViewPlateCache<BlockState, ServerLevel> cache = new ViewPlateCache<>(FidelitySettings.plateMaxBytes, scheduled::add);
+        ViewPlateCache<BlockState, ServerLevel> cache = new ViewPlateCache<>(null, scheduled::add);
         try (MinecraftPortalProjector projector = fixture.projector(fixture.player(), cache)) {
             assertEquals(MinecraftPortalProjector.Result.READY, projector.update(1L, Long.MAX_VALUE));
         }

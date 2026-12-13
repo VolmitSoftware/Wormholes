@@ -20,6 +20,11 @@ final class FabricSeamlessEvents implements SeamlessMove.Events {
     }
 
     @Override
+    public boolean watchesChunks() {
+        return false;
+    }
+
+    @Override
     public void chunkWatched(ServerPlayer player, ServerLevel level, LevelChunk chunk) {
     }
 

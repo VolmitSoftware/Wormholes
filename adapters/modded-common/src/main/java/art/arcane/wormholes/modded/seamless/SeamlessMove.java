@@ -104,6 +104,11 @@ public final class SeamlessMove {
             }
 
             @Override
+            public boolean watchesChunks() {
+                return false;
+            }
+
+            @Override
             public void chunkWatched(ServerPlayer player, ServerLevel level, LevelChunk chunk) {
             }
 
@@ -123,6 +128,9 @@ public final class SeamlessMove {
         boolean allowLevelChange(ServerPlayer player, ServerLevel destination);
 
         void levelChanged(ServerPlayer player, ServerLevel origin, ServerLevel destination);
+
+        /** Whether this platform observes chunk watching; when not, a handover skips the per-column watch and leave events. */
+        boolean watchesChunks();
 
         void chunkWatched(ServerPlayer player, ServerLevel level, LevelChunk chunk);
 

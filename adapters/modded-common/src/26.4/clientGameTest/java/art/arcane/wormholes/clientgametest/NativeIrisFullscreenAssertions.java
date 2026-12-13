@@ -1,6 +1,7 @@
 package art.arcane.wormholes.clientgametest;
 
 import art.arcane.wormholes.modded.client.render.PortalShaderScope;
+import art.arcane.wormholes.modded.client.render.WormholesRenderers;
 import art.arcane.wormholes.modded.client.render.iris.IrisClipPlanes;
 import art.arcane.wormholes.modded.client.render.iris.IrisFullscreenScope;
 import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
@@ -14,7 +15,7 @@ public final class NativeIrisFullscreenAssertions {
     }
 
     public static void verify() {
-        if (verified || !PortalStencilRenderer.instance().nested() && !PortalShaderScope.isRendering()) {
+        if (verified || !WormholesRenderers.openGl() || !PortalStencilRenderer.instance().nested() && !PortalShaderScope.isRendering()) {
             return;
         }
         verified = true;

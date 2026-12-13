@@ -19,6 +19,9 @@ import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.client.renderer.WeatherEffectRenderer;
+import net.minecraft.client.renderer.state.level.ParticlesRenderState;
+import net.minecraft.client.renderer.state.level.WeatherRenderState;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
@@ -41,6 +44,16 @@ public final class PortalFeatureRenderer implements AutoCloseable {
     private final Matrix4f view = new Matrix4f();
     private boolean prepared;
     private boolean reflected;
+    private final SubmitNodeStorage particleSubmits = new SubmitNodeStorage();
+    private final WeatherRenderState weatherState = new WeatherRenderState();
+    private final Matrix4f effectsView = new Matrix4f();
+    private WeatherEffectRenderer weather;
+    private Vec3 weatherEye;
+    private RenderBuffers particleBuffers;
+    private FeatureRenderDispatcher particleDispatcher;
+    private final Matrix4f particleView = new Matrix4f();
+    private boolean particlesPrepared;
+    private boolean particlesReflected;
 
     public void prepare(PortalScene scene, CameraRenderState camera, Frustum frustum) {
         prepare(scene, camera, true, true, frustum);
@@ -52,6 +65,8 @@ public final class PortalFeatureRenderer implements AutoCloseable {
 
     private void prepare(PortalScene scene, CameraRenderState camera, boolean entities, boolean blockEntities, Frustum frustum) {
         closeFrame();
+        prepareParticles(scene, camera, frustum);
+        prepareWeather(scene, camera);
         if (scene.entities().isEmpty() && scene.blockEntities().isEmpty()) {
             return;
         }
@@ -64,6 +79,63 @@ public final class PortalFeatureRenderer implements AutoCloseable {
         view.set(camera.viewRotationMatrix);
         reflected = reflected(camera, scene.environment() == null ? null : scene.environment().transform());
         prepared = true;
+    }
+
+    /**
+     * Prepares the view's particles. They live in destination coordinates relative to the mapped eye, so they draw with
+     * the view's rotation in the model view, as the view's sky does, from their own dispatcher.
+     */
+    private void prepareParticles(PortalScene scene, CameraRenderState camera, Frustum frustum) {
+        EnvironmentState environment = scene.environment();
+        ParticlesRenderState particles = environment == null ? null : scene.particles(frustum);
+        if (particles == null || particles.particles.isEmpty()) {
+            return;
+        }
+        Minecraft minecraft = Minecraft.getInstance();
+        if (particleDispatcher == null) {
+            particleBuffers = new RenderBuffers(0);
+            particleDispatcher = PortalRenderBuffers.dispatcher(minecraft, particleSubmits, particleBuffers, ClientRenderAccess.gameState(minecraft));
+        }
+        particles.submit(particleSubmits, ClientPortalRenderer.transformedCamera(camera,
+            PortalProjection.destinationToSource(environment.transform()), camera.projectionMatrix));
+        particleView.set(camera.viewRotationMatrix).mul(PortalProjection.rotation(environment.transform()));
+        particlesReflected = reflected(camera, environment.transform());
+        particlesPrepared = true;
+    }
+
+    /**
+     * Prepares the destination's weather around the mapped eye. Its columns are relative to that eye in destination
+     * coordinates, so they draw with the view's rotation in the model view, as the particles do.
+     */
+    private void prepareWeather(PortalScene scene, CameraRenderState camera) {
+        EnvironmentState environment = scene.environment();
+        if (environment == null) {
+            return;
+        }
+        if (weather == null) {
+            weather = new WeatherEffectRenderer();
+        }
+        weatherState.reset();
+        weatherEye = scene.weather(weather, weatherState, environment.sky().rain());
+        if (weatherEye == null || weatherState.rainColumns.isEmpty() && weatherState.snowColumns.isEmpty()) {
+            weatherEye = null;
+            return;
+        }
+        effectsView.set(camera.viewRotationMatrix).mul(PortalProjection.rotation(environment.transform()));
+    }
+
+    private void executeWeather() {
+        if (weatherEye == null) {
+            return;
+        }
+        Matrix4fStack modelView = RenderSystem.getModelViewStack();
+        modelView.pushMatrix();
+        modelView.set(effectsView);
+        try {
+            weather.render(weatherEye, weatherState);
+        } finally {
+            modelView.popMatrix();
+        }
     }
 
     public static void correctWinding(MultiBufferSource.BufferSource buffer, MeshData mesh) {
@@ -110,9 +182,25 @@ public final class PortalFeatureRenderer implements AutoCloseable {
     }
 
     public void executeSolid() {
-        if (!prepared) {
-            return;
+        if (prepared) {
+            executeSolid(dispatcher, buffers, view, reflected);
         }
+        if (particlesPrepared) {
+            executeSolid(particleDispatcher, particleBuffers, particleView, particlesReflected);
+        }
+    }
+
+    public void executeTranslucent() {
+        if (prepared) {
+            executeTranslucent(dispatcher, buffers, view, reflected);
+        }
+        if (particlesPrepared) {
+            executeTranslucent(particleDispatcher, particleBuffers, particleView, particlesReflected);
+        }
+        executeWeather();
+    }
+
+    private static void executeSolid(FeatureRenderDispatcher dispatcher, RenderBuffers buffers, Matrix4f view, boolean reflected) {
         Matrix4fStack modelView = RenderSystem.getModelViewStack();
         modelView.pushMatrix();
         modelView.set(view);
@@ -124,10 +212,7 @@ public final class PortalFeatureRenderer implements AutoCloseable {
         }
     }
 
-    public void executeTranslucent() {
-        if (!prepared) {
-            return;
-        }
+    private static void executeTranslucent(FeatureRenderDispatcher dispatcher, RenderBuffers buffers, Matrix4f view, boolean reflected) {
         Matrix4fStack modelView = RenderSystem.getModelViewStack();
         modelView.pushMatrix();
         modelView.set(view);
@@ -143,16 +228,24 @@ public final class PortalFeatureRenderer implements AutoCloseable {
     }
 
     public void closeFrame() {
+        weatherEye = null;
         if (dispatcher != null) {
             dispatcher.clearSubmitNodes();
         }
         prepared = false;
+        if (particleDispatcher != null) {
+            particleDispatcher.clearSubmitNodes();
+        }
+        particlesPrepared = false;
     }
 
     public void endFrame() {
         closeFrame();
         if (dispatcher != null) {
             dispatcher.endFrame();
+        }
+        if (particleDispatcher != null) {
+            particleDispatcher.endFrame();
         }
     }
 
@@ -166,6 +259,14 @@ public final class PortalFeatureRenderer implements AutoCloseable {
         if (buffers != null) {
             PortalRenderBuffers.close(buffers);
             buffers = null;
+        }
+        if (particleDispatcher != null) {
+            particleDispatcher.close();
+            particleDispatcher = null;
+        }
+        if (particleBuffers != null) {
+            PortalRenderBuffers.close(particleBuffers);
+            particleBuffers = null;
         }
     }
 

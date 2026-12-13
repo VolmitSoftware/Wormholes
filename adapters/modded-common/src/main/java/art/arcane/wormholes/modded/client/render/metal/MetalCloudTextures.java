@@ -14,17 +14,29 @@ import java.nio.ByteBuffer;
  * Metal Shaders' cloud textures, baked again by Wormholes: the mod bakes a 512x512 weather map and a 64^3 noise volume
  * once with two parameterless, deterministic kernels ({@code cloud_bake_weather}, {@code cloud_bake_noise}) and keeps
  * both in native state no Java code can reach, so the same integer-hash noise is evaluated here on the CPU, texel for
- * texel, and uploaded through Blaze3D. Blaze3D has neither 3D nor array textures, so the volume is a 512x512 atlas of
- * its 64 slices (eight by eight, every mip level laid out the same way) that the view's cloud march reads with its own
- * wrapping, trilinear lookup. Every value goes through the same uniform curve and the same 8-bit quantisation as the
- * mod's, so the shapes match its clouds up to the last bit of fast-math rounding.
+ * texel, and uploaded through Blaze3D. Blaze3D has neither 3D nor array textures, so the volume is an atlas of padded
+ * slices. Each slice repeats its opposite edges so hardware bilinear filtering wraps within the slice.
+ * Values use the mod's uniform curve and 8-bit quantisation.
  */
 final class MetalCloudTextures implements AutoCloseable {
     static final int WEATHER_SIZE = 512;
+    private static final int WEATHER_MIPS = Integer.numberOfTrailingZeros(WEATHER_SIZE) + 1;
     static final int NOISE_SIZE = 64;
     static final int NOISE_MIPS = 7;
     static final int ATLAS_SLICES = 8;
-    static final int ATLAS_SIZE = NOISE_SIZE * ATLAS_SLICES;
+    static final int ATLAS_SIZE = (NOISE_SIZE + 2) * ATLAS_SLICES;
+    // Stack all seven volume levels in one image. Ordinary 2D mipmaps would halve the gutters too.
+    static final int ATLAS_HEIGHT = levelOffset(NOISE_MIPS);
+
+    static int levelOffset(int level) {
+        int top = 0;
+        for (int i = 0; i < level; i++) {
+            int size = NOISE_SIZE >> i;
+            top += Math.ceilDiv(size, ATLAS_SLICES) * (size + 2);
+        }
+        return top;
+    }
+
     private static final int CHANNELS = 4;
 
     private GpuTexture weather;
@@ -50,8 +62,8 @@ final class MetalCloudTextures implements AutoCloseable {
         GpuDevice device = RenderSystem.getDevice();
         CommandEncoder encoder = device.createCommandEncoder();
         int usage = GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_COPY_DST;
-        weather = device.createTexture("Wormholes cloud weather", usage, GpuFormat.RGBA8_UNORM, WEATHER_SIZE, WEATHER_SIZE, 1, 1);
-        noise = device.createTexture("Wormholes cloud noise", usage, GpuFormat.RGBA8_UNORM, ATLAS_SIZE, ATLAS_SIZE, 1, NOISE_MIPS);
+        weather = device.createTexture("Wormholes cloud weather", usage, GpuFormat.RGBA8_UNORM, WEATHER_SIZE, WEATHER_SIZE, 1, WEATHER_MIPS);
+        noise = device.createTexture("Wormholes cloud noise", usage, GpuFormat.RGBA8_UNORM, ATLAS_SIZE, ATLAS_HEIGHT, 1, 1);
         ByteBuffer texels = MemoryUtil.memAlloc(ATLAS_SIZE * ATLAS_SIZE * CHANNELS);
         try {
             for (int y = 0; y < WEATHER_SIZE; y++) {
@@ -59,38 +71,57 @@ final class MetalCloudTextures implements AutoCloseable {
                     weatherTexel(x, y, texels);
                 }
             }
-            texels.flip();
-            encoder.writeToTexture(weather, texels, 0, 0, 0, 0, WEATHER_SIZE, WEATHER_SIZE);
-            byte[][][] levels = new byte[NOISE_SIZE][NOISE_MIPS][];
+            byte[] map = new byte[texels.position()];
+            texels.flip().get(map);
+            for (int level = 0; level < WEATHER_MIPS; level++) {
+                int size = WEATHER_SIZE >> level;
+                texels.clear().put(map).flip();
+                encoder.writeToTexture(weather, texels, level, 0, 0, 0, size, size);
+                if (size > 1) {
+                    map = downsample(map, map, size);
+                }
+            }
+
+            byte[][] slices = new byte[NOISE_SIZE][NOISE_SIZE * NOISE_SIZE * CHANNELS];
             for (int z = 0; z < NOISE_SIZE; z++) {
-                levels[z][0] = new byte[NOISE_SIZE * NOISE_SIZE * CHANNELS];
                 for (int y = 0; y < NOISE_SIZE; y++) {
                     for (int x = 0; x < NOISE_SIZE; x++) {
-                        noiseTexel(x, y, z, levels[z][0], (y * NOISE_SIZE + x) * CHANNELS);
+                        noiseTexel(x, y, z, slices[z], (y * NOISE_SIZE + x) * CHANNELS);
                     }
-                }
-                for (int level = 1; level < NOISE_MIPS; level++) {
-                    levels[z][level] = downsample(levels[z][level - 1], NOISE_SIZE >> (level - 1));
                 }
             }
             for (int level = 0; level < NOISE_MIPS; level++) {
-                int slice = NOISE_SIZE >> level;
-                int atlas = slice * ATLAS_SLICES;
+                int size = NOISE_SIZE >> level;
+                int width = (size + 2) * ATLAS_SLICES;
                 texels.clear();
-                for (int row = 0; row < atlas; row++) {
-                    for (int column = 0; column < atlas; column++) {
-                        int z = (row / slice) * ATLAS_SLICES + column / slice;
-                        texels.put(levels[z][level], ((row % slice) * slice + column % slice) * CHANNELS, CHANNELS);
-                    }
-                }
+                int height = packSlices(texels, slices, size);
                 texels.flip();
-                encoder.writeToTexture(noise, texels, level, 0, 0, 0, atlas, atlas);
+                encoder.writeToTexture(noise, texels, 0, 0, 0, levelOffset(level), width, height);
+                for (int z = 0; z < size / 2; z++) {
+                    slices[z] = downsample(slices[2 * z], slices[2 * z + 1], size);
+                }
             }
         } finally {
             MemoryUtil.memFree(texels);
         }
         weatherView = device.createTextureView(weather);
         noiseView = device.createTextureView(noise);
+    }
+
+    static int packSlices(ByteBuffer out, byte[][] slices, int size) {
+        int rows = Math.ceilDiv(size, ATLAS_SLICES);
+        for (int row = 0; row < rows; row++) {
+            for (int y = -1; y <= size; y++) {
+                int start = (y & (size - 1)) * size * CHANNELS;
+                for (int tile = 0; tile < ATLAS_SLICES; tile++) {
+                    byte[] slice = slices[(row * ATLAS_SLICES + tile) % size];
+                    out.put(slice, start + (size - 1) * CHANNELS, CHANNELS);
+                    out.put(slice, start, size * CHANNELS);
+                    out.put(slice, start, CHANNELS);
+                }
+            }
+        }
+        return rows * (size + 2);
     }
 
     @Override
@@ -113,22 +144,24 @@ final class MetalCloudTextures implements AutoCloseable {
         }
     }
 
-    /** A 2x2 box average of one square level, the way a mip chain is generated. */
-    private static byte[] downsample(byte[] source, int size) {
+    /** A volume mip averages a 2x2x2 neighbourhood. The flat weather map repeats its one slice. */
+    static byte[] downsample(byte[] front, byte[] back, int size) {
         int half = size / 2;
         byte[] result = new byte[half * half * CHANNELS];
         for (int y = 0; y < half; y++) {
             for (int x = 0; x < half; x++) {
                 for (int channel = 0; channel < CHANNELS; channel++) {
-                    int sum = unsigned(source, ((2 * y) * size + 2 * x) * CHANNELS + channel)
-                        + unsigned(source, ((2 * y) * size + 2 * x + 1) * CHANNELS + channel)
-                        + unsigned(source, ((2 * y + 1) * size + 2 * x) * CHANNELS + channel)
-                        + unsigned(source, ((2 * y + 1) * size + 2 * x + 1) * CHANNELS + channel);
-                    result[(y * half + x) * CHANNELS + channel] = (byte) ((sum + 2) / 4);
+                    int index = (2 * y * size + 2 * x) * CHANNELS + channel;
+                    int sum = square(front, index, size * CHANNELS) + square(back, index, size * CHANNELS);
+                    result[(y * half + x) * CHANNELS + channel] = (byte) ((sum + 4) / 8);
                 }
             }
         }
         return result;
+    }
+
+    private static int square(byte[] data, int i, int stride) {
+        return unsigned(data, i) + unsigned(data, i + CHANNELS) + unsigned(data, i + stride) + unsigned(data, i + stride + CHANNELS);
     }
 
     private static int unsigned(byte[] data, int index) {

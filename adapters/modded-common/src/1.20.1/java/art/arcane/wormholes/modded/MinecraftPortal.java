@@ -335,7 +335,7 @@ public final class MinecraftPortal extends Portal implements PortalSettingsTarge
         Map<String, Object> roles = roles();
         boolean whitelist = false;
         for (Object value : roles.values()) {
-            PortalRole role = PortalRole.fromName(String.valueOf(value));
+            PortalRole role = storedRole(value);
             if (role != null && role.trusted()) {
                 whitelist = true;
                 break;
@@ -801,7 +801,7 @@ public final class MinecraftPortal extends Portal implements PortalSettingsTarge
     public Map<UUID, PortalRole> getRoles() {
         Map<UUID, PortalRole> result = new LinkedHashMap<>();
         for (Map.Entry<String, Object> entry : roles().entrySet()) {
-            PortalRole role = PortalRole.fromName(String.valueOf(entry.getValue()));
+            PortalRole role = storedRole(entry.getValue());
             if (role != null) {
                 result.put(UUID.fromString(entry.getKey()), role);
             }
@@ -903,7 +903,12 @@ public final class MinecraftPortal extends Portal implements PortalSettingsTarge
     }
 
     public PortalRole role(UUID playerId) {
-        return PortalRole.fromName(String.valueOf(roles().get(playerId.toString())));
+        return storedRole(roles().get(playerId.toString()));
+    }
+
+    /** The role a stored roles entry names; null for an absent entry or anything that is not a role name. */
+    private static PortalRole storedRole(Object stored) {
+        return stored instanceof String name ? PortalRole.fromName(name) : null;
     }
 
     private Map<String, Object> roles() {

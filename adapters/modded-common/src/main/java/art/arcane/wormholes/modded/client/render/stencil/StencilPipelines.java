@@ -40,7 +40,7 @@ public final class StencilPipelines {
         .withVertexBinding(0, DefaultVertexFormat.POSITION).withPrimitiveTopology(PrimitiveTopology.QUADS).build();
     public static final RenderPipeline COATING = coating("coating", PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION);
     public static final RenderPipeline COATING_SHAPED = coating("coating_shaped", PrimitiveTopology.TRIANGLES, DefaultVertexFormat.POSITION_TEX);
-    public static final List<RenderPipeline> ALL = List.of(MASK, MASK_SHAPED, DEPTH, DEPTH_SHAPED, FAR, CLAMP, CLEAR, VIEW_DEPTH, VIEW_DEPTH_SHAPED, DEPTH_PUBLISH);
+    public static final List<RenderPipeline> ALL = List.of(MASK, MASK_SHAPED, DEPTH, DEPTH_SHAPED, FAR, CLAMP, CLEAR, VIEW_DEPTH, VIEW_DEPTH_SHAPED, DEPTH_PUBLISH, COATING, COATING_SHAPED);
 
     private StencilPipelines() {
     }

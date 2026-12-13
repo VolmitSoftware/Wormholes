@@ -23,6 +23,26 @@ import static org.mockito.Mockito.when;
 
 public class PortalViewSelectionTest extends MinecraftTestBase {
     @Test
+    public void smallOpeningsKeepTheirResolutionThroughMinorCameraMotion() {
+        PortalViewSelection.Window half = new PortalViewSelection.Window(-0.5, -0.5, 0.5, 0.5);
+        assertTrue(half.smallOpening(true));
+        assertFalse(half.smallOpening(false));
+        assertTrue(new PortalViewSelection.Window(-0.9, 0.1, -0.2, 0.7).smallOpening(false));
+        assertFalse(new PortalViewSelection.Window(-0.9, 0.1, 0.4, 0.7).smallOpening(true));
+        assertFalse(PortalViewSelection.Window.FULL.smallOpening(true));
+    }
+
+    @Test
+    public void invalidProjectionSkipsOnlyTheTransitionFrame() {
+        PortalSurface surface = surface(0, 0, ShapeDescriptor.FULL, 15L);
+        PortalViewSelection.Camera valid = camera(new Vec3d(1, 1, 4), false, PortalViewSelection.Window.FULL);
+        Matrix4f invalid = new Matrix4f(valid.projection()).m00(Float.NaN);
+        assertFalse(PortalViewSelection.visible(surface, new PortalViewSelection.Camera(valid.eye(), valid.view(), invalid,
+            null, valid.window(), null, false)));
+        assertTrue(PortalViewSelection.visible(surface, valid));
+    }
+
+    @Test
     public void projectedChildMustIntersectItsAncestorOpening() {
         PortalSurface surface = surface(0, 0, ShapeDescriptor.FULL, 15L);
         for (boolean zeroToOne : List.of(false, true)) {

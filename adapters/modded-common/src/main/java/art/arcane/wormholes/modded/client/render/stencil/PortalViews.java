@@ -16,10 +16,12 @@ import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
 import art.arcane.wormholes.network.client.TravelMessage;
 import net.minecraft.client.multiplayer.ClientLevel;
 
+import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -42,6 +44,8 @@ public final class PortalViews {
     private final List<TraversalContinuation> traversalContinuations = new ArrayList<>();
     private final List<List<PortalView>> arrivalPaths = new ArrayList<>();
     private PortalView returning;
+    /** The view back through each tracked arm, built while the arm is approached so the crossing frame only adopts it. */
+    private final Map<PortalView, PortalView> preparedReturns = new IdentityHashMap<>();
     private PortalView returnOrigin;
     private ClientLevel lastHome;
     private TraversalHistory traversalHistory;
@@ -60,6 +64,7 @@ public final class PortalViews {
         children.clear();
         streamKeys.clear();
         closeReturn();
+        preparedReturns.clear();
         continuations.clear();
         traversalContinuations.clear();
         arrivalPaths.clear();
@@ -124,6 +129,7 @@ public final class PortalViews {
                 iterator.remove();
             }
         }
+        prepareReturns(home);
         lastHome = home;
     }
 
@@ -157,6 +163,19 @@ public final class PortalViews {
 
     public boolean hasTraversalHistory() {
         return traversalHistory != null;
+    }
+
+    /** The first crossing's swap frame is the first to run these; loading them there costs that frame. */
+    public static void prepareCrossing() {
+        MethodHandles.Lookup lookup = MethodHandles.lookup();
+        try {
+            lookup.ensureInitialized(Crossing.class);
+            lookup.ensureInitialized(CrossingKey.class);
+            lookup.ensureInitialized(CameraContinuation.class);
+            lookup.ensureInitialized(TraversalHistory.class);
+        } catch (IllegalAccessException failure) {
+            throw new IllegalStateException(failure);
+        }
     }
 
     public static boolean uniqueSourceCamera(PortalView view, List<PortalView> candidates) {
@@ -318,7 +337,8 @@ public final class PortalViews {
             crossed = new PortalView(PortalView.Kind.ARM, key, departed, home, PortalSurface.of(arm.sourceGeometry()), transform,
                 recursionDepth);
         }
-        returning = returnView(crossed);
+        PortalView prepared = preparedReturns.remove(crossed);
+        returning = prepared != null ? prepared : returnView(crossed);
         returnOrigin = crossed;
         PortalView entered = uniqueCamera(crossed, previousRoots);
         traversalHistory = new TraversalHistory(previousRoots, Map.copyOf(previousChildren), entered == null ? crossed : entered, returning);
@@ -916,6 +936,17 @@ public final class PortalViews {
         returnOrigin = null;
     }
 
+    private void prepareReturns(ClientLevel home) {
+        preparedReturns.keySet().removeIf(arm -> views.get(arm.key()) != arm);
+        for (PortalView view : current) {
+            if (view.kind() == PortalView.Kind.ARM && view.destination() != home && !preparedReturns.containsKey(view)) {
+                PortalView prepared = returnView(view);
+                prepared.surface().resolve();
+                preparedReturns.put(view, prepared);
+            }
+        }
+    }
+
     private static PortalView returnView(PortalView crossed) {
         return new PortalView(PortalView.Kind.RETURN, new ReturnKey(crossed.key()), crossed.destination(), crossed.source(),
             crossed.surface().through(crossed.toDestination()), crossed.toDestination().inverse(), crossed.recursion());
@@ -930,7 +961,8 @@ public final class PortalViews {
         return entered;
     }
 
-    private static int depth(ApertureDescriptor geometry, boolean recursion) {
+    /** How many view layers a root portal opens: its own recursion depth, the default when unset, one without recursion. */
+    public static int depth(ApertureDescriptor geometry, boolean recursion) {
         if (!recursion) {
             return 1;
         }

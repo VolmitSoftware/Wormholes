@@ -176,7 +176,7 @@ class BukkitClientViewMeshGeometryTest {
             when(observer.portal(child)).thenReturn(fixture.portal);
             when(source.portal()).thenReturn(fixture.portal);
             when(observer.meshDepth()).thenReturn(208);
-            when(source.refused()).thenReturn(true);
+            when(source.plateless()).thenReturn(true);
             when(source.geometry(any(), anyLong())).thenReturn(geometry);
             BukkitClientViewPortalAccess access = new BukkitClientViewPortalAccess(fixture.views, fixture.plates, ignored -> null,
                 (player, portal) -> {}, () -> 1L);

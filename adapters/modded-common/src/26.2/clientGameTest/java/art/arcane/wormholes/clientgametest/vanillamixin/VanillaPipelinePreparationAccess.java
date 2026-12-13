@@ -92,9 +92,17 @@ public abstract class VanillaPipelinePreparationAccess implements BankAccess {
     }
 
     @Override
+    public List<Object> compiledDescriptors() {
+        return List.copyOf(wormholesTest$compiled().keySet());
+    }
+
+    @Override
     public List<Key> keys() {
         List<Key> keys = new ArrayList<>(List.of(Key.values()));
         keys.remove(Key.SKY);
+        keys.remove(Key.SCENE_DEPTH);
+        keys.remove(Key.PACK_DEPTH);
+        keys.remove(Key.PACK_REGION_PROBE);
         return keys;
     }
 

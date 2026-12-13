@@ -57,7 +57,7 @@ def preparePatchedFaweApi = tasks.register('preparePatchedFaweApi') {
             def invocation = providers.exec {
                 commandLine(posixShell(), new File(patchedFaweSupport, 'build-patched.sh').absolutePath,
                         sourceDirectory.absolutePath, ':worldedit-core:jar', ':worldedit-bukkit:jar',
-                        '--console=plain', '--max-workers=2', '--no-watch-fs')
+                        '--console=plain', '--no-watch-fs')
                 ignoreExitValue = true
             }
             int exitCode = invocation.result.get().exitValue

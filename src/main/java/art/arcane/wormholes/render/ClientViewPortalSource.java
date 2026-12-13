@@ -61,7 +61,7 @@ public final class ClientViewPortalSource {
     private ViewPlate<BlockData> plate;
     private ProjectorPlates.Target plateTarget;
     private boolean plateResolved;
-    private boolean refused;
+    private boolean plateless;
     private boolean nativeMesh;
     private World viewWorld;
     private double eyeX;
@@ -113,7 +113,7 @@ public final class ClientViewPortalSource {
         plate = null;
         plateTarget = null;
         plateResolved = false;
-        refused = false;
+        plateless = false;
         blackoutState = null;
         if (!portal.isOpen() || portal.getFrame() == null || portal.getOrigin() == null || portal.getStructure() == null) {
             outcome = ProjectorDestination.Outcome.CLOSE;
@@ -143,19 +143,15 @@ public final class ClientViewPortalSource {
         if (nativeMesh) {
             geometryRevision = PassRevision.mix(geometryRevision, meshTargetRevision());
         }
-        if (!ProjectorPlates.enabled(plates, portal, rtpTarget)) {
-            refused = true;
-            return;
-        }
-        refused = plates.isRefused(plateTarget.key(), plateTarget.transformRevision());
+        plateless = !ProjectorPlates.enabled(plates, portal, rtpTarget);
     }
 
     public boolean unlinked() {
         return outcome == ProjectorDestination.Outcome.CLOSE;
     }
 
-    public boolean refused() {
-        return refused;
+    public boolean plateless() {
+        return plateless;
     }
 
     public ViewPlate<BlockData> plate(boolean urgent) {
@@ -164,11 +160,10 @@ public final class ClientViewPortalSource {
         }
         plateResolved = true;
         ProjectorPlates.Target target = plateTarget;
-        if (target == null || refused) {
+        if (target == null || plateless) {
             return null;
         }
         plate = ProjectorPlates.acquire(plates, views, portal, destination, air, target, destination.destView.getRevision(), urgent);
-        refused = plate == null && plates.isRefused(target.key(), target.transformRevision());
         return plate;
     }
 

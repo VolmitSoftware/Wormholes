@@ -1,10 +1,13 @@
 package art.arcane.wormholes.clientgametest.mixin;
 
+import art.arcane.wormholes.clientgametest.ServerBlockChanges;
 import art.arcane.wormholes.clientgametest.TravelTap;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
+import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundUpdateAttributesPacket;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import org.spongepowered.asm.mixin.Mixin;
@@ -35,6 +38,20 @@ public abstract class TravelPacketTap {
         if (WormholesClient.activeLevel(Minecraft.getInstance().level)) {
             TravelTap.added(packet.getUUID());
         }
+    }
+
+    @Inject(method = "handleBlockUpdate", at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/network/protocol/PacketUtils;ensureRunningOnSameThread(Lnet/minecraft/network/protocol/Packet;Lnet/minecraft/network/PacketListener;Lnet/minecraft/network/PacketProcessor;)V",
+        shift = At.Shift.AFTER))
+    private void wormholesTest$blockChanged(ClientboundBlockUpdatePacket packet, CallbackInfo callback) {
+        ServerBlockChanges.changed(packet.getPos());
+    }
+
+    @Inject(method = "handleChunkBlocksUpdate", at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/network/protocol/PacketUtils;ensureRunningOnSameThread(Lnet/minecraft/network/protocol/Packet;Lnet/minecraft/network/PacketListener;Lnet/minecraft/network/PacketProcessor;)V",
+        shift = At.Shift.AFTER))
+    private void wormholesTest$blocksChanged(ClientboundSectionBlocksUpdatePacket packet, CallbackInfo callback) {
+        packet.runUpdates((block, state) -> ServerBlockChanges.changed(block));
     }
 
     @Inject(method = "handleUpdateAttributes", at = @At(value = "INVOKE",

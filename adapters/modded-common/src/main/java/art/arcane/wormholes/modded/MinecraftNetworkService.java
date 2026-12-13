@@ -228,6 +228,8 @@ public final class MinecraftNetworkService implements AutoCloseable {
         ChunkHolder holder = ((SeamlessChunkMapAccess) level.getChunkSource().chunkMap).wormholesVisibleChunk(column);
         if (holder != null && holder.getTickingChunk() != null) {
             appliedChanges.notified(level, column, position.asLong());
+        } else if (runtime.remoteRoutes().residentLevel(level)) {
+            runtime.remoteRoutes().columnChanged(level, position.getX() >> 4, position.getZ() >> 4);
         }
     }
 
@@ -266,6 +268,10 @@ public final class MinecraftNetworkService implements AutoCloseable {
 
     public void columnChanged(ServerLevel level, int chunkX, int chunkZ) {
         runtime.projections().columnChanged(level, chunkX, chunkZ);
+    }
+
+    public void sectionLightChanged(ServerLevel level, int sectionX, int sectionY, int sectionZ) {
+        runtime.projections().sectionChanged(level, sectionX, sectionY, sectionZ);
     }
 
     public MinecraftEntityTransfers entityTransfers() {

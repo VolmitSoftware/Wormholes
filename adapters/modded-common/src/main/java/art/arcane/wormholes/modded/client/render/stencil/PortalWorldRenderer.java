@@ -66,6 +66,7 @@ final class PortalWorldRenderer {
     private final Set<ClientLevel> litLevels = Collections.newSetFromMap(new IdentityHashMap<>());
     private final ArrayDeque<LevelRenderer> renderers = new ArrayDeque<>();
     private PortalCamera camera;
+    private PortalLayer currentLayer;
     private Vector4f layerClipPlane;
     private boolean shared;
     private ClientLevel homeLevel;
@@ -96,6 +97,11 @@ final class PortalWorldRenderer {
         return camera;
     }
 
+    /** The layer being drawn, or null outside a view. */
+    PortalLayer layer() {
+        return currentLayer;
+    }
+
     Vector4fc clipPlane() {
         return layerClipPlane;
     }
@@ -114,6 +120,7 @@ final class PortalWorldRenderer {
         litLevels.clear();
         renderers.clear();
         camera = null;
+        currentLayer = null;
         layerClipPlane = null;
         shared = false;
         homeLevel = null;
@@ -186,6 +193,7 @@ final class PortalWorldRenderer {
         PipelineBackend pipeline = PortalBackends.pipeline();
         boolean deferred = pipeline.deferred();
         PortalLayer portalLayer = null;
+        PortalLayer previousLayer = currentLayer;
         boolean contextPushed = false;
         boolean terrainStarted = false;
         boolean pipelineStarted = false;
@@ -226,6 +234,7 @@ final class PortalWorldRenderer {
                 }
                 portalLayer = new PortalLayer(depth, view, destination, renderer, sharedRenderer, state.cameraRenderState, worldPlane, clipPlane,
                     layer.visible(), layer.nearby());
+                currentLayer = portalLayer;
                 terrain.beginLayer(portalLayer);
                 terrainStarted = true;
                 pipeline.beginLayer(portalLayer);
@@ -274,6 +283,7 @@ final class PortalWorldRenderer {
                     renderers.pop();
                     shared = previousShared;
                     layerClipPlane = previousClipPlane;
+                    currentLayer = previousLayer;
                     camera = previousCamera;
                     minecraft.level = previousLevel;
                     modelView.popMatrix();

@@ -65,7 +65,9 @@ gradle.projectsEvaluated {
             id: "${legacy.loader}-1.20.1".toString(),
             tasks: [':build'],
             arguments: ['-p', directory, "-PwormholesVersion=${project.version}".toString()],
-            java: 25,
+            // JvmDowngrader 2.0.1 can time out in ForkJoinTask.get on JDK 25.
+            // Run Gradle on 21 while retaining the adapter's compiler toolchain.
+            java: 21,
             memoryMiB: 6144,
             workers: 2,
             dependsOn: ['wormholes:core'],

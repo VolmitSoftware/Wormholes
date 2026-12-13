@@ -3,6 +3,7 @@ package art.arcane.wormholes.modded.mixin.client;
 import art.arcane.wormholes.modded.client.render.PortalShaderScope;
 import art.arcane.wormholes.modded.client.render.sodium.ShadowSectionChanges;
 import art.arcane.wormholes.modded.client.render.sodium.SodiumArrivalPreparation;
+import art.arcane.wormholes.modded.client.render.sodium.SodiumFirstBuilds;
 import art.arcane.wormholes.modded.client.render.sodium.SodiumPortalSections;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
@@ -16,6 +17,8 @@ import net.caffeinemc.mods.sodium.client.render.chunk.tree.RemovableMultiForest;
 import net.caffeinemc.mods.sodium.client.util.FogParameters;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.SectionPos;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
@@ -41,6 +44,7 @@ public abstract class SodiumPortalSectionsMixin implements SodiumPortalSections 
     @Unique private final SodiumArrivalPreparation wormholes$arrivalPreparation = new SodiumArrivalPreparation();
     @Unique private final ShadowSectionChanges wormholes$shadowSectionChanges = new ShadowSectionChanges();
     @Unique private long wormholes$terrainRevision;
+    @Unique private boolean wormholes$firstBuildsPending;
 
     @Shadow
     protected abstract void consumeCullTaskResults(boolean waitForCompletion);
@@ -135,6 +139,33 @@ public abstract class SodiumPortalSectionsMixin implements SodiumPortalSections 
     @Override
     public float wormholes$buildDistance() {
         return getRenderDistance();
+    }
+
+    @Override
+    public boolean wormholes$firstBuildsPending() {
+        return wormholes$firstBuildsPending;
+    }
+
+    @Override
+    public void wormholes$firstBuildsPending(boolean pending) {
+        wormholes$firstBuildsPending = pending;
+    }
+
+    @ModifyExpressionValue(method = "scheduleAsyncWork", at = @At(value = "NEW",
+        target = "net/caffeinemc/mods/sodium/client/render/chunk/async/CullTask"), require = 1)
+    private CullTask wormholes$orderFirstBuilds(CullTask task) {
+        ((SodiumFirstBuilds) task).wormholes$firstBuildsFirst(wormholes$firstBuildsPending);
+        return task;
+    }
+
+    @Inject(method = "consumeCullTaskResults", at = @At(value = "FIELD", opcode = Opcodes.PUTFIELD,
+        target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/RenderSectionManager;taskLists:Lnet/caffeinemc/mods/sodium/client/render/chunk/lists/DeferredTaskList;"),
+        require = 1)
+    private void wormholes$firstBuildsDone(boolean waitForCompletion, CallbackInfo callback) {
+        SodiumFirstBuilds task = (SodiumFirstBuilds) pendingTask;
+        if (task.wormholes$firstBuildsFirst() && task.wormholes$firstBuilds() == 0) {
+            wormholes$firstBuildsPending = false;
+        }
     }
 
     @Inject(method = "onSectionAdded", at = @At("RETURN"))

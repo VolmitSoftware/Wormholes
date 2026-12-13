@@ -1,12 +1,18 @@
 package art.arcane.wormholes.modded.client.render.metal;
 
+import art.arcane.wormholes.modded.client.render.StreamedShading;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /**
  * Metal Shaders compiles Wormholes' GLSL through SPIRV-Cross and lets a mod rewrite the MSL per pipeline. These rewrites
@@ -22,7 +28,9 @@ final class MetalPortalMsl {
     private static final Pattern PORTAL_PARAM = Pattern.compile("constant Portal& (\\w+) \\[\\[buffer\\(");
     private static final Pattern TRANSFORMS_PARAM = Pattern.compile("constant DynamicTransforms& (\\w+) \\[\\[buffer\\(");
     private static final Pattern FOG_PARAM = Pattern.compile("constant Fog& (\\w+) \\[\\[buffer\\(");
-    private static final Pattern VERTEX_POSITION = Pattern.compile("float3 pos = in\\.Position \\+ \\w+\\.ModelOffset;");
+    // The position comes from a SectionDraw push constant or ModelOffset on table-backed views.
+    // Reuse the game's computed position regardless of how the translator names its buffers.
+    private static final Pattern VERTEX_POSITION = Pattern.compile("\\bfloat3\\s+pos\\s*=\\s*in\\.Position\\s*\\+");
     private static final Pattern FRAGMENT_COLOR = Pattern.compile("float4 color = \\((.+) \\* in\\.vertexColor\\) \\* (\\w+)\\.ColorModulator;");
     private static final String VARYINGS = """
         #ifdef MCOPT_HDR
@@ -40,6 +48,9 @@ final class MetalPortalMsl {
             , constant ShadeResources& wormholesSR [[buffer(19)]], depth2d_array<float> wormholesShadow [[texture(16)]], sampler wormholesShadowCmp [[sampler(12)]]
             , texture2d<half> wormholesLut [[texture(17)]], sampler wormholesLutSmplr [[sampler(13)]], float4 wormholesFrag [[position]]
             , constant WormholesPortal& wormholesPortal [[buffer(MCOPT_SLOT_Portal)]]
+        #ifdef MCOPT_SLOT_PortalShadow
+            , texture2d<float> wormholesCasterMap [[texture(MCOPT_SLOT_PortalShadow)]]
+        #endif
         #ifdef SHADE_DYNLIGHT
             , constant ShadeDynLights& wormholesDL [[buffer(24)]], texture3d<half> wormholesDLIrr [[texture(24)]], texture3d<half> wormholesDLDir [[texture(25)]]
         #endif
@@ -75,40 +86,54 @@ final class MetalPortalMsl {
         #endif
         """;
 
+    private static final String SKY_LOOKUP = "shadeSkyLookup(";
+    private static final String WATER_SKY = "wormholesWaterSky(";
+    private static final String WATER_SKY_DECLARATION = "static float3 wormholesWaterSky(float3 dir, texture2d<half> lut, sampler s, constant ShadeFrame &f, float uMin = 0.0);\n";
+
+    private static final String CLOUD_SKY = "static CloudResult cloudSky(";
+    private static final List<String> CLOUD_SKY_PARAMS = List.of("float3", "int", "int", "int", "float", "constant ShadeFrame &",
+        "constant CloudParams &", "texture2d<half>", "texture3d<half>", "texture2d<half>", "sampler", "float", "bool", "float", "thread float &");
+
     private static final Pattern NOISE_SAMPLE = Pattern.compile("noise\\.sample\\(cloudRep(?:Mip)?, (.*?), level\\(([^()]*)\\)\\)");
     private static final String NOISE_VOLUME = "texture3d<half> noise";
-    private static final String[] FUNCTION_CONSTANTS = {"constant int CLOUD_FC_DEV [[function_constant(0)]];\n",
-        "constant int CLOUD_FC_MODE [[function_constant(1)]];\n", "constant float CLOUD_FC_STYLE [[function_constant(2)]];\n"};
-    private static final String FUNCTION_CONSTANTS_DEFINED = "constant bool cloudFc = is_function_constant_defined(CLOUD_FC_DEV) && is_function_constant_defined(CLOUD_FC_MODE) && is_function_constant_defined(CLOUD_FC_STYLE);";
+    private static final Pattern FUNCTION_CONSTANT = Pattern.compile("constant (\\w+) (\\w+) \\[\\[function_constant\\(\\d+\\)\\]\\];");
     private static final String NOISE_LAYERS = "texture2d<half> noise";
+    /**
+     * The storm looks the portal sky's cloud march is built with: both (function constant 3, bits 0 and 1). Metal Shaders
+     * builds its own march per value of {@code CloudParams.looks}, which names the looks whose parameters are non-zero this
+     * frame; the looks' code reads those parameters and adds nothing while they are zero, so one pipeline with both draws
+     * every frame as the mod's pipeline for that frame's value does. The march's other constants (0-2: dev bits, mode
+     * bits, style) stay unset, which is the mod's own spelling for reading them from {@code CloudParams} each frame.
+     */
+    private static final String CLOUD_LOOKS = "#define CLOUD_DEFAULT_SKY_LOOKS 3\n";
+    private static final Pattern STAGE_INPUT = Pattern.compile("\\bin\\.|\\buv\\b");
+    private static final String LUT_ENTRY = "fragment half4 shade_lut_fs(";
+    private static final String LUT_DIRECTION = "float3 dir = shadeLutDirection(uv, f);";
+    private static final String SKY_TEXEL = "static half4 wormholesSkyTexel(float3 dir, constant ShadeFrame &f, constant ShadeLook &L) {\n\tfloat3 transmittance;";
     private static final String NOISE_LOOKUP = """
-        // Metal Shaders' noise volume held as an atlas of its 64 slices, eight by eight at every mip level (Blaze3D has neither 3D nor
-        // array textures): one texel of it, wrapping in all three axes, and the trilinear lookup the volume's repeat sampler did.
-        static inline half4 wormholesNoiseTexel(texture2d<half> atlas, int3 c, int size, uint level) {
-            int3 period = int3(size, size, 64);
-            c = ((c % period) + period) % period;
-            return atlas.read(uint2((c.z & 7) * size + c.x, (c.z >> 3) * size + c.y), level);
-        }
+        // Each volume mip starts below the previous one's padded slices (MetalCloudTextures.packSlices).
+        constant int wormholesLevelY[7] = {%s};
         static inline half4 wormholesNoise(texture2d<half> atlas, float3 p, float lod) {
-            uint level = uint(clamp(lod + 0.5, 0.0, 6.0));
-            int size = 64 >> level;
-            float2 txy = p.xy * float(size) - 0.5;
-            float tz = p.z * 64.0 - 0.5;
-            float2 bxy = floor(txy);
-            float bz = floor(tz);
-            int3 c = int3(int(bxy.x), int(bxy.y), int(bz));
-            half3 w = half3(half(txy.x - bxy.x), half(txy.y - bxy.y), half(tz - bz));
-            half4 x00 = mix(wormholesNoiseTexel(atlas, c, size, level), wormholesNoiseTexel(atlas, c + int3(1, 0, 0), size, level), w.x);
-            half4 x10 = mix(wormholesNoiseTexel(atlas, c + int3(0, 1, 0), size, level), wormholesNoiseTexel(atlas, c + int3(1, 1, 0), size, level), w.x);
-            half4 x01 = mix(wormholesNoiseTexel(atlas, c + int3(0, 0, 1), size, level), wormholesNoiseTexel(atlas, c + int3(1, 0, 1), size, level), w.x);
-            half4 x11 = mix(wormholesNoiseTexel(atlas, c + int3(0, 1, 1), size, level), wormholesNoiseTexel(atlas, c + int3(1, 1, 1), size, level), w.x);
-            return mix(mix(x00, x10, w.y), mix(x01, x11, w.y), w.z);
+            constexpr sampler linear(coord::pixel, address::clamp_to_edge, filter::linear);
+            int mip = int(clamp(lod + 0.5, 0.0, 6.0));
+            int size = 64 >> mip;
+            float3 q = fract(p) * float(size);
+            float z = q.z - 0.5;
+            int a = int(floor(z)) & (size - 1);
+            int b = (a + 1) & (size - 1);
+            float2 uv = q.xy + float2(1, wormholesLevelY[mip] + 1);
+            float2 lo = float2(a & 7, a >> 3) * float(size + 2);
+            float2 hi = float2(b & 7, b >> 3) * float(size + 2);
+            return mix(atlas.sample(linear, uv + lo, level(0.0)), atlas.sample(linear, uv + hi, level(0.0)), half(fract(z)));
         }
 
-        """;
+        """.formatted(IntStream.range(0, MetalCloudTextures.NOISE_MIPS)
+            .mapToObj(i -> Integer.toString(MetalCloudTextures.levelOffset(i))).collect(Collectors.joining(", ")));
 
     private final String prelude;
     private final String waterPrelude;
+    private final String look;
+    private final String skyTexel;
     private final String block;
     private final String water;
     private final String skyVertex;
@@ -117,40 +142,150 @@ final class MetalPortalMsl {
 
     /**
      * @param prelude      Metal Shaders' shading prelude
-     * @param waterPrelude its weather and water module sources for a translucent stage, or empty when the water module is off
+     * @param waterPrelude its weather and water module sources for a translucent stage, or empty when the water module is off;
+     *                     their sky look-ups go through {@code wormholesWaterSky} (portal_water.metal), which reads the
+     *                     destination's sky where the camera's look-up table is another dimension's
      * @param clouds       its cloud march source ({@code clouds.metal}), whose noise volume the sky stage reads from a slice atlas
+     * @param skyLut       its sky look-up table pass ({@code sky_lut.metal}), whose texel the sky stage evaluates for another dimension's overworld
      */
-    MetalPortalMsl(String prelude, String waterPrelude, String clouds) {
-        this.prelude = Objects.requireNonNull(prelude, "prelude");
-        this.waterPrelude = Objects.requireNonNull(waterPrelude, "waterPrelude");
-        block = resource("portal_block.metal");
-        water = waterPrelude.isEmpty() ? "" : resource("portal_water.metal");
+    MetalPortalMsl(String prelude, String waterPrelude, String clouds, String skyLut) {
+        this.prelude = unspecialized(Objects.requireNonNull(prelude, "prelude"));
+        this.waterPrelude = unspecialized(Objects.requireNonNull(waterPrelude, "waterPrelude")).replace(SKY_LOOKUP, WATER_SKY);
+        look = resource("portal_look.metal");
+        skyTexel = skyTexel(Objects.requireNonNull(skyLut, "skyLut"));
+        block = "#define WORMHOLES_CLOUD_FLOAT4S " + StreamedShading.CLOUD_BYTES / 16 + "\n" + resource("portal_block.metal");
+        water = waterPrelude.isEmpty() ? "" : waterSource(waterPrelude);
         skyVertex = resource("portal_sky.vs.metal");
         skyFragment = resource("portal_sky.fs.metal");
-        this.clouds = layeredNoise(Objects.requireNonNull(clouds, "clouds"));
+        this.clouds = layeredNoise(cloudAtmosphere(Objects.requireNonNull(clouds, "clouds")));
     }
 
-    /**
-     * The cloud march with its noise volume parameter and every sample of it rewritten for a layer array, and its optional
-     * function constants (the mod specialises its own passes with them) replaced by their unset values: a fragment that
-     * refers to function constants cannot build a pipeline state without specialisation, which Blaze3D does not do.
-     */
+    /** Pass the clear sky already evaluated for this ray into the march. Its LUT belongs to the
+     * main camera, which can be in the Nether. Keep the module's other callers on their own LUT. */
+    static String cloudAtmosphere(String source) {
+        int start = source.indexOf(CLOUD_SKY);
+        if (start < 0) {
+            return source;
+        }
+        int end = closingParenthesis(source, start + CLOUD_SKY.length() - 1);
+        int open = end < 0 ? -1 : source.indexOf('{', end);
+        int close = open < 0 ? -1 : closingBrace(source, open);
+        if (close < 0) {
+            return source;
+        }
+        String lookup = "shadeSkyLookup(dir, lut, lutS, f)";
+        String body = source.substring(end, close).replace(lookup, "(portalSky.x >= 0.0 ? portalSky : " + lookup + ")");
+        return source.substring(0, end) + ", float3 portalSky = float3(-1.0)" + body + source.substring(close);
+    }
+
+    /** The cloud march, its function constants left unset, with its noise volume parameter and every sample of it rewritten for a layer array. */
     static String layeredNoise(String clouds) {
         if (!clouds.contains(NOISE_VOLUME)) {
             throw new IllegalStateException("The cloud march does not read a noise volume where expected");
         }
-        String source = clouds;
-        for (String constant : FUNCTION_CONSTANTS) {
-            if (!source.contains(constant)) {
-                throw new IllegalStateException("The cloud march does not declare the function constant " + constant);
-            }
-            source = source.replace(constant, "");
+        String source = unspecialized(clouds);
+        return CLOUD_LOOKS + NOISE_LOOKUP + NOISE_SAMPLE.matcher(source.replace(NOISE_VOLUME, NOISE_LAYERS)).replaceAll("wormholesNoise(noise, $1, $2)");
+    }
+
+    /**
+     * Metal Shaders' source with every function constant declared as a plain constant of its type's zero and every test of
+     * whether one is defined made false, which is the source unspecialised. The mod specialises its own passes with them;
+     * a registered pipeline is built from its function without specialisation, which Metal refuses for a function that
+     * declares any. A function constant on an argument has no unspecialised spelling and is refused.
+     */
+    static String unspecialized(String msl) {
+        Matcher declaration = FUNCTION_CONSTANT.matcher(msl);
+        StringBuilder out = new StringBuilder();
+        List<String> names = new ArrayList<>();
+        while (declaration.find()) {
+            String type = declaration.group(1);
+            String name = declaration.group(2);
+            names.add(name);
+            declaration.appendReplacement(out, Matcher.quoteReplacement("constant " + type + " " + name + " = " + type + "(0);"));
         }
-        source = source.replace(FUNCTION_CONSTANTS_DEFINED, "constant bool cloudFc = false;")
-            .replace("constant int cloudFcDev = cloudFc ? CLOUD_FC_DEV : 0;", "constant int cloudFcDev = 0;")
-            .replace("constant int cloudFcMode = cloudFc ? CLOUD_FC_MODE : 0;", "constant int cloudFcMode = 0;")
-            .replace("constant float cloudFcStyle = cloudFc ? CLOUD_FC_STYLE : 0.0;", "constant float cloudFcStyle = 0.0;");
-        return NOISE_LOOKUP + NOISE_SAMPLE.matcher(source.replace(NOISE_VOLUME, NOISE_LAYERS)).replaceAll("wormholesNoise(noise, $1, $2)");
+        declaration.appendTail(out);
+        String source = out.toString();
+        for (String name : names) {
+            source = source.replace("is_function_constant_defined(" + name + ")", "false");
+        }
+        if (source.contains("function_constant")) {
+            throw new IllegalStateException("Metal Shaders' source specialises something other than a constant declaration with a function constant");
+        }
+        return source;
+    }
+
+    /**
+     * Why the portal sky stage's call does not fit the cloud march in {@code clouds}, or null when it does. The stage calls
+     * {@code cloudSky} with the parameter list Metal Shaders 2.0.2 declares; a mod build that declares another list would fail
+     * the sky pipeline's compile, so the caller checks first and keeps the game's sky instead.
+     */
+    static String cloudSkyMismatch(String clouds) {
+        int start = clouds.indexOf(CLOUD_SKY);
+        if (start < 0) {
+            return "The cloud march declares no cloudSky";
+        }
+        int open = start + CLOUD_SKY.length() - 1;
+        int close = closingParenthesis(clouds, open);
+        if (close < 0) {
+            return "The cloudSky declaration is not closed";
+        }
+        List<String> types = new ArrayList<>();
+        for (String param : clouds.substring(open + 1, close).split(",")) {
+            types.add(paramType(param));
+        }
+        if (types.size() != CLOUD_SKY_PARAMS.size()) {
+            return "cloudSky takes " + types.size() + " parameters where the portal sky passes " + CLOUD_SKY_PARAMS.size();
+        }
+        for (int index = 0; index < types.size(); index++) {
+            if (!types.get(index).equals(CLOUD_SKY_PARAMS.get(index))) {
+                return "cloudSky parameter " + (index + 1) + " is " + types.get(index) + " where the portal sky passes " + CLOUD_SKY_PARAMS.get(index);
+            }
+        }
+        return null;
+    }
+
+    /** One declared parameter without its name, with whitespace collapsed and a reference written as {@code type &}. */
+    private static String paramType(String param) {
+        String collapsed = param.strip().replaceAll("\\s+", " ").replaceAll(" ?& ?", " & ");
+        int name = collapsed.lastIndexOf(' ');
+        String type = name < 0 ? collapsed : collapsed.substring(0, name);
+        return type.endsWith("&") ? type.substring(0, type.length() - 1).strip() + " &" : type;
+    }
+
+    /**
+     * The sky look-up table pass's per-texel radiance as a function of a direction, a frame and a look, or null when the
+     * pass does not have the shape this rewrite expects (a fragment that derives its direction from the texel and reads
+     * nothing else of its stage).
+     */
+    static String skyTexel(String lut) {
+        int entry = lut.indexOf(LUT_ENTRY);
+        int direction = entry < 0 ? -1 : lut.indexOf(LUT_DIRECTION, entry);
+        int open = entry < 0 ? -1 : lut.indexOf('{', entry);
+        if (direction < 0 || open > direction) {
+            return null;
+        }
+        int close = closingBrace(lut, open);
+        if (close < 0) {
+            return null;
+        }
+        String body = lut.substring(direction + LUT_DIRECTION.length(), close + 1);
+        if (STAGE_INPUT.matcher(body).find()) {
+            return null;
+        }
+        return SKY_TEXEL + body + "\n";
+    }
+
+    /** Whether the sky stage can draw an overworld the camera is not in (the sky look-up table's texel was found). */
+    boolean foreignSky() {
+        return skyTexel != null;
+    }
+
+    // Metal 2.0.3 passes the active water settings to the detail sampler.
+    private static String waterSource(String prelude) {
+        String source = resource("portal_water.metal");
+        return prelude.contains("shadeWaterDetailIn(ShadeWaterIn w, constant ShadeFrame &f, constant ShadeWaterParams")
+            ? source.replace("shadeWaterDetailIn(wi, pf, detailTexture)", "shadeWaterDetailIn(wi, pf, wp, detailTexture)")
+            : source;
     }
 
     /** Whether translucent stages shade water with Metal Shaders' water module. */
@@ -167,7 +302,7 @@ final class MetalPortalMsl {
         }
         String outputs = """
             #ifdef MCOPT_HDR
-                out.wormholesView = pos;
+                out.wormholesView = (%2$s.TextureMat * float4(pos, 0.0)).xyz;
                 out.wormholesDest = (%2$s.TextureMat * float4(pos, 1.0)).xyz;
                 out.wormholesColor = in.Color;
                 out.wormholesLight = float2(in.UV2) * (1.0 / 240.0);
@@ -208,16 +343,20 @@ final class MetalPortalMsl {
             #ifdef MCOPT_HDR
                 %1$sout.fragColor = wormholesShadeBlock(out.fragColor, wormholesAlbedo, in.wormholesView, in.wormholesDest, in.wormholesLight, in.wormholesShade,
                     wormholesFrag, %2$s,
-                    wormholesLut, wormholesLutSmplr, wormholesShadow, wormholesShadowCmp, wormholesSF, wormholesPortal.Frame, wormholesSL, wormholesSG, wormholesSR WORMHOLES_DL_ARGS);
+                    wormholesLut, wormholesLutSmplr, wormholesShadow, wormholesShadowCmp, wormholesSF, wormholesPortal, wormholesSL, wormholesSG, wormholesSR WORMHOLES_DL_ARGS WORMHOLES_SHADOW_ARGS);
             #endif
                 """.formatted(shadeWater ? waterGate(fogRange) : "", fogRange);
         StringBuilder patched = new StringBuilder(msl.length() + prelude.length() + waterPrelude.length() + block.length() + water.length() + 2048);
-        patched.append(prelude).append('\n');
+        patched.append(prelude).append('\n').append(look).append('\n');
         if (shadeWater) {
-            patched.append(waterPrelude).append('\n');
+            // The main camera owns the reflection history. Portal water has its own scene and depth.
+            patched.append("\n#undef SHADE_WATER_RHIST\n").append(WATER_SKY_DECLARATION).append(waterPrelude).append('\n');
         }
         patched.append(block).append('\n');
         if (shadeWater) {
+            if (skyTexel != null) {
+                patched.append("#define WORMHOLES_SKY_TEXEL 1\n").append(skyTexel);
+            }
             patched.append(water).append('\n');
         }
         patched.append(msl, 0, inEnd).append(VARYINGS);
@@ -239,14 +378,15 @@ final class MetalPortalMsl {
 
     /** The portal sky fragment stage: Metal Shaders' sky along that ray and its clouds marched along it. */
     String skyFragment() {
-        return prelude + "\n" + clouds + "\n" + SKY_UNIFORMS + skyFragment;
+        String texel = skyTexel == null ? "" : "#define WORMHOLES_SKY_TEXEL 1\n" + skyTexel;
+        return prelude + "\n" + clouds + "\n" + look + "\n" + texel + SKY_UNIFORMS + skyFragment;
     }
 
     /** The water module's try at the fragment, which leaves the block lighting to run when the fragment is not water it shades. */
     private static String waterGate(String fogRange) {
         return "bool wormholesIsWater = wormholesShadeWater(out.fragColor, in.texCoord0, in.wormholesView, in.wormholesDest, in.wormholesLight, in.wormholesShade,\n"
             + "        in.wormholesColor, wormholesFrag, " + fogRange + ", wormholesPortal, wormholesLut, wormholesLutSmplr, wormholesShadow, wormholesShadowCmp,\n"
-            + "        wormholesSF, wormholesSL, wormholesSG, wormholesSR, wormholesScene, wormholesDepth, wormholesWP, wormholesWaves, wormholesCoarse, wormholesDetail);\n"
+            + "        wormholesSF, wormholesSL, wormholesSG, wormholesSR, wormholesScene, wormholesDepth, wormholesWP, wormholesWaves, wormholesCoarse, wormholesDetail WORMHOLES_SHADOW_ARGS);\n"
             + "    if (!wormholesIsWater) ";
     }
 
@@ -256,6 +396,19 @@ final class MetalPortalMsl {
             throw new IllegalStateException("The portal block stage binds no " + name + " uniform");
         }
         return matcher.group(1);
+    }
+
+    private static int closingBrace(String msl, int open) {
+        int depth = 0;
+        for (int index = open; index < msl.length(); index++) {
+            char character = msl.charAt(index);
+            if (character == '{') {
+                depth++;
+            } else if (character == '}' && --depth == 0) {
+                return index;
+            }
+        }
+        return -1;
     }
 
     private static int closingParenthesis(String msl, int open) {

@@ -11,7 +11,9 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 
+import art.arcane.optics.stream.EnvironmentState;
 import art.arcane.optics.stream.ViewStreamMessage;
+import art.arcane.wormholes.network.client.ClientViewFixtures;
 import art.arcane.wormholes.network.client.FxMessage;
 
 class ClientViewSceneFxTest {
@@ -62,6 +64,21 @@ class ClientViewSceneFxTest {
         assertNull(fx.atmosphere("observer", PORTAL, 1, 901L, false));
     }
 
+    @Test
+    void aViewWithoutItsFirstEnvironmentGetsItOnTheTickItIsCaptured() {
+        Scene scene = new Scene(List.of());
+        ClientViewSceneFx<String> fx = new ClientViewSceneFx<String>(scene);
+        assertNull(fx.environment("observer", PORTAL, 1, 10L, true), "nothing captured yet");
+        EnvironmentState captured = ClientViewFixtures.environment();
+        scene.environment = captured;
+        ViewStreamMessage.Environment first = fx.environment("observer", PORTAL, 1, 11L, false);
+        assertNotNull(first, "the first capture goes out as soon as it exists");
+        assertEquals(captured, first.environment());
+        scene.environment = captured.withScale(2.0F);
+        assertNull(fx.environment("observer", PORTAL, 1, 12L, false), "a sent environment refreshes at its own pace");
+        assertNotNull(fx.environment("observer", PORTAL, 1, 16L, false));
+    }
+
     private static FxMessage.FxEmitter rim(double x, int color) {
         return new FxMessage.FxEmitter(FxMessage.FxKind.RIM_DUST, "", x, 64.0D, 20.0D, color, 1.0F, 5, 1);
     }
@@ -74,6 +91,7 @@ class ClientViewSceneFxTest {
     private static final class Scene implements ClientViewSceneFx.Effects<String> {
         private final List<FxMessage.FxEmitter> emitters;
         private ClientViewSceneFx.Sample sample;
+        private EnvironmentState environment;
 
         private Scene(List<FxMessage.FxEmitter> emitters) {
             this.emitters = emitters;
@@ -87,6 +105,11 @@ class ClientViewSceneFxTest {
         @Override
         public ClientViewSceneFx.Sample atmosphere(String observer, UUID portal, long tick) {
             return sample;
+        }
+
+        @Override
+        public EnvironmentState environment(String observer, UUID portal, long tick) {
+            return environment;
         }
     }
 }

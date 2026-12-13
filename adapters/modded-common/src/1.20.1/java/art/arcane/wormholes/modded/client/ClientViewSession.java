@@ -34,6 +34,7 @@ import art.arcane.wormholes.modded.clientview.MinecraftClientViewExtensions;
 import art.arcane.wormholes.portal.ApertureKind;
 
 public final class ClientViewSession {
+    /** Section content kept after views drop it, so a returning view claims it instead of receiving it again. */
     private static final Logger LOGGER = LoggerFactory.getLogger("Wormholes");
     private final WormholesClientConfig config;
     private final ClientPalette palette;
@@ -67,15 +68,13 @@ public final class ClientViewSession {
     private int resets;
     private long ignoredSceneMessages;
     private long protocolFailures;
-    private boolean memoryFailureReported;
+    private boolean residentLimitReported;
 
     public ClientViewSession(WormholesClientConfig config, ClientPalette palette, int dataVersion, String brandTag) {
         this.config = Objects.requireNonNull(config, "config");
         this.palette = Objects.requireNonNull(palette, "palette");
-        this.plates = new ClientPlateStore(palette, config.plateMemoryBytes());
-        this.meshes = new ClientMeshSections(palette, config.plateMemoryBytes());
-        this.plates.otherMemory(meshes::bytes);
-        this.meshes.otherMemory(plates::bytes);
+        this.plates = new ClientPlateStore(palette);
+        this.meshes = new ClientMeshSections(palette);
         this.portals = new Int2ObjectOpenHashMap<>();
         this.dirtyPortals = new IntOpenHashSet();
         this.patchedBricks = new IntArrayList();
@@ -154,7 +153,7 @@ public final class ClientViewSession {
         declineReason = null;
         state = State.OFFERED;
         return ViewStreamHandshake.clientHello(received, dataVersion, clientCapabilities(), config.maxFrameBytes(),
-            config.plateMemoryMbForHello(), LocalPlateHandles.nonce(), brandTag);
+            LocalPlateHandles.nonce(), brandTag);
     }
 
     public void accept(ViewStreamMessage.Accept received) {
@@ -195,7 +194,7 @@ public final class ClientViewSession {
     public ViewStreamMessage.Hello recoveryHello() {
         return state == State.NATIVE_RECOVERING && offer != null
             ? ViewStreamHandshake.clientHello(offer, dataVersion, clientCapabilities(), config.maxFrameBytes(),
-                config.plateMemoryMbForHello(), LocalPlateHandles.nonce(), brandTag)
+                LocalPlateHandles.nonce(), brandTag)
             : null;
     }
 
@@ -302,10 +301,10 @@ public final class ClientViewSession {
             return;
         }
         meshes.remove(portalKey);
-        meshFailures.put(portalKey, MeshFailure.MEMORY);
-        if (!memoryFailureReported) {
-            memoryFailureReported = true;
-            LOGGER.warn("Native portal {} is unavailable because the section memory budget is exhausted; native streaming will retry", portalKey);
+        meshFailures.put(portalKey, MeshFailure.RESIDENT_LIMIT);
+        if (!residentLimitReported) {
+            residentLimitReported = true;
+            LOGGER.warn("Native portal {} was sent more sections than its resident limit; native streaming will retry", portalKey);
         }
         ClientPortal portal = portals.get(portalKey);
         if (portal != null) {
@@ -687,6 +686,18 @@ public final class ClientViewSession {
             ignoredSceneMessages++;
             return;
         }
+        if (message.carriedFrom() != 0
+            && meshes.carry(message.portalKey(), message.carriedFrom(), message.generation(), message.bounds(), message.maxResidentSections())) {
+            cacheSequences.remove(message.portalKey());
+            pendingClaims.remove(message.portalKey());
+            meshGeometry.put(message.portalKey(), portal.geometry());
+            meshFailures.remove(message.portalKey());
+            EnvironmentState environment = environments.get(message.portalKey());
+            if (environment != null) {
+                environment(message.portalKey(), environment);
+            }
+            return;
+        }
         ApertureDescriptor previous = meshGeometry.get(message.portalKey());
         boolean sameContent = previous != null && previous.sameContentSurface(portal.geometry());
         boolean retain = sameContent && portal.geometry().mirror()
@@ -852,7 +863,7 @@ public final class ClientViewSession {
     }
 
     public enum MeshFailure {
-        MEMORY
+        RESIDENT_LIMIT
     }
 
     public enum State {

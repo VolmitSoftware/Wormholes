@@ -75,7 +75,7 @@ public class ClientCrossingViewTest extends MinecraftTestBase {
             assertTrue(scene.view.active());
             assertEquals(0.0D, scene.view.bobFactor(), 0.0D);
             Vec3d mapped = scene.begin.sourceToDestination().point(new Vec3d(0.5D, 1.62D, 0.7D));
-            Angles.Look look = ClientTravelMotion.look(scene.begin.sourceToDestination().rigid(), 30.0F, 10.0F);
+            Angles.Look look = scene.begin.sourceToDestination().rigid().look(new Angles.Look(30.0F, 10.0F));
             verify(scene.pose).wormholes$position(new Vec3(mapped.x(), mapped.y(), mapped.z()));
             ArgumentCaptor<Float> yaw = ArgumentCaptor.forClass(Float.class);
             ArgumentCaptor<Float> pitch = ArgumentCaptor.forClass(Float.class);

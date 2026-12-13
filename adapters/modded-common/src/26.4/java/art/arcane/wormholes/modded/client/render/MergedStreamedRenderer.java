@@ -85,20 +85,14 @@ final class MergedStreamedRenderer implements AutoCloseable {
      * Whether this device can draw a layer of every projection as one multi-draw that tells each sub-draw its index;
      * without it each sub-draw is its own draw inside the same passes.
      */
-    private static boolean instanced() {
+    static boolean instanced() {
         DeviceFeatures features = RenderSystem.getDevice().getDeviceInfo().features();
         return features.drawIndirect() && features.multiDrawIndirect() && features.nonZeroFirstInstance() && features.shaderDrawParameters();
     }
 
-    /** Pipelines for targets of {@code colorFormat}; false when they cannot compile here. */
-    boolean prepare(GpuFormat colorFormat) {
-        if (pipelines != null && pipelines.colorFormat() != colorFormat) {
-            pipelines.close();
-            pipelines = null;
-        }
-        if (pipelines == null) {
-            pipelines = new MergedPipelines(colorFormat, instanced());
-        }
+    /** Draws with {@code pipelines}, which the portal renderer prepares with its own and keeps; false when they did not compile. */
+    boolean use(MergedPipelines pipelines) {
+        this.pipelines = pipelines;
         return pipelines.prepare();
     }
 
@@ -237,10 +231,7 @@ final class MergedStreamedRenderer implements AutoCloseable {
             emptyIndices.close();
             emptyIndices = null;
         }
-        if (pipelines != null) {
-            pipelines.close();
-            pipelines = null;
-        }
+        pipelines = null;
         MemoryUtil.memFree(drawConstant);
     }
 

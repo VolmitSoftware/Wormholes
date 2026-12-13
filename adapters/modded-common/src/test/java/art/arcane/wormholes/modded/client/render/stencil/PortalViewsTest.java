@@ -38,6 +38,7 @@ import java.util.UUID;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
@@ -250,6 +251,27 @@ public class PortalViewsTest extends MinecraftTestBase {
             assertNotEquals(previous.key(), next.key());
             assertTrue(PortalViews.sameCamera(previous, next));
             assertTrue(travel.scene.views.takeTraversalContinuations().isEmpty());
+        }
+    }
+
+    @Test
+    public void crossingAdoptsTheReturnViewBuiltWhileItsArmWasTracked() throws Exception {
+        try (TravelScene travel = new TravelScene()) {
+            ClientPortal root = new ClientPortal(7, travel.forward.sourceGeometry(), 1, 0.0D);
+            travel.scene.source(root, travel.scene.home);
+            travel.scene.views.frame(travel.scene.home, EYE, List.of(travel.forward), false, true, List.of(root), null);
+            java.lang.reflect.Field field = PortalViews.class.getDeclaredField("preparedReturns");
+            field.setAccessible(true);
+            Map<?, ?> prepared = (Map<?, ?>) field.get(travel.scene.views);
+            assertEquals(1, prepared.size());
+            PortalView built = (PortalView) prepared.values().iterator().next();
+            java.lang.reflect.Field opening = PortalSurface.class.getDeclaredField("opening");
+            opening.setAccessible(true);
+            assertNotNull(opening.get(built.surface()));
+
+            travel.scene.views.crossed(travel.forward, travel.scene.home, travel.destination, true);
+            assertSame(built, travel.scene.views.follow(travel.destination));
+            assertTrue(prepared.isEmpty());
         }
     }
 

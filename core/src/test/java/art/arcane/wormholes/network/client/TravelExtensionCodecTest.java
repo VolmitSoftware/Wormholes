@@ -344,6 +344,16 @@ final class TravelExtensionCodecTest {
     }
 
     @Test
+    void fractionalScalePreservesTheExitAtLargeCoordinates() {
+        Vec3d entry = new Vec3d(25_000_000.5D, 64.5D, -20_000_000.5D);
+        Vec3d exit = new Vec3d(-500.5D, 85.5D, 300.5D);
+        Similarity toward = Similarity.between(Frame.canonical(Face.E), entry, Frame.canonical(Face.N), exit, 2.0D / 3.0D);
+        OpticTransform wire = TravelMessage.TravelBegin.destinationToSource(toward);
+        Similarity decoded = Similarity.of(wire.inverse().normalized(), (float) toward.scale());
+        assertEquals(0.0D, exit.distance(decoded.point(entry)), 1.0E-8D);
+    }
+
+    @Test
     void theWireTransformRebuildsAScaledMappingAboutItsOwnCentre() {
         Frame north = Frame.canonical(Face.N);
         Frame east = Frame.canonical(Face.E);
@@ -499,7 +509,7 @@ final class TravelExtensionCodecTest {
                 assertThrows(ViewStreamProtocolException.class, () -> decode(c2s, false), "C2S " + id);
             }
         }
-        assertThrows(ViewStreamProtocolException.class, () -> TRAVEL.decode(59, null));
+        assertThrows(ViewStreamProtocolException.class, () -> TRAVEL.decode(60, null));
     }
 
     @Test
@@ -516,6 +526,19 @@ final class TravelExtensionCodecTest {
     }
 
     @Test
+    void portalUseIsOnlyAcceptedByTheModdedServerCodec() throws ViewStreamProtocolException {
+        for (boolean entity : List.of(false, true)) {
+            ViewStreamMessage message = TRAVEL.wrap(new TravelMessage.PortalUse(TOKEN, 3, entity, 42));
+            byte[] frame = encode(message);
+            assertEquals(message, decode(frame, false));
+            assertThrows(ViewStreamProtocolException.class, () -> decode(frame, true));
+            assertThrows(ViewStreamProtocolException.class, () -> ClientViewExtensions.CODEC.decodeC2S(frame));
+            frame[frame.length - 9] = 2;
+            assertThrows(ViewStreamProtocolException.class, () -> decode(frame, false));
+        }
+    }
+
+    @Test
     void directionsFollowTheProtocol() {
         List<Integer> serverbound = new ArrayList<>();
         List<Integer> clientbound = new ArrayList<>();
@@ -527,11 +550,11 @@ final class TravelExtensionCodecTest {
                 clientbound.add(id);
             }
         }
-        assertEquals(List.of(47, 55, 56), serverbound);
+        assertEquals(List.of(47, 55, 56, 59), serverbound);
         assertEquals(List.of(41, 46, 51, 52, 53, 54, 57, 58), clientbound);
         assertEquals(41, TRAVEL.firstId());
         assertEquals(63, TRAVEL.lastId());
-        assertEquals(ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL, TRAVEL.capabilities());
+        assertEquals(ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL | ClientViewExtensions.PORTAL_USE, TRAVEL.capabilities());
     }
 
     private static boolean identified(TravelMessage message) {

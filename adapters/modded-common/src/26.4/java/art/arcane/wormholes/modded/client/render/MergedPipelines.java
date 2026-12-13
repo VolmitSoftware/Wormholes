@@ -327,7 +327,7 @@ final class MergedPipelines implements AutoCloseable {
                 .withUniform("LightmapAtlas", UniformType.COMBINED_IMAGE_SAMPLER)
                 .withUniform("Owner", UniformType.COMBINED_IMAGE_SAMPLER).build());
         if (name.startsWith("cutout")) {
-            builder.withShaderDefine("ALPHA_CUTOUT", 0.1f);
+            builder.withShaderDefine("ALPHA_CUTOUT", BlockRenderPipelineVariant.CUTOUT.alphaCutoutThreshold());
         }
         if (rgss) {
             builder.withShaderDefine("USE_RGSS");

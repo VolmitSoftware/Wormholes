@@ -46,6 +46,10 @@ public final class MinecraftDoorProjectionViews {
             if (destination == null) {
                 continue;
             }
+            Vec3d center = door.plane().center();
+            if (nativeMesh && observer.distanceToSqr(center.x(), center.y(), center.z()) <= (double) settings.projectionRange * settings.projectionRange) {
+                runtime.doors().openPreview(observer, door, destination.id());
+            }
             DoorProjectionDestination route = new DoorProjectionDestination(destination.id(), destination.level().dimension().identifier().toString(),
                 destination.origin(), destination.frame());
             UUID id = door.endpoint().identity().itemId();

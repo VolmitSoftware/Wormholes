@@ -16,9 +16,13 @@
       "art.arcane.wormholes.clientgametest.PortalRotationClientGameTest",
       "art.arcane.wormholes.clientgametest.AngledCrossingClientGameTest",
       "art.arcane.wormholes.clientgametest.EmbeddedFloorPortalClientGameTest",
+      "art.arcane.wormholes.clientgametest.VanillaPortalTerrainClientGameTest",
       "art.arcane.wormholes.clientgametest.HorizontalPortalCrossingClientGameTest",
       "art.arcane.wormholes.clientgametest.ServerStartedCrossingClientGameTest",
       "art.arcane.wormholes.clientgametest.RecursivePortalEntitiesClientGameTest",
+      "art.arcane.wormholes.clientgametest.PortalViewLifetimeClientGameTest",
+      "art.arcane.wormholes.clientgametest.PortalViewReturnClientGameTest",
+      "art.arcane.wormholes.clientgametest.PortalViewFarReturnClientGameTest",
       "art.arcane.wormholes.clientgametest.MirrorWaterClientGameTest",
       "art.arcane.wormholes.clientgametest.MirrorCoatingClientGameTest",
       "art.arcane.wormholes.clientgametest.ApertureCoatingClientGameTest",
@@ -69,9 +73,11 @@
     ],
     "wormholes-streamed-bench-gametest": [
       "art.arcane.wormholes.clientgametest.StreamedProjectionBenchClientGameTest",
+      "art.arcane.wormholes.clientgametest.OpenTerrainPortalCostClientGameTest",
       "art.arcane.wormholes.clientgametest.StreamedPathVariantsClientGameTest",
       "art.arcane.wormholes.clientgametest.StreamedPathOverlapClientGameTest",
-      "art.arcane.wormholes.clientgametest.UnstyledPortalBaselineClientGameTest"
+      "art.arcane.wormholes.clientgametest.UnstyledPortalBaselineClientGameTest",
+      "art.arcane.wormholes.clientgametest.PlateSteadyStateClientGameTest"
     ],
     "wormholes-dh-gametest": [
       "art.arcane.wormholes.clientgametest.DistantHorizonsClientGameTest"
@@ -86,6 +92,7 @@
       "art.arcane.wormholes.clientgametest.NativeMenuNexusAtlasAccessClientGameTest"
     ],
     "wormholes-shader-gametest": [
+      "art.arcane.wormholes.clientgametest.ShaderPackBackendClientGameTest",
       "art.arcane.wormholes.clientgametest.ShaderOcclusionClientGameTest",
       "art.arcane.wormholes.clientgametest.ShaderHistoryClientGameTest",
       "art.arcane.wormholes.clientgametest.ShaderStreamHistoryClientGameTest",
@@ -93,6 +100,10 @@
       "art.arcane.wormholes.clientgametest.ShaderFailureCleanupClientGameTest",
       "art.arcane.wormholes.clientgametest.ShaderPreloadStateClientGameTest",
       "art.arcane.wormholes.clientgametest.PortalViewHitchClientGameTest",
+      "art.arcane.wormholes.clientgametest.NetherReturnTerrainClientGameTest"
+    ],
+    "wormholes-shader-vulkan-gametest": [
+      "art.arcane.wormholes.clientgametest.ShaderPackBackendClientGameTest",
       "art.arcane.wormholes.clientgametest.NetherReturnTerrainClientGameTest"
     ]
   },

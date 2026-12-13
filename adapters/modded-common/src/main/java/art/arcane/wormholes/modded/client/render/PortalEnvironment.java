@@ -23,14 +23,18 @@ final class PortalEnvironment {
         return from + (float) Math.atan2(Math.sin(difference), Math.cos(difference)) * blend;
     }
 
-    static SkyRenderState sky(EnvironmentState environment, Vec3d eye) {
-        EnvironmentState.Sky source = environment.sky();
-        SkyRenderState state = new SkyRenderState();
-        state.skybox = switch (source.skybox()) {
+    static DimensionType.Skybox skybox(EnvironmentState.Sky source) {
+        return switch (source.skybox()) {
             case NONE -> DimensionType.Skybox.NONE;
             case OVERWORLD -> DimensionType.Skybox.OVERWORLD;
             case END -> DimensionType.Skybox.END;
         };
+    }
+
+    static SkyRenderState sky(EnvironmentState environment, Vec3d eye) {
+        EnvironmentState.Sky source = environment.sky();
+        SkyRenderState state = new SkyRenderState();
+        state.skybox = skybox(source);
         state.sunAngle = source.sunAngle();
         state.moonAngle = source.moonAngle();
         state.starAngle = source.starAngle();

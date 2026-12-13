@@ -43,6 +43,10 @@ final class FabricConnection implements AutoCloseable {
         return level.waitForChunksRender();
     }
 
+    int waitForChunksRender(boolean waitForFarChunks, int timeout) {
+        return level.waitForChunksRender(waitForFarChunks, timeout);
+    }
+
     void waitForClientboundPackets(ClientGameTestContext context) {
         int id = ClientboundSync.next();
         serverContext.runOnServer(minecraftServer -> getServerPlayer().connection.send(new ClientboundPingPacket(id)));

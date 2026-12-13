@@ -164,7 +164,7 @@ public class IrisDimensionPreloadStateTest extends MinecraftTestBase {
             assertEquals("destination", scene.captured.get());
             assertEquals(21, scene.storageBinding.get());
             assertEquals(22, scene.framebufferBinding.get());
-            assertEquals(0, scene.textures.constructed().size());
+            assertEquals(0, scene.textureScopes.size());
             scene.settings.verifyNoInteractions();
             scene.states.verifyNoInteractions();
             scene.framebuffers.verifyNoInteractions();
@@ -210,7 +210,8 @@ public class IrisDimensionPreloadStateTest extends MinecraftTestBase {
         private final MockedStatic<ProgramUniforms> uniforms = mockStatic(ProgramUniforms.class);
         private final MockedStatic<ProgramSamplers> samplers = mockStatic(ProgramSamplers.class);
         private final MockedStatic<IrisPortalStorageBuffersAccess> buffers = mockStatic(IrisPortalStorageBuffersAccess.class);
-        private final MockedConstruction<PortalTextureScope> textures;
+        private final MockedStatic<PortalTextureScope> textures = mockStatic(PortalTextureScope.class);
+        private final List<PortalTextureScope> textureScopes = new ArrayList<>();
 
         private Scene() {
             platform.when(IrisPlatformHelpers::getInstance).thenReturn(mock(IrisPlatformHelpers.class));
@@ -245,12 +246,15 @@ public class IrisDimensionPreloadStateTest extends MinecraftTestBase {
                 }).when(snapshot).restore();
                 return snapshot;
             });
-            textures = mockConstruction(PortalTextureScope.class, (scope, context) -> {
+            textures.when(PortalTextureScope::capture).thenAnswer(invocation -> {
                 int before = storageBinding.get();
-                doAnswer(invocation -> {
+                PortalTextureScope scope = mock(PortalTextureScope.class);
+                doAnswer(restore -> {
                     storageBinding.set(before);
                     return null;
                 }).when(scope).close();
+                textureScopes.add(scope);
+                return scope;
             });
             framebuffers.when(PortalFramebufferScope::capture).thenAnswer(invocation -> {
                 int before = framebufferBinding.get();
@@ -292,8 +296,8 @@ public class IrisDimensionPreloadStateTest extends MinecraftTestBase {
             assertEquals("main", captured.get());
             assertEquals(11, storageBinding.get());
             assertEquals(12, framebufferBinding.get());
-            assertEquals(1, textures.constructed().size());
-            verify(textures.constructed().getFirst()).close();
+            assertEquals(1, textureScopes.size());
+            verify(textureScopes.getFirst()).close();
         }
 
         @Override

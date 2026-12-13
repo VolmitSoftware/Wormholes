@@ -8,9 +8,12 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 import org.joml.Vector4dc;
 import org.joml.Vector4fc;
 
+import java.util.List;
+
 public final class PortalLayer {
     private final int depth;
     private final PortalView view;
+    private final Object capKey;
     private final ClientLevel level;
     private final LevelRenderer renderer;
     private final boolean shared;
@@ -25,6 +28,7 @@ public final class PortalLayer {
                 ObjectArrayList<SectionRenderDispatcher.RenderSection> nearbySections) {
         this.depth = depth;
         this.view = view;
+        this.capKey = List.of(view.key(), depth);
         this.level = level;
         this.renderer = renderer;
         this.shared = shared;
@@ -37,6 +41,10 @@ public final class PortalLayer {
 
     public int depth() {
         return depth;
+    }
+
+    public Object capKey() {
+        return capKey;
     }
 
     public PortalView view() {

@@ -361,9 +361,8 @@ final class MinecraftSeamlessTravel {
         MinecraftClientViewPeer peer = travel.player();
         ServerLevel world = route.level();
         ApertureDescriptor geometry = portals.travelGeometry(peer, source, front);
-        MinecraftClientViewScene.Destination mapped = geometry == null ? null : portals.scene().destination(peer, source.getId(), front);
         TravelMessage.TravelWorld metadata = RemoteRoutes.travelWorld(world).orElse(null);
-        if (mapped == null || metadata == null || geometry.mirror()) {
+        if (geometry == null || metadata == null || geometry.mirror()) {
             return null;
         }
         Vec3d feet = PlaneCrossing.planePoint(source.getFrame(), source.getOrigin(), new Vec3d(player.getX(), player.getY(), player.getZ()),
@@ -374,7 +373,7 @@ final class MinecraftSeamlessTravel {
         }
         Vec3d eye = gravity.eyePosition(feet, player.getEyeHeight());
         Similarity toward = MinecraftPortalRegistry.towardDestination(source, destination, front);
-        OpticTransform destinationToSource = toward.isRigid() ? mapped.frame().transform() : TravelMessage.TravelBegin.destinationToSource(toward);
+        OpticTransform destinationToSource = TravelMessage.TravelBegin.destinationToSource(toward);
         TravelMessage.TravelBegin begin = new TravelMessage.TravelBegin(UUID.randomUUID(), ++generation, source.getId(),
             player.serverLevel().dimension().location().toString(), geometry, destinationToSource, (float) toward.scale(), metadata,
             new TravelMessage.TravelPose(feet.x(), feet.y(), feet.z(), player.getYRot(), player.getXRot()),

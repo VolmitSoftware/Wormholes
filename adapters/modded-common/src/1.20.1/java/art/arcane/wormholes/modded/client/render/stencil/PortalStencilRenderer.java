@@ -138,8 +138,9 @@ public final class PortalStencilRenderer {
     }
 
     public boolean claims(ApertureDescriptor geometry) {
+        PortalSurface surface = PortalSurface.of(geometry);
         for (PortalView view : claimed) {
-            if (view.surface().sameOpening(geometry)) {
+            if (view.surface().sameOpening(surface)) {
                 return true;
             }
         }
@@ -353,8 +354,8 @@ public final class PortalStencilRenderer {
         layers.beginFrame(MAX_VIEWS_PER_FRAME);
         long now = System.currentTimeMillis();
         for (PortalView view : views.current()) {
-            if ((view.kind() == PortalView.Kind.ARM || view.kind() == PortalView.Kind.MIRROR) && view.source() == minecraft.level
-                && renderable(view, now)) {
+            if ((view.kind() == PortalView.Kind.ARM || view.kind() == PortalView.Kind.RETURN || view.kind() == PortalView.Kind.MIRROR)
+                && view.source() == minecraft.level && renderable(view, now)) {
                 claimed.add(view);
             }
         }

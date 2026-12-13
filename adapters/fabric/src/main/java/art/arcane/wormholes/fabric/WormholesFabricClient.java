@@ -5,6 +5,8 @@ import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.menu.ClientMenuSession;
 import art.arcane.wormholes.modded.client.menu.ClientMenus;
 import art.arcane.wormholes.modded.client.menu.NativeMenuListener;
+import art.arcane.wormholes.modded.client.render.PortalBlockTesselator;
+import art.arcane.wormholes.modded.client.render.fabric.FabricBlockTesselator;
 import art.arcane.wormholes.modded.clientview.ClientViewPayload;
 import art.arcane.wormholes.modded.menu.MenuPayload;
 import net.fabricmc.api.ClientModInitializer;
@@ -19,6 +21,7 @@ public final class WormholesFabricClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         GravityFabricClient.initialize();
+        PortalBlockTesselator.install(new FabricBlockTesselator());
         WormholesClient client = WormholesClient.initialize(FabricLoader.getInstance().getConfigDir(), WormholesFabricClient::send);
         ClientConfigurationNetworking.registerGlobalReceiver(ClientViewPayload.TYPE, (payload, context) ->
             client.receive(payload.data(), bytes -> context.responseSender().sendPacket(new ClientViewPayload(bytes))));

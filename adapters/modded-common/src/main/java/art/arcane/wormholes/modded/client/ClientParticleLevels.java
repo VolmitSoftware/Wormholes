@@ -9,6 +9,7 @@ import net.minecraft.client.particle.ParticleRenderType;
 import net.minecraft.client.particle.TrackingEmitter;
 import net.minecraft.core.particles.ParticleLimit;
 
+import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -31,6 +32,27 @@ final class ClientParticleLevels {
             restored.restore(engine);
         }
         engine.wormholes$level(destination);
+    }
+
+    /** Use the same groups that will become live on arrival, including particles still waiting for their first tick. */
+    void withLevel(ParticleEngineAccess engine, ClientLevel destination, Runnable action) {
+        ClientLevel previous = engine.wormholes$level();
+        swap(engine, destination);
+        try {
+            action.run();
+        } finally {
+            swap(engine, previous);
+        }
+    }
+
+    /** Copies the live counts as {@link Stash#take} does, so the swap is not the first to iterate them. */
+    void prepare(ParticleEngineAccess engine) {
+        try {
+            MethodHandles.lookup().ensureInitialized(Stash.class);
+        } catch (IllegalAccessException failure) {
+            throw new IllegalStateException(failure);
+        }
+        new Object2IntOpenHashMap<>(engine.wormholes$counts());
     }
 
     void forget(ClientLevel level) {

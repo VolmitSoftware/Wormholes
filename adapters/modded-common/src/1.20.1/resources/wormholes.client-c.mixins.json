@@ -11,6 +11,7 @@
     "client.LivingEntityUseAccessor",
     "client.LocalMeshBlockEntityMixin",
     "client.LocalMeshChunkMixin",
+    "client.LocalMeshLightDataMixin",
     "client.MeshEntityFluidMixin",
     "client.MeshEntityRendererMixin",
     "client.MeshEntityTickMixin",

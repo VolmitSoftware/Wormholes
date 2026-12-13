@@ -88,7 +88,6 @@ public class ProjectionManager implements Listener {
     private static final int TICK_INTERVAL_TICKS = 1;
     private static final String TICK_END_EVENT_CLASS = "com.destroystokyo.paper.event.server.ServerTickEndEvent";
     private static final String TICK_HEADROOM_LISTENER_CLASS = "art.arcane.wormholes.ProjectionTickHeadroomListener";
-    private static final long PLATE_INVALIDATION_INTERVAL_TICKS = 4L;
     private static final long ACOUSTICS_AMBIENT_INTERVAL_TICKS = 20L;
     private static final long OBSERVER_FRAME_SHUTDOWN_WAIT_MILLIS = 2_000L;
     private static final AtomicLong DROPPED_OBSERVER_FRAMES = new AtomicLong();
@@ -139,7 +138,7 @@ public class ProjectionManager implements Listener {
         this.skinRenderer = new PortalSkinRenderer(claimArbiter);
         BooleanSupplier alive = () -> !closed;
         this.closeQueue = new ProjectionInterestCloseQueue(alive);
-        this.platePipeline = new PlatePipeline<BlockData, World>(FidelitySettings.plateMaxBytes, scheduler,
+        this.platePipeline = new PlatePipeline<BlockData, World>(Wormholes.projectionChangeTracker, scheduler,
             (message, failure) -> Wormholes.instance.getLogger().log(Level.WARNING, "[plate] " + message, failure));
         this.plateCache = platePipeline.cache();
         this.interestSet = new ProjectionInterestSet(claimArbiter, localEntityOcclusion, viewProvider, closeQueue, alive,
@@ -264,10 +263,8 @@ public class ProjectionManager implements Listener {
         scheduler.advanceTick();
         viewProvider.tick();
         closeQueue.retryPending();
-        if (tickCount % PLATE_INVALIDATION_INTERVAL_TICKS == 0L) {
-            plateCache.refreshDirt(Wormholes.projectionChangeTracker);
-        }
         platePipeline.tickCaptures(FidelitySettings.plateCaptureChunksPerTick, FidelitySettings.plateUrgentCaptureChunksPerTick);
+        plateCache.sweep();
         if (tickCount % ACOUSTICS_AMBIENT_INTERVAL_TICKS == 0L) {
             AcousticsBridge<Player> acoustics = FidelitySubsystem.acoustics();
             if (acoustics != null) {
@@ -770,7 +767,6 @@ public class ProjectionManager implements Listener {
 
     /** Runs after the lane snapshot refreshed, which is later in the reload than {@link #onSettingsReloaded()}. */
     public void onFidelitySettingsReloaded() {
-        plateCache.recap(FidelitySettings.plateMaxBytes);
         scheduler.compute().resize(FidelitySettings.plateWorkers);
         if (!FidelitySettings.sharedPlate) {
             platePipeline.clear();

@@ -571,6 +571,15 @@ public final class MinecraftSeamlessValidationGameTest {
         }
 
         @Override
+
+        public boolean watchesChunks() {
+
+            return true;
+
+        }
+
+
+        @Override
         public void chunkWatched(ServerPlayer player, ServerLevel level, LevelChunk chunk) {
             watched++;
             delegate.chunkWatched(player, level, chunk);

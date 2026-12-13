@@ -3,6 +3,7 @@ package art.arcane.wormholes.render.client.session;
 import java.util.ArrayDeque;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -19,6 +20,7 @@ public final class ClientViewTravel<P> implements ViewStreamHooks<P> {
 
     private final ViewStreamSession<P, ?> session;
     private final ArrayDeque<TravelMessage.RemoteViewAck> acks = new ArrayDeque<>();
+    private final AtomicReference<TravelMessage.PortalUse> use = new AtomicReference<>();
     private final ArrayDeque<TravelMessage.TravelCross> crosses = new ArrayDeque<>();
     private final ArrayDeque<TravelMessage.RemoteLevelReopen> reopens = new ArrayDeque<>();
 
@@ -75,6 +77,10 @@ public final class ClientViewTravel<P> implements ViewStreamHooks<P> {
         }
     }
 
+    public TravelMessage.PortalUse takeUse() {
+        return use.getAndSet(null);
+    }
+
     public TravelMessage.TravelCross takeSeamlessCross() {
         synchronized (crosses) {
             return crosses.pollFirst();
@@ -88,6 +94,8 @@ public final class ClientViewTravel<P> implements ViewStreamHooks<P> {
     @Override
     public boolean onExtension(P peer, Object payload) {
         return switch (payload) {
+            case TravelMessage.PortalUse request -> seamlessSelected() && (session.caps() & ClientViewExtensions.PORTAL_USE) != 0L
+                && use.compareAndSet(null, request);
             case TravelMessage.TravelCross cross -> seamlessSelected() && queue(cross);
             case TravelMessage.RemoteViewAck ack -> remoteViewSelected() && queue(ack);
             case TravelMessage.RemoteLevelReopen reopen -> remoteViewSelected() && queue(reopen);
@@ -101,10 +109,12 @@ public final class ClientViewTravel<P> implements ViewStreamHooks<P> {
 
     @Override
     public void onReset(P peer) {
+        use.set(null);
     }
 
     @Override
     public void onClose(P peer) {
+        use.set(null);
         synchronized (acks) {
             acks.clear();
         }

@@ -243,7 +243,7 @@ final class PortalPipelines implements AutoCloseable {
             builder.withBindGroupLayout(layout);
         }
         if (name.startsWith("cutout")) {
-            builder.withShaderDefine("ALPHA_CUTOUT", 0.1f);
+            builder.withShaderDefine("ALPHA_CUTOUT", Float.parseFloat(RenderPipelines.CUTOUT_BLOCK.getShaderDefines().values().get("ALPHA_CUTOUT")));
         }
         if (rgss) {
             builder.withShaderDefine("USE_RGSS");

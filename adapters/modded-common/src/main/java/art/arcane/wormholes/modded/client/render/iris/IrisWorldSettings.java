@@ -25,6 +25,16 @@ record IrisWorldSettings(Object2IntMap<BlockState> blocks, Map<Block, BlockRende
             settings.breaksAnisotropy(), settings.isReloadRequired());
     }
 
+    // Iris builds the pack-wide block maps on the first level frame, after dimension preloading.
+    // A preloaded camera can inherit those maps, but must keep its own lighting and vertex settings.
+    IrisWorldSettings withBlockIdsFrom(IrisWorldSettings active) {
+        if (blocks != null || active.blocks == null) {
+            return this;
+        }
+        return new IrisWorldSettings(active.blocks, active.blockTypes, entities, items, format, ambientOcclusion,
+            directional, separateAo, separateEntities, voxelize, anisotropy, reload);
+    }
+
     boolean matchesTerrain(IrisWorldSettings other) {
         return format == other.format && ambientOcclusion == other.ambientOcclusion && directional == other.directional
             && separateAo == other.separateAo && separateEntities == other.separateEntities && voxelize == other.voxelize

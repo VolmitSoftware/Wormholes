@@ -2,6 +2,7 @@ package art.arcane.wormholes.modded.seamless;
 
 import art.arcane.wormholes.modded.MinecraftTestBase;
 import it.unimi.dsi.fastutil.longs.LongList;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.world.level.ChunkPos;
 import org.junit.Test;
 
@@ -11,67 +12,16 @@ import static org.junit.Assert.assertTrue;
 
 public class RemoteRoutesBudgetTest extends MinecraftTestBase {
     @Test
-    public void appliedDirectAndBiomeEditsRemainDirtyWhenTheTickingTrackerStampArrives() {
-        RouteWindow window = new RouteWindow(0, 0, 1);
-        RouteStream stream = new RouteStream(window);
-        LongList keys = window.keys();
-        for (int index = 0; index < keys.size(); index++) {
-            stream.markDelivered(keys.getLong(index));
-            stream.live(keys.getLong(index), true);
-        }
-        long first = ChunkPos.pack(0, 0);
-        long second = ChunkPos.pack(1, 0);
-        stream.changed(first);
-        stream.changed(first);
-        stream.changed(second);
-        stream.observed(first, true);
-        stream.observed(second, true);
-
-        assertFalse(stream.live(first));
-        assertFalse(stream.live(second));
-        LongList plan = stream.plan(1);
-        assertEquals(1, plan.size());
-        assertEquals(first, plan.getLong(0));
-        assertEquals(2, stream.markDelivered(first));
-        assertEquals(second, stream.plan(1).getLong(0));
-        assertEquals(2, stream.markDelivered(second));
-        assertTrue(stream.plan(1).isEmpty());
-    }
-
-    @Test
-    public void lightChangedInADeliveredNonTickingColumnResendsItWithCurrentLight() {
-        RouteStream stream = new RouteStream(new RouteWindow(0, 0, 1));
-        long resting = ChunkPos.pack(0, 0);
-        long ticking = ChunkPos.pack(1, 0);
-        long pending = ChunkPos.pack(0, 1);
-        stream.markDelivered(resting);
-        stream.markDelivered(ticking);
-        stream.live(ticking, true);
-
-        stream.lightChanged(resting, false);
-        stream.lightChanged(ticking, true);
-        stream.lightChanged(pending, false);
-
-        assertFalse(stream.delivered(resting));
-        assertTrue(stream.needs(resting));
-        assertTrue(stream.delivered(ticking));
-        assertTrue(stream.live(ticking));
-        assertFalse(stream.delivered(pending));
-        assertEquals(2, stream.markDelivered(resting));
-        assertTrue(stream.delivered(resting));
-    }
-
-    @Test
     public void planTakesTheNearestUndeliveredColumnsWithinTheChunkBudget() {
         RouteStream stream = new RouteStream(new RouteWindow(0, 0, 3));
 
-        LongList first = stream.plan(8);
+        LongList first = stream.plan(8, column -> true);
         assertEquals(8, first.size());
         assertEquals(ChunkPos.pack(0, 0), first.getLong(0));
         for (int index = 0; index < first.size(); index++) {
             stream.markDelivered(first.getLong(index));
         }
-        LongList second = stream.plan(8);
+        LongList second = stream.plan(8, column -> true);
         for (int index = 0; index < second.size(); index++) {
             assertFalse(first.contains(second.getLong(index)));
             assertTrue(Math.max(Math.abs(ChunkPos.getX(second.getLong(index))), Math.abs(ChunkPos.getZ(second.getLong(index)))) >= 1);
@@ -93,6 +43,25 @@ public class RemoteRoutesBudgetTest extends MinecraftTestBase {
     }
 
     @Test
+    public void planFillsTheBudgetPastNearerColumnsThatCannotBeSentYet() {
+        RouteStream stream = new RouteStream(new RouteWindow(0, 0, 3));
+        LongList keys = stream.retained().keys();
+        LongOpenHashSet blocked = new LongOpenHashSet();
+        for (int index = 0; index < 12; index++) {
+            blocked.add(keys.getLong(index));
+        }
+
+        LongList plan = stream.plan(8, key -> !blocked.contains(key));
+
+        assertEquals(8, plan.size());
+        for (int index = 0; index < plan.size(); index++) {
+            assertEquals(keys.getLong(12 + index), plan.getLong(index));
+        }
+        blocked.clear();
+        assertEquals(keys.getLong(0), stream.plan(8, key -> !blocked.contains(key)).getLong(0));
+    }
+
+    @Test
     public void aColumnThatFailedToSendWaitsForItsNextChangeInsteadOfCountingAsDelivered() {
         RouteStream stream = new RouteStream(new RouteWindow(0, 0, 1));
         long key = ChunkPos.pack(0, 0);
@@ -101,38 +70,10 @@ public class RemoteRoutesBudgetTest extends MinecraftTestBase {
 
         assertFalse(stream.delivered(key));
         assertFalse(stream.needs(key));
-        assertFalse(stream.plan(64).contains(key));
+        assertFalse(stream.plan(64, column -> true).contains(key));
         assertFalse(stream.changed(key));
         assertTrue(stream.needs(key));
-        assertTrue(stream.plan(64).contains(key));
-    }
-
-    @Test
-    public void aColumnDeliveredBeforeItTickedGoesLiveOnItsFirstTickingChangeInsteadOfResending() {
-        RouteStream stream = new RouteStream(new RouteWindow(0, 0, 1));
-        long key = ChunkPos.pack(0, 0);
-        stream.markDelivered(key);
-        stream.live(key, false);
-
-        stream.observed(key, true);
-
-        assertTrue(stream.live(key));
-        assertTrue(stream.delivered(key));
-        assertFalse(stream.needs(key));
-        assertEquals(1, stream.revision(key));
-    }
-
-    @Test
-    public void aChangeObservedWhileTheColumnIsNotTickingResendsIt() {
-        RouteStream stream = new RouteStream(new RouteWindow(0, 0, 1));
-        long key = ChunkPos.pack(0, 0);
-        stream.markDelivered(key);
-        stream.live(key, true);
-
-        stream.observed(key, false);
-
-        assertFalse(stream.live(key));
-        assertTrue(stream.needs(key));
+        assertTrue(stream.plan(64, column -> true).contains(key));
     }
 
     @Test
@@ -143,7 +84,6 @@ public class RemoteRoutesBudgetTest extends MinecraftTestBase {
 
         stream.markDelivered(key);
         long delivered = stream.version();
-        stream.observed(key, true);
         stream.live(key, true);
 
         assertTrue(delivered != initial);
@@ -172,7 +112,7 @@ public class RemoteRoutesBudgetTest extends MinecraftTestBase {
         assertTrue(stream.changed(key));
         assertFalse(stream.delivered(key));
         assertTrue(stream.needs(key));
-        assertTrue(stream.plan(64).contains(key));
+        assertTrue(stream.plan(64, column -> true).contains(key));
         assertEquals(2, stream.markDelivered(key));
         assertFalse(stream.changed(ChunkPos.pack(9, 9)));
     }
@@ -188,13 +128,13 @@ public class RemoteRoutesBudgetTest extends MinecraftTestBase {
         stream.markDelivered(leaving);
 
         stream.changed(changed);
-        stream.lightChanged(relit, false);
-        stream.window(new RouteWindow(0, 0, 1), 10L);
+        stream.lightChanged(relit, false, true, 0);
+        stream.window(new RouteWindow(0, 0, 1), new RouteWindow(0, 0, 1), 10L);
 
         assertFalse(stream.delivered(changed));
         assertTrue(stream.present(changed));
-        assertFalse(stream.delivered(relit));
-        assertTrue(stream.present(relit));
+        assertTrue(stream.delivered(relit));
+        assertTrue(stream.lightPlan(64, column -> true).contains(relit));
         assertTrue(stream.present(leaving));
         assertFalse(stream.present(ChunkPos.pack(0, 1)));
         stream.forgets(10L + RouteStream.FORGET_HYSTERESIS_TICKS);
@@ -210,16 +150,42 @@ public class RemoteRoutesBudgetTest extends MinecraftTestBase {
         stream.markDelivered(edge);
         stream.markDelivered(ChunkPos.pack(0, 0));
 
-        stream.window(new RouteWindow(0, 0, 1), 100L);
+        stream.window(new RouteWindow(0, 0, 1), new RouteWindow(0, 0, 1), 100L);
         assertTrue(stream.forgets(100L + RouteStream.FORGET_HYSTERESIS_TICKS - 1).isEmpty());
-        stream.window(new RouteWindow(0, 0, 3), 120L);
+        stream.window(new RouteWindow(0, 0, 3), new RouteWindow(0, 0, 3), 120L);
         assertTrue(stream.forgets(1_000L).isEmpty());
-        stream.window(new RouteWindow(0, 0, 1), 200L);
+        stream.window(new RouteWindow(0, 0, 1), new RouteWindow(0, 0, 1), 200L);
         LongList forgotten = stream.forgets(200L + RouteStream.FORGET_HYSTERESIS_TICKS);
         assertEquals(1, forgotten.size());
         assertEquals(edge, forgotten.getLong(0));
         assertEquals(0, stream.revision(edge));
         assertTrue(stream.delivered(ChunkPos.pack(0, 0)));
+    }
+
+    @Test
+    public void aNarrowerWindowStopsNewColumnsButKeepsDeliveredOnesCurrent() {
+        RouteStream stream = new RouteStream(new RouteWindow(0, 0, 3));
+        long far = ChunkPos.pack(3, 0);
+        long near = ChunkPos.pack(0, 0);
+        long undelivered = ChunkPos.pack(3, 3);
+        stream.markDelivered(far);
+        stream.markDelivered(near);
+
+        stream.window(new RouteWindow(0, 0, 1), new RouteWindow(0, 0, 3), 10L);
+
+        assertTrue(stream.forgets(10_000L).isEmpty());
+        assertTrue(stream.delivered(far));
+        assertFalse(stream.needs(undelivered));
+        assertFalse(stream.needs(far));
+        stream.changed(far);
+        assertTrue(stream.needs(far));
+        assertTrue(stream.plan(64, column -> true).contains(far));
+        assertFalse(stream.plan(64, column -> true).contains(undelivered));
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void aWindowWiderThanItsRetainedWindowIsRejected() {
+        new RouteStream(new RouteWindow(0, 0, 3)).window(new RouteWindow(0, 0, 3), new RouteWindow(0, 0, 2), 0L);
     }
 
     @Test
@@ -254,7 +220,7 @@ public class RemoteRoutesBudgetTest extends MinecraftTestBase {
         assertFalse(stream.live(key));
         stream.markDelivered(key);
         stream.live(key, true);
-        stream.window(new RouteWindow(9, 9, 1), 0L);
+        stream.window(new RouteWindow(9, 9, 1), new RouteWindow(9, 9, 1), 0L);
         stream.forgets(RouteStream.FORGET_HYSTERESIS_TICKS);
         assertFalse(stream.live(key));
     }

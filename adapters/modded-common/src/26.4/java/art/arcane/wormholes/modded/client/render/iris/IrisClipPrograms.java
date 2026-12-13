@@ -22,13 +22,14 @@ public final class IrisClipPrograms {
     }
 
     public static Map<PatchShaderType, String> transform(String name, Parameters parameters, Map<PatchShaderType, String> sources) {
-        if (sources == null || !clipped(name, parameters)) {
+        boolean shadow = shadowClipped(name, parameters);
+        if (sources == null || !shadow && !clipped(name, parameters)) {
             return null;
         }
         try {
             return switch (parameters.patch) {
                 case DH_TERRAIN, DH_GENERIC -> IrisClipTransformation.transformDistant(sources);
-                default -> IrisClipTransformation.transform(sources);
+                default -> shadow ? IrisClipTransformation.transformShadow(sources) : IrisClipTransformation.transform(sources);
             };
         } catch (IllegalArgumentException | IllegalStateException | ParsingException | TransformationException failure) {
             LOGGER.warn("Portal views draw shader program {} without the portal clip plane", name, failure);
@@ -38,9 +39,17 @@ public final class IrisClipPrograms {
 
     public static Binding bind(int program) {
         for (int distance = 0; distance < IrisClipTransformation.MAX_DISTANCES; distance++) {
+            int world = GL20C.glGetUniformLocation(program, IrisClipTransformation.worldUniform(distance));
+            if (world >= 0) {
+                return new Binding(world, distance, IrisClipPlanes.Space.WORLD);
+            }
+            int view = GL20C.glGetUniformLocation(program, IrisClipTransformation.viewUniform(distance));
+            if (view >= 0) {
+                return new Binding(view, distance, IrisClipPlanes.Space.VIEW);
+            }
             int location = GL20C.glGetUniformLocation(program, IrisClipTransformation.uniform(distance));
             if (location >= 0) {
-                return new Binding(location, distance);
+                return new Binding(location, distance, IrisClipPlanes.Space.CLIP);
             }
         }
         return Binding.NONE;
@@ -51,14 +60,16 @@ public final class IrisClipPrograms {
     }
 
     public static boolean owns(String uniform) {
-        return uniform.startsWith(IrisClipTransformation.UNIFORM) || uniform.equals(IrisClipTransformation.DISTANT_DEPTH);
+        return uniform.startsWith(IrisClipTransformation.UNIFORM) || uniform.startsWith(IrisClipTransformation.VIEW_UNIFORM)
+            || uniform.startsWith(IrisClipTransformation.WORLD_UNIFORM)
+            || uniform.equals(IrisClipTransformation.DISTANT_DEPTH);
     }
 
     public static void apply(DistantBinding binding) {
         if (distantScopes > 0) {
             applyDistant(binding);
         } else {
-            IrisClipPlanes.apply(binding.clipping().location(), binding.clipping().distance());
+            IrisClipPlanes.apply(binding.clipping().location(), binding.clipping().distance(), binding.clipping().space());
         }
     }
 
@@ -84,8 +95,17 @@ public final class IrisClipPrograms {
         };
     }
 
-    public record Binding(int location, int distance) {
-        public static final Binding NONE = new Binding(-1, -1);
+    /** Shadow programs of the world's own terrain and entities, which a layer's shadow map clips. */
+    static boolean shadowClipped(String name, Parameters parameters) {
+        return switch (parameters.patch) {
+            case VANILLA -> name != null && !name.startsWith(SKY_PREFIX) && CommonTransformer.isShadowPass(parameters, name);
+            case SODIUM -> CommonTransformer.isShadowPass(parameters, name);
+            case DH_TERRAIN, DH_GENERIC, COMPOSITE, COMPUTE -> false;
+        };
+    }
+
+    public record Binding(int location, int distance, IrisClipPlanes.Space space) {
+        public static final Binding NONE = new Binding(-1, -1, IrisClipPlanes.Space.CLIP);
     }
 
     public record DistantBinding(Binding clipping, int depth) {

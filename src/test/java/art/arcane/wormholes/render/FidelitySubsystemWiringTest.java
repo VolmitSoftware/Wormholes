@@ -32,10 +32,10 @@ class FidelitySubsystemWiringTest {
         assertTrue(refresh >= 0, "start() must refresh the fidelity settings snapshot");
         assertTrue(applied >= 0,
             "start() must hand the refreshed settings to the projection manager; the plate cache and plate workers "
-                + "are built before the fidelity subsystem starts, so without this call plate-max-bytes and "
-                + "plate-workers keep their defaults until the first settings reload");
+                + "are built before the fidelity subsystem starts, so without this call plate-workers "
+                + "keeps its default until the first settings reload");
         assertTrue(refresh < applied,
-            "start() must apply the plate settings after refreshing them, or the cache is capped with stale values");
+            "start() must apply the plate settings after refreshing them, or the plate workers are sized with stale values");
     }
 
     private static int firstInvoke(List<Instruction> body, String owner, String name) {

@@ -63,7 +63,7 @@ public class ClientMeshInteractionTest extends MinecraftTestBase {
         list.add(real);
         WormholesClient client = mock(WormholesClient.class);
         when(client.viewsAttachedTo(level)).thenReturn(true);
-        when(client.localMeshes()).thenReturn(new ClientLocalMeshSources(ignored -> {}));
+        when(client.localMeshes()).thenReturn(new ClientLocalMeshSources(ignored -> {}, dimension -> null));
         ClientViewTick tick = mock(ClientViewTick.class);
         ClientProjectedEntities projected = mock(ClientProjectedEntities.class);
         ClientReflectionEntity reflections = mock(ClientReflectionEntity.class);
@@ -91,7 +91,7 @@ public class ClientMeshInteractionTest extends MinecraftTestBase {
     @Test
     public void unchangedWorldEntityQueriesReuseTheOriginalPredicate() {
         WormholesClient client = mock(WormholesClient.class);
-        when(client.localMeshes()).thenReturn(new ClientLocalMeshSources(ignored -> {}));
+        when(client.localMeshes()).thenReturn(new ClientLocalMeshSources(ignored -> {}, dimension -> null));
         ClientViewTick tick = mock(ClientViewTick.class);
         ClientProjectedEntities projected = mock(ClientProjectedEntities.class);
         when(client.tickState()).thenReturn(tick);
@@ -108,7 +108,7 @@ public class ClientMeshInteractionTest extends MinecraftTestBase {
     public void mirrorAndProjectedHitboxesDoNotReplaceWorldClickTargets() throws ReflectiveOperationException {
         WormholesClient client = mock(WormholesClient.class);
         when(client.viewsAttachedTo(level)).thenReturn(true);
-        when(client.localMeshes()).thenReturn(new ClientLocalMeshSources(ignored -> {}));
+        when(client.localMeshes()).thenReturn(new ClientLocalMeshSources(ignored -> {}, dimension -> null));
         ClientViewTick tick = mock(ClientViewTick.class);
         ClientProjectedEntities projected = mock(ClientProjectedEntities.class);
         ClientReflectionEntity reflections = new ClientReflectionEntity();
@@ -142,7 +142,7 @@ public class ClientMeshInteractionTest extends MinecraftTestBase {
     public void nativeCopiesCannotContributeCollisionShapesOrPushTheWorld() throws ReflectiveOperationException {
         WormholesClient client = mock(WormholesClient.class);
         when(client.viewsAttachedTo(level)).thenReturn(true);
-        when(client.localMeshes()).thenReturn(new ClientLocalMeshSources(ignored -> {}));
+        when(client.localMeshes()).thenReturn(new ClientLocalMeshSources(ignored -> {}, dimension -> null));
         ClientViewTick tick = mock(ClientViewTick.class);
         ClientProjectedEntities projected = mock(ClientProjectedEntities.class);
         ClientReflectionEntity reflections = new ClientReflectionEntity();
@@ -203,7 +203,7 @@ public class ClientMeshInteractionTest extends MinecraftTestBase {
         ClientProjectedEntities projected = new ClientProjectedEntities(world);
         WormholesClient client = mock(WormholesClient.class);
         when(client.viewsAttachedTo(level)).thenReturn(true);
-        when(client.localMeshes()).thenReturn(new ClientLocalMeshSources(ignored -> {}));
+        when(client.localMeshes()).thenReturn(new ClientLocalMeshSources(ignored -> {}, dimension -> null));
         ClientViewTick tick = mock(ClientViewTick.class);
         when(client.tickState()).thenReturn(tick);
         when(tick.entities()).thenReturn(projected);

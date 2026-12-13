@@ -19,6 +19,11 @@ final class ForgeSeamlessEvents implements SeamlessMove.Events {
     }
 
     @Override
+    public boolean watchesChunks() {
+        return true;
+    }
+
+    @Override
     public void chunkWatched(ServerPlayer player, ServerLevel level, LevelChunk chunk) {
         ForgeEventFactory.fireChunkWatch(player, chunk, level);
     }

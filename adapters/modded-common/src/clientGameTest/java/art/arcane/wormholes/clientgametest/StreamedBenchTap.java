@@ -32,6 +32,10 @@ final class StreamedBenchTap {
         throw new UnsupportedOperationException("streamed view paths exist on Minecraft 26.4 only");
     }
 
+    static boolean singlePath() {
+        return true;
+    }
+
     static void freeze(boolean freeze) {
     }
 

@@ -79,17 +79,16 @@ public final class SeamlessCrossCheck {
     }
 
     private static Refusal plane(TravelMessage.TravelCross cross, ApertureDescriptor geometry) {
+        if (Double.isFinite(geometry.crossingFraction(cross.previousEye(), cross.currentEye()))) {
+            return Refusal.NONE;
+        }
         double side = geometry.frontSide() ? 1.0D : -1.0D;
-        double before = geometry.signedDistance(cross.previousEye().x(), cross.previousEye().y(), cross.previousEye().z()) * side;
-        double after = geometry.signedDistance(cross.currentEye().x(), cross.currentEye().y(), cross.currentEye().z()) * side;
-        if (before <= 0.0D) {
+        Vec3d start = cross.previousEye();
+        Vec3d end = cross.currentEye();
+        if (geometry.signedDistance(start.x(), start.y(), start.z()) * side <= 0.0D) {
             return Refusal.WRONG_SIDE;
         }
-        if (after > 0.0D) {
-            return Refusal.NO_CROSSING;
-        }
-        Vec3d intersection = cross.previousEye().add(cross.currentEye().subtract(cross.previousEye()).multiply(before / (before - after)));
-        return geometry.containsPoint(intersection.x(), intersection.y(), intersection.z()) ? Refusal.NONE : Refusal.OUTSIDE_APERTURE;
+        return geometry.signedDistance(end.x(), end.y(), end.z()) * side > 0.0D ? Refusal.NO_CROSSING : Refusal.OUTSIDE_APERTURE;
     }
 
     private static EndPortalContact.Hit contact(TravelMessage.TravelCross cross, TravelMessage.TravelBegin arm, Server server) {

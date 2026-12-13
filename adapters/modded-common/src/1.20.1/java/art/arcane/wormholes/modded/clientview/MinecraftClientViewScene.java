@@ -77,7 +77,7 @@ public final class MinecraftClientViewScene implements EntityScenes<MinecraftCli
         this.secret = new SecureRandom().nextLong();
         this.transform = new EntityProjection();
         this.lights = new PlateLight.Cache<BlockState>();
-        this.environments = new MinecraftEnvironmentCapture(runtime, MinecraftEnvironmentCapture.CAPTURE_DEADLINE);
+        this.environments = new MinecraftEnvironmentCapture(runtime);
         this.outlines = new HashMap<UUID, AmbientOutlineGeometry>();
         this.metadata = new HashMap<UUID, PatchedMetadata>();
         this.spectators = new ConcurrentHashMap<UUID, Long>();
@@ -162,25 +162,6 @@ public final class MinecraftClientViewScene implements EntityScenes<MinecraftCli
     }
 
     @Override
-    public boolean observerVisible(MinecraftClientViewPeer peer, UUID portalId) {
-        MinecraftClientViewPeer.NestedContext context = peer.nestedContext(portalId);
-        if (peer.meshDepth() <= 0 || context == null || context.portal().equals(portalId)) {
-            return false;
-        }
-        MinecraftPortal portal = portals.portal(peer, portalId);
-        ServerPlayer player = peer.player();
-        if (portal == null || portal.isMirrorMode() || player == null || player.level() != context.destinationWorld()) {
-            return false;
-        }
-        Vec3d eye = context.destinationEye();
-        Vec3 playerEye = player.getEyePosition();
-        double dx = playerEye.x - eye.x();
-        double dy = playerEye.y - eye.y();
-        double dz = playerEye.z - eye.z();
-        return dx * dx + dy * dy + dz * dz > 1.0D;
-    }
-
-    @Override
     public List<FxMessage.FxEmitter> emitters(MinecraftClientViewPeer peer, UUID portalId, long tick) {
         MinecraftPortal portal = portals.portal(peer, portalId);
         ServerPlayer player = peer.player();
@@ -233,8 +214,8 @@ public final class MinecraftClientViewScene implements EntityScenes<MinecraftCli
     }
 
     @Override
-    public boolean environmentUnavailable(MinecraftClientViewPeer peer, UUID parent, UUID portal) {
-        return environments.unavailable(peer.id(), parent, portal);
+    public boolean environmentUnavailable(MinecraftClientViewPeer peer, UUID parent, UUID portal, long tick) {
+        return environments.unavailable(peer.id(), parent, portal, tick);
     }
 
     void removeObserver(UUID observer) {

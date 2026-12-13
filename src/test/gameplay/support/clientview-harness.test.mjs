@@ -10,12 +10,15 @@ import { startFakeClientViewServer } from './clientview-fake-server.mjs'
 const HARNESS = process.env.WORMHOLES_MINEFLAYER_HARNESS
 const SCENARIO = fileURLToPath(new URL('../client-view-protocol.mjs', import.meta.url))
 const SKIP = HARNESS && existsSync(`${HARNESS}/src/cli.mjs`) ? false : 'set WORMHOLES_MINEFLAYER_HARNESS to the Multiplexor mineflayer tool directory'
-const BASE_ENVIRONMENT = { WORMHOLES_CV_SECONDS: '1.5', WORMHOLES_CV_NEGOTIATE_SECONDS: '5' }
+const NEGOTIATE_SECONDS = 5
+const BASE_ENVIRONMENT = { WORMHOLES_CV_SECONDS: '1.5', WORMHOLES_CV_NEGOTIATE_SECONDS: String(NEGOTIATE_SECONDS) }
 
 let modules
 
 async function run(serverOptions, environment = {}) {
-  const server = await startFakeClientViewServer(modules, serverOptions)
+  // The server waits for the HELLO as long as the scenario waits for the answer, so a late HELLO on a loaded
+  // machine cannot end configuration as a vanilla session.
+  const server = await startFakeClientViewServer(modules, { helloGraceMillis: NEGOTIATE_SECONDS * 1000, ...serverOptions })
   try {
     const child = spawn(process.execPath, [`${HARNESS}/src/cli.mjs`, 'run', SCENARIO, '--host', '127.0.0.1', '--port', String(server.port),
       '--username', 'WhVanillaB', '--version', '26.1', '--no-viewer', '--json', '--timeout', '60', '--instance', 'clientview-fake'], {
@@ -152,6 +155,6 @@ describe('client-view-protocol scenario against a fake ClientView server', { ski
   it('fails when the vanilla bot receives ClientView frames in play', async () => {
     const result = await run({ handshake: 'config', faults: ['leakToVanilla'] })
     assert.equal(result.report.status, 'failed')
-    assert.match(result.report.errors[0].message, /vanilla bot received 1 wormholes:v12 frames/)
+    assert.match(result.report.errors[0].message, /vanilla bot received 1 wormholes:v13 frames/)
   })
 })

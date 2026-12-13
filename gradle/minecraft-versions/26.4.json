@@ -1,5 +1,6 @@
 {
   "minecraft": "26.4",
+  "overlays": ["26.3", "26.4"],
   "fabricApi": "0.169.3+26.4",
   "fabricModules": {
     "fabric-api-base": "2.1.2+59cb0b3b72",
@@ -10,7 +11,11 @@
     "fabric-networking-api-v1": "6.4.9+baf6b6fc72",
     "fabric-recipe-api-v1": "10.0.24+766e951b72",
     "fabric-registry-sync-v0": "8.1.13+e21f894972",
-    "fabric-resource-loader-v1": "3.1.8+3a27814372"
+    "fabric-resource-loader-v1": "3.1.8+3a27814372",
+    "fabric-renderer-api-v1": "18.0.2+8eb8180072",
+    "fabric-renderer-indigo": "10.0.2+7677376772",
+    "fabric-rendering-v1": "30.0.3+766e951b72",
+    "fabric-transitive-access-wideners-v1": "9.0.8+fae1020b72"
   },
   "fabricClientGameTest": "6.0.25+fae1020b72",
   "loaders": {

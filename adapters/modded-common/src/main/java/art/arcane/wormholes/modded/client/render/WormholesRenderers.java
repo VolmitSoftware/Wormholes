@@ -61,11 +61,6 @@ public final class WormholesRenderers {
         return owner != null && owner.id().equals(id);
     }
 
-    /** Whether each world may have its own renderer, or the terrain owner needs every world in the one main renderer; safe at any time. */
-    public static boolean worldRendererPerLevel() {
-        return INSTALLED.worldRendererPerLevel();
-    }
-
     /** The installed modules with the device unknown; safe at any time. */
     public static RenderEnvironment installed() {
         return INSTALLED;
@@ -74,6 +69,14 @@ public final class WormholesRenderers {
     /** The active device, or {@link RenderDevice#UNKNOWN} until Blaze3D has created one. Render thread only. */
     public static RenderDevice device() {
         return RenderDevice.named(ClientRenderAccess.backendName());
+    }
+
+    /**
+     * Whether the active device is OpenGL. Only that backend has a current GL context and ambient GL state; every raw GL call
+     * and GL state capture must check this first. Render thread only.
+     */
+    public static boolean openGl() {
+        return RenderDevice.OPENGL.equals(device());
     }
 
     /** The installed modules on the active device. Render thread only. */

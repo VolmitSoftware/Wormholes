@@ -37,11 +37,13 @@ import net.minecraft.world.phys.AABB;
 import org.joml.Matrix4d;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.junit.Before;
 import org.junit.Test;
 import org.mockito.MockedStatic;
 import org.mockito.MockedConstruction;
 
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Constructor;
@@ -58,6 +60,7 @@ import static org.junit.Assert.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
@@ -70,6 +73,21 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 
 public class ClientPortalRendererTest extends MinecraftTestBase {
+    /** A frame prepared by another test leaves the reach its mocked options gave; these tests place sections far apart. */
+    @Before
+    public void reachEverySection() throws ReflectiveOperationException {
+        set(ClientPortalRenderer.instance(), "reachSections", 1 << 16);
+    }
+    @Test
+    public void selfNestedOnlyForPlainSameWorldApertureInRange() {
+        assertTrue(ClientPortalRenderer.selfNested(true, "minecraft:overworld", "minecraft:overworld", 12.0D, 192.0D));
+        assertFalse(ClientPortalRenderer.selfNested(true, "minecraft:the_nether", "minecraft:overworld", 12.0D, 192.0D));
+        assertFalse(ClientPortalRenderer.selfNested(true, "minecraft:overworld", null, 12.0D, 192.0D));
+        assertFalse(ClientPortalRenderer.selfNested(true, null, "minecraft:overworld", 12.0D, 192.0D));
+        assertFalse(ClientPortalRenderer.selfNested(true, "minecraft:overworld", "minecraft:overworld", 200.0D, 192.0D));
+        assertFalse(ClientPortalRenderer.selfNested(false, "minecraft:overworld", "minecraft:overworld", 12.0D, 192.0D));
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     public void sectionOrderingPreservesDistanceTiesAndUpdatesAfterMovement() throws ReflectiveOperationException {
@@ -111,6 +129,45 @@ public class ClientPortalRendererTest extends MinecraftTestBase {
             assertEquals(List.of(negativeFar, negativeNear, positiveNear, positiveFar), sorted);
             assertEquals(4096.0, (double) get(negativeFar, "sortDistance"), 0.0);
             assertEquals(256.0, (double) get(positiveFar, "sortDistance"), 0.0);
+        } finally {
+            renderer.clear();
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void culledOrderTracksTurningAndCropping() throws ReflectiveOperationException {
+        ClientPortalRenderer renderer = ClientPortalRenderer.instance();
+        renderer.clear();
+        renderer.replaceScene(1, scene());
+        Object portal = ((Map<?, ?>) get(renderer, "portals")).get(1);
+        Long2ObjectOpenHashMap<Object> sections = (Long2ObjectOpenHashMap<Object>) get(portal, "sections");
+        Object near = orderingSection(SectionPos.asLong(0, 0, 0));
+        Object far = orderingSection(SectionPos.asLong(3, 0, 0));
+        sections.put((long) get(near, "key"), near);
+        sections.put((long) get(far, "key"), far);
+        CameraRenderState camera = new CameraRenderState();
+        camera.pos = new Vec3(0, 8, 8);
+        camera.viewRotationMatrix = new Matrix4f();
+        set(renderer, "camera", camera);
+        set(portal, "viewport", new PortalViewport(0, 0, 96, 64));
+        Method order = ClientPortalRenderer.class.getDeclaredMethod("orderedSections", portal.getClass());
+        order.setAccessible(true);
+        Frustum frustum = mock(Frustum.class);
+        set(portal, "cullFrustum", frustum);
+        try {
+            when(frustum.isVisible((AABB) get(near, "bounds"))).thenReturn(true);
+            assertEquals(List.of(near), order.invoke(renderer, portal));
+            clearInvocations(frustum);
+            assertEquals(List.of(near), order.invoke(renderer, portal));
+            verifyNoInteractions(frustum);
+            when(frustum.isVisible((AABB) get(far, "bounds"))).thenReturn(true);
+            camera.viewRotationMatrix.rotateY(0.1f);
+            assertEquals(List.of(far, near), order.invoke(renderer, portal));
+            when(frustum.isVisible((AABB) get(near, "bounds"))).thenReturn(false);
+            set(portal, "viewport", new PortalViewport(0, 0, 48, 64));
+            assertEquals(List.of(far), order.invoke(renderer, portal));
+
         } finally {
             renderer.clear();
         }
@@ -258,7 +315,7 @@ public class ClientPortalRendererTest extends MinecraftTestBase {
         try (MockedStatic<Minecraft> game = mockStatic(Minecraft.class);
              MockedStatic<PortalSectionMesh> meshes = mockStatic(PortalSectionMesh.class)) {
             game.when(Minecraft::getInstance).thenReturn(minecraft);
-            meshes.when(() -> PortalSectionMesh.compile(anyLong(), any(), any(), any(), any(), any(Boolean.class), any()))
+            meshes.when(() -> PortalSectionMesh.compile(anyLong(), any(), any(), any(), any(), any(Boolean.class), any(Boolean.class), any()))
                 .thenReturn(first, second, rejoinedFirst, rejoinedSecond);
             schedule.invoke(renderer, portal, firstKey);
             schedule.invoke(renderer, portal, secondKey);
@@ -380,6 +437,7 @@ public class ClientPortalRendererTest extends MinecraftTestBase {
         constructor.setAccessible(true);
         Long2ObjectOpenHashMap<Object> sections = (Long2ObjectOpenHashMap<Object>) get(portal, "sections");
         long center = SectionPos.asLong(0, 0, 0);
+        set(portal, "cameraSection", center);
         Method select = ClientPortalRenderer.class.getDeclaredMethod("selectNextSection", portal.getClass());
         select.setAccessible(true);
         try {
@@ -422,9 +480,9 @@ public class ClientPortalRendererTest extends MinecraftTestBase {
         camera.pos = Vec3.ZERO;
         camera.cullFrustum = mock(Frustum.class);
         set(renderer, "camera", camera);
-        LongSet dirty = (LongSet) get(portal, "dirty");
+        set(portal, "cameraSection", SectionPos.asLong(0, 0, 0));
         for (int section = 0; section < 9000; section++) {
-            dirty.add(SectionPos.asLong(section, 0, 0));
+            markDirty(renderer, portal, SectionPos.asLong(section, 0, 0));
         }
         long changed = SectionPos.asLong(10000, 0, 0);
         Class<?> sectionType = Class.forName(ClientPortalRenderer.class.getName() + "$Section");
@@ -496,6 +554,482 @@ public class ClientPortalRendererTest extends MinecraftTestBase {
     }
 
     @Test
+    public void cheapSectionsAreInstalledWhileEveryCompileSlotIsTaken() throws ReflectiveOperationException {
+        ClientPortalRenderer renderer = ClientPortalRenderer.instance();
+        renderer.clear();
+        CameraRenderState camera = new CameraRenderState();
+        camera.pos = Vec3.ZERO;
+        camera.blockPos = BlockPos.ZERO;
+        set(renderer, "camera", camera);
+        LongArrayList keys = new LongArrayList(200);
+        for (int index = 0; index < 200; index++) {
+            keys.add(SectionPos.asLong(index, 0, 0));
+        }
+        PortalScene scene = scene();
+        when(scene.sectionKeys()).thenReturn(keys);
+        when(scene.revision(anyLong())).thenReturn(1L);
+        when(scene.empty(anyLong())).thenReturn(true);
+        renderer.replaceScene(1, scene);
+        Object portal = ((Map<?, ?>) get(renderer, "portals")).get(1);
+        Frustum frustum = mock(Frustum.class);
+        when(frustum.isVisible(any(AABB.class))).thenReturn(true);
+        set(portal, "camera", camera);
+        set(portal, "contentCamera", camera);
+        set(portal, "cullFrustum", frustum);
+        Class<?> portalType = Class.forName(ClientPortalRenderer.class.getName() + "$Portal");
+        Method maintain = ClientPortalRenderer.class.getDeclaredMethod("maintain", portalType);
+        Method dispatch = ClientPortalRenderer.class.getDeclaredMethod("dispatchBuilds", long.class);
+        maintain.setAccessible(true);
+        dispatch.setAccessible(true);
+        try {
+            set(renderer, "pendingBuilds", ClientPortalRenderer.BUILD_SLOTS);
+            maintain.invoke(renderer, portal);
+            assertTrue(((List<?>) get(renderer, "buildDemand")).contains(portal));
+            dispatch.invoke(renderer, Long.MAX_VALUE);
+            assertEquals(200, ((Map<?, ?>) get(portal, "sections")).size());
+            assertEquals(ClientPortalRenderer.BUILD_SLOTS, get(renderer, "pendingBuilds"));
+            assertTrue(((LongSet) get(portal, "dirty")).isEmpty());
+            assertTrue(((SectionColumns) get(portal, "held")).isEmpty());
+        } finally {
+            set(renderer, "pendingBuilds", 0);
+            renderer.clear();
+        }
+    }
+
+    @Test
+    public void evictedSectionsReturnToTheQueueWhenTheCameraMovesWithoutAnotherSceneScan() throws ReflectiveOperationException {
+        ClientPortalRenderer renderer = ClientPortalRenderer.instance();
+        renderer.clear();
+        CameraRenderState camera = new CameraRenderState();
+        camera.pos = Vec3.ZERO;
+        camera.blockPos = BlockPos.ZERO;
+        set(renderer, "camera", camera);
+        long evictedKey = SectionPos.asLong(3, 0, 0);
+        PortalScene scene = scene();
+        when(scene.sectionKeys()).thenReturn(new LongArrayList(new long[] {SectionPos.asLong(1, 0, 0), evictedKey}));
+        when(scene.revision(anyLong())).thenReturn(1L);
+        renderer.replaceScene(1, scene);
+        Object portal = ((Map<?, ?>) get(renderer, "portals")).get(1);
+        set(portal, "camera", camera);
+        set(portal, "contentCamera", camera);
+        set(portal, "cullFrustum", mock(Frustum.class));
+        Class<?> portalType = Class.forName(ClientPortalRenderer.class.getName() + "$Portal");
+        Method maintain = ClientPortalRenderer.class.getDeclaredMethod("maintain", portalType);
+        maintain.setAccessible(true);
+        try {
+            ((SectionColumns) get(portal, "evicted")).add(evictedKey);
+            set(portal, "cameraSection", SectionPos.asLong(0, 0, 0));
+            maintain.invoke(renderer, portal);
+            assertFalse(((LongSet) get(portal, "dirty")).contains(evictedKey));
+            clearInvocations(scene);
+            camera.blockPos = new BlockPos(16, 0, 0);
+            maintain.invoke(renderer, portal);
+            verify(scene, never()).sectionKeys();
+            assertTrue(((LongSet) get(portal, "dirty")).contains(evictedKey));
+            assertTrue(((SectionColumns) get(portal, "evicted")).isEmpty());
+        } finally {
+            renderer.clear();
+        }
+    }
+
+    @Test
+    public void sectionsBeyondTheViewsReachAreNeverSelected() throws ReflectiveOperationException {
+        ClientPortalRenderer renderer = ClientPortalRenderer.instance();
+        renderer.clear();
+        CameraRenderState camera = new CameraRenderState();
+        camera.pos = Vec3.ZERO;
+        camera.blockPos = BlockPos.ZERO;
+        set(renderer, "camera", camera);
+        long near = SectionPos.asLong(4, 0, 0);
+        long far = SectionPos.asLong(0, 0, 5);
+        PortalScene scene = scene();
+        when(scene.sectionKeys()).thenReturn(new LongArrayList(new long[] {far, near}));
+        when(scene.revision(anyLong())).thenReturn(1L);
+        renderer.replaceScene(1, scene);
+        Object portal = ((Map<?, ?>) get(renderer, "portals")).get(1);
+        Frustum frustum = mock(Frustum.class);
+        when(frustum.isVisible(any(AABB.class))).thenReturn(true);
+        set(portal, "camera", camera);
+        set(portal, "contentCamera", camera);
+        set(portal, "cullFrustum", frustum);
+        Class<?> portalType = Class.forName(ClientPortalRenderer.class.getName() + "$Portal");
+        Method maintain = ClientPortalRenderer.class.getDeclaredMethod("maintain", portalType);
+        maintain.setAccessible(true);
+        int reach = (int) get(renderer, "reachSections");
+        try {
+            set(renderer, "reachSections", 4);
+            maintain.invoke(renderer, portal);
+            assertEquals(LongArrayList.of(near), get(portal, "initialQueue"));
+            assertTrue(((LongSet) get(portal, "dirty")).contains(far));
+        } finally {
+            set(renderer, "reachSections", reach);
+            renderer.clear();
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void memoryPressureEvictsFarthestMeshesToSevenEighthsAndReadmitsOnlyOnceUseFallsBelowIt() throws ReflectiveOperationException {
+        ClientPortalRenderer renderer = ClientPortalRenderer.instance();
+        renderer.clear();
+        CameraRenderState camera = new CameraRenderState();
+        camera.pos = new Vec3(8.0, 8.0, 8.0);
+        camera.blockPos = new BlockPos(8, 8, 8);
+        set(renderer, "camera", camera);
+        set(renderer, "rootCamera", camera);
+        LongArrayList keys = new LongArrayList();
+        for (int x = 1; x <= 8; x++) {
+            keys.add(SectionPos.asLong(x, 0, 0));
+        }
+        long empty = SectionPos.asLong(20, 0, 0);
+        keys.add(empty);
+        PortalScene scene = scene();
+        when(scene.sectionKeys()).thenReturn(keys);
+        when(scene.revision(anyLong())).thenReturn(1L);
+        renderer.replaceScene(1, scene);
+        Object portal = ((Map<?, ?>) get(renderer, "portals")).get(1);
+        set(portal, "camera", camera);
+        set(portal, "contentCamera", camera);
+        set(portal, "cullFrustum", mock(Frustum.class));
+        set(portal, "cameraSection", SectionPos.asLong(0, 0, 0));
+        Class<?> portalType = Class.forName(ClientPortalRenderer.class.getName() + "$Portal");
+        Class<?> sectionType = Class.forName(ClientPortalRenderer.class.getName() + "$Section");
+        Method held = ClientPortalRenderer.class.getDeclaredMethod("held", portalType, sectionType);
+        held.setAccessible(true);
+        Method trim = ClientPortalRenderer.class.getDeclaredMethod("trim");
+        trim.setAccessible(true);
+        Method readmit = ClientPortalRenderer.class.getDeclaredMethod("readmitEvicted", portalType);
+        readmit.setAccessible(true);
+        Long2ObjectOpenHashMap<Object> sections = (Long2ObjectOpenHashMap<Object>) get(portal, "sections");
+        try {
+            for (long key : keys) {
+                Object section = orderingSection(key);
+                EnumMap<ChunkSectionLayer, PortalGpuMesh> layers = (EnumMap<ChunkSectionLayer, PortalGpuMesh>) get(section, "layers");
+                if (key == empty) {
+                    layers.clear();
+                } else {
+                    when(layers.get(ChunkSectionLayer.SOLID).bytes()).thenReturn(100L);
+                }
+                sections.put(key, section);
+                held.invoke(renderer, portal, section);
+            }
+            set(renderer, "gpuBytes", 800L);
+            set(renderer, "refusedAtBytes", 700L);
+            trim.invoke(renderer);
+            SectionColumns evicted = (SectionColumns) get(portal, "evicted");
+            assertEquals(600L, get(renderer, "gpuBytes"));
+            assertEquals(2, evicted.size());
+            assertTrue(evicted.contains(SectionPos.asLong(8, 0, 0)));
+            assertTrue(evicted.contains(SectionPos.asLong(7, 0, 0)));
+            assertTrue(sections.containsKey(empty));
+            assertFalse(((LongSet) get(portal, "dirty")).contains(SectionPos.asLong(8, 0, 0)));
+            set(renderer, "gpuBytes", 650L);
+            readmit.invoke(renderer, portal);
+            assertEquals(2, evicted.size());
+            set(renderer, "gpuBytes", 600L);
+            readmit.invoke(renderer, portal);
+            assertTrue(evicted.isEmpty());
+            assertTrue(((LongSet) get(portal, "dirty")).contains(SectionPos.asLong(8, 0, 0)));
+            set(renderer, "refusedAtBytes", 0L);
+            set(renderer, "gpuBytes", 1L << 40);
+            trim.invoke(renderer);
+            assertEquals(6, ((SectionColumns) get(portal, "held")).size());
+        } finally {
+            renderer.clear();
+            set(renderer, "refusedAtBytes", 0L);
+            set(renderer, "gpuBytes", 0L);
+        }
+    }
+
+    @Test
+    public void theFrameOfARefusalEvictsTheFarthestSectionsToMakeRoom() throws ReflectiveOperationException {
+        ClientPortalRenderer renderer = ClientPortalRenderer.instance();
+        Object portal = pressurePortal(renderer);
+        try {
+            set(renderer, "refusedAtBytes", 850L);
+            set(renderer, "refusedThisFrame", true);
+            trim(renderer);
+            SectionColumns evicted = (SectionColumns) get(portal, "evicted");
+            assertEquals(700L, get(renderer, "gpuBytes"));
+            assertEquals(1, evicted.size());
+            assertTrue(evicted.contains(SectionPos.asLong(8, 0, 0)));
+            assertFalse((Boolean) get(renderer, "refusedThisFrame"));
+            trim(renderer);
+            assertEquals(700L, get(renderer, "gpuBytes"));
+            assertEquals(850L, get(renderer, "refusedAtBytes"));
+        } finally {
+            renderer.clear();
+            set(renderer, "refusedAtBytes", 0L);
+            set(renderer, "refusedThisFrame", false);
+            set(renderer, "trimmedBytes", 0L);
+            set(renderer, "gpuBytes", 0L);
+        }
+    }
+
+    @Test
+    public void aRefusalIsReleasedOnceSomethingOtherThanTheTrimFreesMeshBytes() throws ReflectiveOperationException {
+        ClientPortalRenderer renderer = ClientPortalRenderer.instance();
+        Object portal = pressurePortal(renderer);
+        Class<?> portalType = Class.forName(ClientPortalRenderer.class.getName() + "$Portal");
+        Method readmit = ClientPortalRenderer.class.getDeclaredMethod("readmitEvicted", portalType);
+        readmit.setAccessible(true);
+        try {
+            set(renderer, "refusedAtBytes", 1000L);
+            trim(renderer);
+            assertEquals(1000L, get(renderer, "refusedAtBytes"));
+            trim(renderer);
+            assertEquals(1000L, get(renderer, "refusedAtBytes"));
+            set(renderer, "gpuBytes", 700L);
+            trim(renderer);
+            assertEquals(0L, get(renderer, "refusedAtBytes"));
+            ((SectionColumns) get(portal, "evicted")).add(SectionPos.asLong(30, 0, 0));
+            readmit.invoke(renderer, portal);
+            assertTrue(((SectionColumns) get(portal, "evicted")).isEmpty());
+        } finally {
+            renderer.clear();
+            set(renderer, "refusedAtBytes", 0L);
+            set(renderer, "trimmedBytes", 0L);
+            set(renderer, "gpuBytes", 0L);
+        }
+    }
+
+    /** A view holding eight 100-byte sections one to eight sections east of the camera, and one section without a mesh. */
+    @SuppressWarnings("unchecked")
+    private static Object pressurePortal(ClientPortalRenderer renderer) throws ReflectiveOperationException {
+        renderer.clear();
+        CameraRenderState camera = new CameraRenderState();
+        camera.pos = new Vec3(8.0, 8.0, 8.0);
+        camera.blockPos = new BlockPos(8, 8, 8);
+        set(renderer, "camera", camera);
+        set(renderer, "rootCamera", camera);
+        LongArrayList keys = new LongArrayList();
+        for (int x = 1; x <= 8; x++) {
+            keys.add(SectionPos.asLong(x, 0, 0));
+        }
+        long empty = SectionPos.asLong(20, 0, 0);
+        keys.add(empty);
+        PortalScene scene = scene();
+        when(scene.sectionKeys()).thenReturn(keys);
+        when(scene.revision(anyLong())).thenReturn(1L);
+        renderer.replaceScene(1, scene);
+        Object portal = ((Map<?, ?>) get(renderer, "portals")).get(1);
+        set(portal, "camera", camera);
+        set(portal, "contentCamera", camera);
+        set(portal, "cullFrustum", mock(Frustum.class));
+        set(portal, "cameraSection", SectionPos.asLong(0, 0, 0));
+        Class<?> portalType = Class.forName(ClientPortalRenderer.class.getName() + "$Portal");
+        Class<?> sectionType = Class.forName(ClientPortalRenderer.class.getName() + "$Section");
+        Method held = ClientPortalRenderer.class.getDeclaredMethod("held", portalType, sectionType);
+        held.setAccessible(true);
+        Long2ObjectOpenHashMap<Object> sections = (Long2ObjectOpenHashMap<Object>) get(portal, "sections");
+        for (long key : keys) {
+            Object section = orderingSection(key);
+            EnumMap<ChunkSectionLayer, PortalGpuMesh> layers = (EnumMap<ChunkSectionLayer, PortalGpuMesh>) get(section, "layers");
+            if (key == empty) {
+                layers.clear();
+            } else {
+                when(layers.get(ChunkSectionLayer.SOLID).bytes()).thenReturn(100L);
+            }
+            sections.put(key, section);
+            held.invoke(renderer, portal, section);
+        }
+        set(renderer, "gpuBytes", 800L);
+        return portal;
+    }
+
+    private static void trim(ClientPortalRenderer renderer) throws ReflectiveOperationException {
+        Method trim = ClientPortalRenderer.class.getDeclaredMethod("trim");
+        trim.setAccessible(true);
+        trim.invoke(renderer);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void meshesListedForTheFrameStayOpenUntilTwoFramesAfterMaintainDropsThem() throws ReflectiveOperationException {
+        ClientPortalRenderer renderer = ClientPortalRenderer.instance();
+        renderer.clear();
+        CameraRenderState camera = new CameraRenderState();
+        camera.pos = Vec3.ZERO;
+        camera.blockPos = BlockPos.ZERO;
+        set(renderer, "camera", camera);
+        long dropped = SectionPos.asLong(1, 0, 0);
+        long beyond = SectionPos.asLong(9, 0, 0);
+        PortalScene scene = scene();
+        when(scene.sectionKeys()).thenReturn(new LongArrayList(new long[] {dropped, beyond}));
+        when(scene.revision(anyLong())).thenReturn(1L);
+        renderer.replaceScene(1, scene);
+        Object portal = ((Map<?, ?>) get(renderer, "portals")).get(1);
+        set(portal, "camera", camera);
+        set(portal, "contentCamera", camera);
+        set(portal, "cullFrustum", mock(Frustum.class));
+        Class<?> portalType = Class.forName(ClientPortalRenderer.class.getName() + "$Portal");
+        Class<?> sectionType = Class.forName(ClientPortalRenderer.class.getName() + "$Section");
+        Method held = ClientPortalRenderer.class.getDeclaredMethod("held", portalType, sectionType);
+        held.setAccessible(true);
+        Method maintain = ClientPortalRenderer.class.getDeclaredMethod("maintain", portalType);
+        maintain.setAccessible(true);
+        Long2ObjectOpenHashMap<Object> sections = (Long2ObjectOpenHashMap<Object>) get(portal, "sections");
+        List<Object> drawSections = (List<Object>) get(portal, "drawSections");
+        int reach = (int) get(renderer, "reachSections");
+        try {
+            set(renderer, "reachSections", 4);
+            List<PortalGpuMesh> listed = new ArrayList<>();
+            for (long key : new long[] {dropped, beyond}) {
+                Object section = orderingSection(key);
+                PortalGpuMesh mesh = ((EnumMap<ChunkSectionLayer, PortalGpuMesh>) get(section, "layers")).get(ChunkSectionLayer.SOLID);
+                when(mesh.bytes()).thenReturn(100L);
+                listed.add(mesh);
+                sections.put(key, section);
+                held.invoke(renderer, portal, section);
+                drawSections.add(section);
+            }
+            set(renderer, "preparedFrame", 10L);
+            when(scene.revision(dropped)).thenReturn(-1L);
+            when(scene.contentRevision()).thenReturn(1L);
+            maintain.invoke(renderer, portal);
+            assertFalse(sections.containsKey(dropped));
+            assertFalse(sections.containsKey(beyond));
+            for (PortalGpuMesh mesh : listed) {
+                verify(mesh, never()).close();
+            }
+            Method boundary = ClientPortalRenderer.class.getDeclaredMethod("closeRetiredMeshes");
+            boundary.setAccessible(true);
+            set(renderer, "preparedFrame", 11L);
+            boundary.invoke(renderer);
+            for (PortalGpuMesh mesh : listed) {
+                verify(mesh, never()).close();
+            }
+            set(renderer, "preparedFrame", 12L);
+            boundary.invoke(renderer);
+            for (PortalGpuMesh mesh : listed) {
+                verify(mesh, times(1)).close();
+            }
+        } finally {
+            set(renderer, "reachSections", reach);
+            renderer.clear();
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void aSectionThatFailsToDrawIsRebuiltWithoutTakingTheViewDown() throws ReflectiveOperationException {
+        ClientPortalRenderer renderer = ClientPortalRenderer.instance();
+        renderer.clear();
+        long broken = SectionPos.asLong(1, 0, 0);
+        long healthy = SectionPos.asLong(2, 0, 0);
+        PortalScene scene = scene();
+        when(scene.sectionKeys()).thenReturn(new LongArrayList(new long[] {broken, healthy}));
+        when(scene.revision(anyLong())).thenReturn(1L);
+        renderer.replaceScene(1, scene);
+        Object portal = ((Map<?, ?>) get(renderer, "portals")).get(1);
+        Class<?> portalType = Class.forName(ClientPortalRenderer.class.getName() + "$Portal");
+        Class<?> sectionType = Class.forName(ClientPortalRenderer.class.getName() + "$Section");
+        Method draw = ClientPortalRenderer.class.getDeclaredMethod("drawSection", portalType, sectionType, PortalGpuMesh.class, RenderPass.class);
+        draw.setAccessible(true);
+        Long2ObjectOpenHashMap<Object> sections = (Long2ObjectOpenHashMap<Object>) get(portal, "sections");
+        RenderPass pass = mock(RenderPass.class);
+        long failuresBefore = renderer.sectionDrawFailures();
+        try {
+            Object brokenSection = orderingSection(broken);
+            Object healthySection = orderingSection(healthy);
+            sections.put(broken, brokenSection);
+            sections.put(healthy, healthySection);
+            PortalGpuMesh brokenMesh = ((EnumMap<ChunkSectionLayer, PortalGpuMesh>) get(brokenSection, "layers")).get(ChunkSectionLayer.SOLID);
+            PortalGpuMesh healthyMesh = ((EnumMap<ChunkSectionLayer, PortalGpuMesh>) get(healthySection, "layers")).get(ChunkSectionLayer.SOLID);
+            doAnswer(invocation -> {
+                throw new IllegalStateException("Vertex buffer at slot 0 has been closed!");
+            }).when(brokenMesh).draw(pass);
+            assertFalse((boolean) draw.invoke(renderer, portal, brokenSection, brokenMesh, pass));
+            assertTrue((boolean) draw.invoke(renderer, portal, healthySection, healthyMesh, pass));
+            verify(healthyMesh).draw(pass);
+            assertEquals(failuresBefore + 1L, renderer.sectionDrawFailures());
+            assertTrue((boolean) get(brokenSection, "failed"));
+            assertTrue((boolean) get(portal, "active"));
+            assertEquals(null, get(portal, "failure"));
+            assertFalse(sections.containsKey(broken));
+            assertTrue(sections.containsKey(healthy));
+            assertTrue(((LongSet) get(portal, "dirty")).contains(broken));
+        } finally {
+            renderer.clear();
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void aSectionThatFailsToBuildKeepsTheViewAndWaitsForNewContent() throws ReflectiveOperationException {
+        ClientPortalRenderer renderer = ClientPortalRenderer.instance();
+        renderer.clear();
+        long shown = SectionPos.asLong(1, 0, 0);
+        long missing = SectionPos.asLong(2, 0, 0);
+        PortalScene scene = scene();
+        when(scene.sectionKeys()).thenReturn(new LongArrayList(new long[] {shown, missing}));
+        when(scene.revision(anyLong())).thenReturn(2L);
+        renderer.replaceScene(1, scene);
+        Object portal = ((Map<?, ?>) get(renderer, "portals")).get(1);
+        Long2ObjectOpenHashMap<Object> sections = (Long2ObjectOpenHashMap<Object>) get(portal, "sections");
+        Method finish = ClientPortalRenderer.class.getDeclaredMethod("finish", portal.getClass(), long.class, long.class,
+            int.class, PortalScene.MeshIdentity.class, PortalSectionMesh.class, Throwable.class);
+        finish.setAccessible(true);
+        long failuresBefore = renderer.sectionBuildFailures();
+        try {
+            Object previous = orderingSection(shown);
+            sections.put(shown, previous);
+            for (long key : new long[] {shown, missing}) {
+                set(renderer, "pendingBuilds", (int) get(renderer, "pendingBuilds") + 1);
+                finish.invoke(renderer, portal, key, 2L, get(portal, "generation"), null, null,
+                    new java.util.concurrent.CompletionException(new ClassCastException("model")));
+            }
+            assertEquals(failuresBefore + 2L, renderer.sectionBuildFailures());
+            assertTrue((boolean) get(portal, "active"));
+            assertEquals(null, get(portal, "failure"));
+            assertSame(previous, sections.get(shown));
+            verify(((EnumMap<ChunkSectionLayer, PortalGpuMesh>) get(previous, "layers")).get(ChunkSectionLayer.SOLID), never()).close();
+            assertTrue(((EnumMap<ChunkSectionLayer, PortalGpuMesh>) get(sections.get(missing), "layers")).isEmpty());
+            assertFalse(((LongSet) get(portal, "dirty")).contains(shown));
+            assertFalse(((LongSet) get(portal, "dirty")).contains(missing));
+        } finally {
+            renderer.clear();
+        }
+    }
+
+    @Test
+    public void maintainScansTheSceneOnlyAfterItChangesNotWhenTheCameraMoves() throws ReflectiveOperationException {
+        ClientPortalRenderer renderer = ClientPortalRenderer.instance();
+        renderer.clear();
+        CameraRenderState camera = new CameraRenderState();
+        camera.pos = Vec3.ZERO;
+        camera.blockPos = BlockPos.ZERO;
+        set(renderer, "camera", camera);
+        PortalScene scene = scene();
+        when(scene.sectionKeys()).thenReturn(new LongArrayList(new long[] {SectionPos.asLong(1, 0, 0), SectionPos.asLong(2, 0, 0)}));
+        when(scene.revision(anyLong())).thenReturn(1L);
+        renderer.replaceScene(1, scene);
+        Object portal = ((Map<?, ?>) get(renderer, "portals")).get(1);
+        Frustum frustum = mock(Frustum.class);
+        set(portal, "camera", camera);
+        set(portal, "contentCamera", camera);
+        set(portal, "cullFrustum", frustum);
+        Class<?> portalType = Class.forName(ClientPortalRenderer.class.getName() + "$Portal");
+        Method maintain = ClientPortalRenderer.class.getDeclaredMethod("maintain", portalType);
+        maintain.setAccessible(true);
+        try {
+            maintain.invoke(renderer, portal);
+            clearInvocations(scene);
+            maintain.invoke(renderer, portal);
+            maintain.invoke(renderer, portal);
+            verify(scene, never()).sectionKeys();
+            when(scene.contentRevision()).thenReturn(1L);
+            maintain.invoke(renderer, portal);
+            verify(scene, times(1)).sectionKeys();
+            camera.blockPos = new BlockPos(16, 0, 0);
+            maintain.invoke(renderer, portal);
+            verify(scene, times(1)).sectionKeys();
+        } finally {
+            renderer.clear();
+        }
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     public void childFirstCollectionCannotConsumeTheSharedSlotsBeforeParentUpdatesRegister() throws ReflectiveOperationException {
         ClientPortalRenderer renderer = ClientPortalRenderer.instance();
@@ -511,7 +1045,7 @@ public class ClientPortalRendererTest extends MinecraftTestBase {
         constructor.setAccessible(true);
         Method maintain = ClientPortalRenderer.class.getDeclaredMethod("maintain", portalType);
         maintain.setAccessible(true);
-        Method next = ClientPortalRenderer.class.getDeclaredMethod("nextBuildPortal", boolean.class, boolean.class, long.class);
+        Method next = ClientPortalRenderer.class.getDeclaredMethod("nextBuildPortal", boolean.class);
         next.setAccessible(true);
         Method dispatch = ClientPortalRenderer.class.getDeclaredMethod("dispatchBuilds");
         dispatch.setAccessible(true);
@@ -538,9 +1072,9 @@ public class ClientPortalRendererTest extends MinecraftTestBase {
                 set(portal, "rendered", true);
             }
             assertEquals(4, ((List<?>) get(renderer, "buildDemand")).size());
-            assertEquals(8, get(next.invoke(renderer, true, true, Long.MAX_VALUE), "key"));
+            assertEquals(8, get(next.invoke(renderer, true), "key"));
             set(renderer, "lastBuildPortal", 8);
-            assertEquals(9, get(next.invoke(renderer, true, true, Long.MAX_VALUE), "key"));
+            assertEquals(9, get(next.invoke(renderer, true), "key"));
             set(renderer, "lastBuildPortal", 9);
             set(renderer, "pendingBuilds", ClientPortalRenderer.BUILD_SLOTS);
             dispatch.invoke(renderer);
@@ -548,11 +1082,11 @@ public class ClientPortalRendererTest extends MinecraftTestBase {
                 assertTrue(((LongSet) get(portal, "building")).isEmpty());
             }
             set(renderer, "pendingBuilds", 0);
-            assertEquals(7, get(next.invoke(renderer, true, true, Long.MAX_VALUE), "key"));
+            assertEquals(7, get(next.invoke(renderer, true), "key"));
             set(renderer, "lastBuildPortal", 7);
-            assertEquals(1, get(next.invoke(renderer, true, true, Long.MAX_VALUE), "key"));
+            assertEquals(1, get(next.invoke(renderer, true), "key"));
             set(renderer, "residentBuilds", 3);
-            assertEquals(1, get(next.invoke(renderer, false, true, Long.MAX_VALUE), "key"));
+            assertEquals(1, get(next.invoke(renderer, false), "key"));
             assertEquals(3, get(renderer, "residentBuilds"));
         } finally {
             set(renderer, "pendingBuilds", 0);
@@ -585,7 +1119,8 @@ public class ClientPortalRendererTest extends MinecraftTestBase {
         LongSet dirty = (LongSet) get(portal, "dirty");
         LongSet building = (LongSet) get(portal, "building");
         building.add(changed);
-        dirty.add(initial);
+        set(portal, "cameraSection", SectionPos.asLong(0, 0, 0));
+        markDirty(renderer, portal, initial);
         renderer.invalidate(1, changed, true);
         renderer.invalidate(1, changed, true);
         Method select = ClientPortalRenderer.class.getDeclaredMethod("selectNextSection", portal.getClass());
@@ -625,23 +1160,23 @@ public class ClientPortalRendererTest extends MinecraftTestBase {
     }
 
     @Test
-    public void terrainFogUsesCameraRelativePositionsAcrossSectionBoundaries() {
+    public void pushedSectionOffsetsMeetAtSectionBoundariesAndLeaveTheViewTransformUnshifted() {
         CameraRenderState camera = new CameraRenderState();
         camera.pos = new Vec3(6.5, 125.62, 8.5);
         camera.viewRotationMatrix = new Matrix4f().rotateX((float) (Math.PI / 2.0));
-        DynamicGpuData.Transform near = ClientPortalRenderer.terrainTransform(camera, SectionPos.asLong(0, 0, 0), new Matrix4f());
-        DynamicGpuData.Transform far = ClientPortalRenderer.terrainTransform(camera, SectionPos.asLong(0, -1, 0), new Matrix4f());
-        Vector3f nearBoundary = new Vector3f(7, 0, 9).add(near.modelOffset());
-        Vector3f farBoundary = new Vector3f(7, 16, 9).add(far.modelOffset());
-        assertEquals(new Vector3f(0.5f, -125.62f, 0.5f), nearBoundary);
-        assertEquals(nearBoundary.x, farBoundary.x, 0.00002f);
-        assertEquals(nearBoundary.y, farBoundary.y, 0.00002f);
-        assertEquals(nearBoundary.z, farBoundary.z, 0.00002f);
-        assertEquals(camera.viewRotationMatrix, near.modelView());
-        Vector3f transformed = near.modelView().transformPosition(new Vector3f(nearBoundary));
-        assertEquals(0.5f, transformed.x, 0.0001f);
-        assertEquals(-0.5f, transformed.y, 0.0001f);
-        assertEquals(-125.62f, transformed.z, 0.0001f);
+        ByteBuffer data = ByteBuffer.allocate(PortalPipelines.SECTION_OFFSET_BYTES).order(ByteOrder.nativeOrder());
+        ClientPortalRenderer.writeSectionOffset(data, camera, SectionPos.asLong(0, 0, 0));
+        Vector3f near = new Vector3f(7 + data.getFloat(0), data.getFloat(4), 9 + data.getFloat(8));
+        assertEquals(PortalPipelines.SECTION_OFFSET_BYTES, data.remaining());
+        ClientPortalRenderer.writeSectionOffset(data, camera, SectionPos.asLong(0, -1, 0));
+        Vector3f far = new Vector3f(7 + data.getFloat(0), 16 + data.getFloat(4), 9 + data.getFloat(8));
+        assertEquals(new Vector3f(0.5f, -125.62f, 0.5f), near);
+        assertEquals(near.x, far.x, 0.00002f);
+        assertEquals(near.y, far.y, 0.00002f);
+        assertEquals(near.z, far.z, 0.00002f);
+        DynamicGpuData.Transform view = ClientPortalRenderer.viewTransform(camera, new Matrix4f());
+        assertEquals(new Vector3f(), view.modelOffset());
+        assertEquals(camera.viewRotationMatrix, view.modelView());
     }
 
     @Test
@@ -671,6 +1206,12 @@ public class ClientPortalRendererTest extends MinecraftTestBase {
             assertSame(buffer, ClientPortalRenderer.compositeUniform(new PortalViewport(576, 0, 768, 1080)));
         }
     }
+    private static void markDirty(ClientPortalRenderer renderer, Object portal, long key) throws ReflectiveOperationException {
+        Method mark = ClientPortalRenderer.class.getDeclaredMethod("markDirty", portal.getClass(), long.class, boolean.class);
+        mark.setAccessible(true);
+        mark.invoke(renderer, portal, key, false);
+    }
+
     private static Object get(Object owner, String name) throws ReflectiveOperationException {
         Field field = owner.getClass().getDeclaredField(name);
         field.setAccessible(true);

@@ -44,6 +44,114 @@ public class IrisClipTransformationTest {
     }
 
     @Test
+    public void sodiumTerrainClipsItsModelViewPositionBeforeThePackRescalesClipSpace() {
+        String source = "#version 330 core\nlayout(std140) uniform u_Globals { mat4 u_ProjectionMatrix; mat4 u_ModelViewMatrix; };"
+            + " uniform vec2 taauOffset; vec3 _vert_position;"
+            + " vec4 getVertexPosition() { return vec4(_vert_position, 1.0); }"
+            + " void main() { _vert_position = vec3(1.0); gl_Position = u_ProjectionMatrix * u_ModelViewMatrix * getVertexPosition();"
+            + " gl_Position.xy = gl_Position.xy * 0.75 + gl_Position.w * (0.75 - 1.0) + taauOffset * gl_Position.w; }";
+        Map<PatchShaderType, String> result = IrisClipTransformation.transform(Map.of(PatchShaderType.VERTEX, source,
+            PatchShaderType.FRAGMENT, FRAGMENT));
+        TranslationUnit tree = parse(result.get(PatchShaderType.VERTEX));
+
+        assertTrue(body(tree, "main").contains("wormholes_clipMain();gl_ClipDistance[0]="
+            + "dot(u_ModelViewMatrix*getVertexPosition(),wormholes_ViewClipPlane0)"));
+        assertTrue(compact(result.get(PatchShaderType.VERTEX)).contains("uniformvec4wormholes_ViewClipPlane0;"));
+        assertFalse(compact(result.get(PatchShaderType.VERTEX)).contains("wormholes_ClipPlane0"));
+        assertEquals(body(parse(source), "main"), body(tree, "wormholes_clipMain"));
+    }
+
+    @Test
+    public void vanillaTerrainClipsWithTheChunkOffsetItsModelViewPlacesBy() {
+        String source = "#version 330 core\nlayout(std140) uniform iris_DynamicTransforms { mat4 ModelViewMat; mat4 TextureMat;"
+            + " vec4 ColorModulator; vec3 ModelOffset; } iris_transforms; uniform mat4 iris_ProjMat; in vec3 iris_Position;"
+            + " mat4 _iris_internal_translate(vec3 offset) { return mat4(1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0,"
+            + " offset.x, offset.y, offset.z, 1.0); }"
+            + " void main() { gl_Position = iris_ProjMat * (iris_transforms.ModelViewMat * _iris_internal_translate(iris_transforms.ModelOffset))"
+            + " * vec4(iris_Position, 1.0); }";
+        TranslationUnit tree = parse(IrisClipTransformation.transform(Map.of(PatchShaderType.VERTEX, source)).get(PatchShaderType.VERTEX));
+
+        assertTrue(body(tree, "main").contains("gl_ClipDistance[0]=dot(iris_transforms.ModelViewMat"
+            + "*vec4(iris_Position+iris_transforms.ModelOffset,1.0f),wormholes_ViewClipPlane0)"));
+    }
+
+    @Test
+    public void vanillaEntitiesWithoutAChunkOffsetClipTheirModelPosition() {
+        String source = "#version 330 core\nlayout(std140) uniform iris_DynamicTransforms { mat4 ModelViewMat; mat4 TextureMat;"
+            + " vec4 ColorModulator; vec3 ModelOffset; } iris_transforms; uniform mat4 iris_ProjMat; in vec3 iris_Position;"
+            + " void main() { gl_Position = iris_ProjMat * iris_transforms.ModelViewMat * vec4(iris_Position, 1.0); }";
+        TranslationUnit tree = parse(IrisClipTransformation.transform(Map.of(PatchShaderType.VERTEX, source)).get(PatchShaderType.VERTEX));
+
+        assertTrue(body(tree, "main").contains("gl_ClipDistance[0]=dot(iris_transforms.ModelViewMat*vec4(iris_Position,1.0f),"
+            + "wormholes_ViewClipPlane0)"));
+    }
+
+    @Test
+    public void sodiumShadowTerrainClipsItsCameraRelativePositionAndNotTheShadowView() {
+        String source = "#version 330 core\nlayout(std140) uniform u_Globals { mat4 u_ProjectionMatrix; mat4 u_ModelViewMatrix; };"
+            + " vec3 _vert_position; vec4 getVertexPosition() { return vec4(_vert_position, 1.0); }"
+            + " void main() { _vert_position = vec3(1.0); gl_Position = u_ProjectionMatrix * u_ModelViewMatrix * getVertexPosition(); }";
+        Map<PatchShaderType, String> result = IrisClipTransformation.transformShadow(Map.of(PatchShaderType.VERTEX, source,
+            PatchShaderType.FRAGMENT, FRAGMENT));
+        TranslationUnit tree = parse(result.get(PatchShaderType.VERTEX));
+
+        assertTrue(body(tree, "main").contains("wormholes_clipMain();gl_ClipDistance[0]=dot(getVertexPosition(),wormholes_WorldClipPlane0)"));
+        assertTrue(compact(result.get(PatchShaderType.VERTEX)).contains("uniformvec4wormholes_WorldClipPlane0;"));
+        assertSame(FRAGMENT, result.get(PatchShaderType.FRAGMENT));
+    }
+
+    @Test
+    public void vanillaShadowProgramsClipTheirPlacedModelPosition() {
+        String source = "#version 330 core\nlayout(std140) uniform iris_DynamicTransforms { mat4 ModelViewMat; mat4 TextureMat;"
+            + " vec4 ColorModulator; vec3 ModelOffset; } iris_transforms; uniform mat4 iris_ProjMat; in vec3 iris_Position;"
+            + " void main() { gl_Position = iris_ProjMat * iris_transforms.ModelViewMat * vec4(iris_Position + iris_transforms.ModelOffset, 1.0); }";
+        TranslationUnit tree = parse(IrisClipTransformation.transformShadow(Map.of(PatchShaderType.VERTEX, source)).get(PatchShaderType.VERTEX));
+
+        assertTrue(body(tree, "main").contains("gl_ClipDistance[0]=dot(vec4(iris_Position+iris_transforms.ModelOffset,1.0f),"
+            + "wormholes_WorldClipPlane0)"));
+    }
+
+    @Test
+    public void shadowClipRefusesProgramsWithoutACameraRelativePosition() {
+        String geometry = "#version 330 core\nlayout(triangles) in; layout(triangle_strip, max_vertices = 3) out;"
+            + " void main() { gl_Position = gl_in[0].gl_Position; EmitVertex(); }";
+
+        assertThrows(IllegalArgumentException.class, () -> IrisClipTransformation.transformShadow(Map.of(PatchShaderType.VERTEX, VERTEX)));
+        assertThrows(IllegalArgumentException.class, () -> IrisClipTransformation.transformShadow(Map.of(PatchShaderType.VERTEX,
+            DISTANT_VERTEX, PatchShaderType.GEOMETRY, geometry)));
+    }
+
+    @Test
+    public void vanillaCloudsClipTheirGeneratedCellPosition() {
+        String source = "#version 330 core\nlayout(std140) uniform iris_DynamicTransforms { mat4 ModelViewMat; mat4 TextureMat;"
+            + " vec4 ColorModulator; vec3 ModelOffset; } iris_transforms; uniform mat4 iris_ProjMat; in vec3 iris_Position;"
+            + " vec3 iris_cloudPos; void iris_cloudsMain() { iris_cloudPos = vec3(2.0); }"
+            + " void main() { iris_cloudsMain(); gl_Position = iris_ProjMat * iris_transforms.ModelViewMat * vec4(iris_cloudPos, 1.0); }";
+        TranslationUnit tree = parse(IrisClipTransformation.transform(Map.of(PatchShaderType.VERTEX, source)).get(PatchShaderType.VERTEX));
+
+        assertTrue(body(tree, "main").contains("dot(iris_transforms.ModelViewMat*vec4(iris_cloudPos,1.0f),wormholes_ViewClipPlane0)"));
+    }
+
+    @Test
+    public void viewSpacePlaneKeepsItsDistanceWhereAPackRescalesClipSpace() {
+        Matrix4f projection = new Matrix4f().setPerspective(1.2F, 1.6F, 0.05F, 512.0F);
+        Vector4f viewPlane = new Vector4f(0.6F, 0.0F, -0.8F, -3.0F);
+        Vector4f clipPlane = new Matrix4f(projection).invert().transpose().transform(new Vector4f(viewPlane));
+        float scale = 0.75F;
+        boolean clipSpaceWrong = false;
+        for (float x : new float[]{-6.0F, 0.0F, 6.0F}) {
+            Vector4f view = new Vector4f(x, 1.0F, -9.0F, 1.0F);
+            Vector4f clip = projection.transform(new Vector4f(view));
+            Vector4f rescaled = new Vector4f(clip.x * scale + clip.w * (scale - 1.0F), clip.y * scale + clip.w * (scale - 1.0F), clip.z, clip.w);
+            float distance = viewPlane.dot(view);
+
+            assertEquals(distance, clipPlane.dot(clip), 0.001F);
+            clipSpaceWrong |= Math.abs(clipPlane.dot(rescaled) - distance) > 0.5F;
+        }
+        assertTrue(clipSpaceWrong);
+    }
+
+    @Test
     public void tessellationEvaluationIsTheFinalStage() {
         String evaluation = "#version 400 core\nlayout(triangles) in; void main() { gl_Position = gl_in[0].gl_Position; }";
         Map<PatchShaderType, String> result = IrisClipTransformation.transform(Map.of(PatchShaderType.VERTEX, VERTEX,
@@ -245,6 +353,114 @@ public class IrisClipTransformationTest {
                         assertEquals(distance >= 0.0F, plane.dot(reconstructed) >= 0.0F);
                     }
                 }
+            }
+        }
+    }
+
+    @Test
+    public void apertureHandsTheModelViewDistanceToTheFragmentStageWhichDiscardsBeforeThePackMain() {
+        String vertex = "#version 330 core\nlayout(std140) uniform iris_DynamicTransforms { mat4 ModelViewMat; mat4 TextureMat;"
+            + " vec4 ColorModulator; vec3 ModelOffset; } iris_transforms; uniform mat4 iris_ProjMat; in vec3 iris_Position;"
+            + " void main() { gl_Position = iris_ProjMat * iris_transforms.ModelViewMat * vec4(iris_Position + iris_transforms.ModelOffset, 1.0);"
+            + " gl_Position.xy = gl_Position.xy * 0.75 + gl_Position.w * (0.75 - 1.0); }";
+        String fragment = "#version 330 core\nout vec4 color; void main() { color = vec4(1.0); if (color.a < 0.5) return; color.r = 0.0; }";
+        Map<PatchShaderType, String> result = IrisClipTransformation.transformAperture(Map.of(PatchShaderType.VERTEX, vertex,
+            PatchShaderType.FRAGMENT, fragment));
+        TranslationUnit clippedVertex = parse(result.get(PatchShaderType.VERTEX));
+        TranslationUnit clippedFragment = parse(result.get(PatchShaderType.FRAGMENT));
+
+        assertEquals("{wormholes_apertureMain();wormholes_ApertureDistance=dot(iris_transforms.ModelViewMat"
+            + "*vec4(iris_Position+iris_transforms.ModelOffset,1.0f),wormholes_AperturePlane);}", body(clippedVertex, "main"));
+        assertTrue(compact(result.get(PatchShaderType.VERTEX)).contains("layout(std140)uniformwormholes_Aperture{vec4wormholes_AperturePlane;};"));
+        assertTrue(compact(result.get(PatchShaderType.VERTEX)).contains("outfloatwormholes_ApertureDistance;"));
+        assertEquals(body(parse(vertex), "main"), body(clippedVertex, "wormholes_apertureMain"));
+        assertEquals("{if(wormholes_ApertureDistance<0.0f){discard;}wormholes_apertureMain();}", body(clippedFragment, "main"));
+        assertTrue(compact(result.get(PatchShaderType.FRAGMENT)).contains("infloatwormholes_ApertureDistance;"));
+        assertEquals(body(parse(fragment), "main"), body(clippedFragment, "wormholes_apertureMain"));
+        assertFalse(result.get(PatchShaderType.VERTEX).contains("gl_ClipDistance"));
+    }
+
+    @Test
+    public void apertureCasterDiscardsOnlyTheFarSideOfBlocksTheCutCaps() {
+        String vertex = "#version 330 core\nlayout(std140) uniform iris_DynamicTransforms { mat4 ModelViewMat; mat4 TextureMat;"
+            + " vec4 ColorModulator; vec3 ModelOffset; } iris_transforms; uniform mat4 iris_ProjMat; in vec3 iris_Position;"
+            + " void main() { gl_Position = iris_ProjMat * iris_transforms.ModelViewMat * vec4(iris_Position, 1.0); }";
+        Map<PatchShaderType, String> result = IrisClipTransformation.transformApertureCaster(Map.of(PatchShaderType.VERTEX, vertex,
+            PatchShaderType.FRAGMENT, FRAGMENT));
+        String clippedVertex = compact(result.get(PatchShaderType.VERTEX));
+        TranslationUnit clippedFragment = parse(result.get(PatchShaderType.FRAGMENT));
+
+        assertTrue(clippedVertex.contains("layout(std140)uniformwormholes_ApertureCaster{mat4wormholes_ApertureCells;vec4wormholes_ApertureKeep;"
+            + "vec4wormholes_ApertureCut;vec4wormholes_ApertureMin;vec4wormholes_ApertureMax;};"));
+        assertTrue(clippedVertex.contains("invec4at_midBlock;"));
+        assertTrue(clippedVertex.contains("flatoutfloatwormholes_ApertureCapped;"));
+        String main = body(parse(result.get(PatchShaderType.VERTEX)), "main");
+        assertTrue(main.contains("wormholes_ApertureDistance=dot(wormholes_ApertureCells*(iris_transforms.ModelViewMat*vec4(iris_Position,1.0f)),"
+            + "wormholes_ApertureKeep)"));
+        assertTrue(main.contains("wormholes_ApertureCells*(iris_transforms.ModelViewMat*(vec4(iris_Position,1.0f)"
+            + "+vec4(at_midBlock.xyz*(127.0f/64.0f),0.0f)))"));
+        assertTrue(main.contains("abs(dot(wormholes_apertureCentre,wormholes_ApertureCut))<wormholes_ApertureMin.w"));
+        assertEquals("{if(wormholes_ApertureDistance<0.0f&&wormholes_ApertureCapped>0.5f){discard;}wormholes_apertureMain();}",
+            body(clippedFragment, "main"));
+    }
+
+    @Test
+    public void apertureCasterReadsThePacksOwnMidBlockInput() {
+        String vertex = "#version 330 core\nlayout(std140) uniform iris_DynamicTransforms { mat4 ModelViewMat; mat4 TextureMat;"
+            + " vec4 ColorModulator; vec3 ModelOffset; } iris_transforms; uniform mat4 iris_ProjMat; in vec3 iris_Position; in vec4 at_midBlock;"
+            + " vec3 iris_MidBlock = at_midBlock.xyz * 127.0;"
+            + " void main() { gl_Position = iris_ProjMat * iris_transforms.ModelViewMat * vec4(iris_Position + iris_MidBlock * 0.0, 1.0); }";
+        String clipped = compact(IrisClipTransformation.transformApertureCaster(Map.of(PatchShaderType.VERTEX, vertex,
+            PatchShaderType.FRAGMENT, FRAGMENT)).get(PatchShaderType.VERTEX));
+
+        assertEquals(clipped.indexOf("invec4at_midBlock;"), clipped.lastIndexOf("invec4at_midBlock;"));
+    }
+
+    @Test
+    public void apertureClipsSodiumTerrainByItsModelViewPosition() {
+        String vertex = "#version 330 core\nlayout(std140) uniform u_Globals { mat4 u_ProjectionMatrix; mat4 u_ModelViewMatrix; };"
+            + " vec3 _vert_position; vec4 getVertexPosition() { return vec4(_vert_position, 1.0); }"
+            + " void main() { _vert_position = vec3(1.0); gl_Position = u_ProjectionMatrix * u_ModelViewMatrix * getVertexPosition(); }";
+        TranslationUnit tree = parse(IrisClipTransformation.transformAperture(Map.of(PatchShaderType.VERTEX, vertex,
+            PatchShaderType.FRAGMENT, FRAGMENT)).get(PatchShaderType.VERTEX));
+
+        assertTrue(body(tree, "main").contains("wormholes_ApertureDistance=dot(u_ModelViewMatrix*getVertexPosition(),wormholes_AperturePlane)"));
+    }
+
+    @Test
+    public void apertureRefusesProgramsItCannotClipExactly() {
+        String placed = "#version 330 core\nlayout(std140) uniform iris_DynamicTransforms { mat4 ModelViewMat; mat4 TextureMat;"
+            + " vec4 ColorModulator; vec3 ModelOffset; } iris_transforms; uniform mat4 iris_ProjMat; in vec3 iris_Position;"
+            + " void main() { gl_Position = iris_ProjMat * iris_transforms.ModelViewMat * vec4(iris_Position, 1.0); }";
+        String geometry = "#version 330 core\nlayout(triangles) in; layout(triangle_strip, max_vertices = 3) out;"
+            + " void main() { gl_Position = gl_in[0].gl_Position; EmitVertex(); }";
+        String early = "#version 430 core\nlayout(early_fragment_tests) in; out vec4 color; void main() { color = vec4(1.0); }";
+        String reserved = "#version 330 core\nout vec4 color; float wormholes_ApertureDistance; void main() { color = vec4(1.0); }";
+
+        assertThrows(IllegalArgumentException.class, () -> IrisClipTransformation.transformAperture(Map.of(PatchShaderType.VERTEX, VERTEX,
+            PatchShaderType.FRAGMENT, FRAGMENT)));
+        assertThrows(IllegalArgumentException.class, () -> IrisClipTransformation.transformAperture(Map.of(PatchShaderType.VERTEX, placed)));
+        assertThrows(IllegalArgumentException.class, () -> IrisClipTransformation.transformAperture(Map.of(PatchShaderType.VERTEX, placed,
+            PatchShaderType.GEOMETRY, geometry, PatchShaderType.FRAGMENT, FRAGMENT)));
+        assertThrows(IllegalArgumentException.class, () -> IrisClipTransformation.transformAperture(Map.of(PatchShaderType.VERTEX, placed,
+            PatchShaderType.FRAGMENT, early)));
+        assertThrows(IllegalArgumentException.class, () -> IrisClipTransformation.transformAperture(Map.of(PatchShaderType.VERTEX, placed,
+            PatchShaderType.FRAGMENT, reserved)));
+    }
+
+    @Test
+    public void apertureKeepsExactlyTheFragmentsOnTheViewSideOfThePlaneWhereAPackRescalesClipSpace() {
+        Matrix4f projection = new Matrix4f().setPerspective(1.2F, 1.6F, 0.05F, 512.0F);
+        Matrix4f modelView = new Matrix4f().rotateY(0.7F).translate(-3.0F, 1.0F, 2.0F);
+        Vector4f cameraPlane = new Vector4f(0.6F, 0.0F, -0.8F, -3.0F);
+        Vector4f clipPlane = new Matrix4f(projection).mul(modelView).invert().transpose().transform(new Vector4f(cameraPlane)).negate();
+        Vector4f viewPlane = new Matrix4f(projection).transpose().transform(new Vector4f(clipPlane));
+        for (float x = -8.0F; x <= 8.0F; x += 2.0F) {
+            for (float z = -8.0F; z <= 8.0F; z += 2.0F) {
+                Vector4f position = new Vector4f(x, 0.5F, z, 1.0F);
+                float distance = viewPlane.dot(modelView.transform(new Vector4f(position)));
+
+                assertEquals(-cameraPlane.dot(position), distance, 0.001F);
             }
         }
     }

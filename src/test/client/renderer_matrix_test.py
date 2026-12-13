@@ -22,6 +22,12 @@ class CombinationsTest(unittest.TestCase):
         self.assertEqual(("--renderer", "sodium", "--distant-horizons", str(Path("/tmp/dh.jar").resolve())), rows["sodium+dh"].arguments)
         self.assertEqual(("--renderer", "vanilla", "--graphics-backend", "vulkan"), rows["vanilla+vulkan"].arguments)
 
+    def test_vulkan_rows_cover_sodium_and_a_shader_pack(self) -> None:
+        rows = {combination.name: combination for combination in renderer_matrix.combinations(namespace())}
+        self.assertEqual(("--renderer", "sodium", "--graphics-backend", "vulkan"), rows["sodium+vulkan"].arguments)
+        self.assertEqual(("--renderer", "sodium", "--shader-pack", str(renderer_matrix.FIXTURE_PACK), "--graphics-backend", "vulkan"),
+                         rows["sodium+iris+pack+vulkan"].arguments)
+
     def test_only_keeps_the_named_rows_and_rejects_unknown_names(self) -> None:
         names = [combination.name for combination in renderer_matrix.combinations(namespace(only="sodium,vanilla+vulkan"))]
         self.assertEqual(["sodium", "vanilla+vulkan"], names)

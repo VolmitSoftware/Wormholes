@@ -1,6 +1,6 @@
 import argparse
-import fcntl
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -12,7 +12,7 @@ import urllib.request
 import uuid
 import zipfile
 
-from gametest import QA_WORKSPACE, ROOT, bridge_mixin_problems, client_jvm_args, client_options, dh_jar, dump_owned_threads, groovy, native_frame, quiet_agent, stop, stop_owned_client, supported_dh_pack, supported_versions, version_manifest, version_overlays
+from gametest import QA_WORKSPACE, ROOT, ChildGroup, bridge_mixin_problems, build_failure, build_lock, client_exit, client_jvm_args, client_options, dh_jar, dump_owned_threads, groovy, interruptible, native_frame, quiet_agent, supported_dh_pack, supported_versions, target_build_directory, version_manifest, version_overlays, volmlib_script
 
 
 def native_bridge(game_version: str, platform: str) -> Path:
@@ -86,7 +86,84 @@ def launch_command(args: argparse.Namespace, script: Path, target: dict) -> list
     loader_property: str = "neoForgeVersion" if args.platform == "neoforge" else "forgeVersion"
     return [str(ROOT / "gradlew"), "--init-script", str(script), task,
             "-PminecraftVersion=" + args.minecraft_version,
-            "-P" + loader_property + "=" + target["loaders"][args.platform], "--console=plain", "--no-daemon", "--max-workers=2"]
+            "-P" + loader_property + "=" + target["loaders"][args.platform], "--console=plain", "--no-daemon",
+            "--project-cache-dir", str(ROOT / "adapters" / args.platform / ".gradle/targets" / args.minecraft_version)]
+
+
+def record_script(launch: Path) -> str:
+    # ModDevGradle's RunGameTask.exec() only adds its classpath, environment and game directory before JavaExec runs, so
+    # the build can stop here and leave the launch to the harness. ForgeGradle's SlimeLauncherExec.exec() computes the
+    # Slime Launcher arguments inside the task action itself; Forge clients therefore still run inside Gradle.
+    return """gradle.projectsEvaluated {
+    Project project = gradle.rootProject
+    if (project.name != 'wormholes-neoforge') {
+        return
+    }
+    project.tasks.named('runClientGameTest').configure { Task task ->
+        task.doFirst {
+            List<String> programArgs = new ArrayList<>(task.args)
+            for (CommandLineArgumentProvider provider : task.argumentProviders) {
+                programArgs.addAll(provider.asArguments())
+            }
+            new File(LAUNCH).write(groovy.json.JsonOutput.toJson([
+                java: task.javaLauncher.get().executablePath.asFile.absolutePath,
+                jvmArgs: task.allJvmArgs,
+                classpath: task.classpathProvider.files.collect { File file -> file.absolutePath },
+                mainClass: task.mainClass.get(),
+                programArgs: programArgs,
+                workingDir: task.gameDirectory.get().asFile.absolutePath,
+                environment: task.environmentProperty.get().collectEntries { String key, Object value -> [key, String.valueOf(value)] }
+            ]), 'UTF-8')
+            throw new org.gradle.api.tasks.StopExecutionException()
+        }
+    }
+}
+""".replace("LAUNCH", groovy(str(launch)))
+
+
+class Snapshot:
+    """Copies build outputs a launch references into the run directory, so later builds of the target cannot change them."""
+
+    def __init__(self, build: Path, directory: Path) -> None:
+        self.build: Path = build
+        self.directory: Path = directory
+        self.copies: dict[str, str] = {}
+        self.pattern: re.Pattern = re.compile(re.escape(str(build)) + r"(?:/[^\s:;,=\"'%]*)?")
+
+    def path(self, value: str) -> str:
+        if value in self.copies:
+            return self.copies[value]
+        source: Path = Path(value)
+        if not source.exists():
+            return value
+        copy: Path = self.directory / (str(len(self.copies)) + "-" + source.name)
+        if source.is_dir():
+            shutil.copytree(source, copy)
+        else:
+            self.directory.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, copy)
+        self.copies[value] = str(copy)
+        return str(copy)
+
+    def text(self, value: str) -> str:
+        return self.pattern.sub(lambda match: self.path(match.group(0)), value)
+
+    def argument(self, value: str) -> str:
+        if value.startswith("@") and Path(value[1:]).is_relative_to(self.build) and Path(value[1:]).is_file():
+            # Argument files list further build paths; copy them with those paths rewritten.
+            copy: Path = self.directory / (str(len(self.copies)) + "-" + Path(value[1:]).name)
+            self.directory.mkdir(parents=True, exist_ok=True)
+            copy.write_text(self.text(Path(value[1:]).read_text()))
+            self.copies[value[1:]] = str(copy)
+            return "@" + str(copy)
+        return self.text(value)
+
+
+def replay_command(launch: dict, build: Path, directory: Path) -> list[str]:
+    snapshot: Snapshot = Snapshot(build, directory)
+    classpath: list[str] = [snapshot.path(entry) if Path(entry).is_relative_to(build) else entry for entry in launch["classpath"]]
+    return ([launch["java"]] + [snapshot.argument(argument) for argument in launch["jvmArgs"]] + ["-cp", os.pathsep.join(classpath), launch["mainClass"]]
+            + [snapshot.argument(argument) for argument in launch["programArgs"]])
 
 
 def init_script(platform: str, run: Path, resources: Path, bridge: Path, properties: Path, jvm_args: list[str]) -> str:
@@ -133,6 +210,52 @@ gradle.beforeProject { Project project ->
 """.replace("RUN", groovy(str(run))).replace("PROPERTIES", groovy(str(properties))).replace("RESOURCES", groovy(str(resources))).replace("BRIDGE", groovy(str(bridge))).replace("PLATFORM_PROJECT", groovy("wormholes-" + platform)).replace("CONFIGURE", configure)
 
 
+def watch_platform(process: ChildGroup, log: Path, run: Path, evidence: Path, token: str, started: float, timeout: int,
+                   states: list[dict], platform: str) -> None:
+    port: int | None = None
+    progress: float = started
+    while (code := process.poll()) is None:
+        text: str = log.read_text(errors="replace")
+        if "Closing FML Loader" in text and "Instance Automator listening on" not in text:
+            reason: re.Match | None = re.search(r"Failed to start FML: (.+(?:\n\t- .+)*)", text)
+            raise RuntimeError("Native loader closed before hidden client startup" + (": " + reason.group(1).replace("\n\t", " ") if reason else "")
+                               + "; inspect " + str(log))
+        if "WORMHOLES_CLIENT_GAME_TEST_FAIL" in text or "WORMHOLES_DH_ACCEPTANCE_FAIL" in text:
+            raise RuntimeError("Native platform fixture failed; inspect " + str(log))
+        if time.monotonic() - started > timeout:
+            dump_owned_threads(process.process.pid, evidence / "threads-at-timeout.txt")
+            raise TimeoutError("Native platform fixture exceeded its timeout")
+        match: re.Match | None = re.search(r"Instance Automator listening on 127\.0\.0\.1:(\d+)", text)
+        if match is not None:
+            port = int(match.group(1))
+        if port is not None:
+            request = urllib.request.Request("http://127.0.0.1:" + str(port) + "/state", headers={"X-Automator-Token": token})
+            try:
+                with urllib.request.urlopen(request, timeout=3) as response:
+                    state = json.load(response)
+            except (urllib.error.URLError, TimeoutError, ConnectionError):
+                state = None
+            if state is not None:
+                states.append({key: state.get(key) for key in ["frames", "ticks", "connected", "hiddenRenderer",
+                    "frameWidth", "frameHeight", "declaredFrameSize", "masterVolume", "windowVisible", "windowFocused",
+                    "windowMouseGrabbed", "relativeMouseMode", "mouseGrabbed"]})
+                if state.get("hiddenRenderer") is not True or any(state.get(key) is not False for key in
+                    ["windowVisible", "windowFocused", "windowMouseGrabbed", "relativeMouseMode", "mouseGrabbed"]):
+                    raise AssertionError("Hidden client visibility/focus/mouse invariant failed: " + json.dumps(states[-1], sort_keys=True))
+                if state.get("masterVolume") != 0.0 or not native_frame(state):
+                    raise AssertionError("Native client must stay muted at 1920x1080 or the size a test declared")
+        if time.monotonic() - progress >= 20:
+            print("Hidden " + platform + " client running: " + str(round(time.monotonic() - started)) + "s", flush=True)
+            progress = time.monotonic()
+        time.sleep(1)
+    if code != 0:
+        text = log.read_text(errors="replace")
+        # A Forge run builds and launches in one Gradle call; a compile error there is a build failure, not a client exit.
+        if port is None and re.search(r"^\S+\.java:\d+: error: ", text, re.MULTILINE):
+            raise RuntimeError(build_failure(text) + "; inspect " + str(log))
+        raise RuntimeError(client_exit(code, port is not None, log, run, evidence))
+
+
 def execute(args: argparse.Namespace) -> int:
     target: dict = version_manifest(args.minecraft_version)
     dh_acceptance: bool = args.suite == "dh" or args.filter == "dh-acceptance-singleplayer"
@@ -174,7 +297,7 @@ def execute(args: argparse.Namespace) -> int:
     marker.write_text(run_id)
     token = uuid.uuid4().hex
     states: list[dict] = []
-    process: subprocess.Popen | None = None
+    process: ChildGroup | None = None
     success = False
     failure: str | None = None
     try:
@@ -237,53 +360,43 @@ def execute(args: argparse.Namespace) -> int:
         properties = evidence / "properties.json"
         properties.write_text(json.dumps(system_properties))
         script = evidence / "launch.init.gradle"
-        script.write_text(init_script(args.platform, run, resources, bridge, properties, client_jvm_args(agent, args.jvm_arg)))
+        launch_file: Path = evidence / "launch.json"
+        adapter: Path = ROOT / "adapters" / args.platform
+        build: Path = target_build_directory(adapter, args.minecraft_version)
+        script.write_text(volmlib_script(build / "volmlib") + init_script(args.platform, run, resources, bridge, properties, client_jvm_args(agent, args.jvm_arg))
+                          + (record_script(launch_file) if args.platform == "neoforge" else ""))
         log = evidence / "runtime.log"
         print("Evidence: " + str(evidence), flush=True)
         if distant_horizons is not None and not dh_acceptance:
             print("DH coverage: native startup/traversal/shutdown; indexed LOD and composed pixels are not asserted", flush=True)
+        # FML shows a Swing or SDL dialog for fatal startup errors unless CI is set; with it, the error goes to stderr.
+        environment: dict[str, str] = os.environ | {"CI": "true"}
         with log.open("w") as output:
-            process = subprocess.Popen(launch_command(args, script, target),
-                cwd=ROOT / "adapters" / args.platform, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
             started = time.monotonic()
-            port: int | None = None
-            progress = started
-            while process.poll() is None:
-                text = log.read_text(errors="replace")
-                if "Closing FML Loader" in text and "Instance Automator listening on" not in text:
-                    raise RuntimeError("Native loader closed before hidden client startup; inspect " + str(log))
-                if "WORMHOLES_CLIENT_GAME_TEST_FAIL" in text or "WORMHOLES_DH_ACCEPTANCE_FAIL" in text:
-                    raise RuntimeError("Native platform fixture failed; inspect " + str(log))
-                if time.monotonic() - started > args.timeout:
-                    dump_owned_threads(run, evidence / "threads-at-timeout.txt")
-                    raise TimeoutError("Native platform fixture exceeded its timeout")
-                match = re.search(r"Instance Automator listening on 127\.0\.0\.1:(\d+)", text)
-                if match is not None:
-                    port = int(match.group(1))
-                if port is not None:
-                    request = urllib.request.Request("http://127.0.0.1:" + str(port) + "/state", headers={"X-Automator-Token": token})
-                    try:
-                        with urllib.request.urlopen(request, timeout=3) as response:
-                            state = json.load(response)
-                    except (urllib.error.URLError, TimeoutError, ConnectionError):
-                        state = None
-                    if state is not None:
-                        states.append({key: state.get(key) for key in ["frames", "ticks", "connected", "hiddenRenderer",
-                            "frameWidth", "frameHeight", "declaredFrameSize", "masterVolume", "windowVisible", "windowFocused",
-                            "windowMouseGrabbed", "relativeMouseMode", "mouseGrabbed"]})
-                        if state.get("hiddenRenderer") is not True or any(state.get(key) is not False for key in
-                            ["windowVisible", "windowFocused", "windowMouseGrabbed", "relativeMouseMode", "mouseGrabbed"]):
-                            raise AssertionError("Hidden client visibility/focus/mouse invariant failed: " + json.dumps(states[-1], sort_keys=True))
-                        if state.get("masterVolume") != 0.0 or not native_frame(state):
-                            raise AssertionError("Native client must stay muted at 1920x1080 or the size a test declared")
-                if time.monotonic() - progress >= 20:
-                    print("Hidden " + args.platform + " client running: " + str(round(time.monotonic() - started)) + "s", flush=True)
-                    progress = time.monotonic()
-                time.sleep(1)
+            with build_lock(adapter, args.minecraft_version):
+                process = ChildGroup(launch_command(args, script, target), adapter, output, environment)
+                if args.platform == "forge":
+                    # ForgeGradle runs the client inside its task, so a Forge run keeps the target locked until it ends.
+                    watch_platform(process, log, run, evidence, token, started, args.timeout, states, args.platform)
+                else:
+                    while process.poll() is None:
+                        if time.monotonic() - started > args.timeout:
+                            raise TimeoutError("Native client build exceeded " + str(args.timeout) + " seconds")
+                        time.sleep(1)
+                    process.stop()
+                    if process.poll() != 0:
+                        raise RuntimeError(build_failure(log.read_text(errors="replace")) + "; inspect " + str(log))
+                    if not launch_file.is_file():
+                        raise RuntimeError("Native client build finished without writing " + str(launch_file) + "; inspect " + str(log))
+                    launch: dict = json.loads(launch_file.read_text())
+                    command: list[str] = replay_command(launch, build, run / "classpath")
+            if args.platform == "neoforge":
+                process = ChildGroup(command, launch["workingDir"], output, environment | launch["environment"])
+                watch_platform(process, log, run, evidence, token, started, args.timeout, states, args.platform)
             text = log.read_text(errors="replace")
             if "WORMHOLES_CLIENT_GAME_TEST_FAIL" in text or "WORMHOLES_DH_ACCEPTANCE_FAIL" in text:
                 raise RuntimeError("Native platform fixture failed; inspect " + str(log))
-            if process.returncode != 0 or not re.search(r"WORMHOLES_CLIENT_GAME_TEST_PASS \[[^\]]+\]", text):
+            if not re.search(r"WORMHOLES_CLIENT_GAME_TEST_PASS \[[^\]]+\]", text):
                 raise RuntimeError("Missing successful native platform fixture result")
             if not all(marker in text for marker in ["WORMHOLES_CLIENT_MIXIN_AUDIT complete",
                 "WORMHOLES_CLIENT_LIGHTING_MIXIN_PASS", "WORMHOLES_CLIENT_LIGHTING_SCOPE_PASS"]):
@@ -319,8 +432,7 @@ def execute(args: argparse.Namespace) -> int:
         print(failure, flush=True)
     finally:
         if process is not None:
-            stop(process)
-        stop_owned_client(run)
+            process.stop()
         for name in ["logs", "crash-reports", "automator", "screenshots", "dh-shaders", "crossbench"]:
             if (run / name).is_dir():
                 shutil.copytree(run / name, evidence / name, dirs_exist_ok=True)
@@ -359,10 +471,7 @@ def main() -> int:
     parser.add_argument("--timeout", type=int, default=1200)
     parser.add_argument("--jvm-arg", action="append", default=[])
     args = parser.parse_args()
-    lock_path = ROOT / ".qa/native-client.lock"
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    with lock_path.open("w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with interruptible():
         return execute(args)
 
 

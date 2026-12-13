@@ -265,6 +265,7 @@ public final class ClientViewTick implements ClientViewSession.Sink {
             applier.flush();
             light.tick();
         }
+        session.meshes().sweep();
         entities.tick(portals, key -> session.nativeSelected() || session.meshes().view(key) != null);
         fx.tick(portals);
         atmosphere.tick(eyeX, eyeY, eyeZ, portals, session.meshes(), effectsActive, !session.nativeSelected());

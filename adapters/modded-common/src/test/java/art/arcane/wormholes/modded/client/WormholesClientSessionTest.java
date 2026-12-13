@@ -52,10 +52,10 @@ public class WormholesClientSessionTest extends MinecraftTestBase {
         BlockBox bounds = new BlockBox(-32, -32, -32, 64, 64, 64);
         session.handle(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:stone"))), harness.tick);
         session.handle(new ViewStreamMessage.Portal(1, 1, ClientViewHarness.geometry(), ApertureCoating.NONE, ViewStyle.NONE), harness.tick);
-        session.handle(new ViewStreamMessage.MeshBegin(1, 1, bounds, 8), harness.tick);
+        session.handle(new ViewStreamMessage.MeshBegin(1, 1, bounds, 8, 0), harness.tick);
         session.handle(new ViewStreamMessage.Environment(1, environment), harness.tick);
         session.handle(new ViewStreamMessage.MeshSection(1, 1, 0, 0, 0, 1, 3, Brick.single(0, 3), SectionBiomes.NONE), harness.tick);
-        session.handle(new ViewStreamMessage.MeshBegin(1, 2, bounds, 8), harness.tick);
+        session.handle(new ViewStreamMessage.MeshBegin(1, 2, bounds, 8, 0), harness.tick);
         session.handle(new ViewStreamMessage.Environment(1, environment), harness.tick);
         harness.sent.clear();
         session.flushCached(harness.sent::add);
@@ -90,7 +90,7 @@ public class WormholesClientSessionTest extends MinecraftTestBase {
             ApertureDescriptor geometry = ClientViewHarness.geometry();
             EnvironmentState environment = PortalEnvironmentTest.environment(OpticTransform.IDENTITY);
             session.handle(new ViewStreamMessage.Portal(1, 1, geometry, ApertureCoating.NONE, ViewStyle.NONE), sink);
-            session.handle(new ViewStreamMessage.MeshBegin(1, 1, new BlockBox(-32, -32, -32, 64, 64, 64), 8), sink);
+            session.handle(new ViewStreamMessage.MeshBegin(1, 1, new BlockBox(-32, -32, -32, 64, 64, 64), 8, 0), sink);
             session.handle(new ViewStreamMessage.Environment(1, environment), sink);
             session.cacheClaims(1, List.of(new ViewStreamMessage.MeshClaim(0, 0, 0, 77)));
             EnvironmentState next = environment.withTransform(OpticTransform.of(AxisPermutation.of(Face.E, Face.U, Face.S), 0, 0, 0));

@@ -34,6 +34,10 @@ final class FabricConnection implements AutoCloseable {
         return connection.waitForChunksRender();
     }
 
+    int waitForChunksRender(boolean waitForFarChunks, int timeout) {
+        return connection.waitForChunksRender(waitForFarChunks, timeout);
+    }
+
     void waitForClientboundPackets(ClientGameTestContext context) {
         connection.waitForClientboundPackets();
     }

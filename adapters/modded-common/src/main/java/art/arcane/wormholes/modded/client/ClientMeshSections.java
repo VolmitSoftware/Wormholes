@@ -13,8 +13,9 @@ import art.arcane.optics.frame.OpticTransform;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
-import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSets;
@@ -24,6 +25,7 @@ import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.io.IOException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.Objects;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -40,15 +42,20 @@ public final class ClientMeshSections {
     private static final int[] SHELL;
     private static final int[] SHELL_NEIGHBORS;
     private final ClientPalette palette;
-    private final long budget;
     private final Int2ObjectOpenHashMap<View> views = new Int2ObjectOpenHashMap<>();
-    private LongSupplier otherMemory = () -> 0L;
     private long bytes;
-    private int revision;
-    private final ObjectLinkedOpenHashSet<HistoryEntry> history = new ObjectLinkedOpenHashSet<>(128);
+    private final AtomicInteger revision = new AtomicInteger();
+    /**
+     * How long a destination side's sections stay after the last view bound to it lets go, so a side flip, a crossing or
+     * a portal leaving and re-entering range restores them instead of streaming them again.
+     */
+    static final long RELEASED_RETENTION_NANOS = 60_000_000_000L;
+    static final long SWEEP_NANOS = 1_000_000_000L;
+    /** Sections per destination side; a side stays while a view is bound to it and for the retention after. */
     private final Map<Identity, History> historyByIdentity = new HashMap<>();
-    private long historyBytes;
-    private long epoch;
+    private final LongSupplier clock;
+    private long lastSweep;
+    private volatile long epoch;
     private boolean epochKnown;
 
     static {
@@ -67,16 +74,14 @@ public final class ClientMeshSections {
         SHELL_NEIGHBORS = Arrays.copyOf(neighbors, count);
     }
 
-    public ClientMeshSections(ClientPalette palette, long budget) {
-        this.palette = Objects.requireNonNull(palette);
-        if (budget <= 0) {
-            throw new IllegalArgumentException("Section memory budget must be positive");
-        }
-        this.budget = budget;
+    public ClientMeshSections(ClientPalette palette) {
+        this(palette, System::nanoTime);
     }
 
-    public void otherMemory(LongSupplier usage) {
-        otherMemory = Objects.requireNonNull(usage);
+    ClientMeshSections(ClientPalette palette, LongSupplier clock) {
+        this.palette = Objects.requireNonNull(palette);
+        this.clock = Objects.requireNonNull(clock);
+        this.lastSweep = clock.getAsLong();
     }
 
     public boolean begin(int portalKey, int generation, BlockBox bounds, int maxSections) throws ViewStreamProtocolException {
@@ -112,6 +117,49 @@ public final class ClientMeshSections {
         return true;
     }
 
+    /**
+     * Continues the view of generation {@code carriedFrom} as {@code generation} under new bounds, as the server does when
+     * only the view's depth changed: sections inside the new bounds stay with their revisions, the others are dropped and
+     * reported changed. Claims are sent again, since the server's new generation holds none. False when this view is not
+     * the carried generation, in which case the caller begins the view afresh.
+     */
+    public boolean carry(int portalKey, int carriedFrom, int generation, BlockBox bounds, int maxSections) throws ViewStreamProtocolException {
+        View view = views.get(portalKey);
+        if (view == null || view.generation != carriedFrom) {
+            return false;
+        }
+        if (generation <= carriedFrom || maxSections <= 0 || bounds.cells() <= 0) {
+            throw new ViewStreamProtocolException("Invalid carried mesh view");
+        }
+        view.generation = generation;
+        view.bounds = bounds;
+        view.maxSections = maxSections;
+        LongArrayList outside = new LongArrayList();
+        for (LongIterator keys = view.keys.iterator(); keys.hasNext();) {
+            long key = keys.nextLong();
+            if (!view.intersects(SectionPos.x(key), SectionPos.y(key), SectionPos.z(key))) {
+                outside.add(key);
+            }
+        }
+        for (int index = 0; index < outside.size(); index++) {
+            long key = outside.getLong(index);
+            view.change(key, view.section(key));
+            Section remote = view.sections.remove(key);
+            Section local = view.localSections.remove(key);
+            long freed = (remote == null ? 0L : remote.bytes) + (local == null ? 0L : local.bytes);
+            view.bytes -= freed;
+            bytes -= freed;
+            view.keys.remove(key);
+            view.wireRevisions.remove(key);
+        }
+        if (!outside.isEmpty()) {
+            view.contentRevision++;
+        }
+        view.claimed.clear();
+        view.needsClaims = true;
+        return true;
+    }
+
     public Result put(ViewStreamMessage.MeshSection message) throws ViewStreamProtocolException {
         int portalKey = message.portalKey();
         int generation = message.generation();
@@ -133,16 +181,13 @@ public final class ClientMeshSections {
         if (currentRevision != 0 && revision <= currentRevision) {
             return revision == currentRevision ? Result.DUPLICATE : Result.STALE;
         }
-        Section next = new Section(message, palette, ++this.revision, epoch);
+        Section next = new Section(message, palette, this.revision.incrementAndGet(), epoch);
         if (previous != null && previous.hash == next.hash && epochKnown) {
             view.wireRevisions.put(key, revision);
             remember(view, key, previous);
             return Result.DUPLICATE;
         }
         long delta = next.bytes - (previous == null ? 0 : previous.bytes);
-        if (delta > budget - bytes - historyBytes - otherMemory.getAsLong()) {
-            return Result.REFUSED;
-        }
         if (!admitAuthoritative(view, key)) {
             return Result.REFUSED;
         }
@@ -181,8 +226,9 @@ public final class ClientMeshSections {
         return true;
     }
 
+    /** Builds a section the client captured itself. Safe to call off the client thread. */
     public Section localSection(ViewStreamMessage.MeshSection message) throws ViewStreamProtocolException {
-        return new Section(message, palette, ++revision, epoch);
+        return new Section(message, palette, revision.incrementAndGet(), epoch);
     }
 
     public boolean local(int portalKey, long key, Section section) {
@@ -224,9 +270,8 @@ public final class ClientMeshSections {
             return true;
         }
         long delta = section.bytes - (previous == null ? 0 : previous.bytes);
-        trimPreviews(view, delta, key);
-        if (delta > budget - bytes - historyBytes - otherMemory.getAsLong()
-            || !view.keys.contains(key) && view.keys.size() >= view.maxSections) {
+        trimPreviews(view, key);
+        if (!view.keys.contains(key) && view.keys.size() >= view.maxSections) {
             return false;
         }
         if (visible != section) {
@@ -277,10 +322,9 @@ public final class ClientMeshSections {
         return true;
     }
 
-    private void trimPreviews(View view, long required, long protectedKey) {
+    private void trimPreviews(View view, long protectedKey) {
         boolean adding = !view.keys.contains(protectedKey);
-        while (required > budget - bytes - historyBytes - otherMemory.getAsLong()
-            || adding && view.keys.size() >= view.maxSections) {
+        while (adding && view.keys.size() >= view.maxSections) {
             Long candidate = null;
             for (long key : view.sections.keySet()) {
                 if (key == protectedKey || view.wireRevisions.get(key) != 0 || view.localSections.containsKey(key)) {
@@ -320,15 +364,18 @@ public final class ClientMeshSections {
         return views.get(portalKey);
     }
 
+    /** Bytes of the sections the views hold. */
     public long bytes() {
-        return bytes + historyBytes;
+        return bytes;
+    }
+
+    public long epoch() {
+        return epoch;
     }
 
     public void epoch(long value) {
         if (epochKnown && epoch != value) {
-            history.clear();
             historyByIdentity.clear();
-            historyBytes = 0;
             clear();
         }
         epoch = value;
@@ -375,13 +422,10 @@ public final class ClientMeshSections {
         if (context != null) {
             for (HistoryEntry entry : context.sections.values()) {
                 long key = entry.key;
+                Section section = entry.section;
                 if (!view.intersects(SectionPos.x(key), SectionPos.y(key), SectionPos.z(key))
                     || view.sections.containsKey(key) || !view.keys.contains(key) && view.keys.size() >= view.maxSections) {
                     continue;
-                }
-                Section section = entry.section;
-                if (section.bytes > budget - bytes - historyBytes - otherMemory.getAsLong()) {
-                    break;
                 }
                 if (!view.localSections.containsKey(key)) {
                     view.change(key, view.section(key));
@@ -413,8 +457,7 @@ public final class ClientMeshSections {
 
     public ViewStreamMessage.MeshClaim preview(int portalKey, long key, Section section) {
         View view = views.get(portalKey);
-        if (!canPreview(view, key)
-            || section.bytes > budget - bytes - historyBytes - otherMemory.getAsLong()) {
+        if (!canPreview(view, key)) {
             return null;
         }
         view.change(key, view.section(key));
@@ -461,30 +504,32 @@ public final class ClientMeshSections {
         }
         History context = historyByIdentity.get(view.identity);
         if (context == null) {
-            context = new History(view.identity);
+            context = new History(view.identity, clock.getAsLong());
             historyByIdentity.put(context.identity, context);
         }
         view.identity = context.identity;
-        HistoryEntry entry = context.sections.get(key);
+        HistoryEntry entry = context.sections.getAndMoveToLast(key);
         if (entry == null) {
-            entry = new HistoryEntry(context, key, section);
-            historyBytes += section.bytes;
+            context.sections.putAndMoveToLast(key, new HistoryEntry(key, section));
         } else {
-            historyBytes += section.bytes - entry.section.bytes;
             entry.section = section;
         }
-        context.sections.putAndMoveToLast(key, entry);
-        history.addAndMoveToLast(entry);
-        long limit = Math.min(Math.min(128 * 1024 * 1024L, budget / 3), Math.max(0, budget - bytes - otherMemory.getAsLong()));
-        while (historyBytes > limit && !history.isEmpty()) {
-            HistoryEntry removed = history.removeFirst();
-            historyBytes -= removed.section.bytes;
-            History owner = removed.context;
-            owner.sections.remove(removed.key);
-            if (owner.sections.isEmpty()) {
-                historyByIdentity.remove(owner.identity);
+    }
+
+    /** Forgets the destination sides no view has been bound to for {@link #RELEASED_RETENTION_NANOS}. */
+    public void sweep() {
+        long now = clock.getAsLong();
+        if (now - lastSweep < SWEEP_NANOS) {
+            return;
+        }
+        lastSweep = now;
+        for (View view : views.values()) {
+            History bound = view.identity == null ? null : historyByIdentity.get(view.identity);
+            if (bound != null) {
+                bound.lastBound = now;
             }
         }
+        historyByIdentity.values().removeIf(context -> now - context.lastBound > RELEASED_RETENTION_NANOS);
     }
 
     static final class Identity {
@@ -524,19 +569,19 @@ public final class ClientMeshSections {
     private static final class History {
         private final Identity identity;
         private final Long2ObjectLinkedOpenHashMap<HistoryEntry> sections = new Long2ObjectLinkedOpenHashMap<>();
+        private long lastBound;
 
-        private History(Identity identity) {
+        private History(Identity identity, long now) {
             this.identity = identity;
+            this.lastBound = now;
         }
     }
 
     private static final class HistoryEntry {
-        private final History context;
         private final long key;
         private Section section;
 
-        private HistoryEntry(History context, long key, Section section) {
-            this.context = context;
+        private HistoryEntry(long key, Section section) {
             this.key = key;
             this.section = section;
         }

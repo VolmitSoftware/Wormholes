@@ -2,11 +2,14 @@ package art.arcane.wormholes.modded.client;
 
 import art.arcane.optics.fidelity.BlockEntitySample;
 import art.arcane.optics.frame.OpticTransform;
+import art.arcane.optics.stream.EnvironmentState;
 import art.arcane.wormholes.modded.client.render.PortalFeatureRenderer;
 import com.mojang.logging.LogUtils;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongIterator;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -134,8 +137,26 @@ public final class ClientMeshEntities {
                 projected.forEachEntity(portalKey, id -> renderEntity(level.getEntity(id), renderer, partialTick));
             }
             renderEntity(client.reflections().entity(portalKey), renderer, partialTick);
+            LocalPlayer viewer = Minecraft.getInstance().player;
+            ClientViewSession session = client.session();
+            ClientPortal portal = session == null ? null : session.portal(portalKey);
+            EnvironmentState environment = session == null ? null : session.environment(portalKey);
+            if (viewer != null && portal != null && environment != null && showsViewer(portal.geometry().mirror(), viewer.isSpectator(),
+                environment.world().dimensionKey(), viewer.level().dimension().location().toString(),
+            view.section(SectionPos.asLong(viewer.blockPosition())) != null)) {
+                renderEntity(viewer, renderer, partialTick);
+            }
         });
         renderLocalEntities(client().localMeshes().entities(portalKey), renderer, partialTick);
+    }
+
+    /**
+     * Whether a view draws the local player's body: the server never streams a viewer to itself, so a view onto the
+     * viewer's own world adds it here, as a level render through the view would. A mirror shows its reflection instead.
+     * A viewer outside every section the view holds stands where the view shows nothing, so it is left out.
+     */
+    static boolean showsViewer(boolean mirror, boolean spectator, String destinationWorld, String viewerWorld, boolean held) {
+        return held && !mirror && !spectator && destinationWorld != null && destinationWorld.equals(viewerWorld);
     }
 
     private static WormholesClient client() {
@@ -222,11 +243,16 @@ public final class ClientMeshEntities {
                         (SectionPos.y(key) << 4) + (cell >> 8), (SectionPos.z(key) << 4) + ((cell >> 4) & 15));
                     destinationCells.cellInto(position.getX(), position.getY(), position.getZ(), cellScratch);
                     BlockPos nativePosition = new BlockPos(cellScratch[0], cellScratch[1], cellScratch[2]);
-                    BlockEntity entity = block.newBlockEntity(nativePosition, state);
-                    if (entity == null) {
-                        continue;
+                    BlockEntity entity = cached == null ? null : cached.entities.get(position.asLong());
+                    if (entity != null && entity.getBlockState().is(state.getBlock())) {
+                        entity.setBlockState(state);
+                    } else {
+                        entity = block.newBlockEntity(nativePosition, state);
+                        if (entity == null) {
+                            continue;
+                        }
+                        entity.setLevel(level);
                     }
-                    entity.setLevel(level);
                     BlockEntitySample sample = snapshot.blockEntity(cell);
                     if (sample != null) {
                         load(entity, sample);

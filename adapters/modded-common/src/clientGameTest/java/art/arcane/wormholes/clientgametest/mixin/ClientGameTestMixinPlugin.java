@@ -27,6 +27,12 @@ public final class ClientGameTestMixinPlugin implements IMixinConfigPlugin {
                 && System.getProperty("fabric.client.gametest") != null
                 && getClass().getClassLoader().getResource("net/fabricmc/fabric/impl/client/gametest/threading/ThreadingImpl.class") != null;
         }
+        if (mixinClassName.endsWith(".MetalVariantCompileTap")) {
+            return getClass().getClassLoader().getResource("mcopt/metal/MetalPipeline.class") != null;
+        }
+        if (mixinClassName.contains(".PackFrameCost")) {
+            return Boolean.getBoolean("wormholes.test.packFrameCost") && WormholesRenderers.installed(WormholesRenderers.IRIS);
+        }
         if (mixinClassName.contains(".CrossingBench")) {
             return Boolean.getBoolean("wormholes.clientgametest.crossbench");
         }

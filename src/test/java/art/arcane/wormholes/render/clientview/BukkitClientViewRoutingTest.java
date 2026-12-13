@@ -100,7 +100,7 @@ final class BukkitClientViewRoutingTest {
     }
 
     @Test
-    void refusedPlatesKeepThePortalOnTheVanillaProjector() throws ViewStreamProtocolException {
+    void disabledPlatesKeepThePortalOnTheVanillaProjector() throws ViewStreamProtocolException {
         try (ClientViewFixture fixture = negotiated()) {
             FidelitySettings.sharedPlate = false;
             List<ILocalPortal> interested = fixture.route();

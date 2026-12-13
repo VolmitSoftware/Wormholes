@@ -13,12 +13,14 @@ import art.arcane.wormholes.transit.TransitOrientation;
 import art.arcane.optics.frame.Frame;
 import art.arcane.optics.frame.OpticTransform;
 import art.arcane.optics.frame.Similarity;
+import art.arcane.optics.math.Angles;
 import art.arcane.optics.math.Box;
 import art.arcane.optics.math.Face;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.shape.ShapeDescriptor;
 import art.arcane.wormholes.modded.MinecraftPortal;
 import art.arcane.wormholes.modded.MinecraftPortalRegistry;
+import art.arcane.wormholes.modded.MinecraftPortalTools;
 import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.mixin.SeamlessListenerAccess;
 import art.arcane.wormholes.modded.seamless.MinecraftSeamlessMove;
@@ -34,6 +36,12 @@ import art.arcane.wormholes.portal.PortalType;
 import art.arcane.wormholes.portal.vanilla.EndPortalContact;
 import art.arcane.wormholes.render.client.session.ClientViewTravel;
 import art.arcane.wormholes.render.client.session.SeamlessCrossCheck;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.PositionMoveRotation;
@@ -95,6 +103,79 @@ final class MinecraftSeamlessTravel {
         while (request != null) {
             cross(travel, player, request);
             request = travel.takeSeamlessCross();
+        }
+        TravelMessage.PortalUse use = travel.takeUse();
+        if (use != null) {
+            use(travel.player(), player, use);
+        }
+    }
+
+    private void use(MinecraftClientViewPeer peer, ServerPlayer player, TravelMessage.PortalUse request) {
+        Traveler traveler = travelers.get(player.getUUID());
+        long tick = runtime.server().getTickCount();
+        if (traveler == null || traveler.flight != null || traveler.useTick == tick || !player.connection.hasClientLoaded()
+            || player.isSpectator() || !player.isAlive() || player.isUsingItem() || player.isChangingDimension()
+            || ((SeamlessListenerAccess) player.connection).wormholesAwaitingPosition() != null
+            || MinecraftPortalTools.isWand(player.getMainHandItem())) {
+            return;
+        }
+        traveler.useTick = tick;
+        // Retired routes can settle late crossing claims, but can never authorize a new interaction.
+        PortalPick pick = PortalPick.trace(player, traveler.arms.values().stream().map(Arm::begin).toList(),
+            begin -> traveler.arms.get(begin.sourcePortal()).world());
+        if (pick == null || !request.equals(pick.request())) {
+            return;
+        }
+        Arm arm = traveler.arms.get(pick.portal().sourcePortal());
+        RemoteRoute route = interactionRoute(peer, player, arm);
+        if (route == null) {
+            return;
+        }
+        ServerLevel world = arm.world();
+        BlockPos pos = pick.hit() instanceof BlockHitResult block ? block.getBlockPos() : ((EntityHitResult) pick.hit()).getEntity().blockPosition();
+        if (!world.isInWorldBounds(pos) || !world.mayInteract(player, pos)
+            || !residentArrival(route, player, new Vec3d(pos.getX(), pos.getY(), pos.getZ()))) {
+            return;
+        }
+        if (pick.hit() instanceof EntityHitResult target && route.resident() && !route.paired().contains(target.getEntity().getId())) {
+            return;
+        }
+        interact(player, world, pick);
+    }
+
+    private RemoteRoute interactionRoute(MinecraftClientViewPeer peer, ServerPlayer player, Arm arm) {
+        RemoteRoute route = runtime.remoteRoutes().route(player.getUUID(), arm.source().getId());
+        if (route == null || route.closed() || route.resident() && !route.opened() || !route.destinationId().equals(arm.destination().getId())
+            || route.level() != arm.world() || route.handle() != arm.handle() || !arm.geometryMatches(arm.source(), arm.destination())
+            || peer.portals().projectionDestination(arm.source()) != arm.destination() || peer.portals().routeIdentity(arm.source()) != arm.identity()
+            || !armedWith(arm.begin().rules(), arm.begin().scale(), rules(peer, arm.source()),
+                MinecraftPortalRegistry.travelScale(arm.source(), arm.destination()))
+            || player.level() != runtime.portals().resolveLevel(arm.source()) || arm.world() != runtime.portals().resolveLevel(arm.destination())
+            || !eligible(peer, player, arm.source(), arm.destination())
+            || !SeamlessCrossCheck.sameSurface(arm.begin().sourceGeometry(), portals.travelGeometry(peer, arm.source(), arm.front()))) {
+            return null;
+        }
+        return route;
+    }
+
+    private static void interact(ServerPlayer player, ServerLevel world, PortalPick pick) {
+        player.resetLastActionTime();
+        for (InteractionHand hand : InteractionHand.values()) {
+            ItemStack stack = player.getItemInHand(hand);
+            if (!stack.isItemEnabled(world.enabledFeatures())) {
+                return;
+            }
+            InteractionResult result;
+            if (pick.hit() instanceof EntityHitResult target) {
+                result = player.interactOn(target.getEntity(), hand, target.getLocation().subtract(target.getEntity().position()));
+            } else {
+                float yaw = pick.portal().sourceToDestination().look(new Angles.Look(player.getYRot(), player.getXRot())).yaw();
+                PortalBlockHit hit = new PortalBlockHit((BlockHitResult) pick.hit(), world, yaw);
+                result = player.gameMode.useItemOn(player, world, stack, hand, hit);
+            }
+            if (result.consumesAction() || result == InteractionResult.FAIL) {
+                return;
+            }
         }
     }
 
@@ -189,7 +270,7 @@ final class MinecraftSeamlessTravel {
         traveler.flight.accepted = moved;
         if (moved) {
             Arm arm = traveler.flight.arm;
-            traveler.landed = runtime.portals().resolveLevel(arm.source()) != arm.world() ? arm : null;
+            traveler.landed = runtime.portals().resolveLevel(arm.source()) != arm.world() && registered(arm.destination()) ? arm : null;
         }
         if (moved && traveler.flight.request == null) {
             traveler.lateToken = traveler.flight.arm.begin().token();
@@ -246,7 +327,7 @@ final class MinecraftSeamlessTravel {
                 out.add(arm.destination().getId());
             }
         }
-        Arm landed = traveler.landed;
+        Arm landed = landed(traveler, player);
         if (landed != null && returnLanded(peer, player, landed) && !out.contains(landed.source().getId())) {
             out.add(landed.source().getId());
         }
@@ -263,7 +344,7 @@ final class MinecraftSeamlessTravel {
                 return returnEye(arm.begin().sourceToDestination(), arm.source(), arm.front(), arm.destination(), eye(player));
             }
         }
-        Arm landed = traveler.landed;
+        Arm landed = landed(traveler, player);
         if (landed != null && landed.source() == portal && returnLanded(peer, player, landed)) {
             return arrivalEye(landed.begin().sourceToDestination().inverse(), landed.source(), landed.front(), eye(player));
         }
@@ -305,9 +386,27 @@ final class MinecraftSeamlessTravel {
             && peer.door(arm.source().getId()) != arm.source() && returnable(peer, arm.destination());
     }
 
+    /**
+     * The landing still offering a return view, or null. Only a registered arrival is ever recorded (a door lands on its
+     * projection anchor, which has no cells), and the landing is dropped once the traveller leaves its level or the arrival
+     * portal is removed or replaced.
+     */
+    private Arm landed(Traveler traveler, ServerPlayer player) {
+        Arm landed = traveler.landed;
+        if (landed != null && (player.level() != landed.world() || !registered(landed.destination()))) {
+            traveler.landed = null;
+            return null;
+        }
+        return landed;
+    }
+
+    private boolean registered(MinecraftPortal portal) {
+        return runtime.portals().get(portal.getId()) == portal;
+    }
+
     private boolean returnLanded(MinecraftClientViewPeer peer, ServerPlayer player, Arm landed) {
         MinecraftPortal arrival = landed.destination();
-        return player.level() == landed.world() && runtime.portals().resolveLevel(arrival) == landed.world()
+        return runtime.portals().resolveLevel(arrival) == landed.world()
             && peer.portals().view(arrival).containsPrimitive(player.getX(), player.getY(), player.getZ()) && returnable(peer, landed.source());
     }
 
@@ -452,24 +551,24 @@ final class MinecraftSeamlessTravel {
         MinecraftClientViewPeer peer = travel.player();
         ServerLevel world = route.level();
         ApertureDescriptor geometry = portals.travelGeometry(peer, source, front);
-        MinecraftClientViewScene.Destination mapped = geometry == null ? null : portals.scene().destination(peer, source.getId(), front);
         TravelMessage.TravelWorld metadata = RemoteRoutes.travelWorld(world).orElse(null);
-        if (mapped == null || metadata == null || geometry.mirror()) {
+        if (geometry == null || metadata == null || geometry.mirror()) {
             return null;
         }
         Vec3d feet = PlaneCrossing.planePoint(source.getFrame(), source.getOrigin(), new Vec3d(player.getX(), player.getY(), player.getZ()),
             destination.getFrame(), destination.getOrigin());
+        Similarity toward = MinecraftPortalRegistry.towardDestination(source, destination, front);
+        TravelMessage.ArrivalRules arrivalRules = rules(peer, source);
         GravityFrame gravity = MinecraftGravity.frame(player);
-        if (rules(peer, source).rotateGravity()) {
-            gravity = gravity.transformed(MinecraftPortalRegistry.towardDestination(source, destination, front).rigid().permutation());
+        if (arrivalRules.rotateGravity()) {
+            gravity = gravity.transformed(toward.rigid().permutation());
         }
         Vec3d eye = gravity.eyePosition(feet, player.getEyeHeight());
-        Similarity toward = MinecraftPortalRegistry.towardDestination(source, destination, front);
-        OpticTransform destinationToSource = toward.isRigid() ? mapped.frame().transform() : TravelMessage.TravelBegin.destinationToSource(toward);
+        OpticTransform destinationToSource = TravelMessage.TravelBegin.destinationToSource(toward);
         TravelMessage.TravelBegin begin = new TravelMessage.TravelBegin(UUID.randomUUID(), ++generation, source.getId(),
             player.level().dimension().identifier().toString(), geometry, destinationToSource, (float) toward.scale(), metadata,
             new TravelMessage.TravelPose(feet.x(), feet.y(), feet.z(), player.getYRot(), player.getXRot()),
-            MinecraftPortalEnvironment.capture(world, eye, OpticTransform.IDENTITY, world.isFlat()), rules(peer, source), route.resident(),
+            MinecraftPortalEnvironment.capture(world, eye, OpticTransform.IDENTITY, world.isFlat()), arrivalRules, route.resident(),
             route.handle(), doorCollision, returnTraversable);
         return new Arm(source, destination, world, front, identity, route.handle(), begin, PortalState.capture(source), PortalState.capture(destination));
     }
@@ -741,6 +840,7 @@ final class MinecraftSeamlessTravel {
         private final SideMemory sides = new SideMemory();
         private Flight flight;
         private Arm landed;
+        private long useTick = Long.MIN_VALUE;
         private long crossingTick = Long.MIN_VALUE;
         private int crossings;
         private UUID lateToken;

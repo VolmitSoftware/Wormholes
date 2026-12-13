@@ -45,6 +45,7 @@ import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.block.entity.SkullBlockEntity;
+import net.minecraft.world.level.block.entity.TheEndGatewayBlockEntity;
 import org.junit.Test;
 import org.mockito.MockedStatic;
 
@@ -71,6 +72,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.ignoreStubs;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -79,6 +81,20 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 public class ClientMeshEntitiesTest extends MinecraftTestBase {
+    @Test
+    public void viewShowsTheViewerOnlyWhenItOpensOntoTheViewersWorld() {
+        assertTrue(ClientMeshEntities.showsViewer(false, false, "minecraft:overworld", "minecraft:overworld", true));
+        assertFalse(ClientMeshEntities.showsViewer(false, false, "minecraft:the_nether", "minecraft:overworld", true));
+        assertFalse(ClientMeshEntities.showsViewer(true, false, "minecraft:overworld", "minecraft:overworld", true));
+        assertFalse(ClientMeshEntities.showsViewer(false, true, "minecraft:overworld", "minecraft:overworld", true));
+        assertFalse(ClientMeshEntities.showsViewer(false, false, null, "minecraft:overworld", true));
+    }
+
+    @Test
+    public void viewLeavesOutAViewerStandingOutsideTheSectionsItHolds() {
+        assertFalse(ClientMeshEntities.showsViewer(false, false, "minecraft:overworld", "minecraft:overworld", false));
+    }
+
     @Test
     public void meshOwnershipWaitsForIdAssignmentAndUsesTheAssignedId() {
         ClientLevel level = mock(ClientLevel.class);
@@ -242,6 +258,8 @@ public class ClientMeshEntitiesTest extends MinecraftTestBase {
         assertEquals(1.0F, camera.rotation().lengthSquared(), 1.0E-6F);
         Vector3f expectedForward = new Vector3f(1, 1, 0.5F).normalize();
         assertVector(expectedForward, camera.forwardVector());
+        assertVector(camera.forwardVector(), camera.rotation().transform(new Vector3f(0, 0, -1)));
+        assertVector(camera.upVector(), camera.rotation().transform(new Vector3f(0, 1, 0)));
         assertTrue(camera.isDetached());
         assertTrue(camera.isInitialized());
         Affine reflected = Affine.scale(-1, 1, 1).compose(mapping);
@@ -352,7 +370,7 @@ public class ClientMeshEntitiesTest extends MinecraftTestBase {
     public void halfBlockTranslationQueriesKeepTheCapturedCellAtExactCenterTies() throws Exception {
         ClientPalette palette = new ClientPalette(BuiltInRegistries.BLOCK);
         palette.apply(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:chest[facing=north]"))));
-        ClientMeshSections store = new ClientMeshSections(palette, 1_048_576);
+        ClientMeshSections store = new ClientMeshSections(palette);
         store.begin(7, 1, new BlockBox(0, 0, 0, 16, 16, 16), 1);
         byte[] light = new byte[2048];
         light[0] = 7;
@@ -380,7 +398,7 @@ public class ClientMeshEntitiesTest extends MinecraftTestBase {
         assertSame(Blocks.WATER, water.getBlock());
         water.initCache();
         assertFalse(water.getFluidState().isEmpty());
-        ClientMeshSections store = new ClientMeshSections(palette, 1_048_576);
+        ClientMeshSections store = new ClientMeshSections(palette);
         store.begin(7, 1, new BlockBox(0, 0, 0, 16, 16, 16), 1);
         store.put(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 1, 0, oneBlock(3), SectionBiomes.NONE));
         ClientLevel level = mock(ClientLevel.class);
@@ -410,7 +428,7 @@ public class ClientMeshEntitiesTest extends MinecraftTestBase {
         palette.apply(new ViewStreamMessage.Palette(List.of(
             new ViewStreamMessage.PaletteEntry(3, "minecraft:chest[facing=north,type=left,waterlogged=false]"),
             new ViewStreamMessage.PaletteEntry(4, "minecraft:chest[facing=north,type=right,waterlogged=false]"))));
-        ClientMeshSections store = new ClientMeshSections(palette, 1_048_576);
+        ClientMeshSections store = new ClientMeshSections(palette);
         store.begin(7, 1, new BlockBox(0, 0, 0, 16, 16, 16), 1);
         BlockState left = Blocks.CHEST.defaultBlockState().setValue(ChestBlock.TYPE, ChestType.LEFT);
         BlockPos connected = ChestBlock.getConnectedBlockPos(BlockPos.ZERO, left);
@@ -459,7 +477,7 @@ public class ClientMeshEntitiesTest extends MinecraftTestBase {
         ClientPalette palette = new ClientPalette(BuiltInRegistries.BLOCK);
         palette.apply(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:chest[facing=east]"),
             new ViewStreamMessage.PaletteEntry(4, "minecraft:oak_sign[rotation=8]"))));
-        ClientMeshSections store = new ClientMeshSections(palette, 1_048_576);
+        ClientMeshSections store = new ClientMeshSections(palette);
         store.begin(7, 1, new BlockBox(-16, -16, -16, 16, 16, 16), 1);
         store.put(new ViewStreamMessage.MeshSection(7, 1, -1, -1, -1, 1, 0, oneBlock(3), SectionBiomes.NONE));
         ClientLevel level = mock(ClientLevel.class);
@@ -485,11 +503,46 @@ public class ClientMeshEntitiesTest extends MinecraftTestBase {
     }
 
     @Test
+    public void blockEntitiesSurviveSectionReplacementUntilTheirBlockChanges() throws Exception {
+        ClientPalette palette = new ClientPalette(BuiltInRegistries.BLOCK);
+        palette.apply(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:chest[facing=east]"),
+            new ViewStreamMessage.PaletteEntry(4, "minecraft:chest[facing=west]"),
+            new ViewStreamMessage.PaletteEntry(5, "minecraft:trapped_chest[facing=west]"))));
+        ClientMeshSections store = new ClientMeshSections(palette);
+        store.begin(7, 1, new BlockBox(0, 0, 0, 16, 16, 16), 1);
+        store.put(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 1, 0, oneBlock(3), SectionBiomes.NONE));
+        ClientLevel level = mock(ClientLevel.class);
+        ClientMeshEntities scene = new ClientMeshEntities(store.view(7), level);
+        BlockPos position = new BlockPos(0, 0, 0);
+        scene.synchronize(PortalEnvironmentTest.identity());
+        BlockEntity chest = scene.blockEntity(position);
+        assertNotNull(chest);
+        store.put(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 2, 0, oneBlock(3), SectionBiomes.NONE));
+        scene.synchronize(PortalEnvironmentTest.identity());
+        assertSame(chest, scene.blockEntity(position));
+        store.put(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 3, 0, oneBlock(4), SectionBiomes.NONE));
+        scene.synchronize(PortalEnvironmentTest.identity());
+        assertSame(chest, scene.blockEntity(position));
+        assertSame(palette.state(4), chest.getBlockState());
+        store.put(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 4, 0, oneBlock(5), SectionBiomes.NONE));
+        scene.synchronize(PortalEnvironmentTest.identity());
+        BlockEntity trapped = scene.blockEntity(position);
+        assertNotSame(chest, trapped);
+        assertSame(Blocks.TRAPPED_CHEST, trapped.getBlockState().getBlock());
+        store.drop(7, 1, 0, 0, 0);
+        scene.synchronize(PortalEnvironmentTest.identity());
+        assertNull(scene.blockEntity(position));
+        store.put(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 5, 0, oneBlock(5), SectionBiomes.NONE));
+        scene.synchronize(PortalEnvironmentTest.identity());
+        assertNotSame(trapped, scene.blockEntity(position));
+    }
+
+    @Test
     public void palettesWithoutEntityBlocksSkipCellDiscoveryAndMissingNbtStillCreatesEntities() throws Exception {
         ClientPalette palette = new ClientPalette(BuiltInRegistries.BLOCK);
         palette.apply(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:chest"),
             new ViewStreamMessage.PaletteEntry(4, "minecraft:stone"))));
-        ClientMeshSections store = new ClientMeshSections(palette, 1_048_576);
+        ClientMeshSections store = new ClientMeshSections(palette);
         store.begin(7, 1, new BlockBox(0, 0, 0, 32, 16, 16), 2);
         store.put(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 1, 0, oneBlock(4), SectionBiomes.NONE));
         store.put(new ViewStreamMessage.MeshSection(7, 1, 1, 0, 0, 1, 0, oneBlock(3), SectionBiomes.NONE));
@@ -521,10 +574,11 @@ public class ClientMeshEntitiesTest extends MinecraftTestBase {
     public void poweredSkullAnimationAdvancesOncePerTickWithoutAWorldTicker() throws Exception {
         ClientPalette palette = new ClientPalette(BuiltInRegistries.BLOCK);
         palette.apply(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:dragon_head[powered=true]"))));
-        ClientMeshSections store = new ClientMeshSections(palette, 1_048_576);
+        ClientMeshSections store = new ClientMeshSections(palette);
         store.begin(7, 1, new BlockBox(0, 0, 0, 16, 16, 16), 1);
         store.put(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 1, 0, oneBlock(3), SectionBiomes.NONE));
         ClientLevel level = mock(ClientLevel.class);
+        when(level.isClientSide()).thenReturn(true);
         ClientMeshEntities scene = new ClientMeshEntities(store.view(7), level);
         scene.synchronize(PortalEnvironmentTest.identity());
         SkullBlockEntity skull = (SkullBlockEntity) scene.blockEntity(BlockPos.ZERO);
@@ -534,19 +588,57 @@ public class ClientMeshEntitiesTest extends MinecraftTestBase {
         assertEquals(1.0F, skull.getAnimation(0.0F), 0.0F);
         scene.animate(2);
         assertEquals(2.0F, skull.getAnimation(0.0F), 0.0F);
-        verifyNoInteractions(level);
+        verifyNoMoreInteractions(ignoreStubs(level));
+    }
+
+    @Test
+    public void blockEntitiesRunTheirOwnClientTickersOncePerTick() throws Exception {
+        ClientPalette palette = new ClientPalette(BuiltInRegistries.BLOCK);
+        palette.apply(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:end_gateway"))));
+        ClientMeshSections store = new ClientMeshSections(palette);
+        store.begin(7, 1, new BlockBox(0, 0, 0, 16, 16, 16), 1);
+        store.put(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 1, 0, oneBlock(3), SectionBiomes.NONE));
+        ClientLevel level = mock(ClientLevel.class);
+        when(level.isClientSide()).thenReturn(true);
+        ClientMeshEntities scene = new ClientMeshEntities(store.view(7), level);
+        scene.synchronize(PortalEnvironmentTest.identity());
+        TheEndGatewayBlockEntity gateway = (TheEndGatewayBlockEntity) scene.blockEntity(BlockPos.ZERO);
+        assertEquals(0.0F, gateway.getSpawnPercent(0.0F), 0.0F);
+        scene.animate(1);
+        scene.animate(1);
+        assertEquals(1.0F / 200.0F, gateway.getSpawnPercent(0.0F), 1.0E-6F);
+        scene.animate(2);
+        assertEquals(2.0F / 200.0F, gateway.getSpawnPercent(0.0F), 1.0E-6F);
+    }
+
+    @Test
+    public void aViewNoFrameDrewDoesNotTick() throws Exception {
+        ClientPalette palette = new ClientPalette(BuiltInRegistries.BLOCK);
+        palette.apply(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:end_gateway"))));
+        ClientMeshSections store = new ClientMeshSections(palette);
+        store.begin(7, 1, new BlockBox(0, 0, 0, 16, 16, 16), 1);
+        store.put(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 1, 0, oneBlock(3), SectionBiomes.NONE));
+        ClientLevel level = mock(ClientLevel.class);
+        when(level.isClientSide()).thenReturn(true);
+        when(level.getGameTime()).thenReturn(1L);
+        ClientMeshEntities scene = new ClientMeshEntities(store.view(7), level);
+        scene.synchronize(PortalEnvironmentTest.identity());
+        TheEndGatewayBlockEntity gateway = (TheEndGatewayBlockEntity) scene.blockEntity(BlockPos.ZERO);
+        scene.tick(7, null, PortalEnvironmentTest.identity());
+        assertEquals(0.0F, gateway.getSpawnPercent(0.0F), 0.0F);
     }
 
     @Test
     public void unchangedFramesDoNotEnumerateSectionsAndUpdatesKeepTheActiveSetCurrent() throws Exception {
         ClientPalette palette = new ClientPalette(BuiltInRegistries.BLOCK);
         palette.apply(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:dragon_head[powered=true]"))));
-        ClientMeshSections store = new ClientMeshSections(palette, 1_048_576);
+        ClientMeshSections store = new ClientMeshSections(palette);
         store.begin(7, 1, new BlockBox(0, 0, 0, 32, 16, 16), 2);
         store.put(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 1, 0, Brick.empty(0), SectionBiomes.NONE));
         store.put(new ViewStreamMessage.MeshSection(7, 1, 1, 0, 0, 1, 0, oneBlock(3), SectionBiomes.NONE));
         ClientMeshSections.View view = mock(ClientMeshSections.View.class, delegatesTo(store.view(7)));
         ClientLevel level = mock(ClientLevel.class);
+        when(level.isClientSide()).thenReturn(true);
         ClientMeshEntities scene = new ClientMeshEntities(view, level);
         BlockPos position = new BlockPos(16, 0, 0);
         scene.synchronize(PortalEnvironmentTest.identity());
@@ -559,18 +651,16 @@ public class ClientMeshEntitiesTest extends MinecraftTestBase {
         assertSame(original, scene.blockEntity(position));
         store.put(new ViewStreamMessage.MeshSection(7, 1, 1, 0, 0, 2, 0, oneBlock(3), SectionBiomes.NONE));
         scene.synchronize(PortalEnvironmentTest.identity());
-        SkullBlockEntity replacement = (SkullBlockEntity) scene.blockEntity(position);
-        assertNotSame(original, replacement);
+        assertSame(original, scene.blockEntity(position));
         scene.animate(2);
-        assertEquals(1.0F, original.getAnimation(0), 0);
-        assertEquals(1.0F, replacement.getAnimation(0), 0);
+        assertEquals(2.0F, original.getAnimation(0), 0);
         store.put(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 2, 0, oneBlock(3), SectionBiomes.NONE));
         scene.synchronize(PortalEnvironmentTest.identity());
         SkullBlockEntity added = (SkullBlockEntity) scene.blockEntity(BlockPos.ZERO);
-        assertSame(replacement, scene.blockEntity(position));
+        assertSame(original, scene.blockEntity(position));
         scene.animate(3);
         assertEquals(1.0F, added.getAnimation(0), 0);
-        assertEquals(2.0F, replacement.getAnimation(0), 0);
+        assertEquals(3.0F, original.getAnimation(0), 0);
         store.drop(7, 1, 1, 0, 0);
         store.put(new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 3, 0, Brick.empty(0), SectionBiomes.NONE));
         scene.synchronize(PortalEnvironmentTest.identity());
@@ -578,10 +668,10 @@ public class ClientMeshEntitiesTest extends MinecraftTestBase {
         assertNull(scene.blockEntity(BlockPos.ZERO));
         scene.animate(4);
         assertEquals(1.0F, added.getAnimation(0), 0);
-        assertEquals(2.0F, replacement.getAnimation(0), 0);
+        assertEquals(3.0F, original.getAnimation(0), 0);
         scene.synchronize(PortalEnvironmentTest.identity());
         verify(view, times(4)).sectionKeys();
-        verifyNoInteractions(level);
+        verifyNoMoreInteractions(ignoreStubs(level));
     }
 
     @Test

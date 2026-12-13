@@ -39,18 +39,25 @@ import java.util.concurrent.atomic.AtomicReference;
 import static art.arcane.wormholes.clientgametest.NativeClientViewAssertions.runtime;
 
 /**
- * A portal view must be shaded like the world around it. The same rig, a white wall with a sunlit face and the shadow
- * of an overhang, a pool of water in front of it and the sky above, stands at two sites: one looked at directly, and the
- * destination of a portal whose aperture fills the whole view from a bare stand twenty blocks east of it, so the main
- * shadow map covers both the rig and its image. The frame through the portal and
- * the direct frame are compared region by region; the lit and shadowed wall must match, the water and sky are
- * reported. Run alone with gametest.py --metal to check Metal Shaders, or on any renderer for the same contract.
+ * A portal view must be shaded as its destination is when you stand in it. A rig, a white wall with a sunlit face and the
+ * shadow of an overhang, a pool of water in front of it and the sky above, stands at the destination of each portal, whose
+ * aperture fills the whole view from a bare stand. Each view is captured through its portal, then the portal pair is
+ * removed and the same rig is captured directly from where the view looked from (the view's camera in the destination),
+ * with the same framing; the two frames are compared region by region and by the wall's mean luminance and hue. Within a
+ * dimension and into the Nether the lit and shadowed wall, the sky and the wall's tone must match. The camera's shadow map
+ * does not cover another dimension, so a view into a lit one is unshadowed and the overhang's shadow is only reported:
+ * for the overworld seen from elsewhere the sunlit wall, the sky and the tone of the wall's lit band must match, for the
+ * End seen from the overworld the wall its key light reaches and the sky. The pool's surface must match wherever the view
+ * mirrors the wall as the camera there sees it: within a dimension and into the Nether and the End. The overworld seen from
+ * elsewhere mirrors the wall unshadowed, so its pool is only reported. The cloud layer's wind is held still so the
+ * direct capture, taken after the portal one, sees the same cloud shadow. Run alone with gametest.py --metal to check
+ * Metal Shaders, or on any renderer for the same contract.
  */
 public final class MetalShadedViewClientGameTest implements FabricClientGameTest {
     public static final String SHADING_LINE = "WORMHOLES_STREAMED_SHADING";
     public static final String REGION_LINE = "WORMHOLES_SHADED_REGION";
+    public static final String TONE_LINE = "WORMHOLES_SHADED_TONE";
     private static final Logger LOGGER = LoggerFactory.getLogger("WormholesClientGameTest");
-    private static final BlockPos REFERENCE = new BlockPos(-300, 110, 400);
     private static final BlockPos SOURCE = new BlockPos(-300, 110, 300);
     private static final BlockPos DESTINATION = new BlockPos(-320, 110, 300);
     private static final BlockPos ROTATED_SOURCE = new BlockPos(-300, 110, 700);
@@ -58,11 +65,22 @@ public final class MetalShadedViewClientGameTest implements FabricClientGameTest
     private static final float NORTH_YAW = 180.0F;
     private static final BlockPos END_SOURCE = new BlockPos(-300, 110, 500);
     private static final BlockPos END_DESTINATION = new BlockPos(100, 80, 0);
-    private static final BlockPos END_REFERENCE = new BlockPos(100, 80, 100);
     private static final BlockPos END_SAME_SOURCE = new BlockPos(100, 80, 200);
     private static final BlockPos END_SAME_DESTINATION = new BlockPos(60, 80, 200);
-    private static final int END_TOLERANCE = 64;
-    private static final int END_MINIMUM_LUMA = 20;
+    private static final BlockPos NETHER_SOURCE = new BlockPos(-300, 110, 900);
+    private static final BlockPos NETHER_DESTINATION = new BlockPos(100, 90, 0);
+    private static final BlockPos NETHER_RETURN_SOURCE = new BlockPos(100, 90, 200);
+    /** Between the same-dimension and End rigs, under the same open sky: a view of the overworld from elsewhere has no cloud shadow either. */
+    private static final BlockPos OVERWORLD_FROM_NETHER = new BlockPos(-300, 110, 400);
+    private static final double TONE_LUMA = 12.0D;
+    private static final double TONE_HUE = 12.0D;
+    private static final double TONE_SATURATION = 0.1D;
+    private static final double TONE_WALL_HALF_WIDTH = 5.5D;
+    private static final double TONE_WALL_BOTTOM = 0.5D;
+    private static final double TONE_WALL_TOP = 5.0D;
+    private static final double TONE_LIT_BOTTOM = 0.2D;
+    private static final double TONE_LIT_TOP = 1.4D;
+    private static final String CLOUD_WIND = "mcopt.shade.clouds.wind";
     private static final int APERTURE_WIDTH = 9;
     private static final int APERTURE_HEIGHT = 7;
     private static final int WALL_DEPTH = 12;
@@ -74,6 +92,7 @@ public final class MetalShadedViewClientGameTest implements FabricClientGameTest
     private static final int SETTLE_TICKS = 80;
     private static final int PROBE_RADIUS = 6;
     private static final int WALL_TOLERANCE = 14;
+    private static final int SKY_TOLERANCE = 14;
     private static final int SHADOW_CONTRAST = 12;
     private static final int CLOUD_BLOCK = 32;
     private static final int CLOUD_BAND_ROWS = 400;
@@ -83,11 +102,27 @@ public final class MetalShadedViewClientGameTest implements FabricClientGameTest
     private static final float SKY_PITCH = -20.0F;
     private static final int SKY_SETTLE_TICKS = 40;
     private static final int CLOUD_MARGIN = 220;
-    private static final Region[] REGIONS = {
-        new Region("lit", -WALL_DEPTH + 1, 1.0D, 0.5D, true),
-        new Region("shadow", -WALL_DEPTH + 1, 4.8D, 0.5D, true),
-        new Region("water", -3.5D, -0.125D, 0.5D, false),
-        new Region("sky", -WALL_DEPTH + 1, 10.0D, 0.5D, false)};
+    private static final Region LIT = new Region("lit", -WALL_DEPTH + 1, 1.0D, 0.5D, WALL_TOLERANCE);
+    private static final Region SHADOW = new Region("shadow", -WALL_DEPTH + 1, 4.8D, 0.5D, WALL_TOLERANCE);
+    private static final Region SKY = new Region("sky", -WALL_DEPTH + 1, 10.0D, 0.5D, SKY_TOLERANCE);
+    /** The wall's south end near the floor, which the End's fixed key light (from the south-east, 55 degrees up) reaches past the overhang. */
+    private static final Region KEY_LIT = new Region("key-lit", -WALL_DEPTH + 1, 0.7D, 7.25D, WALL_TOLERANCE);
+    private static final Region[] REGIONS = {LIT, SHADOW, SKY, KEY_LIT};
+    /** The pool's surface (source water, 14/16 of a block above the floor's top) inside a half-block margin: x west of the sill, z from the aperture's centre line. */
+    private static final double POOL_SURFACE = -0.125D;
+    private static final double POOL_WEST = -4.5D;
+    private static final double POOL_EAST = -1.5D;
+    private static final double POOL_NORTH = -1.5D;
+    private static final double POOL_SOUTH = 2.5D;
+    private static final int POOL_SAMPLES = 5;
+    private static final int POOL_RADIUS = 2;
+    private static final int WATER_TOLERANCE = 14;
+    /** The regions a view must match where the renderer has everything it has for its own camera. */
+    private static final Set<Region> WHOLE = Set.of(LIT, SHADOW, SKY);
+    /** The regions a view of the overworld from another dimension must match: it has no shadow map there. */
+    private static final Set<Region> UNSHADOWED = Set.of(LIT, SKY);
+    /** The regions a view of the End from the overworld must match: no shadow map there either, so the wall its key light reaches and the sky. */
+    private static final Set<Region> END_UNSHADOWED = Set.of(KEY_LIT, SKY);
 
     @Override
     public void runTest(ClientGameTestContext context) {
@@ -98,7 +133,7 @@ public final class MetalShadedViewClientGameTest implements FabricClientGameTest
             FabricSeamlessServer server = new FabricSeamlessServer(singleplayer.getServer(), connection);
             SeamlessScenario.join(client);
             SeamlessScenario.assertSeamlessNegotiated(client);
-            List<UUID> portals = server.computeOnServer(minecraftServer -> build(minecraftServer, connection.getServerPlayer()));
+            Pairs pairs = server.computeOnServer(minecraftServer -> build(minecraftServer, connection.getServerPlayer()));
             client.runOnClient(minecraft -> {
                 minecraft.options.setCameraType(CameraType.FIRST_PERSON);
                 minecraft.options.cloudStatus().set(CloudStatus.FANCY);
@@ -106,44 +141,105 @@ public final class MetalShadedViewClientGameTest implements FabricClientGameTest
                     ClientGui.toggleHud(minecraft);
                 }
             });
-            List<String> failures = new ArrayList<>();
-            stand(client, server, connection, Level.OVERWORLD, REFERENCE, false);
-            FramebufferProbe direct = capture(client, output(client, "direct"));
-            int[][] directMeans = means(client, direct, REFERENCE);
-            FramebufferProbe directSky = skyward(client, "direct-sky");
-            stand(client, server, connection, Level.OVERWORLD, SOURCE, true);
-            shadingLine(client);
-            FramebufferProbe portal = capture(client, output(client, "portal"));
-            int[][] portalMeans = means(client, portal, SOURCE);
-            FramebufferProbe portalSky = skyward(client, "portal-sky");
-            compare("", directMeans, portalMeans, failures);
-            clouds("clouds", directSky, portalSky, failures);
-            standAt(client, server, connection, Level.OVERWORLD, rotatedEye(), NORTH_YAW, SKY_PITCH, false);
-            FramebufferProbe directRotated = capture(client, output(client, "direct-rotated"));
-            stand(client, server, connection, Level.OVERWORLD, ROTATED_SOURCE, true);
-            FramebufferProbe rotated = skyward(client, "rotated-portal");
-            clouds("clouds-rotated", directRotated, rotated, failures);
-            stand(client, server, connection, Level.OVERWORLD, END_SOURCE, true);
-            FramebufferProbe endPortal = capture(client, output(client, "end-portal"));
-            int[][] endPortalMeans = means(client, endPortal, END_SOURCE);
-            stand(client, server, connection, Level.END, END_REFERENCE, false);
-            FramebufferProbe endDirect = capture(client, output(client, "end-direct"));
-            int[][] endDirectMeans = means(client, endDirect, END_REFERENCE);
-            compareEnd("end", endDirectMeans, endPortalMeans, failures);
-            stand(client, server, connection, Level.END, END_DESTINATION, true);
-            FramebufferProbe fromEnd = capture(client, output(client, "overworld-from-end-portal"));
-            int[][] fromEndMeans = means(client, fromEnd, END_DESTINATION);
-            compareEnd("from-end", directMeans, fromEndMeans, failures);
-            stand(client, server, connection, Level.END, END_SAME_SOURCE, true);
-            FramebufferProbe endSame = capture(client, output(client, "end-same-portal"));
-            int[][] endSameMeans = means(client, endSame, END_SAME_SOURCE);
-            compare("end-same", endDirectMeans, endSameMeans, failures);
-            server.removePortals(portals);
-            SeamlessScenario.assertTrue(failures.isEmpty(), String.join("; ", failures));
+            String wind = System.getProperty(CLOUD_WIND);
+            System.setProperty(CLOUD_WIND, "0");
+            try {
+                List<String> failures = new ArrayList<>();
+                stand(client, server, connection, Level.OVERWORLD, SOURCE, true);
+                shadingLine(client);
+                Capture portal = captureRig(client, "portal", SOURCE);
+                FramebufferProbe portalSky = skyward(client, "portal-sky");
+                stand(client, server, connection, Level.OVERWORLD, ROTATED_SOURCE, true);
+                FramebufferProbe rotated = skyward(client, "rotated-portal");
+                server.removePortals(pairs.same());
+                server.removePortals(pairs.rotated());
+                stand(client, server, connection, Level.OVERWORLD, DESTINATION, false);
+                Capture direct = captureRig(client, "direct", DESTINATION);
+                FramebufferProbe directSky = skyward(client, "direct-sky");
+                standAt(client, server, connection, Level.OVERWORLD, rotatedEye(), NORTH_YAW, SKY_PITCH, false);
+                FramebufferProbe directRotated = capture(client, output(client, "direct-rotated"));
+                compare("", direct, portal, WHOLE, Tone.WALL, true, failures);
+                clouds("clouds", directSky, portalSky, failures);
+                clouds("clouds-rotated", directRotated, rotated, failures);
+
+                stand(client, server, connection, Level.OVERWORLD, END_SOURCE, true);
+                Capture endPortal = captureRig(client, "end-portal", END_SOURCE);
+                stand(client, server, connection, Level.END, END_DESTINATION, true);
+                Capture fromEnd = captureRig(client, "overworld-from-end-portal", END_DESTINATION);
+                stand(client, server, connection, Level.END, END_SAME_SOURCE, true);
+                Capture endSame = captureRig(client, "end-same-portal", END_SAME_SOURCE);
+                server.removePortals(pairs.end());
+                server.removePortals(pairs.endSame());
+                stand(client, server, connection, Level.END, END_DESTINATION, false);
+                Capture endDirect = captureRig(client, "end-direct", END_DESTINATION);
+                stand(client, server, connection, Level.END, END_SAME_DESTINATION, false);
+                Capture endSameDirect = captureRig(client, "end-same-direct", END_SAME_DESTINATION);
+                stand(client, server, connection, Level.OVERWORLD, END_SOURCE, false);
+                Capture fromEndDirect = captureRig(client, "overworld-from-end-direct", END_SOURCE);
+                compare("end", endDirect, endPortal, END_UNSHADOWED, Tone.NONE, true, failures);
+                compare("end-same", endSameDirect, endSame, WHOLE, Tone.WALL, true, failures);
+                compare("from-end", fromEndDirect, fromEnd, UNSHADOWED, Tone.LIT_BAND, false, failures);
+
+                stand(client, server, connection, Level.OVERWORLD, NETHER_SOURCE, true);
+                Capture netherPortal = captureRig(client, "nether-portal", NETHER_SOURCE);
+                stand(client, server, connection, Level.NETHER, NETHER_RETURN_SOURCE, true);
+                Capture fromNether = captureRig(client, "overworld-from-nether-portal", NETHER_RETURN_SOURCE);
+                server.removePortals(pairs.nether());
+                stand(client, server, connection, Level.NETHER, NETHER_DESTINATION, false);
+                Capture netherDirect = captureRig(client, "nether-direct", NETHER_DESTINATION);
+                stand(client, server, connection, Level.OVERWORLD, OVERWORLD_FROM_NETHER, false);
+                Capture fromNetherDirect = captureRig(client, "overworld-from-nether-direct", OVERWORLD_FROM_NETHER);
+                compare("nether", netherDirect, netherPortal, WHOLE, Tone.WALL, true, failures);
+                compare("from-nether", fromNetherDirect, fromNether, UNSHADOWED, Tone.LIT_BAND, false, failures);
+                SeamlessScenario.assertTrue(failures.isEmpty(), String.join("; ", failures));
+            } finally {
+                if (wind == null) {
+                    System.clearProperty(CLOUD_WIND);
+                } else {
+                    System.setProperty(CLOUD_WIND, wind);
+                }
+            }
         }
     }
 
-    private static List<UUID> build(MinecraftServer server, ServerPlayer actor) {
+    /** The rig's regions and the tone of its whole wall and of the wall's lit band below the overhang's shadow, as one stand saw them. */
+    private record Capture(int[][] means, double[] wall, double[] litBand, int[] water) {
+    }
+
+    /** Each portal pair's ids, removed before the rigs they show are captured directly. */
+    private record Pairs(List<UUID> same, List<UUID> rotated, List<UUID> end, List<UUID> endSame, List<UUID> nether) {
+    }
+
+    private static Capture captureRig(FabricSeamlessClient client, String name, BlockPos site) {
+        FramebufferProbe frame = capture(client, output(client, name));
+        return new Capture(means(client, frame, site), wallTone(client, frame, site, TONE_WALL_BOTTOM, TONE_WALL_TOP),
+            wallTone(client, frame, site, TONE_LIT_BOTTOM, TONE_LIT_TOP), pool(client, frame, site));
+    }
+
+    /** The mean colour of the pool's surface: a grid of points over it, each averaged over a few pixels around where it projects. */
+    private static int[] pool(FabricSeamlessClient client, FramebufferProbe frame, BlockPos site) {
+        long red = 0L;
+        long green = 0L;
+        long blue = 0L;
+        int count = 0;
+        for (int i = 0; i < POOL_SAMPLES; i++) {
+            for (int j = 0; j < POOL_SAMPLES; j++) {
+                double dx = POOL_WEST + (POOL_EAST - POOL_WEST) * i / (POOL_SAMPLES - 1);
+                double dz = POOL_NORTH + (POOL_SOUTH - POOL_NORTH) * j / (POOL_SAMPLES - 1);
+                Vec3 point = new Vec3(site.getX() + dx, site.getY() + POOL_SURFACE, site.getZ() + APERTURE_WIDTH / 2 + dz);
+                int[] pixel = client.computeOnClient(minecraft -> FramebufferProbe.screen(minecraft, point));
+                SeamlessScenario.assertTrue(pixel != null, "the pool projects off screen from " + site);
+                int color = frame.average(pixel[0], pixel[1], POOL_RADIUS);
+                red += (color >> 16) & 0xFF;
+                green += (color >> 8) & 0xFF;
+                blue += color & 0xFF;
+                count++;
+            }
+        }
+        return new int[] {(int) (red / count), (int) (green / count), (int) (blue / count)};
+    }
+
+    private static Pairs build(MinecraftServer server, ServerPlayer actor) {
         WormholesModRuntime runtime = runtime(server);
         ServerLevel level = server.overworld();
         CommandSourceStack source = server.createCommandSourceStack();
@@ -152,16 +248,21 @@ public final class MetalShadedViewClientGameTest implements FabricClientGameTest
         server.getCommands().performPrefixedCommand(source, "gamerule doWeatherCycle false");
         server.getCommands().performPrefixedCommand(source, "weather clear");
         ServerLevel end = server.getLevel(Level.END);
+        ServerLevel nether = server.getLevel(Level.NETHER);
         ground(level, SOURCE);
+        backdrop(level, SOURCE);
         ground(level, ROTATED_SOURCE);
+        backdrop(level, ROTATED_SOURCE);
         ground(level, ROTATED_DESTINATION);
-        rig(level, REFERENCE);
         rig(level, DESTINATION);
         rig(level, END_SOURCE);
         rig(end, END_DESTINATION);
-        rig(end, END_REFERENCE);
         ground(end, END_SAME_SOURCE);
         rig(end, END_SAME_DESTINATION);
+        ground(level, NETHER_SOURCE);
+        rig(nether, NETHER_DESTINATION);
+        ground(nether, NETHER_RETURN_SOURCE);
+        rig(level, OVERWORLD_FROM_NETHER);
         MinecraftPortal sourcePortal = runtime.portals().create(actor.getUUID(), level, cells(SOURCE), PortalType.WORMHOLE, new Vec3(-1, 0, 0));
         MinecraftPortal destinationPortal = runtime.portals().create(actor.getUUID(), level, cells(DESTINATION), PortalType.WORMHOLE, new Vec3(-1, 0, 0));
         MinecraftPortal rotatedSource = runtime.portals().create(actor.getUUID(), level, cells(ROTATED_SOURCE), PortalType.WORMHOLE, new Vec3(-1, 0, 0));
@@ -180,6 +281,17 @@ public final class MetalShadedViewClientGameTest implements FabricClientGameTest
             portal.setAmbientStyle(AmbientParticleStyle.OFF);
         }
         SeamlessScenario.assertTrue(runtime.portals().link(actor, endSameSource.getId(), endSameDestination.getId()), "shaded view End-to-End link rejected");
+        MinecraftPortal netherSource = runtime.portals().create(actor.getUUID(), level, cells(NETHER_SOURCE), PortalType.WORMHOLE, new Vec3(-1, 0, 0));
+        MinecraftPortal netherDestination = runtime.portals().create(actor.getUUID(), nether, cells(NETHER_DESTINATION), PortalType.WORMHOLE, new Vec3(-1, 0, 0));
+        MinecraftPortal netherReturn = runtime.portals().create(actor.getUUID(), nether, cells(NETHER_RETURN_SOURCE), PortalType.WORMHOLE, new Vec3(-1, 0, 0));
+        MinecraftPortal overworldFromNether = runtime.portals().create(actor.getUUID(), level, cells(OVERWORLD_FROM_NETHER), PortalType.WORMHOLE, new Vec3(-1, 0, 0));
+        SeamlessScenario.assertTrue(netherSource != null && netherDestination != null && netherReturn != null && overworldFromNether != null,
+            "shaded view Nether portal creation rejected");
+        for (MinecraftPortal portal : List.of(netherSource, netherDestination, netherReturn, overworldFromNether)) {
+            portal.setAmbientStyle(AmbientParticleStyle.OFF);
+        }
+        SeamlessScenario.assertTrue(runtime.portals().link(actor, netherSource.getId(), netherDestination.getId()), "shaded view Nether link rejected");
+        SeamlessScenario.assertTrue(runtime.portals().link(actor, netherReturn.getId(), overworldFromNether.getId()), "shaded view Nether return link rejected");
         SeamlessScenario.assertTrue(runtime.portals().link(actor, sourcePortal.getId(), destinationPortal.getId()), "shaded view source link rejected");
         SeamlessScenario.assertTrue(runtime.portals().link(actor, destinationPortal.getId(), sourcePortal.getId()), "shaded view return link rejected");
         SeamlessScenario.assertTrue(runtime.portals().link(actor, endSource.getId(), endDestination.getId()), "shaded view End link rejected");
@@ -188,8 +300,9 @@ public final class MetalShadedViewClientGameTest implements FabricClientGameTest
         actor.getAbilities().mayfly = true;
         actor.getAbilities().flying = true;
         actor.onUpdateAbilities();
-        return List.of(sourcePortal.getId(), destinationPortal.getId(), rotatedSource.getId(), rotatedDestination.getId(), endSource.getId(), endDestination.getId(),
-            endSameSource.getId(), endSameDestination.getId());
+        return new Pairs(List.of(sourcePortal.getId(), destinationPortal.getId()), List.of(rotatedSource.getId(), rotatedDestination.getId()),
+            List.of(endSource.getId(), endDestination.getId()), List.of(endSameSource.getId(), endSameDestination.getId()),
+            List.of(netherSource.getId(), netherDestination.getId(), netherReturn.getId(), overworldFromNether.getId()));
     }
 
     /** The rig west of a site's sill: open ground, a white wall whose east face the morning sun lights under a six-block overhang, and a pool. */
@@ -199,6 +312,16 @@ public final class MetalShadedViewClientGameTest implements FabricClientGameTest
         fill(level, site.getX() - WALL_DEPTH, site.getY() - 1, centerZ - 8, site.getX() - WALL_DEPTH, site.getY() + 7, centerZ + 8, MinecraftDyedItems.concreteBlock(DyeColor.WHITE).defaultBlockState());
         fill(level, site.getX() - WALL_DEPTH + 1, site.getY() + 6, centerZ - 8, site.getX() - WALL_DEPTH + OVERHANG_DEPTH, site.getY() + 6, centerZ + 8, MinecraftDyedItems.concreteBlock(DyeColor.WHITE).defaultBlockState());
         fill(level, site.getX() - 5, site.getY() - 1, centerZ - 2, site.getX() - 2, site.getY() - 1, centerZ + 2, Blocks.WATER.defaultBlockState());
+    }
+
+    /**
+     * A still magenta wall just behind a source aperture, where the camera's own sky would be, so a view that is not drawn
+     * shows no clouds through the aperture.
+     */
+    private static void backdrop(ServerLevel level, BlockPos site) {
+        int centerZ = site.getZ() + APERTURE_WIDTH / 2;
+        fill(level, site.getX() - 2, site.getY() - 2, centerZ - 10, site.getX() - 2, site.getY() + 14, centerZ + 10,
+            MinecraftDyedItems.concreteBlock(DyeColor.MAGENTA).defaultBlockState());
     }
 
     /** Open air over a stone floor around a site's sill, so a stand sees nothing but the rig, or the view through the portal. */
@@ -284,25 +407,44 @@ public final class MetalShadedViewClientGameTest implements FabricClientGameTest
         return means;
     }
 
-    /** A view against the direct view of the same rig under the same sky: the renderer lights both, so the walls must match closely. */
-    private static void compare(String name, int[][] direct, int[][] portal, List<String> failures) {
+    /**
+     * A view against the direct capture of the same rig from the view's camera: each region's colour, the contrast between
+     * the lit and shadowed wall, and the wall's tone. The gated regions must match within their tolerance; the others are
+     * reported. The judged tone is the whole wall's for a view with the destination's shadow map, the sunlit band's for the
+     * overworld without it, and none for the End without it, whose key light leaves that band in the overhang's shadow.
+     * The pool is judged where the view mirrors the wall as the direct capture does.
+     */
+    private static void compare(String name, Capture direct, Capture portal, Set<Region> gated, Tone tone, boolean waterGated, List<String> failures) {
+        int waterDelta = 0;
+        for (int channel = 0; channel < 3; channel++) {
+            waterDelta = Math.max(waterDelta, Math.abs(direct.water()[channel] - portal.water()[channel]));
+        }
+        LOGGER.info("{} region={} direct={} portal={} delta={} gated={}", REGION_LINE, label(name, "water"), hex(direct.water()), hex(portal.water()), waterDelta,
+            waterGated);
+        if (waterGated && waterDelta > WATER_TOLERANCE) {
+            failures.add(label(name, "water") + " reads " + hex(portal.water()) + " through the portal against " + hex(direct.water()) + " directly");
+        }
         for (int index = 0; index < REGIONS.length; index++) {
             Region region = REGIONS[index];
             int delta = 0;
             for (int channel = 0; channel < 3; channel++) {
-                delta = Math.max(delta, Math.abs(direct[index][channel] - portal[index][channel]));
+                delta = Math.max(delta, Math.abs(direct.means()[index][channel] - portal.means()[index][channel]));
             }
-            LOGGER.info("{} region={} direct={} portal={} delta={}", REGION_LINE, label(name, region.name()), hex(direct[index]), hex(portal[index]), delta);
-            if (region.gated() && delta > WALL_TOLERANCE) {
-                failures.add(label(name, region.name()) + " wall reads " + hex(portal[index]) + " through the portal against " + hex(direct[index]) + " directly");
+            boolean judged = gated.contains(region);
+            LOGGER.info("{} region={} direct={} portal={} delta={} gated={}", REGION_LINE, label(name, region.name()), hex(direct.means()[index]),
+                hex(portal.means()[index]), delta, judged);
+            if (judged && delta > region.tolerance()) {
+                failures.add(label(name, region.name()) + " reads " + hex(portal.means()[index]) + " through the portal against " + hex(direct.means()[index]) + " directly");
             }
         }
-        int directContrast = luma(direct[0]) - luma(direct[1]);
-        int portalContrast = luma(portal[0]) - luma(portal[1]);
+        int directContrast = luma(direct.means()[0]) - luma(direct.means()[1]);
+        int portalContrast = luma(portal.means()[0]) - luma(portal.means()[1]);
         LOGGER.info("{} region={} direct={} portal={}", REGION_LINE, label(name, "contrast"), directContrast, portalContrast);
         if (name.isEmpty() && directContrast < SHADOW_CONTRAST) {
-            failures.add("the overhang casts no shadow on the directly seen wall: lit " + hex(direct[0]) + " shadow " + hex(direct[1]));
+            failures.add("the overhang casts no shadow on the directly seen wall: lit " + hex(direct.means()[0]) + " shadow " + hex(direct.means()[1]));
         }
+        compareTone(label(name, "wall"), direct.wall(), portal.wall(), tone == Tone.WALL, failures);
+        compareTone(label(name, "lit-band"), direct.litBand(), portal.litBand(), tone == Tone.LIT_BAND, failures);
     }
 
     /**
@@ -370,24 +512,73 @@ public final class MetalShadedViewClientGameTest implements FabricClientGameTest
     }
 
     /**
-     * A view into or out of the End against the direct view of the same rig under the camera's own sky. A view into the
-     * End takes the End's light and sky palette under an estimated exposure (the renderer meters the real one per frame),
-     * a view out of the End keeps the game's light, converted; both must still read as the rig, in colour and brightness.
+     * Mean luminance (0-255), hue (degrees) and saturation of a band of the rig's wall face as this stand sees it: the
+     * rectangle between the projections of the band's lower and upper corners, bottom and top blocks above the sill.
      */
-    private static void compareEnd(String name, int[][] direct, int[][] portal, List<String> failures) {
-        for (int index = 0; index < REGIONS.length; index++) {
-            Region region = REGIONS[index];
-            int delta = 0;
-            for (int channel = 0; channel < 3; channel++) {
-                delta = Math.max(delta, Math.abs(direct[index][channel] - portal[index][channel]));
+    private static double[] wallTone(FabricSeamlessClient client, FramebufferProbe frame, BlockPos site, double bottom, double top) {
+        double faceX = site.getX() - WALL_DEPTH + 1;
+        double centerZ = site.getZ() + APERTURE_WIDTH / 2 + 0.5D;
+        Vec3 low = new Vec3(faceX, site.getY() + bottom, centerZ - TONE_WALL_HALF_WIDTH);
+        Vec3 high = new Vec3(faceX, site.getY() + top, centerZ + TONE_WALL_HALF_WIDTH);
+        int[] a = client.computeOnClient(minecraft -> FramebufferProbe.screen(minecraft, low));
+        int[] b = client.computeOnClient(minecraft -> FramebufferProbe.screen(minecraft, high));
+        SeamlessScenario.assertTrue(a != null && b != null, "the wall projects off screen from " + site);
+        int x0 = Math.max(0, Math.min(a[0], b[0]));
+        int x1 = Math.min(frame.width() - 1, Math.max(a[0], b[0]));
+        int y0 = Math.max(0, Math.min(a[1], b[1]));
+        int y1 = Math.min(frame.height() - 1, Math.max(a[1], b[1]));
+        double red = 0.0D;
+        double green = 0.0D;
+        double blue = 0.0D;
+        long count = 0L;
+        for (int y = y0; y <= y1; y++) {
+            for (int x = x0; x <= x1; x++) {
+                int argb = frame.read(x, y);
+                red += (argb >> 16) & 0xFF;
+                green += (argb >> 8) & 0xFF;
+                blue += argb & 0xFF;
+                count++;
             }
-            LOGGER.info("{} region={}-{} direct={} portal={} delta={}", REGION_LINE, name, region.name(), hex(direct[index]), hex(portal[index]), delta);
-            if (luma(portal[index]) < END_MINIMUM_LUMA) {
-                failures.add(name + " " + region.name() + " reads " + hex(portal[index]) + " through the portal, too dark to be the rig");
-            }
-            if (region.gated() && delta > END_TOLERANCE) {
-                failures.add(name + " " + region.name() + " wall reads " + hex(portal[index]) + " through the portal against " + hex(direct[index]) + " directly");
-            }
+        }
+        SeamlessScenario.assertTrue(count > 0L, "the wall covers no pixels from " + site);
+        red /= count;
+        green /= count;
+        blue /= count;
+        double max = Math.max(red, Math.max(green, blue));
+        double min = Math.min(red, Math.min(green, blue));
+        double chroma = max - min;
+        double hue;
+        if (chroma <= 0.0D) {
+            hue = 0.0D;
+        } else if (max == red) {
+            hue = 60.0D * (((green - blue) / chroma) % 6.0D);
+        } else if (max == green) {
+            hue = 60.0D * ((blue - red) / chroma + 2.0D);
+        } else {
+            hue = 60.0D * ((red - green) / chroma + 4.0D);
+        }
+        return new double[] {(red * 299.0D + green * 587.0D + blue * 114.0D) / 1000.0D, hue < 0.0D ? hue + 360.0D : hue, max <= 0.0D ? 0.0D : chroma / max};
+    }
+
+    /** A wall band through a portal against the same band seen directly: the same mean luminance, and the same hue where both have colour. */
+    private static void compareTone(String name, double[] direct, double[] portal, boolean judged, List<String> failures) {
+        double luma = Math.abs(direct[0] - portal[0]);
+        double hue = Math.abs(direct[1] - portal[1]);
+        hue = Math.min(hue, 360.0D - hue);
+        boolean coloured = direct[2] >= TONE_SATURATION && portal[2] >= TONE_SATURATION;
+        LOGGER.info("{} name={} directLuma={} portalLuma={} directHue={} portalHue={} directSaturation={} portalSaturation={} gated={}", TONE_LINE, name,
+            String.format("%.1f", direct[0]), String.format("%.1f", portal[0]), String.format("%.0f", direct[1]), String.format("%.0f", portal[1]),
+            String.format("%.2f", direct[2]), String.format("%.2f", portal[2]), judged);
+        if (!judged) {
+            return;
+        }
+        if (luma > TONE_LUMA) {
+            failures.add(name + " wall luminance " + String.format("%.1f", portal[0]) + " through the portal against " + String.format("%.1f", direct[0]) + " directly");
+        }
+        if (coloured && hue > TONE_HUE) {
+            failures.add(name + " wall hue " + String.format("%.0f", portal[1]) + " through the portal against " + String.format("%.0f", direct[1]) + " directly");
+        } else if (!coloured && Math.abs(direct[2] - portal[2]) > TONE_SATURATION) {
+            failures.add(name + " wall saturation " + String.format("%.2f", portal[2]) + " through the portal against " + String.format("%.2f", direct[2]) + " directly");
         }
     }
 
@@ -429,13 +620,21 @@ public final class MetalShadedViewClientGameTest implements FabricClientGameTest
     }
 
     private static FramebufferProbe capture(FabricSeamlessClient client, Path output) {
+        client.runOnClient(minecraft -> MetalEnvironmentProbe.log(output.getFileName().toString()));
         AtomicReference<FramebufferProbe> captured = new AtomicReference<>();
         client.runOnClient(minecraft -> FramebufferProbe.capture(minecraft, output, captured::set));
         client.waitFor(minecraft -> captured.get() != null, TIMEOUT_TICKS);
         return captured.get();
     }
 
-    /** A probe on the rig, offset from the site's sill corner: x west of it, y above it, z from the aperture's centre line. */
-    private record Region(String name, double dx, double dy, double dz, boolean gated) {
+    /** A probe on the rig, offset from the site's sill corner: x west of it, y above it, z from the aperture's centre line; its tolerance where gated. */
+    private record Region(String name, double dx, double dy, double dz, int tolerance) {
+    }
+
+    /** Which of the wall's tones a comparison judges. */
+    private enum Tone {
+        WALL,
+        LIT_BAND,
+        NONE
     }
 }

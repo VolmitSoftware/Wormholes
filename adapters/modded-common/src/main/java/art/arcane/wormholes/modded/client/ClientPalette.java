@@ -16,6 +16,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 
+/** Shared by the client thread and the local mesh capture workers. */
 public final class ClientPalette {
     public static final int LOCAL_BASE = ViewStreamLimits.MAX_SESSION_PALETTE_SIZE;
     private static final int INITIAL_CAPACITY = 256;
@@ -46,7 +47,7 @@ public final class ClientPalette {
         }
     }
 
-    public int apply(ViewStreamMessage.Palette palette) throws ViewStreamProtocolException {
+    public synchronized int apply(ViewStreamMessage.Palette palette) throws ViewStreamProtocolException {
         List<ViewStreamMessage.PaletteEntry> entries = palette.entries();
         int applied = 0;
         for (int index = 0; index < entries.size(); index++) {
@@ -74,7 +75,7 @@ public final class ClientPalette {
         return applied;
     }
 
-    public BlockState state(int id) {
+    public synchronized BlockState state(int id) {
         if (id >= LOCAL_BASE) {
             int local = id - LOCAL_BASE;
             return local < localStates.size() ? localStates.get(local) : air;
@@ -86,7 +87,7 @@ public final class ClientPalette {
         return state == null ? air : state;
     }
 
-    public boolean known(int id) {
+    public synchronized boolean known(int id) {
         if (id >= LOCAL_BASE) {
             return id - LOCAL_BASE < localStates.size();
         }
@@ -97,7 +98,7 @@ public final class ClientPalette {
         return id == ViewStreamLimits.PALETTE_OCCLUDED || id == ViewStreamLimits.PALETTE_BACKING;
     }
 
-    public int localId(BlockState state) {
+    public synchronized int localId(BlockState state) {
         Objects.requireNonNull(state, "state");
         if (state.isAir()) {
             return ViewStreamLimits.PALETTE_AIR;
@@ -116,19 +117,19 @@ public final class ClientPalette {
         return air;
     }
 
-    public int size() {
+    public synchronized int size() {
         return size;
     }
 
-    public int localSize() {
+    public synchronized int localSize() {
         return localStates.size();
     }
 
-    public int unknownStates() {
+    public synchronized int unknownStates() {
         return unknownStates;
     }
 
-    public void reset() {
+    public synchronized void reset() {
         Arrays.fill(states, null);
         states[ViewStreamLimits.PALETTE_AIR] = air;
         size = ViewStreamLimits.RESERVED_PALETTE_IDS;

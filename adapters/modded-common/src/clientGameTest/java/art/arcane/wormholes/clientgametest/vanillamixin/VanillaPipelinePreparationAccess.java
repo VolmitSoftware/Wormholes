@@ -63,6 +63,9 @@ public abstract class VanillaPipelinePreparationAccess implements BankAccess {
     @Accessor("sky")
     public abstract RenderPipeline wormholesTest$skyDescriptor();
 
+    @Accessor("sceneDepth")
+    public abstract RenderPipeline wormholesTest$sceneDepthDescriptor();
+
     @Accessor("prepared")
     public abstract boolean prepared();
 
@@ -87,6 +90,9 @@ public abstract class VanillaPipelinePreparationAccess implements BankAccess {
     @Invoker("sky")
     public abstract CompiledRenderPipeline wormholesTest$getSky();
 
+    @Invoker("sceneDepth")
+    public abstract CompiledRenderPipeline wormholesTest$getSceneDepth();
+
     @Override
     public int descriptorCount() {
         return wormholesTest$descriptors().size();
@@ -95,6 +101,11 @@ public abstract class VanillaPipelinePreparationAccess implements BankAccess {
     @Override
     public int compiledCount() {
         return wormholesTest$compiled().size();
+    }
+
+    @Override
+    public List<Object> compiledDescriptors() {
+        return List.copyOf(wormholesTest$compiled().keySet());
     }
 
     @Override
@@ -131,6 +142,7 @@ public abstract class VanillaPipelinePreparationAccess implements BankAccess {
                 case FEATHER -> wormholesTest$getFeather();
                 case LAYER -> wormholesTest$getLayer();
                 case SKY -> wormholesTest$getSky();
+                case SCENE_DEPTH -> wormholesTest$getSceneDepth();
                 default -> throw new AssertionError("Unsupported fixed getter: " + key);
             };
         VanillaPipelinePreparationTap.require(result == expected.compiled(), "fixed getter replaced its compiled handle: " + key);
@@ -152,6 +164,7 @@ public abstract class VanillaPipelinePreparationAccess implements BankAccess {
                 case FEATHER -> wormholesTest$featherDescriptor();
                 case LAYER -> wormholesTest$layerDescriptor();
                 case SKY -> wormholesTest$skyDescriptor();
+                case SCENE_DEPTH -> wormholesTest$sceneDepthDescriptor();
                 default -> throw new AssertionError("Unsupported fixed descriptor: " + key);
             };
         }

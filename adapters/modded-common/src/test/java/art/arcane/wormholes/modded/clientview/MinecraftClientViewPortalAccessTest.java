@@ -194,7 +194,7 @@ public class MinecraftClientViewPortalAccessTest extends MinecraftTestBase {
         assertEquals(2, geometry.openCellCount());
         assertEquals(ApertureDescriptor.BLACKOUT_OFF, geometry.blackoutPolicy());
         assertNotEquals(0L, geometry.targetIdentity());
-        assertFalse(portals.refused(fixture.peer(), identity.itemId()));
+        assertFalse(portals.plateless(fixture.peer(), identity.itemId()));
         long revision = portals.geometryRevision(fixture.peer(), identity.itemId());
         Object scene = portals.scene().sceneKey(fixture.peer(), identity.itemId());
         assertNotNull(scene);
@@ -289,7 +289,7 @@ public class MinecraftClientViewPortalAccessTest extends MinecraftTestBase {
         assertEquals(1, fixture.scheduled().size());
         MinecraftClientViewPortalAccess portals = new MinecraftClientViewPortalAccess(fixture.runtime());
         assertNull(portals.plate(fixture.peer(), fixture.source().getId(), false));
-        assertFalse(portals.refused(fixture.peer(), fixture.source().getId()));
+        assertFalse(portals.plateless(fixture.peer(), fixture.source().getId()));
         assertEquals(1, fixture.scheduled().size());
         assertEquals(fixture.source().getId(), fixture.scheduled().get(0).key().portalId());
         assertTrue(fixture.scheduled().get(0).key().frontSide());
@@ -302,7 +302,7 @@ public class MinecraftClientViewPortalAccessTest extends MinecraftTestBase {
         MinecraftClientViewPortalAccess portals = new MinecraftClientViewPortalAccess(fixture.runtime());
         assertNull(portals.plate(fixture.peer(), fixture.source().getId(), false));
         assertEquals(0, fixture.scheduled().size());
-        assertFalse(portals.refused(fixture.peer(), fixture.source().getId()));
+        assertFalse(portals.plateless(fixture.peer(), fixture.source().getId()));
         when(fixture.rtp().plateIdentity(any(), any())).thenReturn(91L);
         assertNull(portals.plate(fixture.peer(), fixture.source().getId(), false));
         assertEquals(1, fixture.scheduled().size());
@@ -314,7 +314,7 @@ public class MinecraftClientViewPortalAccessTest extends MinecraftTestBase {
         boolean gate = FidelitySettings.rtpPlates;
         FidelitySettings.rtpPlates = false;
         try {
-            assertTrue(portals.refused(fixture.peer(), fixture.source().getId()));
+            assertTrue(portals.plateless(fixture.peer(), fixture.source().getId()));
         } finally {
             FidelitySettings.rtpPlates = gate;
         }
@@ -327,7 +327,7 @@ public class MinecraftClientViewPortalAccessTest extends MinecraftTestBase {
         assertTrue(MinecraftClientViewPortalAccess.ownable(fixture.source()));
         when(fixture.source().getTunnelType()).thenReturn("UNIVERSAL");
         assertFalse(MinecraftClientViewPortalAccess.ownable(fixture.source()));
-        assertTrue(portals.refused(fixture.peer(), fixture.source().getId()));
+        assertTrue(portals.plateless(fixture.peer(), fixture.source().getId()));
         assertNull(portals.geometry(fixture.peer(), fixture.source().getId(), new SessionPalette()));
         portals.frame(List.of(fixture.source()));
         List<UUID> interest = new ArrayList<>();
@@ -340,7 +340,7 @@ public class MinecraftClientViewPortalAccessTest extends MinecraftTestBase {
         boolean shared = FidelitySettings.sharedPlate;
         FidelitySettings.sharedPlate = false;
         try {
-            assertTrue(portals.refused(fixture.peer(), fixture.source().getId()));
+            assertTrue(portals.plateless(fixture.peer(), fixture.source().getId()));
             assertNull(portals.plate(fixture.peer(), fixture.source().getId(), false));
         } finally {
             FidelitySettings.sharedPlate = shared;
@@ -769,7 +769,7 @@ public class MinecraftClientViewPortalAccessTest extends MinecraftTestBase {
         projection.maxProjectedCells = 10_000;
         WormholesSettings settings = new WormholesSettings(new MainConfig(), projection, new RenderConfig(), new NetworkConfig());
         List<ViewPlateBuilder.Job<BlockState, ServerLevel>> scheduled = new ArrayList<>();
-        ViewPlateCache<BlockState, ServerLevel> cache = new ViewPlateCache<>(FidelitySettings.plateMaxBytes, scheduled::add);
+        ViewPlateCache<BlockState, ServerLevel> cache = new ViewPlateCache<>(null, scheduled::add);
         when(runtime.configuration()).thenReturn(configuration);
         when(configuration.settings()).thenReturn(settings);
         when(runtime.portals()).thenReturn(registry);

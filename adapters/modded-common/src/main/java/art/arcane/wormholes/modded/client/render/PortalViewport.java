@@ -12,9 +12,11 @@ import org.joml.Matrix4fc;
 import java.util.List;
 
 record PortalViewport(int x, int y, int width, int height) {
-    private static final int TILE = 64;
-
     static PortalViewport coverage(AperturePolygon aperture, Matrix4dc transform, int width, int height, boolean zeroToOne) {
+        return coverage(aperture, transform, width, height, zeroToOne, 64);
+    }
+
+    static PortalViewport coverage(AperturePolygon aperture, Matrix4dc transform, int width, int height, boolean zeroToOne, int tile) {
         double[] matrix = transform.get(new double[16]);
         double minX = width;
         double minY = height;
@@ -34,10 +36,10 @@ record PortalViewport(int x, int y, int width, int height) {
         if (minX >= maxX || minY >= maxY) {
             return null;
         }
-        int left = Math.max(0, (int) Math.floor(minX / TILE) * TILE);
-        int bottom = Math.max(0, (int) Math.floor(minY / TILE) * TILE);
-        int right = Math.min(width, (int) Math.ceil(maxX / TILE) * TILE);
-        int top = Math.min(height, (int) Math.ceil(maxY / TILE) * TILE);
+        int left = Math.max(0, (int) Math.floor(minX / tile) * tile);
+        int bottom = Math.max(0, (int) Math.floor(minY / tile) * tile);
+        int right = Math.min(width, (int) Math.ceil(maxX / tile) * tile);
+        int top = Math.min(height, (int) Math.ceil(maxY / tile) * tile);
         return right > left && top > bottom ? new PortalViewport(left, bottom, right - left, top - bottom) : null;
     }
 

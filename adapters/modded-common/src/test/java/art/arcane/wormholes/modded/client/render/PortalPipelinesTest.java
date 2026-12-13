@@ -48,6 +48,7 @@ public class PortalPipelinesTest {
         }
         verifyDescriptor(PortalPipelines.compositePipeline(GpuFormat.RGBA8_UNORM), "portal_composite");
         verifyDescriptor(PortalPipelines.layerPipeline(), "portal_layer");
+        verifyDescriptor(PortalPipelines.sceneDepthPipeline(GpuFormat.RGBA8_UNORM), "portal_scene_depth");
     }
 
     @Test
@@ -82,8 +83,8 @@ public class PortalPipelinesTest {
             assertTrue(fixture.descriptors.isEmpty());
             fixture.bank.prepare();
             fixture.bank.prepare();
-            assertEquals(17, fixture.descriptors.size());
-            assertEquals(17, fixture.products.size());
+            assertEquals(18, fixture.descriptors.size());
+            assertEquals(18, fixture.products.size());
             int rgss = 0;
             int reflected = 0;
             int cutout = 0;
@@ -96,6 +97,7 @@ public class PortalPipelinesTest {
                     assertFalse(descriptor.isCull());
                 }
                 if (descriptor.getShaderDefines().values().containsKey("ALPHA_CUTOUT")) {
+                    assertEquals("0.5", descriptor.getShaderDefines().values().get("ALPHA_CUTOUT"));
                     cutout++;
                 }
             }
@@ -119,7 +121,8 @@ public class PortalPipelinesTest {
             assertSame(fixture.product("portal_composite_shape"), fixture.bank.compositeShape());
             assertSame(fixture.product("portal_feather"), fixture.bank.feather());
             assertSame(fixture.product("portal_layer"), fixture.bank.layer());
-            assertEquals(17, fixture.descriptors.size());
+            assertSame(fixture.product("portal_scene_depth"), fixture.bank.sceneDepth());
+            assertEquals(18, fixture.descriptors.size());
             fixture.bank.close();
             fixture.bank.close();
             for (CompiledRenderPipeline product : fixture.products.values()) {
@@ -127,6 +130,32 @@ public class PortalPipelinesTest {
             }
             verify(fixture.include, times(1)).close();
             assertThrows(IllegalStateException.class, fixture.bank::composite);
+        }
+    }
+
+    @Test
+    public void shadowCastersShareTheTerrainOffsetAndMotionIsOnlyCompiledOnDemand() {
+        try (PreparationFixture fixture = new PreparationFixture(-1)) {
+            fixture.bank.prepare();
+            assertFalse(fixture.descriptors.stream().anyMatch(pipeline -> pipeline.getShaderDefines().flags().contains("PORTAL_MOTION")));
+            fixture.bank.shadow();
+            RenderPipeline shadow = fixture.descriptors.getLast();
+            verifyDescriptor(shadow, "portal_shadow");
+            assertEquals(PortalPipelines.SECTION_OFFSET_BYTES, shadow.pushConstantSize());
+            assertEquals(GpuFormat.R32_FLOAT, shadow.getColorTargetStates().getFirst().format());
+            for (RenderPipeline pipeline : fixture.descriptors) {
+                if (pipeline.getShaderDefines().flags().contains("PORTAL_SHADOW")) {
+                    assertEquals(shadow.pushConstantSize(), pipeline.pushConstantSize());
+                }
+            }
+            for (boolean shaped : new boolean[]{false, true}) {
+                CompiledRenderPipeline motion = fixture.bank.motion(shaped);
+                RenderPipeline descriptor = fixture.descriptors.getLast();
+                verifyDescriptor(descriptor, shaped ? "portal_motion_shape" : "portal_motion");
+                assertTrue(descriptor.getShaderDefines().flags().contains("PORTAL_MOTION"));
+                assertEquals(shaped, descriptor.getShaderDefines().flags().contains("PORTAL_SHAPE"));
+                assertSame(motion, fixture.bank.motion(shaped));
+            }
         }
     }
 

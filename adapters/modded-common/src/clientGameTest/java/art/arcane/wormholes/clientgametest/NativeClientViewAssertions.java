@@ -18,8 +18,12 @@ import net.minecraft.world.level.block.state.BlockState;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 final class NativeClientViewAssertions {
+    private static final Pattern PENDING_BUILDS = Pattern.compile(" pending=(\\d+)");
+
     private NativeClientViewAssertions() {
     }
 
@@ -44,6 +48,22 @@ final class NativeClientViewAssertions {
 
     static boolean ready(int key) {
         return key != 0 && sections(key) > 0 && ClientPortalRenderer.instance().available(key);
+    }
+
+    /** Whether the client has captured every section its views can show and no mesh build is in flight. */
+    static boolean idle() {
+        Matcher builds = PENDING_BUILDS.matcher(ClientPortalRenderer.instance().debugLine());
+        return WormholesClient.instance().localMeshes().pending() == 0 && builds.find() && Integer.parseInt(builds.group(1)) == 0;
+    }
+
+    /** Changes whenever a view gains, loses or replaces a section, whether it came from the stream or a local capture. */
+    static long content() {
+        long content = 0L;
+        for (int key : WormholesClient.instance().session().portals().keySet().toIntArray()) {
+            ClientMeshSections.View view = WormholesClient.instance().session().meshes().view(key);
+            content = content * 31L + (view == null ? 0L : (long) view.generation() << 40 ^ view.contentRevision());
+        }
+        return content;
     }
 
     static boolean drawn(PortalView view) {

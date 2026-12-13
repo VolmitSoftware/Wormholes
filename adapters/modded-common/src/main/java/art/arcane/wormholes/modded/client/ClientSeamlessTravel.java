@@ -15,11 +15,16 @@ import art.arcane.optics.frame.Similarity;
 import art.arcane.optics.math.Angles;
 import art.arcane.optics.math.Box;
 import art.arcane.optics.math.Vec3d;
+import art.arcane.wormholes.modded.client.render.dh.DhPortalRendering;
+import art.arcane.wormholes.modded.client.render.stencil.PortalBackends;
 import art.arcane.wormholes.modded.client.render.stencil.PortalViews;
 import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
 import art.arcane.wormholes.modded.MinecraftScaleAccess;
 import art.arcane.wormholes.modded.seamless.StraddleCollision;
 import art.arcane.wormholes.modded.seamless.StraddleTracker;
+import art.arcane.wormholes.modded.MinecraftPortalTools;
+import art.arcane.wormholes.modded.clientview.PortalPick;
+import art.arcane.wormholes.network.client.ClientViewExtensions;
 import art.arcane.wormholes.network.client.TravelMessage;
 import art.arcane.wormholes.portal.ArrivalClearance;
 import art.arcane.wormholes.portal.OpeningRest;
@@ -35,9 +40,11 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.lang.invoke.MethodHandles;
 import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.Collections;
@@ -70,6 +77,7 @@ public final class ClientSeamlessTravel {
     private UUID declined;
     private StraddleTracker.Straddle returning;
     private boolean straddling;
+    private static boolean swapPrepared;
 
     public ClientSeamlessTravel(Consumer<TravelMessage> sender, ResidentLevels residents) {
         this.sender = sender;
@@ -134,6 +142,23 @@ public final class ClientSeamlessTravel {
             }
             default -> false;
         };
+    }
+
+    public boolean useThroughPortal(ClientViewSession session) {
+        Minecraft minecraft = Minecraft.getInstance();
+        LocalPlayer player = minecraft.player;
+        if (arms.isEmpty() || pending() || !session.active() || !session.has(ClientViewExtensions.PORTAL_USE)
+            || player == null || player != minecraft.getCameraEntity() || player.isSpectator()
+            || MinecraftPortalTools.isWand(player.getMainHandItem())) {
+            return false;
+        }
+        PortalPick pick = PortalPick.trace(player, arms.values(),
+            arm -> arm.resident() ? residents.level(arm.levelHandle()) : minecraft.level);
+        if (pick == null) {
+            return false;
+        }
+        sender.accept(pick.request());
+        return true;
     }
 
     public boolean armed() {
@@ -271,14 +296,7 @@ public final class ClientSeamlessTravel {
     }
 
     static boolean crossed(ApertureDescriptor geometry, Vec3 previous, Vec3 current) {
-        double side = geometry.frontSide() ? 1 : -1;
-        double before = geometry.signedDistance(previous.x, previous.y, previous.z) * side;
-        double after = geometry.signedDistance(current.x, current.y, current.z) * side;
-        if (before <= 0 || after > 0) {
-            return false;
-        }
-        Vec3 intersection = previous.lerp(current, before / (before - after));
-        return geometry.containsPoint(intersection.x, intersection.y, intersection.z);
+        return Double.isFinite(geometry.crossingFraction(ClientTravelMotion.vector(previous), ClientTravelMotion.vector(current)));
     }
 
     static TravelMessage.TravelPose crossingPose(LocalPlayer player, float partial) {
@@ -340,7 +358,9 @@ public final class ClientSeamlessTravel {
     private TravelMessage.TravelBegin crossedArm(LocalPlayer player, float partial, ClientLevel level, Vec3 previous, Vec3 eye) {
         String dimension = level.dimension().identifier().toString();
         TravelMessage.TravelBegin nearest = null;
-        double nearestDistance = Double.POSITIVE_INFINITY;
+        double first = Double.POSITIVE_INFINITY;
+        Vec3d from = ClientTravelMotion.vector(previous);
+        Vec3d to = ClientTravelMotion.vector(eye);
         Box traveller = null;
         for (TravelMessage.TravelBegin arm : arms.values()) {
             ApertureDescriptor geometry = arm.sourceGeometry();
@@ -348,19 +368,21 @@ public final class ClientSeamlessTravel {
                 continue;
             }
             String destination = arm.world().dimension();
+            double fraction = geometry.crossingFraction(from, to);
             if (EndPortalContact.contactArm(geometry, destination)) {
                 traveller = traveller == null ? traveller(player, partial) : traveller;
                 if (EndPortalContact.contact(geometry, destination, traveller) == null) {
                     continue;
                 }
             } else if (EndPortalContact.returnArm(geometry, destination) && geometry.frontSide() != EndPortalContact.underside(geometry.facingDirection())
-                || !crossed(geometry, previous, eye) && rest(level, player, partial, geometry, eye) == null) {
+                || !Double.isFinite(fraction) && rest(level, player, partial, geometry, eye) == null) {
                 continue;
             }
-            double distance = Math.abs(geometry.signedDistance(previous.x, previous.y, previous.z));
-            if (distance < nearestDistance) {
+            // Body contact and resting on a horizontal opening are checked at the end of the movement.
+            fraction = Math.min(1.0D, fraction);
+            if (fraction < first) {
                 nearest = arm;
-                nearestDistance = distance;
+                first = fraction;
             }
         }
         return nearest;
@@ -720,7 +742,32 @@ public final class ClientSeamlessTravel {
         TravelMessage.TravelBegin arm = nearestResident(minecraft.level, player);
         ClientLevel target = arm == null ? null : residents.level(arm.levelHandle());
         if (target != null && target != minecraft.level) {
-            ClientWorldLoader.prepareArrivalTerrain(target, ClientTravelMotion.point(arm.sourceToDestination(), camera.position()), false);
+            prepareSwap();
+            Pose looking = ClientTravelMotion.turned(ClientTravelMotion.capture(player), camera.yRot() - player.getYRot(), camera.xRot() - player.getXRot());
+            Pose arriving = ClientTravelMotion.arrive(arm, looking, ClientTravelMotion.vector(player.position()), MinecraftGravity.frame(player));
+            ClientWorldLoader.prepareArrivalTerrain(target, ClientTravelMotion.point(arm.sourceToDestination(), camera.position()),
+                ArrivalFacing.matrix(camera.getViewRotationProjectionMatrix(new Matrix4f()), camera.rotation(), arriving.yaw(), arriving.pitch()));
+        }
+    }
+
+    /** The swap frame is the first to run these classes; loading and verifying them there costs that frame. */
+    private void prepareSwap() {
+        if (swapPrepared) {
+            return;
+        }
+        swapPrepared = true;
+        ClientLevelSwitch.prepare(residents);
+        PortalBackends.pipeline();
+        PortalViews.prepareCrossing();
+        MethodHandles.Lookup lookup = MethodHandles.lookup();
+        try {
+            lookup.ensureInitialized(Crossing.class);
+            lookup.ensureInitialized(ClientTravelMotion.Carry.class);
+            lookup.ensureInitialized(DhPortalRendering.class);
+            lookup.ensureInitialized(StraddleCollision.class);
+            lookup.ensureInitialized(StraddleTracker.Endpoint.class);
+        } catch (IllegalAccessException failure) {
+            throw new IllegalStateException(failure);
         }
     }
 

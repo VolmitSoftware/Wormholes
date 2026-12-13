@@ -89,7 +89,7 @@ public final class ClientViewFixtures {
             environment, TravelMessage.ArrivalRules.FRAME, false, 0, null, true);
     }
 
-    static EnvironmentState environment() {
+    public static EnvironmentState environment() {
         EnvironmentState.Color color = new EnvironmentState.Color(0.125F, 0.5F, 1.25F);
         EnvironmentState.ColorAlpha alpha = new EnvironmentState.ColorAlpha(0.75F, 0.5F, 0.25F, 0.5F);
         return new EnvironmentState(18000L,

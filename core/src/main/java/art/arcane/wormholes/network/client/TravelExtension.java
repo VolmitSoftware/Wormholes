@@ -38,7 +38,7 @@ public final class TravelExtension implements ViewStreamExtension<TravelMessage>
     @Override
     public boolean serverbound(int id) {
         return switch (id) {
-            case TravelMessage.TRAVEL_CROSS, TravelMessage.REMOTE_VIEW_ACK, TravelMessage.REMOTE_LEVEL_REOPEN -> true;
+            case TravelMessage.PORTAL_USE, TravelMessage.TRAVEL_CROSS, TravelMessage.REMOTE_VIEW_ACK, TravelMessage.REMOTE_LEVEL_REOPEN -> true;
             default -> false;
         };
     }
@@ -63,6 +63,7 @@ public final class TravelExtension implements ViewStreamExtension<TravelMessage>
             case TravelMessage.TRAVEL_BEGIN -> "TRAVEL_BEGIN";
             case TravelMessage.TRAVEL_CANCEL -> "TRAVEL_CANCEL";
             case TravelMessage.TRAVEL_CROSS -> "TRAVEL_CROSS";
+            case TravelMessage.PORTAL_USE -> "PORTAL_USE";
             case TravelMessage.REMOTE_LEVEL_OPEN -> "REMOTE_LEVEL_OPEN";
             case TravelMessage.REMOTE_LEVEL_CLOSE -> "REMOTE_LEVEL_CLOSE";
             case TravelMessage.ROUTED_PACKET -> "ROUTED_PACKET";
@@ -82,7 +83,7 @@ public final class TravelExtension implements ViewStreamExtension<TravelMessage>
 
     @Override
     public long capabilities() {
-        return ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL;
+        return ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL | ClientViewExtensions.PORTAL_USE;
     }
 
     @Override
@@ -92,6 +93,9 @@ public final class TravelExtension implements ViewStreamExtension<TravelMessage>
 
     @Override
     public long requires(long capability) {
+        if (capability == ClientViewExtensions.PORTAL_USE) {
+            return ClientViewExtensions.SEAMLESS_TRAVEL | requires(ClientViewExtensions.SEAMLESS_TRAVEL);
+        }
         return capability == ClientViewExtensions.SEAMLESS_TRAVEL
             ? ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.ROOT_SOURCE | ViewStreamCapability.MESH_RENDER.mask()
             : ViewStreamCapability.NONE;
@@ -122,6 +126,11 @@ public final class TravelExtension implements ViewStreamExtension<TravelMessage>
                     out.u8(door.open() ? 1 : 0);
                 }
                 out.u8(begin.returnTraversable() ? 1 : 0);
+            }
+            case TravelMessage.PortalUse use -> {
+                identity(out, use.token(), use.generation());
+                out.u8(use.entity() ? 1 : 0);
+                out.i64(use.target());
             }
             case TravelMessage.TravelCross cross -> {
                 identity(out, cross.token(), cross.generation());
@@ -193,6 +202,7 @@ public final class TravelExtension implements ViewStreamExtension<TravelMessage>
             return switch (id) {
                 case TravelMessage.TRAVEL_BEGIN, TravelMessage.TRAVEL_CANCEL, TravelMessage.TRAVEL_CROSS, TravelMessage.TRAVEL_ACCEPT
                     -> decodeTravel(id, uuid(in), in.i64(), in);
+                case TravelMessage.PORTAL_USE -> new TravelMessage.PortalUse(uuid(in), in.i64(), bool(in), in.i64());
                 case TravelMessage.REMOTE_LEVEL_OPEN -> new TravelMessage.RemoteLevelOpen(in.u8(), world(in), EnvironmentStateCodec.read(in), in.u8(),
                     new TravelMessage.TravelCoordinate(in.i32(), in.i32()));
                 case TravelMessage.REMOTE_LEVEL_CLOSE -> new TravelMessage.RemoteLevelClose(in.u8());

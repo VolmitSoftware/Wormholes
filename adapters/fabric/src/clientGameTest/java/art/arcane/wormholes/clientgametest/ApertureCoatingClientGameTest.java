@@ -282,6 +282,14 @@ public final class ApertureCoatingClientGameTest implements FabricClientGameTest
         if (!context.computeOnClient(client -> StreamedBenchTap.supported()) || SHADER_PACK) {
             return null;
         }
+        int[] settled = new int[1];
+        long[] content = {Long.MIN_VALUE};
+        context.waitFor(client -> {
+            long now = NativeClientViewAssertions.content();
+            settled[0] = NativeClientViewAssertions.idle() && now == content[0] ? settled[0] + 1 : 0;
+            content[0] = now;
+            return settled[0] >= SETTLE_TICKS;
+        }, TIMEOUT_TICKS);
         FrameWindow window = new FrameWindow(COUNTED_FRAMES);
         context.runOnClient(client -> StreamedBenchTap.start(window, COUNTED_FRAMES, true));
         context.waitFor(client -> StreamedBenchTap.recorded(), TIMEOUT_TICKS);

@@ -77,9 +77,8 @@ public final class ClientViewClientGameTest implements FabricClientGameTest {
         connection.waitForClientboundPackets(context);
         awaitContent(context);
         assertPhysicalParity(context, server, connection);
-        boolean withinBudget = context.computeOnClient(client -> WormholesClient.instance().session().meshes().bytes()
-            + WormholesClient.instance().session().plates().bytes() <= WormholesClient.instance().config().plateMemoryBytes());
-        assertTrue(withinBudget, "native resident content exceeded the configured memory budget");
+        int unavailable = context.computeOnClient(client -> WormholesClient.instance().session().unavailableMeshes());
+        assertTrue(unavailable == 0, "a native portal view was switched off");
         int key = context.computeOnClient(client -> NativeClientViewAssertions.portalKey(SOURCE_MIN));
         server.runOnServer(minecraftServer -> {
             runtime(minecraftServer).portals().remove(player, pair.source());

@@ -19,6 +19,11 @@ final class ClientLevelSwitch {
     private ClientLevelSwitch() {
     }
 
+    static void prepare(ResidentLevels residents) {
+        ClientWorldLoader.initializeIfNeeded();
+        residents.particles().prepare((ParticleEngineAccess) Minecraft.getInstance().particleEngine);
+    }
+
     static void activate(ResidentLevels residents, ClientLevel destination, Pose pose, ClientTravelMotion.Carry carry) {
         Minecraft minecraft = Minecraft.getInstance();
         LocalPlayer player = minecraft.player;

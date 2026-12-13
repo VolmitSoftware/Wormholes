@@ -12,24 +12,24 @@ final class ClientViewHandshakeVersionTest {
     private static final int DATA_VERSION = 4325;
 
     @Test
-    void wireVersionIsEleven() {
-        assertEquals(12, ViewStreamLimits.WIRE_VERSION);
+    void wireVersionIsThirteen() {
+        assertEquals(13, ViewStreamLimits.WIRE_VERSION);
     }
 
     @Test
     void channelCarriesTheNativeProtocolVersion() {
         assertEquals("wormholes", ClientViewChannel.NAMESPACE);
-        assertEquals("v12", ClientViewChannel.PATH);
-        assertEquals("wormholes:v12", ClientViewChannel.CHANNEL);
+        assertEquals("v13", ClientViewChannel.PATH);
+        assertEquals("wormholes:v13", ClientViewChannel.CHANNEL);
     }
 
     @Test
-    void offerAdvertisesElevenAndATenHelloIsAWireMismatch() {
+    void offerAdvertisesThirteenAndATwelveHelloIsAWireMismatch() {
         ViewStreamHandshake.Policy policy = new ViewStreamHandshake.Policy(true, DATA_VERSION, ViewStreamCapability.ALL,
             ViewStreamLimits.DEFAULT_MAX_FRAME_BYTES, 100, 20, 8, true);
         ViewStreamHandshake handshake = new ViewStreamHandshake(policy, ClientViewExtensions.CODEC, 0L, () -> 7, () -> 0x1234L);
-        assertEquals(12, handshake.offer(0L).wire());
-        ViewStreamMessage.Hello previous = new ViewStreamMessage.Hello(10, DATA_VERSION, ViewStreamCapability.ALL, 1, 1, 0L, "fabric");
+        assertEquals(13, handshake.offer(0L).wire());
+        ViewStreamMessage.Hello previous = new ViewStreamMessage.Hello(12, DATA_VERSION, ViewStreamCapability.ALL, 1, 0L, "fabric");
         ViewStreamMessage.Decline decline = (ViewStreamMessage.Decline) handshake.onHello(previous, 1L, true).reply();
         assertEquals(ViewStreamMessage.DeclineReason.WIRE_MISMATCH, decline.reason());
     }

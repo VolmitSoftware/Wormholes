@@ -115,19 +115,6 @@ final class BukkitClientViewScene implements EntityScenes<ClientViewObserver>, C
     }
 
     @Override
-    public boolean observerVisible(ClientViewObserver observer, UUID portalId) {
-        ClientViewObserver.NestedContext context = observer.nestedContext(portalId);
-        if (observer.meshDepth() <= 0 || context == null || context.source().portal().getId().equals(portalId)) {
-            return false;
-        }
-        ViewWindow frame = context.source().transformFrame();
-        Location destinationEye = observer.reflectedEye(portalId);
-        Location eye = observer.eye();
-        return frame != null && !frame.mirror() && eye != null && destinationEye != null && destinationEye.getWorld() != null
-            && Objects.equals(destinationEye.getWorld(), eye.getWorld()) && eye.distanceSquared(destinationEye) > 1.0D;
-    }
-
-    @Override
     public List<FxMessage.FxEmitter> emitters(ClientViewObserver observer, UUID portalId, long tick) {
         ILocalPortal portal = portals.portal(observer, portalId);
         if (portal == null) {
@@ -191,8 +178,8 @@ final class BukkitClientViewScene implements EntityScenes<ClientViewObserver>, C
     }
 
     @Override
-    public boolean environmentUnavailable(ClientViewObserver observer, UUID parent, UUID portal) {
-        return environments.unavailable(observer.id(), parent, portal);
+    public boolean environmentUnavailable(ClientViewObserver observer, UUID parent, UUID portal, long tick) {
+        return environments.unavailable(observer.id(), parent, portal, tick);
     }
 
     @Override

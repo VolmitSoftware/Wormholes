@@ -62,12 +62,14 @@ public final class ClientMeshViews {
             EnvironmentState.Dimension dimension = environment == null ? null : environment.dimension();
             ClientMeshSections.Identity identity = view.identity();
             int blendRadius = Minecraft.getInstance().options.biomeBlendRadius().get();
-            boolean terrainUnchanged = scene != null && scene.view == view && Objects.equals(scene.transform, transform)
-                && Objects.equals(scene.identity, identity) && Objects.equals(scene.dimension, dimension)
-                && Objects.equals(scene.bounds, view.bounds()) && scene.blendRadius == blendRadius;
+            boolean contentUnchanged = scene != null && scene.view == view && Objects.equals(scene.transform, transform)
+                && Objects.equals(scene.identity, identity) && Objects.equals(scene.dimension, dimension) && scene.blendRadius == blendRadius;
+            boolean terrainUnchanged = contentUnchanged && Objects.equals(scene.bounds, view.bounds());
             if (!terrainUnchanged || scene.level != level || !scene.surfaceGeometry.sameSurface(portal.geometry())) {
                 boolean levelChanged = scene != null && scene.level != level;
-                boolean retain = terrainUnchanged && scene.surfaceGeometry.sameContentSurface(portal.geometry())
+                // The same view under new bounds or another depth keeps its meshes: the sections it no longer holds arrive as changes.
+                boolean retain = contentUnchanged
+                    && scene.surfaceGeometry.sameContentSurface(portal.geometry().withDepth(scene.surfaceGeometry.depthBlocks()))
                     && (!levelChanged || identity != null && scene.level.registryAccess() == level.registryAccess());
                 ClientMeshEntities features = retain && !levelChanged ? scene.features : new ClientMeshEntities(view, level);
                 PortalScene.MeshIdentity context = ClientMeshWorld.meshContext(new ClientMeshWorld.Snapshot(view, 0L,

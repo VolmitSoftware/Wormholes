@@ -23,7 +23,7 @@ import java.util.function.IntFunction;
 
 /**
  * The Wormholes client settings, opened from the mod list. View and portal settings apply as they change; the renderer
- * and memory budgets are read when the game starts. Closing the screen writes the settings file.
+ * and resident memory are read when the game starts. Closing the screen writes the settings file.
  */
 public final class WormholesSettingsScreen extends Screen {
     private static final int MEMORY_STEP_MB = 16;
@@ -32,7 +32,6 @@ public final class WormholesSettingsScreen extends Screen {
     private final Screen parent;
     private final WormholesClientConfig config;
     private final WormholesClientConfig.Renderer startRenderer;
-    private final int startPlateMemory;
     private final int startResidentMemory;
     private OptionsList list;
 
@@ -42,7 +41,6 @@ public final class WormholesSettingsScreen extends Screen {
         WormholesClient client = WormholesClient.instance();
         config = client == null ? new WormholesClientConfig() : client.config();
         startRenderer = config.rendererMode();
-        startPlateMemory = config.maxPlateMemoryMb;
         startResidentMemory = config.residentLevelMemoryMb;
     }
 
@@ -68,8 +66,6 @@ public final class WormholesSettingsScreen extends Screen {
             fraction("atmosphere_dominance", WormholesClientConfig.MAX_ATMOSPHERE_DOMINANCE_BLOCKS, 10, config.atmosphereDominanceBlocks,
                 "wormholes.settings.unit.blocks", value -> config.atmosphereDominanceBlocks = value),
             renderer(),
-            memory("plate_memory", WormholesClientConfig.MIN_PLATE_MEMORY_MB, WormholesClientConfig.MAX_PLATE_MEMORY_MB, config.maxPlateMemoryMb,
-                value -> config.maxPlateMemoryMb = value),
             memory("resident_memory", WormholesClientConfig.MIN_RESIDENT_LEVEL_MEMORY_MB, WormholesClientConfig.MAX_RESIDENT_LEVEL_MEMORY_MB,
                 config.residentLevelMemoryMb, value -> config.residentLevelMemoryMb = value),
         });
@@ -104,8 +100,7 @@ public final class WormholesSettingsScreen extends Screen {
     }
 
     private boolean restartPending() {
-        return config.rendererMode() != startRenderer || config.maxPlateMemoryMb != startPlateMemory
-            || config.residentLevelMemoryMb != startResidentMemory;
+        return config.rendererMode() != startRenderer || config.residentLevelMemoryMb != startResidentMemory;
     }
 
     private static OptionInstance<Integer> percent(String key, double min, double value, IntConsumer update) {

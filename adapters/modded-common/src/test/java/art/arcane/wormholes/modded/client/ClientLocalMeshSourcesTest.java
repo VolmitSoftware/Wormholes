@@ -50,8 +50,11 @@ import java.util.ArrayList;
 import java.lang.reflect.Field;
 import java.lang.reflect.Constructor;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
@@ -71,6 +74,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
 public class ClientLocalMeshSourcesTest extends MinecraftTestBase {
     private static final BlockBox BOUNDS = new BlockBox(0, 0, 0, 16, 16, 16);
@@ -99,7 +103,7 @@ public class ClientLocalMeshSourcesTest extends MinecraftTestBase {
             }
             Field revisionField = ClientMeshSections.class.getDeclaredField("revision");
             revisionField.setAccessible(true);
-            int revision = revisionField.getInt(fixture.session.meshes());
+            int revision = ((java.util.concurrent.atomic.AtomicInteger) revisionField.get(fixture.session.meshes())).get();
             clearInvocations(states);
             ClientLevel current = mock(ClientLevel.class);
             when(current.dimension()).thenReturn(Level.NETHER);
@@ -107,7 +111,7 @@ public class ClientLocalMeshSourcesTest extends MinecraftTestBase {
                 fixture.sources.update(fixture.session, current, 0, 0, 0);
             }
             verify(states, never()).getBlockState(anyInt(), anyInt(), anyInt());
-            assertEquals(revision, revisionField.getInt(fixture.session.meshes()));
+            assertEquals(revision, ((java.util.concurrent.atomic.AtomicInteger) revisionField.get(fixture.session.meshes())).get());
             assertSame(populated, fixture.session.meshes().view(populatedKey).section(0L));
             assertTrue(dependents(fixture, populatedKey).isEmpty());
             fixture.add(3);
@@ -115,7 +119,7 @@ public class ClientLocalMeshSourcesTest extends MinecraftTestBase {
                 fixture.sources.update(fixture.session, current, 0, 0, 0);
             }
             assertNotNull(fixture.session.meshes().view(3).section(0L));
-            assertTrue(revisionField.getInt(fixture.session.meshes()) > revision);
+            assertTrue(((java.util.concurrent.atomic.AtomicInteger) revisionField.get(fixture.session.meshes())).get() > revision);
             assertFalse(dependents(fixture, 3).isEmpty());
             fixture.state.set(Blocks.GOLD_BLOCK.defaultBlockState());
             fixture.sources.blockChanged(fixture.level, BlockPos.ZERO);
@@ -274,7 +278,7 @@ public class ClientLocalMeshSourcesTest extends MinecraftTestBase {
         pendingField.setAccessible(true);
         assertTrue(((Map<?, ?>) pendingField.get(source.sources)).isEmpty());
         assertNull(snapshot(source, "minecraft:overworld", 0L));
-        assertEquals(beforeBytes - 32_768L, source.sources.bytes());
+        assertEquals(beforeBytes - snapshotBytes(originalSnapshot), source.sources.bytes());
         assertSame(unrelatedSnapshot, snapshot(source, "minecraft:overworld", unrelatedSection));
         assertSame(activeSnapshot, snapshot(source, "minecraft:the_nether", 0L));
         assertSame(activeRoute, route(source, 1));
@@ -299,6 +303,247 @@ public class ClientLocalMeshSourcesTest extends MinecraftTestBase {
         assertSame(unrelatedSnapshot, snapshot(source, "minecraft:overworld", unrelatedSection));
     }
 
+    @Test
+    public void portalViewOfTheDepartedLevelKeepsItsLocalSectionsAcrossTheLevelSwitch() throws Exception {
+        Fixture fixture = new Fixture();
+        fixture.session.clearPortals();
+        fixture.add(2, false);
+        for (int tick = 0; tick < 100 && fixture.session.meshes().view(2).section(0L) == null; tick++) {
+            fixture.update();
+        }
+        ClientMeshSections.Section departed = fixture.session.meshes().view(2).section(0L);
+        assertNotNull(departed);
+        assertTrue(fixture.messages.stream().anyMatch(message -> message instanceof ViewStreamMessage.MeshLocal local
+            && local.portalKey() == 2 && local.available()));
+        fixture.messages.clear();
+        ClientLevel arrival = mock(ClientLevel.class);
+        when(arrival.dimension()).thenReturn(Level.NETHER);
+        fixture.retained.set(fixture.level);
+        for (int tick = 0; tick < 20; tick++) {
+            fixture.sources.update(fixture.session, arrival, 0, 0, 0);
+        }
+        assertSame(departed, fixture.session.meshes().view(2).section(0L));
+        assertFalse(fixture.messages.stream().anyMatch(message -> message instanceof ViewStreamMessage.MeshLocal local && !local.available()));
+
+        fixture.state.set(Blocks.GOLD_BLOCK.defaultBlockState());
+        fixture.sources.blockChanged(fixture.level, BlockPos.ZERO);
+        for (int tick = 0; tick < 20 && fixture.session.meshes().view(2).section(0L).state(0) != Blocks.GOLD_BLOCK.defaultBlockState(); tick++) {
+            fixture.sources.update(fixture.session, arrival, 0, 0, 0);
+        }
+        assertSame(Blocks.GOLD_BLOCK.defaultBlockState(), fixture.session.meshes().view(2).section(0L).state(0));
+
+        fixture.retained.set(null);
+        fixture.sources.update(fixture.session, arrival, 0, 0, 0);
+        assertTrue(fixture.messages.stream().anyMatch(message -> message instanceof ViewStreamMessage.MeshLocal local
+            && local.portalKey() == 2 && !local.available()));
+    }
+
+    @Test
+    public void oneTickCapturesEveryReachableSelectedSectionWhileItsTimeSliceLasts() throws Exception {
+        Fixture fixture = new Fixture(() -> 0L, 3);
+        ApertureDescriptor geometry = fixture.session.portal(1).geometry().withDepth(40);
+        fixture.session.handle(new ViewStreamMessage.Portal(1, 2, geometry, ApertureCoating.NONE, ViewStyle.NONE), fixture.sink);
+        fixture.session.handle(new ViewStreamMessage.MeshBegin(1, 2, MeshPlan.bounds(geometry), MeshPlan.capacity(geometry), 0), fixture.sink);
+        fixture.session.handle(new ViewStreamMessage.Environment(1, PortalEnvironmentTest.environment(PortalEnvironmentTest.identity())), fixture.sink);
+        fixture.sources.update(fixture.session, fixture.level, 0.5, 0.5, 0.75);
+        int first = derived(fixture, 1);
+        for (int tick = 0; tick < 20; tick++) {
+            fixture.sources.update(fixture.session, fixture.level, 0.5, 0.5, 0.75);
+        }
+        assertTrue(first > 16);
+        assertEquals(first, derived(fixture, 1));
+    }
+
+    @Test
+    public void captureFinishingAfterItsSourceChangedIsRedoneFromTheChangedSource() throws Exception {
+        List<Runnable> captures = new ArrayList<>();
+        Fixture fixture = new Fixture(System::nanoTime, 1, Runnable::run, captures::add);
+        fixture.update();
+        assertFalse(captures.isEmpty());
+        assertNull(fixture.session.meshes().view(1).section(0L));
+        fixture.state.set(Blocks.DIRT.defaultBlockState());
+        fixture.sources.blockChanged(fixture.level, BlockPos.ZERO);
+        for (int tick = 0; tick < 20; tick++) {
+            while (!captures.isEmpty()) {
+                captures.removeFirst().run();
+            }
+            fixture.update();
+            ClientMeshSections.Section section = fixture.session.meshes().view(1).section(0L);
+            if (section != null && section.state(0) == Blocks.DIRT.defaultBlockState()) {
+                break;
+            }
+        }
+        assertSame(Blocks.DIRT.defaultBlockState(), fixture.session.meshes().view(1).section(0L).state(0));
+    }
+
+    @Test
+    public void workStaysPendingUntilEveryPlannedSectionIsCapturedAndItsResultApplied() throws Exception {
+        List<Runnable> planner = new ArrayList<>();
+        List<Runnable> captures = new ArrayList<>();
+        Fixture fixture = new Fixture(System::nanoTime, 1, planner::add, captures::add);
+        assertEquals(0, fixture.sources.pending());
+        fixture.update();
+        assertTrue(fixture.sources.pending() > 0);
+        planner.removeFirst().run();
+        fixture.update();
+        assertFalse(captures.isEmpty());
+        assertTrue(fixture.sources.pending() > 0);
+        for (int tick = 0; tick < 100 && (fixture.sources.pending() > 0 || !captures.isEmpty()); tick++) {
+            while (!captures.isEmpty()) {
+                assertTrue(fixture.sources.pending() > 0);
+                captures.removeFirst().run();
+            }
+            fixture.update();
+        }
+        assertEquals(0, fixture.sources.pending());
+        assertNotNull(fixture.session.meshes().view(1).section(0L));
+
+        fixture.sources.blockChanged(fixture.level, BlockPos.ZERO);
+        assertTrue(fixture.sources.pending() > 0);
+    }
+
+    @Test
+    public void aReplanNamesExactlyTheSectionsThatLeftTheSelection() throws Exception {
+        Fixture fixture = new Fixture();
+        ApertureDescriptor geometry = fixture.session.portal(1).geometry().withDepth(128);
+        BlockBox bounds = MeshPlan.bounds(geometry);
+        Class<?> planType = Class.forName(ClientLocalMeshSources.class.getName() + "$Plan");
+        java.lang.reflect.Method of = planType.getDeclaredMethod("of", ApertureDescriptor.class, BlockBox.class, Vec3d.class,
+            it.unimi.dsi.fastutil.longs.LongOpenHashSet.class);
+        of.setAccessible(true);
+        java.lang.reflect.Method selectedOf = planType.getDeclaredMethod("selected");
+        java.lang.reflect.Method droppedOf = planType.getDeclaredMethod("dropped");
+        selectedOf.setAccessible(true);
+        droppedOf.setAccessible(true);
+        Object first = of.invoke(null, geometry, bounds, new Vec3d(0.5, 0.5, 5), new it.unimi.dsi.fastutil.longs.LongOpenHashSet());
+        it.unimi.dsi.fastutil.longs.LongOpenHashSet before = (it.unimi.dsi.fastutil.longs.LongOpenHashSet) selectedOf.invoke(first);
+        assertEquals(0, ((long[]) droppedOf.invoke(first)).length);
+        Object next = of.invoke(null, geometry, bounds, new Vec3d(48, 20, 16), before);
+        it.unimi.dsi.fastutil.longs.LongOpenHashSet after = (it.unimi.dsi.fastutil.longs.LongOpenHashSet) selectedOf.invoke(next);
+        Set<Long> expected = new HashSet<>();
+        for (long key : before.toLongArray()) {
+            if (!after.contains(key)) {
+                expected.add(key);
+            }
+        }
+        Set<Long> dropped = new HashSet<>();
+        for (long key : (long[]) droppedOf.invoke(next)) {
+            dropped.add(key);
+        }
+        assertFalse(expected.isEmpty());
+        assertEquals(expected, dropped);
+    }
+
+    @Test
+    public void sectionsThatLeftTheSelectionAreDroppedWithinTheTimeSliceAndTheRestCarryOver() throws Exception {
+        AtomicLong time = new AtomicLong();
+        AtomicLong step = new AtomicLong();
+        List<Runnable> planner = new ArrayList<>();
+        Fixture fixture = new Fixture(() -> time.getAndAdd(step.get()), 3, planner::add);
+        ApertureDescriptor geometry = fixture.session.portal(1).geometry().withDepth(40);
+        fixture.session.handle(new ViewStreamMessage.Portal(1, 2, geometry, ApertureCoating.NONE, ViewStyle.NONE), fixture.sink);
+        fixture.session.handle(new ViewStreamMessage.MeshBegin(1, 2, MeshPlan.bounds(geometry), MeshPlan.capacity(geometry), 0), fixture.sink);
+        fixture.session.handle(new ViewStreamMessage.Environment(1, PortalEnvironmentTest.environment(PortalEnvironmentTest.identity())), fixture.sink);
+        Vec3d moved = new Vec3d(48, 20, 16);
+        fixture.sources.update(fixture.session, fixture.level, 0.5, 0.5, 0.75);
+        planner.removeFirst().run();
+        for (int tick = 0; tick < 20; tick++) {
+            fixture.sources.update(fixture.session, fixture.level, 0.5, 0.5, 0.75);
+        }
+        Set<Long> before = derivedKeys(fixture);
+        for (int tick = 0; tick < 20 && planner.isEmpty(); tick++) {
+            fixture.sources.update(fixture.session, fixture.level, moved.x(), moved.y(), moved.z());
+        }
+        planner.removeFirst().run();
+        step.set(3_000_000L);
+        fixture.sources.update(fixture.session, fixture.level, moved.x(), moved.y(), moved.z());
+        Set<Long> selected = selectedKeys(fixture);
+        Set<Long> leaving = new HashSet<>(before);
+        leaving.removeAll(selected);
+        assertTrue(leaving.size() > 1);
+        Set<Long> left = new HashSet<>(leaving);
+        left.retainAll(derivedKeys(fixture));
+        assertFalse(left.isEmpty());
+        assertTrue(left.size() < leaving.size());
+        assertTrue(fixture.sources.pending() > 0);
+
+        step.set(0L);
+        for (int tick = 0; tick < 20; tick++) {
+            fixture.sources.update(fixture.session, fixture.level, moved.x(), moved.y(), moved.z());
+        }
+        Set<Long> after = derivedKeys(fixture);
+        assertTrue(selected.containsAll(after));
+        Set<Long> kept = new HashSet<>(before);
+        kept.retainAll(selected);
+        assertTrue(after.containsAll(kept));
+        assertEquals(0, fixture.sources.pending());
+    }
+
+    private static Set<Long> derivedKeys(Fixture fixture) throws ReflectiveOperationException {
+        Object route = route(fixture, 1);
+        Field field = route.getClass().getDeclaredField("derived");
+        field.setAccessible(true);
+        Set<Long> keys = new HashSet<>();
+        for (Object key : ((Map<?, ?>) field.get(route)).keySet()) {
+            keys.add((Long) key);
+        }
+        return keys;
+    }
+
+    private static Set<Long> selectedKeys(Fixture fixture) throws ReflectiveOperationException {
+        Object route = route(fixture, 1);
+        Field field = route.getClass().getDeclaredField("selected");
+        field.setAccessible(true);
+        return new HashSet<>((LongSet) field.get(route));
+    }
+
+    @Test
+    public void chunkReceiptRequeuesExactlyTheDisplaysSampledFromThatColumn() throws Exception {
+        Fixture fixture = new Fixture(() -> 0L, 3);
+        ApertureDescriptor geometry = fixture.session.portal(1).geometry().withDepth(40);
+        fixture.session.handle(new ViewStreamMessage.Portal(1, 2, geometry, ApertureCoating.NONE, ViewStyle.NONE), fixture.sink);
+        fixture.session.handle(new ViewStreamMessage.MeshBegin(1, 2, MeshPlan.bounds(geometry), MeshPlan.capacity(geometry), 0), fixture.sink);
+        fixture.session.handle(new ViewStreamMessage.Environment(1, PortalEnvironmentTest.environment(PortalEnvironmentTest.identity())), fixture.sink);
+        fixture.sources.update(fixture.session, fixture.level, 0.5, 0.5, 0.75);
+        Object route = route(fixture, 1);
+        Field derivedField = route.getClass().getDeclaredField("derived");
+        derivedField.setAccessible(true);
+        Map<?, ?> derived = (Map<?, ?>) derivedField.get(route);
+        assertTrue(derived.size() > 16);
+        Set<Long> expected = new HashSet<>();
+        Set<Long> untouched = new HashSet<>();
+        for (Map.Entry<?, ?> entry : derived.entrySet()) {
+            java.lang.reflect.Method dependencies = entry.getValue().getClass().getDeclaredMethod("dependencies");
+            dependencies.setAccessible(true);
+            boolean uses = false;
+            for (long source : (LongSet) dependencies.invoke(entry.getValue())) {
+                uses |= SectionPos.x(source) == 1 && SectionPos.z(source) == 0;
+            }
+            (uses ? expected : untouched).add((Long) entry.getKey());
+        }
+        assertFalse(expected.isEmpty());
+        assertFalse(untouched.isEmpty());
+        Field dirtyField = route.getClass().getDeclaredField("dirty");
+        dirtyField.setAccessible(true);
+        LongLinkedOpenHashSet dirty = (LongLinkedOpenHashSet) dirtyField.get(route);
+        dirty.clear();
+        fixture.sources.chunkChanged(fixture.level, 1, 0);
+        assertEquals(expected, new HashSet<>(dirty));
+    }
+
+    private static int derived(Fixture fixture, int key) throws ReflectiveOperationException {
+        Object route = route(fixture, key);
+        Field field = route.getClass().getDeclaredField("derived");
+        field.setAccessible(true);
+        return ((Map<?, ?>) field.get(route)).size();
+    }
+
+    private static long snapshotBytes(Object snapshot) throws ReflectiveOperationException {
+        java.lang.reflect.Method bytes = snapshot.getClass().getDeclaredMethod("bytes");
+        bytes.setAccessible(true);
+        return (long) bytes.invoke(snapshot);
+    }
+
     private static Object route(Fixture fixture, int key) throws ReflectiveOperationException {
         Field field = ClientLocalMeshSources.class.getDeclaredField("routes");
         field.setAccessible(true);
@@ -319,7 +564,7 @@ public class ClientLocalMeshSourcesTest extends MinecraftTestBase {
         Fixture fixture = new Fixture();
         ApertureDescriptor geometry = fixture.session.portal(1).geometry().withDepth(128);
         fixture.session.handle(new ViewStreamMessage.Portal(1, 2, geometry, ApertureCoating.NONE, ViewStyle.NONE), fixture.sink);
-        fixture.session.handle(new ViewStreamMessage.MeshBegin(1, 2, MeshPlan.bounds(geometry), MeshPlan.capacity(geometry)), fixture.sink);
+        fixture.session.handle(new ViewStreamMessage.MeshBegin(1, 2, MeshPlan.bounds(geometry), MeshPlan.capacity(geometry), 0), fixture.sink);
         fixture.session.handle(new ViewStreamMessage.Environment(1, PortalEnvironmentTest.environment(PortalEnvironmentTest.identity())), fixture.sink);
         Vec3d firstEye = new Vec3d(0.5, 0.5, 5);
         fixture.sources.update(fixture.session, fixture.level, firstEye.x(), firstEye.y(), firstEye.z());
@@ -352,10 +597,26 @@ public class ClientLocalMeshSourcesTest extends MinecraftTestBase {
         Field selectionField = route.getClass().getDeclaredField("selection");
         selectionField.setAccessible(true);
         List<Long> result = new ArrayList<>();
-        for (Object section : (List<?>) selectionField.get(route)) {
-            result.add((Long) section);
+        for (long section : (long[]) selectionField.get(route)) {
+            result.add(section);
         }
         return result;
+    }
+
+    @Test
+    public void sectionsArePlannedOnThePlannerAndCapturedOnceThePlanLands() throws Exception {
+        List<Runnable> planner = new ArrayList<>();
+        Fixture fixture = new Fixture(System::nanoTime, 1, planner::add);
+        fixture.update();
+        fixture.update();
+        assertEquals(1, planner.size());
+        assertTrue(selection(fixture).isEmpty());
+        assertNull(fixture.session.meshes().view(1).section(0L));
+
+        planner.removeFirst().run();
+        fixture.awaitSection();
+        assertFalse(selection(fixture).isEmpty());
+        assertTrue(planner.isEmpty());
     }
 
     @Test
@@ -578,12 +839,29 @@ public class ClientLocalMeshSourcesTest extends MinecraftTestBase {
         final ClientViewSession session;
         final ClientViewSession.Sink sink = mock(ClientViewSession.Sink.class);
 
+        final AtomicReference<ClientLevel> retained = new AtomicReference<>();
+
         Fixture() throws Exception {
             this(System::nanoTime);
         }
 
         private Fixture(LongSupplier nanoTime) throws Exception {
-            sources = new ClientLocalMeshSources(messages::add, nanoTime);
+            this(nanoTime, 1);
+        }
+
+        private Fixture(LongSupplier nanoTime, int radius) throws Exception {
+            this(nanoTime, radius, Runnable::run);
+        }
+
+        private Fixture(LongSupplier nanoTime, int radius, Executor planner) throws Exception {
+            this(nanoTime, radius, planner, Runnable::run);
+        }
+
+        private Fixture(LongSupplier nanoTime, int radius, Executor planner, Executor capture) throws Exception {
+            sources = new ClientLocalMeshSources(messages::add, dimension -> {
+                ClientLevel level = retained.get();
+                return level != null && level.dimension().identifier().toString().equals(dimension) ? level : null;
+            }, nanoTime, planner, capture);
             WormholesClientConfig config = new WormholesClientConfig();
             config.normalize();
             session = new ClientViewSession(config, new ClientPalette(BuiltInRegistries.BLOCK), 1, "test");
@@ -607,8 +885,8 @@ public class ClientLocalMeshSourcesTest extends MinecraftTestBase {
                 .thenAnswer(invocation -> chunks.get(ChunkPos.pack(invocation.getArgument(0), invocation.getArgument(1))));
             HolderOwner<Biome> owner = mock(HolderOwner.class);
             biome.set(Holder.Reference.createStandAlone(owner, ResourceKey.create(Registries.BIOME, Identifier.parse("minecraft:plains"))));
-            for (int x = -1; x <= 1; x++) {
-                for (int z = -1; z <= 1; z++) {
+            for (int x = -radius; x <= radius; x++) {
+                for (int z = -radius; z <= radius; z++) {
                     LevelChunk chunk = mock(LevelChunk.class);
                     LevelChunkSection section = mock(LevelChunkSection.class);
                     when(chunk.getPos()).thenReturn(new ChunkPos(x, z));
@@ -617,7 +895,7 @@ public class ClientLocalMeshSourcesTest extends MinecraftTestBase {
                         BlockState captured = state.get();
                         BlockState capturedMarker = marker.get();
                         Holder<Biome> capturedBiome = biome.get();
-                        LevelChunkSection immutable = mock(LevelChunkSection.class);
+                        LevelChunkSection immutable = radius > 1 ? mock(LevelChunkSection.class, withSettings().stubOnly()) : mock(LevelChunkSection.class);
                         when(immutable.getBlockState(anyInt(), anyInt(), anyInt())).thenAnswer(invocation ->
                             capturedMarker != null && (int) invocation.getArgument(0) == 2 && (int) invocation.getArgument(1) == 1
                                 && (int) invocation.getArgument(2) == 3 ? capturedMarker : captured);
@@ -634,10 +912,14 @@ public class ClientLocalMeshSourcesTest extends MinecraftTestBase {
         }
 
         private void add(int key) throws Exception {
-            ApertureDescriptor geometry = new ApertureDescriptor(0, 0, 0, Face.S.ordinal(), true, 0, true, 1, 1,
+            add(key, true);
+        }
+
+        private void add(int key, boolean mirror) throws Exception {
+            ApertureDescriptor geometry = new ApertureDescriptor(0, 0, 0, Face.S.ordinal(), true, 0, mirror, 1, 1,
                 new long[] {1}, ShapeDescriptor.FULL, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0.0D, 0, key, List.of());
             session.handle(new ViewStreamMessage.Portal(key, 1, geometry, ApertureCoating.NONE, ViewStyle.NONE), sink);
-            session.handle(new ViewStreamMessage.MeshBegin(key, 1, BOUNDS, 1), sink);
+            session.handle(new ViewStreamMessage.MeshBegin(key, 1, BOUNDS, 1, 0), sink);
             session.handle(new ViewStreamMessage.Environment(key, PortalEnvironmentTest.environment(PortalEnvironmentTest.identity())), sink);
         }
 

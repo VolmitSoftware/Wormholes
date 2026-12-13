@@ -11,6 +11,10 @@ import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.client.renderer.WeatherEffectRenderer;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.client.renderer.state.level.ParticlesRenderState;
+import net.minecraft.client.renderer.state.level.WeatherRenderState;
 import net.minecraft.client.multiplayer.ClientLevel;
 
 import java.util.List;
@@ -73,6 +77,9 @@ public interface PortalScene {
 
     LongIterable sectionKeys();
 
+    /** Advances whenever a section key is added or removed or a section's content changes. */
+    long contentRevision();
+
     long revision(long sectionKey);
 
     default boolean refreshing(long sectionKey) {
@@ -90,6 +97,20 @@ public interface PortalScene {
     default Predicate<EntityRenderState> entityVisibility(CameraRenderState camera, Frustum frustum) {
         return state -> true;
     }
+
+    /** The view's particles inside {@code frustum}, in destination coordinates, or null when it has none. */
+    default ParticlesRenderState particles(Frustum frustum) {
+        return null;
+    }
+
+    /**
+     * Extracts the destination's weather into {@code state} with {@code renderer}, raining at {@code rain}; returns the
+     * destination eye the weather is relative to, or null when the view has none.
+     */
+    default Vec3 weather(WeatherEffectRenderer renderer, WeatherRenderState state, float rain) {
+        return null;
+    }
+
     interface MeshIdentity {
         int contextHash();
 

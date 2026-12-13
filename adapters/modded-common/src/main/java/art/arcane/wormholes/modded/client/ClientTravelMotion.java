@@ -83,10 +83,6 @@ final class ClientTravelMotion {
         return position(toward.point(vector(point)));
     }
 
-    static Angles.Look look(OpticTransform toward, float yaw, float pitch) {
-        return toward.look(new Angles.Look(yaw, pitch));
-    }
-
     static Carry carry(LocalPlayer player) {
         if (!(player.avatarState() instanceof ClientAvatarStateAccess cloak)) {
             Vec3d position = vector(player.position());

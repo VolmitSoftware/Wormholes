@@ -24,7 +24,6 @@ import art.arcane.optics.fidelity.AtmosphereMode;
  */
 public final class FidelitySettings {
     public static volatile boolean sharedPlate = true;
-    public static volatile long plateMaxBytes = 33_554_432L;
     public static volatile int plateWorkers = 2;
     public static volatile boolean rtpPlates = true;
     public static volatile int plateLateralClampBlocks = 40;
@@ -63,7 +62,6 @@ public final class FidelitySettings {
         BedrockConfig bedrock = settings.getBedrock();
 
         sharedPlate = projection.sharedPlate;
-        plateMaxBytes = Math.max(1_048_576L, Math.min(1_073_741_824L, projection.plateMaxBytes));
         plateWorkers = clamp(projection.plateWorkers, 1, 16);
         rtpPlates = projection.rtpPlates;
         plateLateralClampBlocks = clamp(projection.plateLateralClampBlocks, 0, 64);

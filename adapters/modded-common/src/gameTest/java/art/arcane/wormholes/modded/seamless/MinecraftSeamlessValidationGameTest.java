@@ -13,6 +13,7 @@ import art.arcane.wormholes.modded.MinecraftTraversalContext;
 import art.arcane.wormholes.modded.MinecraftTraversalCostProvider;
 import art.arcane.wormholes.modded.MinecraftTravelCosts;
 import art.arcane.wormholes.modded.WormholesModRuntime;
+import art.arcane.wormholes.modded.clientview.PortalPick;
 import art.arcane.wormholes.modded.mixin.SeamlessChunkMapAccess;
 import art.arcane.wormholes.network.client.TravelMessage;
 import net.minecraft.core.BlockPos;
@@ -30,13 +31,19 @@ import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.NoteBlock;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -58,6 +65,7 @@ public final class MinecraftSeamlessValidationGameTest {
     private final List<String> passed = new ArrayList<>();
     private final List<Attempt> attempts = new ArrayList<>();
     private SeamlessGameFixture fixture;
+    private BlockPos note;
     private MinecraftPortal source;
     private MinecraftPortal destination;
     private ServerLevel destinationLevel;
@@ -264,10 +272,102 @@ public final class MinecraftSeamlessValidationGameTest {
                 begin = latest;
                 claimed = latest;
                 barrier = 1L;
+                if (attempt.expect == Expect.REJECT) {
+                    phase = Phase.CROSS;
+                    return true;
+                }
+                Vec3 eye = fixture.player().getEyePosition();
+                Vec3d target = begin.sourceToDestination().point(new Vec3d(eye.x, eye.y, eye.z + 2.5D));
+                note = BlockPos.containing(target.x(), target.y(), target.z());
+                fixture.set(destinationLevel, note, Blocks.NOTE_BLOCK.defaultBlockState());
+                phase = Phase.BLOCKED;
+                return true;
+            }
+            case BLOCKED -> {
+                RemoteRoute route = runtime.remoteRoutes().route(fixture.player().getUUID(), source.getId());
+                if (route == null || !route.stream().delivered(ChunkPos.pack(note.getX() >> 4, note.getZ() >> 4))) {
+                    return false;
+                }
+                fixture.stand(source, -4.0D);
+                helper.assertTrue(PortalPick.trace(fixture.player(), List.of(begin), ignored -> destinationLevel) == null,
+                    "The destination ray received a second full interaction range");
+                fixture.stand(source, -1.8D);
+                BlockPos wall = BlockPos.containing(fixture.player().getEyePosition().add(0, 0, 1));
+                fixture.set(helper.getLevel(), wall, Blocks.STONE.defaultBlockState());
+                helper.assertTrue(PortalPick.trace(fixture.player(), List.of(begin), ignored -> destinationLevel) == null,
+                    "A source-side wall did not block the portal ray");
+                fixture.send(new TravelMessage.PortalUse(begin.token(), begin.generation(), false, note.asLong()));
+                helper.assertTrue(destinationLevel.getBlockState(note).getValue(NoteBlock.NOTE) == 0,
+                    "The server accepted a click through a wall");
+                fixture.set(helper.getLevel(), wall, Blocks.AIR.defaultBlockState());
+                fixture.stand(source, BEFORE);
+                phase = Phase.STALE;
+                return true;
+            }
+            case STALE -> {
+                fixture.send(new TravelMessage.PortalUse(begin.token(), begin.generation() + 1, false, note.asLong()));
+                helper.assertTrue(destinationLevel.getBlockState(note).getValue(NoteBlock.NOTE) == 0,
+                    "A different route generation authorized an interaction");
+                phase = Phase.USE;
+                return true;
+            }
+            case USE -> {
+                PortalPick pick = PortalPick.trace(fixture.player(), List.of(begin), ignored -> destinationLevel);
+                helper.assertTrue(pick != null && !pick.request().entity() && pick.request().target() == note.asLong(),
+                    "The portal ray did not reach the destination note block");
+                fixture.send(pick.request());
+                phase = Phase.VERIFY_USE;
+                return true;
+            }
+            case VERIFY_USE -> {
+                helper.assertTrue(destinationLevel.getBlockState(note).getValue(NoteBlock.NOTE) == 1,
+                    "Portal use did not tune the destination note exactly once");
+                helper.assertTrue(fixture.player().level() == helper.getLevel(), "Portal use moved the player");
+                if (attempt.expect == Expect.ACCEPT_LEVEL_CHANGE) {
+                    fixture.set(destinationLevel, note, Blocks.STONE.defaultBlockState());
+                    phase = Phase.PLACE;
+                } else {
+                    fixture.set(destinationLevel, note, Blocks.AIR.defaultBlockState());
+                    phase = Phase.CROSS;
+                }
+                return true;
+            }
+            case PLACE -> {
+                if (!arrivalDelivered()) {
+                    return false;
+                }
+                fixture.player().setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.GOLD_BLOCK));
+                PortalPick pick = PortalPick.trace(fixture.player(), List.of(begin), ignored -> destinationLevel);
+                helper.assertTrue(pick != null && pick.hit() instanceof BlockHitResult, "The portal ray missed the placement face");
+                BlockPos placed = note.relative(((BlockHitResult) pick.hit()).getDirection());
+                fixture.send(pick.request());
+                helper.assertTrue(destinationLevel.getBlockState(placed).is(Blocks.GOLD_BLOCK), "The block was not placed in the Nether");
+                helper.assertTrue(fixture.player().getMainHandItem().isEmpty(), "Remote placement did not consume the held block");
+                fixture.set(destinationLevel, placed, Blocks.AIR.defaultBlockState());
+                fixture.set(destinationLevel, note, Blocks.AIR.defaultBlockState());
+                phase = Phase.ENTITY;
+                return true;
+            }
+            case ENTITY -> {
+                if (!arrivalDelivered() || !residentPaired()) {
+                    return false;
+                }
+                fixture.shift(1.0D, 0.0D);
+                fixture.player().setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_HELMET));
+                PortalPick pick = PortalPick.trace(fixture.player(), List.of(begin), ignored -> destinationLevel);
+                helper.assertTrue(pick != null && pick.request().entity() && pick.request().target() == resident.getId(),
+                    "The portal ray missed the resident armor stand");
+                fixture.send(pick.request());
+                helper.assertTrue(resident.getItemBySlot(EquipmentSlot.HEAD).is(Items.IRON_HELMET),
+                    "Portal use did not equip the resident armor stand");
+                fixture.stand(source, BEFORE);
                 phase = Phase.CROSS;
                 return true;
             }
             case CROSS -> {
+                if (!arrivalDelivered()) {
+                    return false;
+                }
                 arrange();
                 fixture.forget();
                 if (attempt.expect == Expect.ACCEPT_LEVEL_CHANGE) {
@@ -456,7 +556,7 @@ public final class MinecraftSeamlessValidationGameTest {
     }
 
     private enum Phase {
-        PREPARE, CROSS, RESULT
+        PREPARE, BLOCKED, STALE, USE, VERIFY_USE, PLACE, ENTITY, CROSS, RESULT
     }
 
     private record PendingRelease(CompletableFuture<Boolean> queued, CompletableFuture<Boolean> dispatched,
@@ -497,6 +597,15 @@ public final class MinecraftSeamlessValidationGameTest {
         public void levelChanged(ServerPlayer player, ServerLevel origin, ServerLevel destination) {
             delegate.levelChanged(player, origin, destination);
         }
+
+        @Override
+
+        public boolean watchesChunks() {
+
+            return true;
+
+        }
+
 
         @Override
         public void chunkWatched(ServerPlayer player, ServerLevel level, LevelChunk chunk) {

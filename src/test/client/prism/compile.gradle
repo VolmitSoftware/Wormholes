@@ -1,0 +1,22 @@
+gradle.projectsEvaluated {
+    def fabric = gradle.rootProject
+    if (fabric.name == 'wormholes-fabric') {
+        String version = fabric.minecraftTargetVersion
+        String platform = version in ['26.3','26.4'] ? 'sdl' : 'glfw'
+        fabric.tasks.register('compilePrismCheck', JavaCompile) {
+            source = fabric.fileTree('../../src/test/client/prism') {
+                include '*.java', 'probes/*.java', "platform/${platform}/*.java"
+                if (platform == 'glfw') exclude 'probes/ColdArrivalProbe.java'
+            }
+            def gui = version == '26.1.2' ? '26.1.2/java' : 'java'
+            source fabric.file("../../src/test/client/${gui}/art/arcane/automator/ClientGui.java")
+            def window = platform == 'glfw' ? '26.2/java' : 'java'
+            source fabric.file("../../src/test/client/${window}/art/arcane/automator/HiddenRenderer.java")
+            if (platform == 'glfw') {
+                source fabric.file("../../src/test/client/${version}/java/art/arcane/automator/mixin/WindowMixin.java")
+            }
+            classpath = fabric.sourceSets.gameTest.compileClasspath
+            destinationDirectory.set(fabric.layout.buildDirectory.dir('prism-check'))
+        }
+    }
+}

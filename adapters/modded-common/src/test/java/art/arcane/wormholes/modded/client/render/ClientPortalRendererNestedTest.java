@@ -122,6 +122,26 @@ public class ClientPortalRendererNestedTest extends MinecraftTestBase {
     }
 
     @Test
+    public void aViewNestedInAMirrorLayerDrawsItsTerrainWithMirroredWinding() {
+        CameraRenderState mirrorLayer = new CameraRenderState();
+        mirrorLayer.pos = new Vec3(304.5D, 103.62D, 45.0D);
+        mirrorLayer.blockPos = BlockPos.containing(mirrorLayer.pos);
+        mirrorLayer.viewRotationMatrix = new Matrix4f().scale(1.0F, 1.0F, -1.0F);
+        Matrix4d translation = new Matrix4d().translation(100.0D, 0.0D, 0.0D);
+        CameraRenderState content = ClientPortalRenderer.transformedCamera(mirrorLayer, translation, new Matrix4f());
+        assertTrue(translation.determinant3x3() > 0.0D);
+        assertTrue(ClientPortalRenderer.reflected(content));
+
+        CameraRenderState player = new CameraRenderState();
+        player.pos = new Vec3(304.5D, 103.62D, 28.0D);
+        player.blockPos = BlockPos.containing(player.pos);
+        player.viewRotationMatrix = new Matrix4f().rotateY(0.3F);
+        assertFalse(ClientPortalRenderer.reflected(ClientPortalRenderer.transformedCamera(player, translation, new Matrix4f())));
+        assertTrue(ClientPortalRenderer.reflected(ClientPortalRenderer.transformedCamera(player,
+            new Matrix4d().scaling(1.0D, 1.0D, -1.0D).translate(0.0D, 0.0D, -73.0D), new Matrix4f())));
+    }
+
+    @Test
     public void physicalChildPlacementComposesAfterTheNativeParentSimilarity() {
         Similarity nativeToward = Similarity.of(OpticTransform.of(AxisPermutation.of(Face.E, Face.D, Face.S),
             120.0D, 85.0D, -30.0D), 2.0D);

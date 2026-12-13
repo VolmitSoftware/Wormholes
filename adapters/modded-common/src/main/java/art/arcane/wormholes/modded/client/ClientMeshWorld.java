@@ -103,7 +103,7 @@ public final class ClientMeshWorld implements BlockAndTintGetter {
         biomes = new Biomes(palette, sourceBiomes.indices());
     }
 
-    private static Biome biome(BiomeVisual visual) {
+    static Biome biome(BiomeVisual visual) {
         BiomeSpecialEffects.Builder effects = new BiomeSpecialEffects.Builder().waterColor(visual.waterColor())
             .grassColorModifier(BiomeSpecialEffects.GrassColorModifier.valueOf(visual.grassModifier().name()));
         if (visual.foliageColor() >= 0) {

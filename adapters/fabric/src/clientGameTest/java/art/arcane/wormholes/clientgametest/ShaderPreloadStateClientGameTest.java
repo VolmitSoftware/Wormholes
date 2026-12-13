@@ -47,7 +47,7 @@ public final class ShaderPreloadStateClientGameTest implements FabricClientGameT
         int texture = GL11C.glGenTextures();
         int draw = GL30C.glGenFramebuffers();
         int read = GL30C.glGenFramebuffers();
-        try (PortalTextureScope textures = new PortalTextureScope();
+        try (PortalTextureScope textures = PortalTextureScope.capture();
              PortalFramebufferScope framebuffer = PortalFramebufferScope.capture()) {
             previous.destroy();
             settings.setAmbientOcclusionLevel(0.375F);

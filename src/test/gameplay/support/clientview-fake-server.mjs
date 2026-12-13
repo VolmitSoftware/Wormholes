@@ -281,7 +281,17 @@ export async function startFakeClientViewServer({ minecraftProtocol, minecraftDa
     if (client.state === states.CONFIGURATION && session.state !== 'OFFERED') finishConfiguration(client, session)
   }
 
+  // The scenario counts the vanilla bot's frames from before it connects the ClientView bot until after that bot
+  // negotiated and observed, so a leak written when the ClientView bot logs in always lands inside the counted span.
+  const leakToVanilla = (arriving) => {
+    for (const other of Object.values(server.clients)) {
+      const session = sessionFor(other)
+      if (other !== arriving && !other.ended && other.state === states.PLAY && session.state !== 'CLIENT_VIEW') send(other, session, content.palette, FLAG_LAST)
+    }
+  }
+
   server.on('login', (client) => {
+    if (faults.includes('leakToVanilla')) leakToVanilla(client)
     client.removeAllListeners('login_acknowledged')
     client.on('custom_payload', (packet) => onPayload(client, packet))
     client.once('login_acknowledged', () => {
@@ -306,11 +316,6 @@ export async function startFakeClientViewServer({ minecraftProtocol, minecraftDa
     client.write('login', { ...loginPacket, entityId: client.id + 1 })
     client.write('update_health', { health: 20, food: 20, foodSaturation: 5 })
     startStream(client, session)
-    if (session.state !== 'CLIENT_VIEW' && faults.includes('leakToVanilla')) {
-      session.leakTimer = setTimeout(() => {
-        if (!client.ended && session.state !== 'CLIENT_VIEW') send(client, session, content.palette, FLAG_LAST)
-      }, 1000)
-    }
     client.on('chat_command', (packet) => command(client, packet.command))
     client.on('chat_command_signed', (packet) => command(client, packet.command))
   })
@@ -335,7 +340,6 @@ export async function startFakeClientViewServer({ minecraftProtocol, minecraftDa
     close: () => new Promise((resolve) => {
       for (const session of sessions.values()) {
         clearTimeout(session.graceTimer)
-        clearTimeout(session.leakTimer)
         for (const waiter of session.waiters) clearTimeout(waiter.timer)
       }
       server.close()

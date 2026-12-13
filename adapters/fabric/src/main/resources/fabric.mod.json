@@ -56,6 +56,18 @@
     },
     {
       "file": "META-INF/jars/fabric-recipe-api-v1.jar"
+    },
+    {
+      "file": "META-INF/jars/fabric-rendering-v1.jar"
+    },
+    {
+      "file": "META-INF/jars/fabric-transitive-access-wideners-v1.jar"
+    },
+    {
+      "file": "META-INF/jars/fabric-renderer-api-v1.jar"
+    },
+    {
+      "file": "META-INF/jars/fabric-renderer-indigo.jar"
     }
   ],
   "depends": {

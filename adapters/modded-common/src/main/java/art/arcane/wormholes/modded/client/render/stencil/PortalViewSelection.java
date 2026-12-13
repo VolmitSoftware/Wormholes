@@ -69,6 +69,10 @@ public final class PortalViewSelection {
         Matrix4d transform = new Matrix4d(camera.projection()).mul(new Matrix4d(camera.view()))
             .translate(-camera.eye().x(), -camera.eye().y(), -camera.eye().z()).mul(surface.model()
                 .translate(-surface.geometry().originX(), -surface.geometry().originY(), -surface.geometry().originZ()));
+        // A dimension swap can expose a frame before the new camera has a valid projection.
+        if (!transform.isFinite()) {
+            return null;
+        }
         double[] matrix = transform.get(new double[16]);
         double minX = 1.0D;
         double minY = 1.0D;
@@ -126,6 +130,12 @@ public final class PortalViewSelection {
 
     public record Window(double minX, double minY, double maxX, double maxY) {
         public static final Window FULL = new Window(-1.0D, -1.0D, 1.0D, 1.0D);
+
+        // NDC spans two units. A margin around half the screen keeps bobbing from reallocating Iris history.
+        boolean smallOpening(boolean previouslySmall) {
+            double threshold = previouslySmall ? 1.1D : 0.9D;
+            return maxX - minX < threshold && maxY - minY < threshold;
+        }
 
         public Window intersect(Window other) {
             double left = Math.max(minX, other.minX);

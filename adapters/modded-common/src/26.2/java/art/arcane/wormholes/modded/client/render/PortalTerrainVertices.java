@@ -30,6 +30,8 @@ public final class PortalTerrainVertices implements VertexConsumer {
     private final VertexConsumer target;
     private final LongArrayList materials = new LongArrayList();
     private final FloatArrayList centers = new FloatArrayList();
+    private final FloatArrayList normals = new FloatArrayList();
+    private boolean carryNormals;
     private long material;
     private float centerX;
     private float centerY;
@@ -58,7 +60,11 @@ public final class PortalTerrainVertices implements VertexConsumer {
         copyBase(source, output, state.format());
         for (int quad = 0; quad < materials.size(); quad++) {
             if (state.format().getElement("Normal") == null) {
-                normal(output, quad * 4 * FORMAT.getVertexSize());
+                if (carryNormals) {
+                    carried(output, quad);
+                } else {
+                    normal(output, quad * 4 * FORMAT.getVertexSize());
+                }
             }
             extendQuad(output, quad);
         }
@@ -73,6 +79,11 @@ public final class PortalTerrainVertices implements VertexConsumer {
             centers.add(centerX);
             centers.add(centerY);
             centers.add(centerZ);
+            if (carryNormals) {
+                normals.add(0.0F);
+                normals.add(0.0F);
+                normals.add(0.0F);
+            }
         }
         target.addVertex(x, y, z);
         return this;
@@ -80,6 +91,12 @@ public final class PortalTerrainVertices implements VertexConsumer {
 
     @Override
     public VertexConsumer setNormal(float x, float y, float z) {
+        if (carryNormals && vertices % 4 == 1) {
+            int quad = normals.size() - 3;
+            normals.set(quad, x);
+            normals.set(quad + 1, y);
+            normals.set(quad + 2, z);
+        }
         target.setNormal(x, y, z);
         return this;
     }
@@ -137,6 +154,32 @@ public final class PortalTerrainVertices implements VertexConsumer {
                 int targetOffset = vertex * FORMAT.getVertexSize() + to.offset();
                 output.put(targetOffset, source, sourceOffset, bytes);
             }
+        }
+    }
+
+    /**
+     * Quads from now on keep the normal their first vertex sets rather than their geometry's: a cut's cap continues the
+     * block face it copies, and lies on the slanted cut.
+     */
+    void carryNormals() {
+        carryNormals = true;
+    }
+
+    private void carried(ByteBuffer vertices, int quad) {
+        float nx = normals.getFloat(quad * 3);
+        float ny = normals.getFloat(quad * 3 + 1);
+        float nz = normals.getFloat(quad * 3 + 2);
+        float length = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+        if (length < 1.0E-10F) {
+            throw new IllegalStateException("Terrain quad carries no normal");
+        }
+        int stride = FORMAT.getVertexSize();
+        int normal = FORMAT.getElement("Normal").offset();
+        for (int vertex = 0; vertex < 4; vertex++) {
+            int offset = quad * 4 * stride + vertex * stride + normal;
+            vertices.put(offset, (byte) Math.round(nx / length * 127));
+            vertices.put(offset + 1, (byte) Math.round(ny / length * 127));
+            vertices.put(offset + 2, (byte) Math.round(nz / length * 127));
         }
     }
 

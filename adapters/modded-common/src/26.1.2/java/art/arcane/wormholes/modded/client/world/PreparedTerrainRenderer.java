@@ -62,7 +62,7 @@ public final class PreparedTerrainRenderer {
             initialized = true;
         }
         if (SODIUM) {
-            ClientWorldLoader.prepareArrivalTerrain(level, camera, true);
+            ClientWorldLoader.prepareArrivalTerrain(level, camera);
             allocated = SodiumArrivalTerrain.bytes(renderer());
             return;
         }

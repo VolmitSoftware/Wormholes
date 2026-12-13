@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.junit.Assert.assertThrows;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -17,6 +18,7 @@ public class PortalFramebufferScopeTest {
     @Test
     public void restoresSourceReadAndDrawFramebufferAttachmentsAndViewportAfterFailure() {
         PortalFramebufferScope.Bindings bindings = mock(PortalFramebufferScope.Bindings.class);
+        when(bindings.live(any(int.class))).thenReturn(true);
         when(bindings.integer(GL30C.GL_DRAW_FRAMEBUFFER_BINDING)).thenReturn(27);
         when(bindings.integer(GL30C.GL_READ_FRAMEBUFFER_BINDING)).thenReturn(19);
         when(bindings.integer(GL11C.GL_READ_BUFFER)).thenReturn(GL30C.GL_COLOR_ATTACHMENT2);
@@ -49,5 +51,24 @@ public class PortalFramebufferScopeTest {
             verify(bindings).integer(GL20C.GL_DRAW_BUFFER0);
         }
         verify(bindings).drawBuffers(new int[]{GL11C.GL_BACK});
+    }
+
+    @Test
+    public void framebuffersDeletedInsideTheScopeAreUnboundWithoutRestoringTheirBuffers() {
+        PortalFramebufferScope.Bindings bindings = mock(PortalFramebufferScope.Bindings.class);
+        when(bindings.integer(GL30C.GL_DRAW_FRAMEBUFFER_BINDING)).thenReturn(27);
+        when(bindings.integer(GL30C.GL_READ_FRAMEBUFFER_BINDING)).thenReturn(19);
+        when(bindings.integer(GL11C.GL_READ_BUFFER)).thenReturn(GL30C.GL_COLOR_ATTACHMENT2);
+        when(bindings.integer(GL20C.GL_MAX_DRAW_BUFFERS)).thenReturn(1);
+        when(bindings.integer(GL20C.GL_DRAW_BUFFER0)).thenReturn(GL30C.GL_COLOR_ATTACHMENT0);
+        when(bindings.live(27)).thenReturn(false);
+        when(bindings.live(19)).thenReturn(true);
+        try (PortalFramebufferScope scope = new PortalFramebufferScope(bindings)) {
+            verify(bindings).integer(GL20C.GL_DRAW_BUFFER0);
+        }
+        verify(bindings).framebuffer(GL30C.GL_DRAW_FRAMEBUFFER, 0);
+        verify(bindings, never()).drawBuffers(any(int[].class));
+        verify(bindings).framebuffer(GL30C.GL_READ_FRAMEBUFFER, 19);
+        verify(bindings).readBuffer(GL30C.GL_COLOR_ATTACHMENT2);
     }
 }

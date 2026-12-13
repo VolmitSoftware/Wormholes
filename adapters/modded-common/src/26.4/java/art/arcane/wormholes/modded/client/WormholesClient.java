@@ -56,7 +56,7 @@ public final class WormholesClient {
     private final ClientSeamlessTravel seamlessTravel;
     private final ClientArrivalPreparation arrivals;
     private final PortalViews portalViews;
-    private final ClientLocalMeshSources localMeshes = new ClientLocalMeshSources(this::send);
+    private final ClientLocalMeshSources localMeshes;
     private final ClientMeshViews meshViews = new ClientMeshViews();
     private final ClientReflectionEntity reflections;
     private final Consumer<byte[]> sender;
@@ -81,6 +81,7 @@ public final class WormholesClient {
         this.stats = new ClientViewStats();
         Consumer<TravelMessage> travel = message -> send(TravelExtension.INSTANCE.wrap(message));
         this.seamlessTravel = new ClientSeamlessTravel(travel, new ResidentLevels(travel, config.residentLevelMemoryBytes()));
+        this.localMeshes = new ClientLocalMeshSources(this::send, seamlessTravel.residents()::retained);
         Consumer<ArrivalMessage> arrivalReplies = message -> send(ArrivalExtension.INSTANCE.wrap(message));
         this.arrivals = new ClientArrivalPreparation(arrivalReplies, config.residentLevelMemoryBytes());
         this.arrivals.otherMemory(() -> seamlessTravel.residents().bytes());
@@ -99,8 +100,7 @@ public final class WormholesClient {
             WormholesClient current = instance;
             return current != null && current.seamlessTravel().holdsGravity(entity);
         });
-        LOGGER.info("Wormholes ClientView client ready (renderer={}, plate budget {} MiB, bulk writes {})",
-            client.config.renderer, client.config.maxPlateMemoryMb, client.config.bulkWrite);
+        LOGGER.info("Wormholes ClientView client ready (renderer={}, bulk writes {})", client.config.renderer, client.config.bulkWrite);
         return client;
     }
 
@@ -146,6 +146,7 @@ public final class WormholesClient {
         WormholesClient client = instance;
         if (client != null) {
             client.localMeshes.chunkChanged(level, x, z);
+            client.seamlessTravel.residents().columnChanged(level, x, z);
         }
     }
 
@@ -270,6 +271,7 @@ public final class WormholesClient {
             LOGGER.warn("Unable to capture local mirror sections", failure);
         }
         meshViews.update(session, level, seamlessTravel::landing);
+        meshViews.tick(camera);
         reflections.tick(level, player, minecraft.getConnection(), session, tick,
             config.selfReflection && session.active() && session.has(ViewStreamCapability.CLIENT_MIRROR));
     }
@@ -358,14 +360,14 @@ public final class WormholesClient {
         ClientViewTick state = tick;
         ProjectionOverlay overlay = state == null ? null : state.overlay();
         String view = "ClientView: " + current.state()
-            + " plates=" + current.memoryMb() + "MiB memoryUnavailable=" + current.unavailableMeshes()
+            + " plates=" + current.memoryMb() + "MiB unavailable=" + current.unavailableMeshes()
             + " overlay=" + (overlay == null ? 0 : overlay.size()) + " outbound=" + outbound.pending();
         String stream = "Stream: frames=" + stats.framesReceived() + " bytes=" + stats.bytesReceived()
             + " sweep=" + stats.sweepMicrosP50() + "us apply=" + stats.applyMicrosP50() + "us"
             + " unknown=" + current.palette().unknownStates()
             + " entities=" + (state == null || state.entities() == null ? 0 : state.entities().spawned())
             + " fx=" + (state == null || state.fx() == null ? 0 : state.fx().emitters());
-        String render = "Render: " + ClientPortalRenderer.instance().debugLine();
+        String render = "Render: " + ClientPortalRenderer.instance().debugLine() + " local=" + localMeshes.pending();
         String stencil = PortalStencilRenderer.instance().debugLine() + " residentMiB=" + (seamlessTravel.residents().bytes() >> 20);
         List<String> sections = new ArrayList<>(List.of(view, stream, render, stencil));
         sections.addAll(PortalFrameStats.instance().debugSections());
@@ -383,7 +385,6 @@ public final class WormholesClient {
         outbound.clear();
         localMeshes.clear();
         ClientViewSession next = new ClientViewSession(config, new ClientPalette(BuiltInRegistries.BLOCK), dataVersion, brandTag);
-        next.meshes().otherMemory(() -> next.plates().bytes() + localMeshes.bytes());
         next.link(WormholesClient::uncompressedLink);
         ClientViewReceiver nextReceiver = new ClientViewReceiver(next);
         nextReceiver.travel(seamlessTravel::deliver);

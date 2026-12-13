@@ -1,12 +1,13 @@
 package art.arcane.wormholes.modded.seamless;
 
 import art.arcane.wormholes.modded.mixin.RemoteTrackedEntityAccess;
+import art.arcane.optics.crossing.PlaneCrossing;
 import art.arcane.optics.frame.OpticTransform;
 import art.arcane.optics.math.Box;
 import art.arcane.optics.math.CellKeys;
+import art.arcane.optics.math.Face;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.plate.ChunkLease;
-import art.arcane.optics.view.WorldChangeTracker;
 import art.arcane.wormholes.modded.MinecraftChunkLeasePlatform;
 import art.arcane.wormholes.modded.MinecraftPortal;
 import art.arcane.wormholes.modded.MinecraftPortalRegistry;
@@ -21,7 +22,6 @@ import art.arcane.wormholes.network.client.TravelMessage;
 import art.arcane.wormholes.render.client.session.ClientViewTravel;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
-import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongList;
 import it.unimi.dsi.fastutil.longs.LongSet;
@@ -32,8 +32,10 @@ import net.minecraft.network.protocol.game.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundForgetLevelChunkPacket;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
+import net.minecraft.network.protocol.game.ClientboundLightUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundSetChunkCacheCenterPacket;
 import org.apache.commons.lang3.mutable.MutableObject;
+import net.minecraft.core.SectionPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ServerLevel;
@@ -41,6 +43,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.biome.BiomeManager;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -63,6 +66,7 @@ public final class RemoteRoutes implements AutoCloseable {
     public static final int VIEWER_INTERVAL_TICKS = 10;
     private static final int LINGER_TICKS = RouteStream.FORGET_HYSTERESIS_TICKS;
     private static final int MAX_LEASES_PER_TICK = 16;
+    private static final int HANDOVER_TICKS = 40;
     private static final int MAX_NEAR_ROUTES = 16;
     private static final double FULL_RADIUS_BLOCKS = 5.0D;
     private static final double PARTIAL_RADIUS_BLOCKS = 15.0D;
@@ -71,8 +75,7 @@ public final class RemoteRoutes implements AutoCloseable {
     private final WormholesModRuntime runtime;
     private final Map<UUID, PlayerRoutes> players = new HashMap<>();
     private final Map<ServerLevel, List<RemoteRoute>> resident = new IdentityHashMap<>();
-    private final Map<ServerLevel, Long2IntOpenHashMap> arrivals = new IdentityHashMap<>();
-    private final LongArrayList dirty = new LongArrayList();
+    private final ArrivalTicketCounts<ServerLevel> arrivals = new ArrivalTicketCounts<>();
     private final IntOpenHashSet seen = new IntOpenHashSet();
 
     public RemoteRoutes(WormholesModRuntime runtime) {
@@ -111,9 +114,23 @@ public final class RemoteRoutes implements AutoCloseable {
         return new RouteWindow((int) Math.floor(anchor.x()) >> 4, (int) Math.floor(anchor.z()) >> 4, radius);
     }
 
+    /**
+     * Where a player at {@code feet} lands on crossing: the aperture point nearest them, on their side of the source plane,
+     * carried to the destination plane as the crossing itself carries it. The route window centres on this column, which
+     * is the one vanilla centres the player's view on after the crossing.
+     */
+    public static Vec3d arrival(MinecraftPortal source, MinecraftPortal destination, Vec3d feet) {
+        Box area = source.getGeometry().getArea();
+        Face normal = source.getFrame().getNormal();
+        Vec3d nearest = area == null ? feet : new Vec3d(normal.x() == 0 ? Math.clamp(feet.x(), area.getXa(), area.getXb()) : feet.x(),
+            normal.y() == 0 ? Math.clamp(feet.y(), area.getYa(), area.getYb()) : feet.y(),
+            normal.z() == 0 ? Math.clamp(feet.z(), area.getZa(), area.getZb()) : feet.z());
+        return PlaneCrossing.planePoint(source.getFrame(), source.getOrigin(), nearest, destination.getFrame(), destination.getOrigin());
+    }
+
     public static boolean covers(RemoteRoute route, int chunkX, int chunkZ, boolean border) {
         return route.opened() && route.stream().delivered(ChunkPos.asLong(chunkX, chunkZ))
-            && (border ? route.window().border(chunkX, chunkZ) : route.window().contains(chunkX, chunkZ));
+            && (border ? route.stream().retained().border(chunkX, chunkZ) : route.stream().retained().contains(chunkX, chunkZ));
     }
 
     public static Optional<TravelMessage.TravelWorld> travelWorld(ServerLevel level) {
@@ -149,15 +166,20 @@ public final class RemoteRoutes implements AutoCloseable {
     public void update(ServerPlayer player, ClientViewTravel<?> travel, List<Candidate> candidates, long tick) {
         runtime.requireServerThread();
         PlayerRoutes state = state(player, travel);
+        state.handover.expire(tick);
+        if (state.handedArrival != null && tick >= state.handedArrivalUntil) {
+            releaseHandedArrival(state);
+        }
         RemoteViewOptions config = runtime.configuration().remoteView();
         int serverView = runtime.server().getPlayerList().getViewDistance();
         int full = fullRadius(serverView, serverView);
+        Vec3d feet = new Vec3d(player.getX(), player.getY(), player.getZ());
         List<Candidate> nearby = new ArrayList<>(candidates.size());
         List<Candidate> far = new ArrayList<>(candidates.size());
         for (int index = 0; index < candidates.size(); index++) {
             Candidate candidate = candidates.get(index);
             if (candidate.level() == player.level()
-                && window(candidate.destination().getOrigin(), radius(full, candidate.distance())).within(TrackingView.of(player))) {
+                && window(arrival(candidate.source(), candidate.destination(), feet), radius(full, candidate.distance())).within(TrackingView.of(player))) {
                 nearby.add(candidate);
             } else {
                 far.add(candidate);
@@ -168,20 +190,27 @@ public final class RemoteRoutes implements AutoCloseable {
         expire(state, ranked, tick);
         for (int index = 0; index < ranked.size(); index++) {
             Candidate candidate = ranked.get(index);
-            Vec3d anchor = candidate.destination().getOrigin();
-            int centerX = (int) Math.floor(anchor.x()) >> 4;
-            int centerZ = (int) Math.floor(anchor.z()) >> 4;
+            Vec3d arrival = arrival(candidate.source(), candidate.destination(), feet);
+            int centerX = (int) Math.floor(arrival.x()) >> 4;
+            int centerZ = (int) Math.floor(arrival.z()) >> 4;
             int radius = radius(full, candidate.distance());
             RemoteRoute route = state.find(player.getUUID(), candidate);
+            RouteWindow retained = new RouteWindow(centerX, centerZ, full);
             if (route == null) {
                 RouteWindow window = new RouteWindow(centerX, centerZ, radius);
-                open(state, player, candidate, window, candidate.level() == player.level() && window.within(TrackingView.of(player)));
+                open(state, player, candidate, window, retained, tick, candidate.level() == player.level() && window.within(TrackingView.of(player)));
                 continue;
             }
-            if (!route.window().matches(centerX, centerZ, radius)) {
-                route.stream().window(new RouteWindow(centerX, centerZ, radius), tick);
+            if (!route.window().matches(centerX, centerZ, radius) || !route.stream().retained().sameShape(retained)) {
+                boolean moved = route.window().centerX() != centerX || route.window().centerZ() != centerZ;
+                route.stream().window(new RouteWindow(centerX, centerZ, radius), retained, tick);
                 releaseOutside(route);
                 route.viewersDirty();
+                if (moved && route.opened()) {
+                    releaseArrival(route);
+                    holdArrival(route);
+                    state.sends.send(route, new ClientboundSetChunkCacheCenterPacket(centerX, centerZ));
+                }
             }
             boolean near = candidate.level() == player.level() && route.window().within(TrackingView.of(player));
             if (near && route.resident()) {
@@ -243,19 +272,28 @@ public final class RemoteRoutes implements AutoCloseable {
         return hits == null ? List.of() : hits;
     }
 
-    public void lightChanged(ServerLevel level, int chunkX, int chunkZ) {
+    public void lightChanged(ServerLevel level, LightLayer layer, SectionPos section) {
         List<RemoteRoute> routes = resident.get(level);
         if (routes == null || routes.isEmpty()) {
             return;
         }
-        long key = ChunkPos.asLong(chunkX, chunkZ);
+        int index = section.y() - level.getLightEngine().getMinLightSection();
+        if (!lightSectionInRange(index, level.getLightEngine().getLightSectionCount())) {
+            return;
+        }
+        long key = ChunkPos.asLong(section.x(), section.z());
         boolean ticking = ticking(level, key);
-        for (int index = 0; index < routes.size(); index++) {
-            RemoteRoute route = routes.get(index);
-            if (route.opened()) {
-                route.stream().lightChanged(key, ticking);
+        for (int route = 0; route < routes.size(); route++) {
+            RemoteRoute remote = routes.get(route);
+            if (remote.opened()) {
+                remote.stream().lightChanged(key, ticking, layer == LightLayer.SKY, index);
             }
         }
+    }
+
+    /** The light engine reports sections outside the level's light range, which vanilla's chunk holder ignores too. */
+    static boolean lightSectionInRange(int index, int lightSectionCount) {
+        return index >= 0 && index < lightSectionCount;
     }
 
     public void broadcast(ResourceKey<Level> dimension, Packet<? super ClientGamePacketListener> packet) {
@@ -339,7 +377,7 @@ public final class RemoteRoutes implements AutoCloseable {
         long key = ChunkPos.asLong(chunkX, chunkZ);
         for (int index = 0; index < routes.size(); index++) {
             RemoteRoute route = routes.get(index);
-            if (route.opened() && route.window().contains(key)) {
+            if (route.opened() && route.stream().retained().contains(key)) {
                 route.stream().changed(key);
             }
         }
@@ -372,6 +410,8 @@ public final class RemoteRoutes implements AutoCloseable {
             retire(state, state.routes.get(index), notify);
         }
         state.routes.clear();
+        state.handover.close();
+        releaseHandedArrival(state);
     }
 
     @Override
@@ -393,12 +433,22 @@ public final class RemoteRoutes implements AutoCloseable {
         SeamlessMove.Events events = runtime.seamlessEvents();
         RemoteRoute forward = handOver.forward();
         if (forward != null && forward.resident()) {
-            RouteWindow window = forward.window();
-            MinecraftChunkLeasePlatform.holdHandover(forward.level(), window.centerX(), window.centerZ(), window.radius());
+            PlayerRoutes state = players.get(player.getUUID());
+            if (state != null) {
+                state.handover.hold(forward.takeLeases().values(), tick + HANDOVER_TICKS);
+                if (forward.holdsArrival()) {
+                    releaseHandedArrival(state);
+                    holdArrival(forward.level(), forward.arrival());
+                    state.handedArrival = new ArrivalHold(forward.level(), forward.arrival());
+                    state.handedArrivalUntil = tick + HANDOVER_TICKS;
+                }
+            }
             TrackingView view = TrackingView.around(player, forward.level());
             handOverColumns(player, forward, view);
-            leaveDeparted(player, handOver, forward.level(), view, events);
-            watchDelivered(player, handOver, forward, view, events);
+            if (events.watchesChunks()) {
+                leaveDeparted(player, handOver, forward.level(), view, events);
+                watchDelivered(player, handOver, forward, view, events);
+            }
         }
         List<RemoteTrackedEntityAccess> departed = trackedBy(handOver.origin(), player);
         if (forward != null) {
@@ -451,7 +501,6 @@ public final class RemoteRoutes implements AutoCloseable {
         RemoteRoute route = new RemoteRoute(key, level, anchor, window, handle);
         route.viewer(new RemoteViewerConnection(player, route, state.sends));
         route.opened(true);
-        route.changesVersion(runtime.projections().changes().currentVersion());
         state.handles.set(handle);
         state.routes.add(route);
         index(route);
@@ -556,13 +605,14 @@ public final class RemoteRoutes implements AutoCloseable {
         return false;
     }
 
-    private void open(PlayerRoutes state, ServerPlayer player, Candidate candidate, RouteWindow window, boolean near) {
+    private void open(PlayerRoutes state, ServerPlayer player, Candidate candidate, RouteWindow window, RouteWindow retained, long tick, boolean near) {
         int handle = near ? 0 : state.handles.nextClearBit(1);
         if (handle > TravelMessage.MAX_LEVEL_HANDLE) {
             return;
         }
         RemoteRoute route = new RemoteRoute(candidate.key(player.getUUID()), candidate.level(), candidate.destination().getOrigin(), window, handle);
         route.viewer(new RemoteViewerConnection(player, route, state.sends));
+        route.stream().window(window, retained, tick);
         state.routes.add(route);
         if (handle > 0) {
             state.handles.set(handle);
@@ -632,7 +682,6 @@ public final class RemoteRoutes implements AutoCloseable {
                 new TravelMessage.TravelCoordinate(window.centerX(), window.centerZ())));
             state.sends.send(route, new ClientboundSetChunkCacheCenterPacket(window.centerX(), window.centerZ()));
             route.opened(true);
-            route.changesVersion(runtime.projections().changes().currentVersion());
             holdArrival(route);
         }
         LongList forgotten = route.stream().forgets(tick);
@@ -645,17 +694,14 @@ public final class RemoteRoutes implements AutoCloseable {
             }
         }
         retain(route, window);
-        changes(route, window);
         if (budget.chunks <= 0 || budget.bytes <= 0) {
             return;
         }
-        LongList plan = route.stream().plan(route.stream().chunkBudget(budget.chunks));
+        LongList plan = route.stream().plan(route.stream().chunkBudget(budget.chunks),
+            key -> level.getChunkSource().getChunkNow(ChunkPos.getX(key), ChunkPos.getZ(key)) != null);
         for (int index = 0; index < plan.size() && budget.chunks > 0 && budget.bytes > 0; index++) {
             long key = plan.getLong(index);
             LevelChunk chunk = level.getChunkSource().getChunkNow(ChunkPos.getX(key), ChunkPos.getZ(key));
-            if (chunk == null) {
-                continue;
-            }
             int bytes = state.sends.send(route, new ClientboundLevelChunkWithLightPacket(chunk, level.getLightEngine(), null, null));
             if (bytes == RoutedSends.FAILED) {
                 route.stream().failed(key);
@@ -664,6 +710,18 @@ public final class RemoteRoutes implements AutoCloseable {
             route.stream().markDelivered(key);
             route.stream().live(key, ticking(level, key));
             route.viewersDirty();
+            budget.chunks--;
+            budget.bytes -= Math.max(1, bytes);
+        }
+        LongList lights = route.stream().lightPlan(route.stream().chunkBudget(budget.chunks), key -> level.getChunkSource().getChunkNow(ChunkPos.getX(key), ChunkPos.getZ(key)) != null);
+        for (int index = 0; index < lights.size() && budget.chunks > 0 && budget.bytes > 0; index++) {
+            long key = lights.getLong(index);
+            RouteStream.LightSections sections = route.stream().takeLight(key);
+            int bytes = state.sends.send(route, new ClientboundLightUpdatePacket(new ChunkPos(key), level.getLightEngine(), sections.sky(), sections.block()));
+            if (bytes == RoutedSends.FAILED) {
+                route.stream().failed(key);
+                continue;
+            }
             budget.chunks--;
             budget.bytes -= Math.max(1, bytes);
         }
@@ -683,29 +741,6 @@ public final class RemoteRoutes implements AutoCloseable {
             }
             route.leases().put(key, runtime.leases().retain(route.level(), worldId, ChunkPos.getX(key), ChunkPos.getZ(key)));
             requests++;
-        }
-    }
-
-    private void changes(RemoteRoute route, RouteWindow window) {
-        WorldChangeTracker changes = runtime.projections().changes();
-        long version = changes.currentVersion();
-        if (version == route.changesVersion()) {
-            return;
-        }
-        dirty.clear();
-        boolean tracked = changes.collectDirtySince(MinecraftProjectionWorldView.worldId(route.level()), window.minX(), window.minZ(),
-            window.maxX(), window.maxZ(), route.changesVersion(), dirty);
-        route.changesVersion(version);
-        if (!tracked) {
-            for (long key : route.stream().deliveredKeys().toLongArray()) {
-                route.stream().changed(key);
-            }
-            return;
-        }
-        for (int index = 0; index < dirty.size(); index++) {
-            long cell = dirty.getLong(index);
-            long key = ChunkPos.asLong(CellKeys.chunkX(cell), CellKeys.chunkZ(cell));
-            route.stream().observed(key, ticking(route.level(), key));
         }
     }
 
@@ -867,19 +902,23 @@ public final class RemoteRoutes implements AutoCloseable {
             return null;
         }
         LongArrayList adopted = new LongArrayList();
+        LongArrayList leased = new LongArrayList();
         handOver.departedView().forEach(position -> {
             long key = position.toLong();
             if (!handOver.departedPending().contains(key)) {
                 adopted.add(key);
+                if (window.contains(key)) {
+                    leased.add(CellKeys.chunkKey(position.x, position.z));
+                }
             }
         });
-        UUID worldId = MinecraftProjectionWorldView.worldId(returned.level());
         for (int index = 0; index < adopted.size(); index++) {
-            long key = adopted.getLong(index);
-            returned.stream().adopt(key, tick);
-            if (window.contains(key)) {
-                returned.leases().put(key, runtime.leases().retain(returned.level(), worldId, ChunkPos.getX(key), ChunkPos.getZ(key)));
-            }
+            returned.stream().adopt(adopted.getLong(index), tick);
+        }
+        ChunkLease[] leases = runtime.leases().retain(returned.level(), MinecraftProjectionWorldView.worldId(returned.level()), leased.toLongArray());
+        for (int index = 0; index < leases.length; index++) {
+            long chunk = leased.getLong(index);
+            returned.leases().put(ChunkPos.asLong(CellKeys.chunkX(chunk), CellKeys.chunkZ(chunk)), leases[index]);
         }
         PlayerRoutes state = players.get(player.getUUID());
         state.sends.control(open);
@@ -909,24 +948,40 @@ public final class RemoteRoutes implements AutoCloseable {
 
     private void holdArrival(RemoteRoute route) {
         long key = ChunkPos.asLong(route.window().centerX(), route.window().centerZ());
-        Long2IntOpenHashMap counts = arrivals.computeIfAbsent(route.level(), ignored -> new Long2IntOpenHashMap());
-        if (counts.addTo(key, 1) == 0) {
-            MinecraftChunkLeasePlatform.holdArrival(route.level(), route.window().centerX(), route.window().centerZ());
+        route.arrivalHeld(key);
+        holdArrival(route.level(), key);
+    }
+
+    private void holdArrival(ServerLevel level, long key) {
+        if (arrivals.hold(level, key)) {
+            MinecraftChunkLeasePlatform.holdArrival(level, ChunkPos.getX(key), ChunkPos.getZ(key));
         }
     }
 
     private void releaseArrival(RemoteRoute route) {
-        Long2IntOpenHashMap counts = arrivals.get(route.level());
-        long key = ChunkPos.asLong(route.window().centerX(), route.window().centerZ());
-        if (counts == null || !counts.containsKey(key)) {
+        if (!route.holdsArrival()) {
             return;
         }
-        if (counts.addTo(key, -1) <= 1) {
-            counts.remove(key);
-            MinecraftChunkLeasePlatform.releaseArrival(route.level(), route.window().centerX(), route.window().centerZ());
-            if (counts.isEmpty()) {
-                arrivals.remove(route.level());
-            }
+        long key = route.arrival();
+        route.arrivalReleased();
+        releaseArrival(route.level(), key);
+    }
+
+    private void releaseArrival(ServerLevel level, long key) {
+        if (arrivals.release(level, key)) {
+            MinecraftChunkLeasePlatform.releaseArrival(level, ChunkPos.getX(key), ChunkPos.getZ(key));
+        }
+    }
+
+    /**
+     * Ends a handover's hold on the forward route's arrival ticket. Until the player's own tickets reach the arrival,
+     * releasing the route's ticket drops the arrival columns out of ticking; their return to ticking resends them and
+     * re-adds their entities. This version has no public view of a column's tickets, so the hold lasts the handover.
+     */
+    private void releaseHandedArrival(PlayerRoutes state) {
+        if (state.handedArrival != null) {
+            releaseArrival(state.handedArrival.level(), state.handedArrival.key());
+            state.handedArrival = null;
         }
     }
 
@@ -977,11 +1032,17 @@ public final class RemoteRoutes implements AutoCloseable {
         }
     }
 
+    private record ArrivalHold(ServerLevel level, long key) {
+    }
+
     private static final class PlayerRoutes {
         private final ClientViewTravel<?> travel;
         private final RoutedSends sends;
         private final List<RemoteRoute> routes = new ArrayList<>(4);
         private final BitSet handles = new BitSet(TravelMessage.MAX_LEVEL_HANDLE + 1);
+        private final HandoverLeases<ChunkLease> handover = new HandoverLeases<>(ChunkLease::close);
+        private ArrivalHold handedArrival;
+        private long handedArrivalUntil;
 
         private PlayerRoutes(ClientViewTravel<?> travel, RoutedSends sends) {
             this.travel = travel;

@@ -12,7 +12,9 @@ import org.lwjgl.opengl.GL43C;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
@@ -109,6 +111,38 @@ public class PortalTextureScopeTest {
         assertEquals(source, bindings.state());
     }
 
+    @Test
+    public void objectsDeletedInsideTheScopeAreUnboundInsteadOfRebound() {
+        StateBindings bindings = new StateBindings();
+        State source = bindings.state();
+        try (PortalTextureScope scope = new PortalTextureScope(bindings)) {
+            bindings.change(600);
+            bindings.deleted.addAll(List.of(source.program(), source.textures().get(1).get(1), source.samplers().get(3),
+                source.storage().get(2), source.indexBuffer()));
+        }
+        State restored = bindings.state();
+        assertEquals(0, restored.program());
+        assertEquals(0, (int) restored.textures().get(1).get(1));
+        assertEquals(0, (int) restored.samplers().get(3));
+        assertEquals(0, (int) restored.storage().get(2));
+        assertEquals(0, restored.indexBuffer());
+        assertEquals(source.vertexArray(), restored.vertexArray());
+        assertEquals(source.textures().get(0), restored.textures().get(0));
+        assertEquals(source.storage().subList(0, 2), restored.storage().subList(0, 2));
+    }
+
+    @Test
+    public void aDeletedVertexArrayIsNotRestoredAndItsIndexBufferIsLeftAlone() {
+        StateBindings bindings = new StateBindings();
+        State source = bindings.state();
+        try (PortalTextureScope scope = new PortalTextureScope(bindings)) {
+            bindings.change(600);
+            bindings.deleted.add(source.vertexArray());
+        }
+        assertEquals(0, bindings.state().vertexArray());
+        assertEquals(603, bindings.state().indexBuffer());
+    }
+
     private record State(int active, int program, int vertexArray, int indexBuffer, int storageBuffer,
                          List<List<Integer>> textures, List<Integer> samplers, List<Integer> storage) {
     }
@@ -124,6 +158,7 @@ public class PortalTextureScopeTest {
         private int storageBuffer;
         private int textureQueries;
         private int storageQueries;
+        private final Set<Integer> deleted = new HashSet<>();
 
         private StateBindings() {
             change(100);
@@ -220,6 +255,11 @@ public class PortalTextureScopeTest {
         @Override
         public void vertexArray(int array) {
             vertexArray = array;
+        }
+
+        @Override
+        public boolean live(int identifier, int name) {
+            return !deleted.contains(name);
         }
 
         private void change(int base) {

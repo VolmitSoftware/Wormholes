@@ -1,8 +1,12 @@
 package art.arcane.wormholes.modded.client.render;
 
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import art.arcane.optics.stream.ViewStreamLimits;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.minecraft.client.renderer.ProjectionMatrixBuffer;
 import net.minecraft.client.renderer.SkyRenderer;
 import net.minecraft.client.Minecraft;
@@ -19,7 +23,11 @@ final class PortalRenderTargets implements AutoCloseable {
     private final Target layer = new Target();
     private final Target viewDepth = new Target();
     private final Target depthCopy = new Target();
+    private final Target scene = new Target();
     private ProjectionMatrixBuffer viewDepthTransform;
+    private ProjectionMatrixBuffer shadowProjection;
+    private GpuTexture sceneDepth;
+    private GpuTextureView sceneDepthView;
     private final Map<Integer, Target> travel = new HashMap<>();
     private GpuFormat colorFormat = GpuFormat.RGBA8_UNORM;
 
@@ -75,11 +83,47 @@ final class PortalRenderTargets implements AutoCloseable {
         return depthCopy.resize(GpuFormat.RGBA8_UNORM, width, height, depthFormat);
     }
 
+    /** The camera's frame put aside while pack-shaded views draw their frames in the main target. */
+    TextureTarget scene(RenderTarget main) {
+        return scene.resize(main.getColorTexture().getFormat(), main.width, main.height, main.getDepthTexture().getFormat());
+    }
+
+    ProjectionMatrixBuffer shadowProjection() {
+        if (shadowProjection == null) {
+            shadowProjection = new ProjectionMatrixBuffer("Portal shadow projection");
+        }
+        return shadowProjection;
+    }
+
     ProjectionMatrixBuffer viewDepthTransform() {
         if (viewDepthTransform == null) {
             viewDepthTransform = new ProjectionMatrixBuffer("Portal view depth");
         }
         return viewDepthTransform;
+    }
+
+    /** A depth attachment of the size and format of {@code like}, into which a view's scene depth is re-projected for the shading renderer to copy. */
+    GpuTextureView sceneDepth(GpuTexture like) {
+        int width = like.getWidth(0);
+        int height = like.getHeight(0);
+        if (sceneDepth == null || sceneDepth.getWidth(0) != width || sceneDepth.getHeight(0) != height || sceneDepth.getFormat() != like.getFormat()) {
+            closeSceneDepth();
+            sceneDepth = RenderSystem.getDevice().createTexture("Wormholes scene depth", GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_COPY_SRC,
+                like.getFormat(), width, height, 1, 1);
+            sceneDepthView = RenderSystem.getDevice().createTextureView(sceneDepth);
+        }
+        return sceneDepthView;
+    }
+
+    private void closeSceneDepth() {
+        if (sceneDepthView != null) {
+            sceneDepthView.close();
+            sceneDepthView = null;
+        }
+        if (sceneDepth != null) {
+            sceneDepth.close();
+            sceneDepth = null;
+        }
     }
 
     TextureTarget scratch(int depth, int width, int height) {
@@ -105,7 +149,7 @@ final class PortalRenderTargets implements AutoCloseable {
     }
 
     long bytes() {
-        long bytes = layer.bytes() + viewDepth.bytes() + depthCopy.bytes();
+        long bytes = layer.bytes() + viewDepth.bytes() + depthCopy.bytes() + scene.bytes() + (sceneDepth == null ? 0L : (long) sceneDepth.getWidth(0) * sceneDepth.getHeight(0) * 4L);
         for (Target target : travel.values()) {
             bytes += target.bytes();
         }
@@ -132,6 +176,12 @@ final class PortalRenderTargets implements AutoCloseable {
         layer.close();
         viewDepth.close();
         depthCopy.close();
+        scene.close();
+        closeSceneDepth();
+        if (shadowProjection != null) {
+            shadowProjection.close();
+            shadowProjection = null;
+        }
         if (viewDepthTransform != null) {
             viewDepthTransform.close();
             viewDepthTransform = null;

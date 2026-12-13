@@ -65,7 +65,7 @@ public class ClientMeshWorldTest extends MinecraftTestBase {
         palette.apply(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:stone"),
             new ViewStreamMessage.PaletteEntry(4, "minecraft:water[level=0]"),
             new ViewStreamMessage.PaletteEntry(5, "minecraft:oak_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]"))));
-        ClientMeshSections store = new ClientMeshSections(palette, 65536);
+        ClientMeshSections store = new ClientMeshSections(palette);
         store.begin(7, 1, new BlockBox(-16, -16, -16, 32, 32, 32), 8);
         int[] cells = new int[4096];
         byte[] block = new byte[ViewStreamLimits.LIGHT_NIBBLE_BYTES];
@@ -254,7 +254,7 @@ public class ClientMeshWorldTest extends MinecraftTestBase {
     private static ClientMeshSections store() throws Exception {
         ClientPalette palette = new ClientPalette(BuiltInRegistries.BLOCK);
         palette.apply(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:stone"))));
-        ClientMeshSections store = new ClientMeshSections(palette, 65536);
+        ClientMeshSections store = new ClientMeshSections(palette);
         store.begin(7, 1, new BlockBox(-16, -16, -16, 32, 32, 32), 8);
         return store;
     }

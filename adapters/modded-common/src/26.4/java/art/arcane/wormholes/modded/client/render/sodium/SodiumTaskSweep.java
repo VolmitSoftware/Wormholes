@@ -1,7 +1,6 @@
 package art.arcane.wormholes.modded.client.render.sodium;
 
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
-import net.caffeinemc.mods.sodium.client.render.chunk.compile.executor.ChunkBuilder;
 import net.caffeinemc.mods.sodium.client.render.chunk.lists.CoordinateSectionVisitor;
 import net.caffeinemc.mods.sodium.client.render.chunk.lists.DeferredTaskList;
 import net.caffeinemc.mods.sodium.client.render.chunk.lists.TaskCollectingTree;
@@ -16,27 +15,42 @@ import java.util.List;
 final class SodiumTaskSweep implements CoordinateSectionVisitor {
     private final SodiumPortalSections sections;
     private final TaskCollectingTree tasks;
-    private final boolean inFrustum;
+    private final Viewport facing;
     private final CameraTransform camera;
     private final float distance;
     private List<SodiumArrivalSection> unfinished;
 
-    private SodiumTaskSweep(SodiumPortalSections sections, Viewport viewport, float distance, boolean inFrustum) {
+    private SodiumTaskSweep(SodiumPortalSections sections, Viewport viewport, float distance, Viewport facing) {
         this.sections = sections;
-        this.inFrustum = inFrustum;
+        this.facing = facing;
         camera = viewport.getTransform();
         this.distance = distance;
         tasks = new TaskCollectingTree(viewport, distance, SodiumLayers.nextFrame(), CullType.WIDE, sections.wormholes$level());
+        if ((Object) tasks instanceof SodiumFirstBuilds builds) {
+            builds.wormholes$firstBuildsFirst(sections.wormholes$firstBuildsPending());
+        }
     }
 
-    static DeferredTaskList pending(SodiumPortalSections sections, Viewport viewport, float distance, boolean inFrustum) {
-        SodiumTaskSweep sweep = new SodiumTaskSweep(sections, viewport, distance, inFrustum);
+    /**
+     * The tasks of every dirty section within the distance, nearest first and those inside {@code facing}, the frustum of
+     * the camera that will draw them, ahead of the rest. While the terrain is arriving, first builds go ahead of every
+     * rebuild, until a sweep finds no section left unbuilt.
+     */
+    static DeferredTaskList pending(SodiumPortalSections sections, Viewport viewport, float distance, Viewport facing) {
+        SodiumTaskSweep sweep = new SodiumTaskSweep(sections, viewport, distance, facing);
         sweep.traverse(viewport, distance);
+        if ((Object) sweep.tasks instanceof SodiumFirstBuilds builds && builds.wormholes$firstBuildsFirst() && builds.wormholes$firstBuilds() == 0) {
+            sections.wormholes$firstBuildsPending(false);
+        }
         return sweep.tasks.getPendingTaskLists();
     }
 
+    /**
+     * Every section within the distance that is not finished: unbuilt, dirty, or with a build or sort still on its way to
+     * the GPU, with the tasks of those that are dirty.
+     */
     static Work arrival(SodiumPortalSections sections, Viewport viewport, float distance) {
-        SodiumTaskSweep sweep = new SodiumTaskSweep(sections, viewport, distance, true);
+        SodiumTaskSweep sweep = new SodiumTaskSweep(sections, viewport, distance, viewport);
         sweep.unfinished = new ArrayList<>();
         sweep.traverse(viewport, distance);
         return new Work(sweep.tasks.getPendingTaskLists(), sweep.unfinished);
@@ -48,14 +62,11 @@ final class SodiumTaskSweep implements CoordinateSectionVisitor {
         if (section == null || section.isDisposed() || !withinDistance(section)) {
             return;
         }
-        if (section.getPendingUpdate() != 0) {
-            tasks.visit(section, inFrustum);
+        if (unfinished != null && !((SodiumArrivalSection) section).wormholes$terrainComplete()) {
+            unfinished.add((SodiumArrivalSection) section);
         }
-        if (unfinished != null) {
-            SodiumArrivalSection arrival = (SodiumArrivalSection) section;
-            if (!arrival.wormholes$terrainComplete()) {
-                unfinished.add(arrival);
-            }
+        if (section.getPendingUpdate() != 0) {
+            tasks.visit(section, facing.isBoxVisible(section.getCenterX(), section.getCenterY(), section.getCenterZ()));
         }
     }
 
@@ -81,21 +92,6 @@ final class SodiumTaskSweep implements CoordinateSectionVisitor {
     record Work(DeferredTaskList pending, List<SodiumArrivalSection> unfinished) {
         boolean complete() {
             return pending.isEmpty() && unfinished.isEmpty();
-        }
-
-        void finishRunning(ChunkBuilder builder) {
-            for (SodiumArrivalSection section : unfinished) {
-                section.wormholes$stealBuilds(builder);
-            }
-        }
-
-        boolean hasRunningBuilds() {
-            for (SodiumArrivalSection section : unfinished) {
-                if (section.wormholes$buildsPending()) {
-                    return true;
-                }
-            }
-            return false;
         }
     }
 }

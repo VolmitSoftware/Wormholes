@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client.render;
 
+import art.arcane.optics.stream.EnvironmentState;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import net.minecraft.world.level.dimension.DimensionType;
@@ -69,8 +70,15 @@ public interface StreamedShading {
 
         @Override
         public void writeFrame(ByteBuffer out, Matrix4fc view, Matrix4fc projection, double cameraX, double cameraY, double cameraZ, int width, int height,
-                               DimensionType.Skybox destination) {
+                               DimensionType.Skybox destination, EnvironmentState environment) {
             for (int offset = 0; offset < FRAME_BYTES; offset += Float.BYTES) {
+                out.putFloat(0.0f);
+            }
+        }
+
+        @Override
+        public void writeLook(ByteBuffer out) {
+            for (int offset = 0; offset < LOOK_BYTES; offset += Float.BYTES) {
                 out.putFloat(0.0f);
             }
         }
@@ -89,7 +97,9 @@ public interface StreamedShading {
     /** The size of the renderer's per-frame state block a view carries, {@link #writeFrame} fills exactly this many bytes. */
     int FRAME_BYTES = 1024;
     /** The size of the renderer's cloud parameter block a view carries, {@link #writeClouds} fills exactly this many bytes. */
-    int CLOUD_BYTES = 448;
+    int CLOUD_BYTES = 560;
+    /** The size of the renderer's grading and exposure block a view carries, {@link #writeLook} fills exactly this many bytes. */
+    int LOOK_BYTES = 1280;
 
     String name();
 
@@ -137,13 +147,23 @@ public interface StreamedShading {
 
     /**
      * Writes the renderer's per-frame state, re-based on a view's camera, as {@link #FRAME_BYTES} bytes at the buffer's
-     * position: the view rotation and projection the view draws with, its camera in the destination world, and the size
-     * of its target; a destination under another kind of sky than the camera's gets that sky's light where the renderer
-     * knows it. A renderer without such state writes zeros.
+     * position: the view rotation and the view's projection without the aperture's clip plane, its camera in the destination world, and the size
+     * of its target; a destination under another kind of sky than the camera's gets that dimension's light, built from
+     * the destination's environment, where the renderer can light it. A renderer without such state writes zeros.
      */
     void writeFrame(ByteBuffer out, Matrix4fc view, Matrix4fc projection, double cameraX, double cameraY, double cameraZ, int width, int height,
-                    DimensionType.Skybox destination);
+                    DimensionType.Skybox destination, EnvironmentState environment);
 
-    /** Copies the open render pass's colour and depth for the renderer's refraction and reflections; render thread, inside a pass. */
+    /**
+     * Writes the grading and exposure state of the destination the last {@link #writeFrame} lit as {@link #LOOK_BYTES}
+     * bytes at the buffer's position: that destination's own look where it is lit with another dimension's light than the
+     * camera's, zeros where the view takes the camera's look.
+     */
+    void writeLook(ByteBuffer out);
+
+    /**
+     * Copies the open render pass's colour and depth for the renderer's refraction and reflections; render thread, inside a
+     * pass whose depth is the view's scene in the projection {@link #writeFrame} was given.
+     */
     void captureScene();
 }

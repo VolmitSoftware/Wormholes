@@ -10,7 +10,11 @@
     "fabric-networking-api-v1": "6.4.3+c58129785d",
     "fabric-recipe-api-v1": "10.0.14+b9b88df45d",
     "fabric-registry-sync-v0": "8.0.7+1ca9f6365d",
-    "fabric-resource-loader-v1": "3.1.2+5d24f3835d"
+    "fabric-resource-loader-v1": "3.1.2+5d24f3835d",
+    "fabric-renderer-api-v1": "17.0.21+79385d0b5d",
+    "fabric-renderer-indigo": "9.1.29+b9d63e335d",
+    "fabric-rendering-v1": "27.3.3+934dc7515d",
+    "fabric-transitive-access-wideners-v1": "8.1.18+e2f63d3e5d"
   },
   "fabricClientGameTest": "6.0.14+131f8d475d",
   "loaders": {

@@ -89,10 +89,10 @@ function copyCounter(source) {
 
 export class ClientViewPeer {
   constructor({ send, now = () => Date.now(), mcDataVersion = 'echo', caps = DEFAULT_CLIENT_CAPS, maxFrameBytes = DEFAULT_MAX_FRAME_BYTES,
-    plateMemoryMb = 256, brandTag = 'fabric', cache = 'warm', ack = 'coalesced', ackIntervalMillis = 60, frameLogLimit = 5000, capture = false } = {}) {
+    brandTag = 'fabric', cache = 'warm', ack = 'coalesced', ackIntervalMillis = 60, frameLogLimit = 5000, capture = false } = {}) {
     this.transport = send
     this.now = now
-    this.settings = { mcDataVersion, caps: BigInt(caps), maxFrameBytes, plateMemoryMb, brandTag, cache, ack, ackIntervalMillis, frameLogLimit, capture }
+    this.settings = { mcDataVersion, caps: BigInt(caps), maxFrameBytes, brandTag, cache, ack, ackIntervalMillis, frameLogLimit, capture }
     this.startedAt = now()
     this.state = 'IDLE'
     this.negotiations = []
@@ -237,7 +237,7 @@ export class ClientViewPeer {
     if (this.state === 'CLIENT_VIEW') this.violation(`OFFER arrived in ${phase} while a session is active`)
     if (this.state === 'OFFERED') this.violation(`second OFFER arrived in ${phase} before ACCEPT or DECLINE`)
     const mcDataVersion = this.settings.mcDataVersion === 'echo' ? offer.mcDataVersion : this.settings.mcDataVersion
-    const reply = hello({ offer, mcDataVersion, clientCaps: this.settings.caps, maxFrameBytes: this.settings.maxFrameBytes, plateMemoryMb: this.settings.plateMemoryMb, brandTag: this.settings.brandTag })
+    const reply = hello({ offer, mcDataVersion, clientCaps: this.settings.caps, maxFrameBytes: this.settings.maxFrameBytes, brandTag: this.settings.brandTag })
     this.current = { phase, offerAt: t, offer: summarize(offer), offerCaps: offer.serverCaps, hello: summarize(reply), helloCaps: reply.clientCaps, helloAt: null }
     this.negotiations.push(this.current)
     if (offer.wire !== WIRE_VERSION) this.violation(`OFFER carries wire ${offer.wire}`)

@@ -38,7 +38,7 @@ public abstract class ViewChunkChangesMixin {
         if (runtime != null && ((ResidentRoutesHolder) level).wormholesResidentRoutes() && !level.getServer().isStopped()) {
             level.getServer().execute(() -> {
                 if (!level.getServer().isStopped() && WormholesModRuntime.forServer(level.getServer()) == runtime) {
-                    runtime.remoteRoutes().lightChanged(level, section.x(), section.z());
+                    runtime.remoteRoutes().lightChanged(level, layer, section);
                 }
             });
         }
@@ -46,7 +46,7 @@ public abstract class ViewChunkChangesMixin {
         if (network != null && !level.getServer().isStopped()) {
             level.getServer().execute(() -> {
                 if (!level.getServer().isStopped() && MinecraftNetworkService.forServer(level.getServer()) == network) {
-                    network.columnChanged(level, section.x(), section.z());
+                    network.sectionLightChanged(level, section.x(), section.y(), section.z());
                     network.viewServer().lightChanged(level, layer, section);
                 }
             });

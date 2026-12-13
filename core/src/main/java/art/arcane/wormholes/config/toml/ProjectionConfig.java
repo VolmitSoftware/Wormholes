@@ -62,8 +62,6 @@ public class ProjectionConfig {
         "Off falls back to per-observer sampling for every cell."
     })
     public boolean sharedPlate = true;
-    @ConfigDescription("Total memory the shared view plates may hold; the oldest plate is evicted first.")
-    public long plateMaxBytes = 33_554_432L;
     @ConfigDescription("Worker threads that build shared view plates from region snapshots and remote views.")
     public int plateWorkers = 2;
     @ConfigDescription({
@@ -151,7 +149,6 @@ public class ProjectionConfig {
         copy.initialResendPasses = initialResendPasses;
         copy.maxProjectedCells = maxProjectedCells;
         copy.sharedPlate = sharedPlate;
-        copy.plateMaxBytes = plateMaxBytes;
         copy.plateWorkers = plateWorkers;
         copy.holdInvisibleClaims = holdInvisibleClaims;
         copy.maxHeldCellsPerPortal = maxHeldCellsPerPortal;

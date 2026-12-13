@@ -7,8 +7,11 @@
  */
 package art.arcane.wormholes.modded.client.render.iris;
 
+import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.modded.client.render.stencil.PipelineBackend;
 import art.arcane.wormholes.modded.client.render.stencil.PortalLayer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalLayerMath;
+import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import art.arcane.wormholes.modded.mixin.client.IrisPortalPipelineAccess;
 import com.mojang.logging.LogUtils;
@@ -18,6 +21,8 @@ import net.irisshaders.iris.pipeline.WorldRenderingPipeline;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import org.joml.Matrix4fc;
+import org.joml.Vector4dc;
+import org.joml.Vector4f;
 import org.slf4j.Logger;
 
 import java.lang.invoke.MethodHandles;
@@ -77,7 +82,13 @@ public final class IrisPipelineBackend implements PipelineBackend {
             if (slot != null) {
                 slot.set(renderer, (WorldRenderingPipeline) null);
             }
-            IrisClipPlanes.push(layer.clipSpacePlane());
+            CameraRenderState camera = layer.camera();
+            Vector4dc world = layer.worldClipPlane();
+            // The sun can see roofs and walls behind an open portal. Clip its casters only for capped cuts.
+            Vector4f relative = PortalStencilRenderer.hasCaps(layer) ? new Vector4f((float) world.x(), (float) world.y(), (float) world.z(),
+                (float) (world.w() + world.x() * camera.pos.x + world.y() * camera.pos.y + world.z() * camera.pos.z)) : null;
+            IrisClipPlanes.push(PortalLayerMath.viewPlane(world, new Vec3d(camera.pos.x, camera.pos.y, camera.pos.z),
+                camera.viewRotationMatrix), layer.clipSpacePlane(), relative);
             clipped = true;
             IrisLayerUniforms.transition();
         } catch (RuntimeException | Error failure) {

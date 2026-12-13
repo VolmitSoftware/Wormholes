@@ -49,6 +49,16 @@ public class PortalPipelinesTest {
         }
         verifyDescriptor(PortalPipelines.compositePipeline(), "portal_composite");
         verifyDescriptor(PortalPipelines.layerPipeline(), "portal_layer");
+        verifyDescriptor(PortalPipelines.sceneDepthPipeline(), "portal_scene_depth");
+    }
+
+    @Test
+    public void streamedTerrainPushesTheSectionOffsetPerDraw() {
+        RenderPipeline solid = PortalPipelines.block(BlockRenderPipelineVariant.SOLID);
+        assertEquals(PortalPipelines.SECTION_OFFSET_BYTES,
+            PortalPipelines.terrain("solid", solid, false, DefaultVertexFormat.BLOCK, false).pushConstantSize());
+        assertEquals(ProjectionTableBuffer.DRAW_CONSTANT_BYTES,
+            PortalPipelines.terrain("solid", solid, false, DefaultVertexFormat.BLOCK, true).pushConstantSize());
     }
 
     @Test
@@ -83,8 +93,8 @@ public class PortalPipelinesTest {
             assertTrue(fixture.descriptors.isEmpty());
             fixture.bank.prepare();
             fixture.bank.prepare();
-            assertEquals(17, fixture.descriptors.size());
-            assertEquals(17, fixture.products.size());
+            assertEquals(20, fixture.descriptors.size());
+            assertEquals(20, fixture.products.size());
             int rgss = 0;
             int reflected = 0;
             int cutout = 0;
@@ -97,6 +107,7 @@ public class PortalPipelinesTest {
                     assertFalse(descriptor.isCull());
                 }
                 if (descriptor.getShaderDefines().values().containsKey("ALPHA_CUTOUT")) {
+                    assertEquals("0.5", descriptor.getShaderDefines().values().get("ALPHA_CUTOUT"));
                     cutout++;
                 }
             }
@@ -120,7 +131,10 @@ public class PortalPipelinesTest {
             assertSame(fixture.product("portal_composite_shape"), fixture.bank.compositeShape(fixture.pass));
             assertSame(fixture.product("portal_feather"), fixture.bank.feather(fixture.pass));
             assertSame(fixture.product("portal_layer"), fixture.bank.layer(fixture.pass));
-            assertEquals(17, fixture.descriptors.size());
+            assertSame(fixture.product("portal_scene_depth"), fixture.bank.sceneDepth(fixture.pass));
+            assertSame(fixture.product("portal_pack_depth"), fixture.bank.packDepth(false, fixture.pass));
+            assertSame(fixture.product("portal_pack_region_probe"), fixture.bank.packDepth(true, fixture.pass));
+            assertEquals(20, fixture.descriptors.size());
             fixture.bank.close();
             fixture.bank.close();
             for (CompiledRenderPipeline product : fixture.products.values()) {

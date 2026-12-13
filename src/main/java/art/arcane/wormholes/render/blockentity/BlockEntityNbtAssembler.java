@@ -12,6 +12,7 @@ import com.github.retrooper.packetevents.protocol.nbt.NBTByte;
 import com.github.retrooper.packetevents.protocol.nbt.NBTCompound;
 import com.github.retrooper.packetevents.protocol.nbt.NBTIntArray;
 import com.github.retrooper.packetevents.protocol.nbt.NBTList;
+import com.github.retrooper.packetevents.protocol.nbt.NBTLong;
 import com.github.retrooper.packetevents.protocol.nbt.NBTString;
 
 import org.bukkit.DyeColor;
@@ -21,6 +22,7 @@ import org.bukkit.block.Bell;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.CreatureSpawner;
 import org.bukkit.block.DecoratedPot;
+import org.bukkit.block.EndGateway;
 import org.bukkit.block.Sign;
 import org.bukkit.block.Skull;
 import org.bukkit.block.banner.Pattern;
@@ -63,6 +65,11 @@ public final class BlockEntityNbtAssembler {
         }
         if (state instanceof Bell) {
             return new NBTCompound();
+        }
+        if (state instanceof EndGateway gateway) {
+            NBTCompound tag = new NBTCompound();
+            tag.setTag("Age", new NBTLong(gateway.getAge()));
+            return tag;
         }
         return null;
     }

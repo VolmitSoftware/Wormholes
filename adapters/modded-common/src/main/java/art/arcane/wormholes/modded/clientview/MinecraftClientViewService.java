@@ -68,7 +68,7 @@ public final class MinecraftClientViewService implements AutoCloseable {
         ViewStreamCapability.ZERO_COPY, ViewStreamCapability.CONFIG_PHASE, ViewStreamCapability.LINK_UNCOMPRESSED,
         ViewStreamCapability.VIEW_STATS, ViewStreamCapability.CLIENT_MIRROR, ViewStreamCapability.CLIENT_RECURSION, ViewStreamCapability.MESH_RENDER, ViewStreamCapability.LOCAL_MESH, ViewStreamCapability.MESH_REUSE,
         ViewStreamCapability.MESH_EMPTY)
-        | ClientViewExtensions.FX_EMITTERS | ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL
+        | ClientViewExtensions.FX_EMITTERS | ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL | ClientViewExtensions.PORTAL_USE
         | ClientViewExtensions.ROOT_SOURCE | ClientViewExtensions.LOCAL_DESTINATION;
     private static final Logger LOGGER = LoggerFactory.getLogger("Wormholes");
     private static final long HANDLE_PURGE_INTERVAL_TICKS = 20L;
@@ -99,6 +99,7 @@ public final class MinecraftClientViewService implements AutoCloseable {
 
     public void start() {
         runtime.requireServerThread();
+        CrossingClassPreload.start(MinecraftClientViewService.class.getClassLoader());
         ViewStreamOptions options = runtime.configuration().clientViewOptions();
         ViewStreamPlatform<MinecraftClientViewPeer, BlockState> platform = new ViewStreamPlatform<>(transport, portals,
             new EntityFrames<>(portals.scene()), new ClientViewSceneFx<>(portals.scene()),

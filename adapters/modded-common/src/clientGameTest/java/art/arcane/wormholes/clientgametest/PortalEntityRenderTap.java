@@ -24,6 +24,7 @@ import java.util.UUID;
 
 public final class PortalEntityRenderTap {
     private static final ArrayDeque<Layer> LAYERS = new ArrayDeque<>();
+    /** Dropped when a frame ends, not when it begins: a streamed view's entity states are extracted before the frame renders. */
     private static final IdentityHashMap<EntityRenderState, UUID> IDENTITIES = new IdentityHashMap<>();
     private static final List<Layer> CURRENT = new ArrayList<>();
     private static List<Sample> completed = List.of();
@@ -61,7 +62,6 @@ public final class PortalEntityRenderTap {
         }
         frame++;
         LAYERS.clear();
-        IDENTITIES.clear();
         CURRENT.clear();
     }
 
@@ -74,6 +74,7 @@ public final class PortalEntityRenderTap {
             samples.add(new Sample(frame, layer.depth, layer.path, layer.eye, layer.screen, Map.copyOf(layer.entities)));
         }
         completed = List.copyOf(samples);
+        IDENTITIES.clear();
         if (!LAYERS.isEmpty()) {
             failure = "A portal entity render scope did not exit";
         }
@@ -117,11 +118,15 @@ public final class PortalEntityRenderTap {
     }
 
     public static void extracted(LevelRenderState state) {
+        extracted(state.entityRenderStates);
+    }
+
+    public static void extracted(Iterable<? extends EntityRenderState> states) {
         Layer layer = LAYERS.peek();
         if (!enabled || layer == null) {
             return;
         }
-        for (EntityRenderState entity : state.entityRenderStates) {
+        for (EntityRenderState entity : states) {
             record(layer, entity, false);
         }
     }

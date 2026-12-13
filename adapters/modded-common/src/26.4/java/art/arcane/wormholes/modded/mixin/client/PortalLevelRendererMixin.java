@@ -9,6 +9,7 @@ import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -35,6 +36,7 @@ import java.util.function.Supplier;
 @Mixin(LevelRenderer.class)
 public abstract class PortalLevelRendererMixin {
     @Shadow @Final private LevelRenderState levelRenderState;
+    @Shadow private GpuSampler chunkLayerSampler;
 
     @Inject(method = "lambda$addMainPass$0", at = @At("HEAD"))
     private void wormholes$prepare(GpuBufferSlice fog, FeatureRenderDispatcher.PreparedFrame frame, boolean improvedTransparency,
@@ -69,6 +71,14 @@ public abstract class PortalLevelRendererMixin {
         if (wormholes$meshViews()) {
             ClientPortalRenderer.instance().composite(pass);
         }
+        PortalStencilRenderer.instance().drawCutCaps(pass, chunkLayerSampler, false);
+    }
+
+    @Inject(method = "executeClassicTransparency", at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;executeTranslucentAfterTerrain(Lcom/mojang/renderpearl/api/commands/RenderPass;)V"))
+    private void wormholes$translucentCutCaps(ChunkSectionsToRender sections, ChunkSectionsToRender.ImprovedFogTextures fogTextures,
+                                     FeatureRenderDispatcher.PreparedFrame frame, RenderPass pass, boolean waterMask, CallbackInfo callback) {
+        PortalStencilRenderer.instance().drawCutCaps(pass, chunkLayerSampler, true);
     }
 
     @WrapOperation(method = "lambda$addMainPass$0", at = @At(value = "INVOKE",

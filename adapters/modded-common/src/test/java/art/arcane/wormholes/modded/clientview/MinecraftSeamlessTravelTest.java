@@ -484,6 +484,84 @@ public class MinecraftSeamlessTravelTest extends MinecraftTestBase {
     }
 
     @Test
+    public void aDoorCrossingIntoAnotherLevelHoldsNoLandedReturnView() throws ReflectiveOperationException {
+        Fixture fixture = new Fixture();
+        ServerLevel nether = mock(ServerLevel.class);
+        MinecraftProjectorPortalAccess projector = mock(MinecraftProjectorPortalAccess.class);
+        when(fixture.peer.portals()).thenReturn(projector);
+        MinecraftPortal door = mock(MinecraftPortal.class);
+        when(door.getId()).thenReturn(UUID.randomUUID());
+        when(door.getFrame()).thenReturn(Frame.canonical(Face.N));
+        when(door.getOrigin()).thenReturn(new Vec3d(32.5D, 101.0D, 32.5D));
+        when(fixture.peer.door(door.getId())).thenReturn(door);
+        MinecraftPortal anchor = mock(MinecraftPortal.class);
+        when(anchor.getId()).thenReturn(UUID.randomUUID());
+        when(anchor.getFrame()).thenReturn(Frame.canonical(Face.N));
+        when(anchor.getOrigin()).thenReturn(new Vec3d(96.5D, 101.0D, 32.5D));
+        when(fixture.registry.resolveLevel(door)).thenReturn(fixture.level);
+        when(fixture.registry.resolveLevel(anchor)).thenReturn(nether);
+        TravelMessage.TravelBegin begin = mock(TravelMessage.TravelBegin.class);
+        when(begin.resident()).thenReturn(true);
+        when(begin.sourceToDestination()).thenReturn(Similarity.of(OpticTransform.translation(64.0D, 0.0D, 0.0D), 1.0D));
+        Object arm = fixture.arm(door, anchor, nether, false, begin);
+
+        fixture.land(arm);
+        when(fixture.player.level()).thenReturn(nether);
+        when(fixture.player.getEyePosition()).thenReturn(new Vec3(96.5D, 101.6D, 33.5D));
+        List<UUID> views = new ArrayList<>();
+        fixture.seamless.returnViews(fixture.peer, fixture.player, views);
+
+        assertTrue(views.isEmpty());
+        assertNull(fixture.seamless.returnEye(fixture.peer, fixture.player, door));
+        verify(projector, never()).view(anchor);
+    }
+
+    @Test
+    public void aLandedReturnViewEndsWhenItsArrivalPortalIsRemoved() throws ReflectiveOperationException {
+        Fixture fixture = new Fixture();
+        ServerLevel nether = mock(ServerLevel.class);
+        MinecraftProjectorPortalAccess projector = mock(MinecraftProjectorPortalAccess.class);
+        when(fixture.peer.portals()).thenReturn(projector);
+        MinecraftPortal source = fixture.portal();
+        MinecraftPortal arrival = fixture.portal();
+        for (MinecraftPortal portal : List.of(source, arrival)) {
+            when(portal.getType()).thenReturn(PortalType.PORTAL);
+            when(portal.getFrame()).thenReturn(Frame.canonical(Face.N));
+            when(projector.eligible(portal)).thenReturn(true);
+            when(projector.hasDestination(portal)).thenReturn(true);
+        }
+        when(source.getOrigin()).thenReturn(new Vec3d(0.0D, 70.0D, -40.0D));
+        when(arrival.getOrigin()).thenReturn(new Vec3d(-1.0D, 70.0D, -5.0D));
+        when(fixture.registry.resolveLevel(source)).thenReturn(fixture.level);
+        when(fixture.registry.resolveLevel(arrival)).thenReturn(nether);
+        when(projector.view(arrival)).thenReturn(new Box(-20.0D, 20.0D, 50.0D, 90.0D, -25.0D, 15.0D));
+        TravelMessage.TravelBegin begin = mock(TravelMessage.TravelBegin.class);
+        when(begin.resident()).thenReturn(true);
+        when(begin.sourceToDestination()).thenReturn(Similarity.of(OpticTransform.translation(-1.0D, 0.0D, 35.0D), 1.0D));
+        Object arm = fixture.arm(source, arrival, nether, false, begin);
+        fixture.land(arm);
+        when(fixture.player.level()).thenReturn(nether);
+        when(fixture.player.getEyePosition()).thenReturn(new Vec3(-0.5D, 71.6D, -6.0D));
+        when(fixture.player.getX()).thenReturn(-0.5D);
+        when(fixture.player.getY()).thenReturn(70.0D);
+        when(fixture.player.getZ()).thenReturn(-6.0D);
+        List<UUID> views = new ArrayList<>();
+        fixture.seamless.returnViews(fixture.peer, fixture.player, views);
+        assertEquals(List.of(source.getId()), views);
+
+        when(fixture.registry.get(arrival.getId())).thenReturn(null);
+        views.clear();
+        fixture.seamless.returnViews(fixture.peer, fixture.player, views);
+        assertTrue(views.isEmpty());
+
+        when(fixture.registry.get(arrival.getId())).thenReturn(arrival);
+        views.clear();
+        fixture.seamless.returnViews(fixture.peer, fixture.player, views);
+        assertTrue(views.isEmpty());
+        assertNull(fixture.seamless.returnEye(fixture.peer, fixture.player, source));
+    }
+
+    @Test
     public void aCrossingWithinTheTravellersLevelHoldsNoReturnView() throws ReflectiveOperationException {
         Fixture fixture = new Fixture();
         Pair pair = fixture.pair();

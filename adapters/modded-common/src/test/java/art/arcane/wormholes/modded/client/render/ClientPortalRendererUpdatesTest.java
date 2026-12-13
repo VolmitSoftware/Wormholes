@@ -18,6 +18,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.junit.Before;
 import org.junit.Test;
 import org.mockito.MockedStatic;
 import org.apache.logging.log4j.LogManager;
@@ -49,6 +50,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 public class ClientPortalRendererUpdatesTest extends MinecraftTestBase {
+    /** A frame prepared by another test leaves the reach its mocked options gave; these tests place sections far apart. */
+    @Before
+    public void reachEverySection() throws Exception {
+        set(ClientPortalRenderer.instance(), "reachSections", 1 << 16);
+    }
     private static final long SECTION = SectionPos.asLong(0, 4, 0);
 
     @Test
@@ -206,7 +212,7 @@ public class ClientPortalRendererUpdatesTest extends MinecraftTestBase {
             renderer.replaceScene(7, scene());
             Object portal = ((Int2ObjectMap<?>) field(renderer, "portals")).get(7);
             LongSet dirty = (LongSet) field(portal, "dirty");
-            LongSet evicted = (LongSet) field(portal, "evicted");
+            SectionColumns evicted = (SectionColumns) field(portal, "evicted");
             long unbuilt = SectionPos.asLong(1, 4, 0);
             long far = SectionPos.asLong(2, 4, 0);
             evicted.add(far);

@@ -29,6 +29,11 @@ final class NeoForgeSeamlessEvents implements SeamlessMove.Events {
     }
 
     @Override
+    public boolean watchesChunks() {
+        return true;
+    }
+
+    @Override
     public void chunkWatched(ServerPlayer player, ServerLevel level, LevelChunk chunk) {
         EventHooks.fireChunkWatch(player, chunk, level);
         LevelChunkAuxiliaryLightManager lights = chunk.getAuxLightManager(chunk.getPos());

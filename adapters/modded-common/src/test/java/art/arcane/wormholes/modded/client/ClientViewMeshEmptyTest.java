@@ -86,6 +86,6 @@ public class ClientViewMeshEmptyTest extends MinecraftTestBase {
     private static void begin(ClientViewHarness harness) throws Exception {
         harness.receive(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:stone"))), 0);
         harness.receive(new ViewStreamMessage.Portal(1, 1, ClientViewHarness.geometry(), ApertureCoating.NONE, ViewStyle.NONE), 0);
-        harness.receive(new ViewStreamMessage.MeshBegin(1, 1, new BlockBox(-16, 48, -16, 48, 48, 48), 27), 0);
+        harness.receive(new ViewStreamMessage.MeshBegin(1, 1, new BlockBox(-16, 48, -16, 48, 48, 48), 27, 0), 0);
     }
 }

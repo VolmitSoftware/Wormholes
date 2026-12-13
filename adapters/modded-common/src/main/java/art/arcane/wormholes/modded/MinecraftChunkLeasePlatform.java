@@ -9,13 +9,16 @@ import net.minecraft.server.level.ChunkResult;
 import net.minecraft.server.level.GenerationChunkHolder;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.Ticket;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.TicketStorage;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -26,9 +29,8 @@ public final class MinecraftChunkLeasePlatform implements ChunkLeasePlatform<Ser
         TicketType.FLAG_LOADING | TicketType.FLAG_KEEP_DIMENSION_ACTIVE);
     private static final TicketType PORTAL_ARRIVAL = new TicketType(TicketType.NO_TIMEOUT,
         TicketType.FLAG_LOADING | TicketType.FLAG_SIMULATION | TicketType.FLAG_KEEP_DIMENSION_ACTIVE);
-    private static final TicketType PORTAL_HANDOVER = new TicketType(40L,
-        TicketType.FLAG_LOADING | TicketType.FLAG_SIMULATION | TicketType.FLAG_KEEP_DIMENSION_ACTIVE);
     private static final int ARRIVAL_RADIUS = 2;
+    private static final int ARRIVAL_TICKING_RADIUS = ARRIVAL_RADIUS - 1;
     private static final int FULL_LEVEL = ChunkLevel.byStatus(ChunkStatus.FULL);
 
     private final MinecraftServer server;
@@ -43,8 +45,26 @@ public final class MinecraftChunkLeasePlatform implements ChunkLeasePlatform<Ser
         world.getChunkSource().addTicketWithRadius(PORTAL_ARRIVAL, new ChunkPos(chunkX, chunkZ), ARRIVAL_RADIUS);
     }
 
-    public static void holdHandover(ServerLevel world, int chunkX, int chunkZ, int radius) {
-        world.getChunkSource().addTicketWithRadius(PORTAL_HANDOVER, new ChunkPos(chunkX, chunkZ), Math.max(ARRIVAL_RADIUS, radius));
+    /** Whether players' own loading tickets already hold every column the arrival ticket at this column keeps ticking. */
+    public static boolean arrivalLoadedByPlayers(ServerLevel world, int chunkX, int chunkZ) {
+        TicketStorage tickets = world.getChunkSource().getDataStorage().computeIfAbsent(TicketStorage.TYPE);
+        for (int dx = -ARRIVAL_TICKING_RADIUS; dx <= ARRIVAL_TICKING_RADIUS; dx++) {
+            for (int dz = -ARRIVAL_TICKING_RADIUS; dz <= ARRIVAL_TICKING_RADIUS; dz++) {
+                if (!playerLoading(tickets.getTickets(ChunkPos.pack(chunkX + dx, chunkZ + dz)))) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean playerLoading(List<Ticket> tickets) {
+        for (int index = 0; index < tickets.size(); index++) {
+            if (tickets.get(index).getType() == TicketType.PLAYER_LOADING) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static void releaseArrival(ServerLevel world, int chunkX, int chunkZ) {
@@ -58,7 +78,11 @@ public final class MinecraftChunkLeasePlatform implements ChunkLeasePlatform<Ser
     @Override
     public CompletionStage<Boolean> add(ServerLevel world, int chunkX, int chunkZ) {
         CompletableFuture<Boolean> ready = new CompletableFuture<>();
-        server.execute(() -> requests.request(world, chunkX, chunkZ, ready));
+        if (server.isSameThread()) {
+            requests.request(world, chunkX, chunkZ, ready);
+        } else {
+            server.execute(() -> requests.request(world, chunkX, chunkZ, ready));
+        }
         return ready;
     }
 

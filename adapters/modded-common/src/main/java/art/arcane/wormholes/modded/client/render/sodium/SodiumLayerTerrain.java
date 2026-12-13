@@ -14,6 +14,7 @@ import net.caffeinemc.mods.sodium.client.render.chunk.UniformBufferManager;
 import net.caffeinemc.mods.sodium.client.render.chunk.lists.FallbackVisibleChunkCollector;
 import net.caffeinemc.mods.sodium.client.render.chunk.translucent_sorting.trigger.CameraMovement;
 import net.caffeinemc.mods.sodium.client.render.viewport.Viewport;
+import net.caffeinemc.mods.sodium.client.render.viewport.frustum.Frustum;
 import net.caffeinemc.mods.sodium.client.render.viewport.frustum.SimpleFrustum;
 import net.caffeinemc.mods.sodium.client.util.FogParameters;
 import net.caffeinemc.mods.sodium.client.util.GameRendererStorage;
@@ -66,7 +67,7 @@ final class SodiumLayerTerrain implements LayerContextStack.Context<SodiumTerrai
         internals.wormholes$renderTree(visible);
     }
 
-    static void prepareArrival(LevelRenderer renderer, Vec3 position, boolean fullColumns) {
+    static void prepareArrival(LevelRenderer renderer, Vec3 position, Frustum facing, boolean fullColumns) {
         LevelRendererExtension extension = (LevelRendererExtension) renderer;
         SodiumWorldRenderer sodium = extension.sodium$getWorldRenderer();
         reloadIfResized(sodium);
@@ -83,6 +84,7 @@ final class SodiumLayerTerrain implements LayerContextStack.Context<SodiumTerrai
         if (!preparation.needed(section, internals.wormholes$terrainRevision()) || !world.wormholes$claimBuild()) {
             return;
         }
+        internals.wormholes$firstBuildsPending(true);
         Viewport open = new Viewport(PortalClipFrustum.OPEN, origin);
         float distance = internals.wormholes$buildDistance() + ARRIVAL_MARGIN_BLOCKS;
         if (fullColumns) {
@@ -92,13 +94,14 @@ final class SodiumLayerTerrain implements LayerContextStack.Context<SodiumTerrai
         }
         SodiumTerrainState state = capture(extension, world);
         try {
-            build(world, open, origin, true, distance);
+            build(world, open, new Viewport(facing, origin), origin, true, distance);
             preparation.prepared(section, internals.wormholes$terrainRevision(),
                 SodiumTaskSweep.arrival(internals, open, distance).complete());
         } finally {
             restore(extension, world, state);
         }
     }
+
 
     PortalLayer layer() {
         return layer;
@@ -125,13 +128,13 @@ final class SodiumLayerTerrain implements LayerContextStack.Context<SodiumTerrai
         world.wormholes$fog(fog);
         buffers.wormholes$written(false);
         if (!layer.shared() && world.wormholes$claimBuild()) {
-            build(world, viewport, origin, false, internals.wormholes$buildDistance());
+            build(world, viewport, viewport, origin, false, internals.wormholes$buildDistance());
         }
         collect(internals, sections, viewport, internals.wormholes$searchDistance(fog));
         sections.tickVisibleRenders();
     }
 
-    private static void build(SodiumPortalRenderer world, Viewport viewport, Vector3d origin, boolean arrival, float distance) {
+    private static void build(SodiumPortalRenderer world, Viewport viewport, Viewport facing, Vector3d origin, boolean arrival, float distance) {
         RenderSectionManager sections = world.wormholes$sections();
         SodiumPortalSections internals = (SodiumPortalSections) sections;
         UniformBufferManager uniforms = world.wormholes$uniforms();
@@ -152,7 +155,7 @@ final class SodiumLayerTerrain implements LayerContextStack.Context<SodiumTerrai
         if (arrival || section != world.wormholes$sweptSection()
             || sections.needsUpdate() && now - world.wormholes$sweptAt() >= SWEEP_INTERVAL_NANOS) {
             Viewport open = new Viewport(PortalClipFrustum.OPEN, origin);
-            internals.wormholes$taskLists(SodiumTaskSweep.pending(internals, open, distance, arrival));
+            internals.wormholes$taskLists(SodiumTaskSweep.pending(internals, open, distance, facing));
             world.wormholes$swept(section, now);
             internals.wormholes$graphUpdated();
         }

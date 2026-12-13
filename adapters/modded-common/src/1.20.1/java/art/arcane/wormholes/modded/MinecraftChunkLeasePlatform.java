@@ -25,7 +25,6 @@ public final class MinecraftChunkLeasePlatform implements ChunkLeasePlatform<Ser
     private static final Logger LOGGER = LoggerFactory.getLogger("Wormholes");
     private static final TicketType<ChunkPos> PORTAL_VIEW = TicketType.create("wormholes_portal_view", Comparator.comparingLong(ChunkPos::toLong));
     private static final TicketType<ChunkPos> PORTAL_ARRIVAL = TicketType.create("wormholes_portal_arrival", Comparator.comparingLong(ChunkPos::toLong));
-    private static final TicketType<ChunkPos> PORTAL_HANDOVER = TicketType.create("wormholes_portal_handover", Comparator.comparingLong(ChunkPos::toLong), 40);
     private static final int ARRIVAL_RADIUS = 2;
     private static final int FULL_LEVEL = ChunkLevel.byStatus(ChunkStatus.FULL);
 
@@ -41,10 +40,6 @@ public final class MinecraftChunkLeasePlatform implements ChunkLeasePlatform<Ser
         world.getChunkSource().addRegionTicket(PORTAL_ARRIVAL, new ChunkPos(chunkX, chunkZ), ARRIVAL_RADIUS, new ChunkPos(chunkX, chunkZ));
     }
 
-    public static void holdHandover(ServerLevel world, int chunkX, int chunkZ, int radius) {
-        world.getChunkSource().addRegionTicket(PORTAL_HANDOVER, new ChunkPos(chunkX, chunkZ), Math.max(ARRIVAL_RADIUS, radius), new ChunkPos(chunkX, chunkZ));
-    }
-
     public static void releaseArrival(ServerLevel world, int chunkX, int chunkZ) {
         world.getChunkSource().removeRegionTicket(PORTAL_ARRIVAL, new ChunkPos(chunkX, chunkZ), ARRIVAL_RADIUS, new ChunkPos(chunkX, chunkZ));
     }
@@ -56,7 +51,11 @@ public final class MinecraftChunkLeasePlatform implements ChunkLeasePlatform<Ser
     @Override
     public CompletionStage<Boolean> add(ServerLevel world, int chunkX, int chunkZ) {
         CompletableFuture<Boolean> ready = new CompletableFuture<>();
-        server.execute(() -> requests.request(world, chunkX, chunkZ, ready));
+        if (server.isSameThread()) {
+            requests.request(world, chunkX, chunkZ, ready);
+        } else {
+            server.execute(() -> requests.request(world, chunkX, chunkZ, ready));
+        }
         return ready;
     }
 

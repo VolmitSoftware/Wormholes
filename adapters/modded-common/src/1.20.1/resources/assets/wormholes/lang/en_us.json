@@ -14,7 +14,6 @@
   "wormholes.settings.renderer": "Renderer",
   "wormholes.settings.renderer.native": "Native",
   "wormholes.settings.renderer.block-packets": "Block Packets",
-  "wormholes.settings.plate_memory": "View Memory",
   "wormholes.settings.resident_memory": "World Memory",
   "wormholes.settings.unit.percent": "%s%%",
   "wormholes.settings.unit.blocks": "%s blocks",

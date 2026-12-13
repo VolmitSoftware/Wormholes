@@ -63,7 +63,7 @@ public class ClientViewContentReachTest extends MinecraftTestBase {
     }
 
     private static ViewStreamMessage.MeshBegin begin(int generation) {
-        return new ViewStreamMessage.MeshBegin(1, generation, MeshPlan.bounds(GEOMETRY), MeshPlan.capacity(GEOMETRY));
+        return new ViewStreamMessage.MeshBegin(1, generation, MeshPlan.bounds(GEOMETRY), MeshPlan.capacity(GEOMETRY), 0);
     }
 
     private static ClientViewSession session(long caps) {

@@ -1,6 +1,5 @@
 // The sky of a streamed portal view under Metal Shaders: Metal Shaders' sky radiance along the portal camera's ray,
-// turned into the destination's orientation, with its volumetric clouds from the reflection dome (any direction, no
-// screen-space history to depend on). Compiled after Metal Shaders' prelude; DynamicTransforms.ModelViewMat is the
+// turned into the destination's orientation for the cloud march. Compiled after Metal Shaders' prelude; DynamicTransforms.ModelViewMat is the
 // portal camera's inverse view-projection and TextureMat the source-to-destination rotation.
 struct WormholesSkyIn {
 	float3 Position [[attribute(0)]];

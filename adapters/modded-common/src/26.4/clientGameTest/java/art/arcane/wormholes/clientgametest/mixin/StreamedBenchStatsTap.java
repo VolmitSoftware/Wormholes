@@ -2,6 +2,7 @@ package art.arcane.wormholes.clientgametest.mixin;
 
 import art.arcane.optics.render.counters.FramePhase;
 import art.arcane.optics.render.counters.FrameSnapshot;
+import art.arcane.wormholes.clientgametest.MetalBenchTap;
 import art.arcane.wormholes.clientgametest.StreamedBenchTap;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -21,6 +22,7 @@ public abstract class StreamedBenchStatsTap {
     @Inject(method = "finished", at = @At("HEAD"))
     private void wormholesBench$finished(FrameSnapshot frame, CallbackInfo callback) {
         StreamedBenchTap.finished(frame);
+        MetalBenchTap.frameFinished(frame);
     }
 
     @Inject(method = "phase", at = @At("HEAD"), cancellable = true)

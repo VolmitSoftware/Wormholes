@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client.render.metal;
 
+import art.arcane.wormholes.modded.client.render.StreamedShading;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.backend.api.CommandEncoderBackend;
@@ -12,6 +13,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
@@ -19,12 +21,14 @@ import java.util.function.UnaryOperator;
  * The members of Metal Shaders ({@code mcopt.metal}) that Wormholes drives, bound by name so the adapter has no
  * compile-time dependency on a jar that is not published to a Maven repository: the pass redirector chain, the
  * per-pipeline MSL registry, the texture handle bridge, the shading, weather and water preludes, the live per-frame
- * state, the water scene capture, the display-to-scene colour conversion and the flags that say which of its modules run.
+ * state, the water scene capture, the display-to-scene colour conversion, the pipelines it could not build and the flags
+ * that say which of its modules run.
  */
 final class MetalShadersApi {
     private static final String HOOKS = "mcopt.metal.MetalHooks";
     private static final String REGISTRY = "mcopt.metal.MetalShaderRegistry";
     private static final String BRIDGE = "mcopt.metal.MetalBridge";
+    private static final String PIPELINE = "mcopt.metal.MetalPipeline";
     private static final String MSL = "mcopt.metal.shade.ShadeMsl";
     private static final String FRAME_UPDATER = "mcopt.metal.shade.ShadeFrameUpdater";
     private static final String LOOK = "mcopt.metal.shade.ShadeLook";
@@ -64,10 +68,11 @@ final class MetalShadersApi {
     private final ByteBuffer cloudsPacked;
     private final Object cloudParams;
     private final Field[] cloudWind;
+    private final double[] wind;
     private final Field cloudVanillaCells;
-    private final Field exposureReference;
     private final MethodHandle dimsOn;
     private final MethodHandle userGain;
+    private final Set<String> failedVariants;
     private final boolean shadingOn;
     private final boolean hdr;
     private final boolean water;
@@ -117,8 +122,16 @@ final class MetalShadersApi {
         cloudParams = params.get(null);
         cloudWind = new Field[] {cloudParamsType.getField("windX"), cloudParamsType.getField("windZ"), cloudParamsType.getField("wind3X"),
             cloudParamsType.getField("wind3Z"), cloudParamsType.getField("cirrusX"), cloudParamsType.getField("cirrusZ")};
+        wind = new double[cloudWind.length];
         cloudVanillaCells = cloudParamsType.getField("vanillaCells");
-        exposureReference = lookType.getField("exposureRef");
+        int cloudBytes = cloudParamsType.getField("SIZE").getInt(null);
+        if (cloudBytes != StreamedShading.CLOUD_BYTES || cloudsPacked.capacity() < cloudBytes) {
+            throw new IllegalStateException("Metal Shaders packs " + cloudBytes + " bytes of cloud parameters where a portal view carries " + StreamedShading.CLOUD_BYTES);
+        }
+        int lookBytes = lookType.getField("SIZE").getInt(null);
+        if (lookBytes > StreamedShading.LOOK_BYTES) {
+            throw new IllegalStateException("Metal Shaders packs " + lookBytes + " bytes of look where a portal view carries " + StreamedShading.LOOK_BYTES);
+        }
         MethodHandle dims = null;
         MethodHandle gain = null;
         try {
@@ -132,11 +145,25 @@ final class MetalShadersApi {
             dims = null;
             gain = null;
         }
+        Field failed = Class.forName(PIPELINE, true, loader).getDeclaredField("FAILED_VARIANTS");
+        failed.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        Set<String> failedNames = (Set<String>) failed.get(null);
+        failedVariants = failedNames;
         dimsOn = dims;
         userGain = gain;
         shadingOn = bindings.getField("ON").getBoolean(null);
         hdr = config.getField("HDR").getBoolean(null);
         water = waterType.getField("ON").getBoolean(null);
+    }
+
+    /**
+     * The live set of pipeline names whose format variant Metal Shaders failed to build this session ({@code +p} marks a
+     * pulled variant). It falls back to the pipeline's own state on every later request and builds the variant again each
+     * time, so a caller must stop asking for a variant once its name is here.
+     */
+    Set<String> failedVariants() {
+        return failedVariants;
     }
 
     /** Whether Metal Shaders' water module is on this session. */
@@ -153,15 +180,6 @@ final class MetalShadersApi {
             return (boolean) dimsOn.invoke();
         } catch (Throwable failure) {
             throw new IllegalStateException("Metal Shaders hid its dims module", failure);
-        }
-    }
-
-    /** The look's reference exposure this frame: the frame's eye-adapted exposure under the player's EV settings. */
-    float exposureReference() {
-        try {
-            return exposureReference.getFloat(look.invoke());
-        } catch (Throwable failure) {
-            throw new IllegalStateException("Metal Shaders hid its reference exposure", failure);
         }
     }
 
@@ -213,7 +231,7 @@ final class MetalShadersApi {
         }
     }
 
-    /** The 448 bytes of cloud parameters Metal Shaders last marched its clouds with; stale on frames without clouds. */
+    /** The {@link StreamedShading#CLOUD_BYTES} bytes of cloud parameters Metal Shaders last marched its clouds with; stale on frames without clouds. */
     ByteBuffer cloudsPacked() {
         return cloudsPacked;
     }
@@ -221,7 +239,6 @@ final class MetalShadersApi {
     /** The cloud layer's accumulated wind offsets: weather x, z; noise x, z; cirrus x, z (blocks). */
     double[] cloudWind() {
         try {
-            double[] wind = new double[cloudWind.length];
             for (int index = 0; index < wind.length; index++) {
                 wind[index] = cloudWind[index].getDouble(cloudParams);
             }

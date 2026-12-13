@@ -18,8 +18,9 @@ import java.util.Collection;
 import java.util.function.Supplier;
 
 /**
- * A pass that forwards every call and counts the draws recorded into it. Multi and indirect draws count as one call
- * each with no element count, since their sizes live in buffers.
+ * A pass that forwards every call and counts the draws recorded into it and the CPU time its pipeline binds take, which
+ * includes any pipeline compile the backend runs inside the bind. Multi and indirect draws count as one call each with no
+ * element count, since their sizes live in buffers.
  */
 final class CountedRenderPass implements RenderPass {
     private final RenderPass pass;
@@ -62,7 +63,9 @@ final class CountedRenderPass implements RenderPass {
 
     @Override
     public void setPipeline(CompiledRenderPipeline pipeline) {
+        long started = counters.now();
         pass.setPipeline(pipeline);
+        counters.pipelineBind(counters.now() - started);
     }
 
     @Override

@@ -22,7 +22,6 @@ final class IrisStatus {
     private static final String API_CLASS = "net.irisshaders.iris.api.v0.IrisApi";
     private static final Set<String> DIAGNOSTIC_FAILURES = new HashSet<>();
     private static String previousError;
-    private static String previousGlError;
 
     private IrisStatus() {
     }
@@ -89,29 +88,22 @@ final class IrisStatus {
         if (iris == null || !RenderSystem.isOnRenderThread()) {
             return;
         }
-        try {
-            GLCapabilities capabilities = GL.getCapabilities();
-            iris.addProperty("renderer", GL11.glGetString(GL11.GL_RENDERER));
-            iris.addProperty("openGL41", capabilities.OpenGL41);
-            iris.addProperty("arbGetProgramBinary", capabilities.GL_ARB_get_program_binary);
-            boolean binaryApi = capabilities.OpenGL41 || capabilities.GL_ARB_get_program_binary;
-            int formats = binaryApi ? GL11.glGetInteger(GL41.GL_NUM_PROGRAM_BINARY_FORMATS) : 0;
-            if (binaryApi) {
-                iris.addProperty("programBinaryFormats", formats);
-            }
-            iris.addProperty("programBinarySupported", binaryApi && formats > 0);
-            appendDiagnostics(iris, "viewPipelines", "art.arcane.wormholes.modded.client.render.iris.IrisViewPipelines", "diagnostics");
-            appendDiagnostics(iris, "shaderStages", "art.arcane.wormholes.modded.client.render.iris.IrisShaderStages", "diagnostics");
-            appendDiagnostics(iris, "cameraPaths", "art.arcane.wormholes.modded.client.render.iris.IrisViewPipelines", "cameraSnapshots");
-            previousGlError = null;
-        } catch (IllegalStateException failure) {
-            String diagnostic = failure.toString();
-            iris.addProperty("glError", diagnostic);
-            if (!diagnostic.equals(previousGlError)) {
-                LOGGER.error("Cannot read live Iris OpenGL capabilities", failure);
-                previousGlError = diagnostic;
-            }
+        appendDiagnostics(iris, "viewPipelines", "art.arcane.wormholes.modded.client.render.iris.IrisViewPipelines", "diagnostics");
+        appendDiagnostics(iris, "shaderStages", "art.arcane.wormholes.modded.client.render.iris.IrisShaderStages", "diagnostics");
+        appendDiagnostics(iris, "cameraPaths", "art.arcane.wormholes.modded.client.render.iris.IrisViewPipelines", "cameraSnapshots");
+        if (!GraphicsBackend.openGl()) {
+            return;
         }
+        GLCapabilities capabilities = GL.getCapabilities();
+        iris.addProperty("renderer", GL11.glGetString(GL11.GL_RENDERER));
+        iris.addProperty("openGL41", capabilities.OpenGL41);
+        iris.addProperty("arbGetProgramBinary", capabilities.GL_ARB_get_program_binary);
+        boolean binaryApi = capabilities.OpenGL41 || capabilities.GL_ARB_get_program_binary;
+        int formats = binaryApi ? GL11.glGetInteger(GL41.GL_NUM_PROGRAM_BINARY_FORMATS) : 0;
+        if (binaryApi) {
+            iris.addProperty("programBinaryFormats", formats);
+        }
+        iris.addProperty("programBinarySupported", binaryApi && formats > 0);
     }
 
     private static void appendDiagnostics(JsonObject iris, String key, String className, String method) {

@@ -2,6 +2,7 @@ package art.arcane.wormholes.clientgametest;
 
 import art.arcane.wormholes.modded.MinecraftPortal;
 import art.arcane.wormholes.modded.WormholesModRuntime;
+import art.arcane.wormholes.modded.client.ClientProjectedEntities;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
 import art.arcane.wormholes.portal.PortalType;
@@ -16,6 +17,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import art.arcane.wormholes.modded.MinecraftEntityTypes;
 import art.arcane.wormholes.modded.client.ClientRenderAccess;
@@ -87,7 +89,7 @@ public final class RecursivePortalEntitiesClientGameTest implements FabricClient
                 LOGGER.info("Recursive hallway mob extracted and submitted at depth {} in frame {}", depth, nested.frame());
                 LOGGER.info("Recursive hallway sample {}", nested);
                 context.takeScreenshot("recursive-hallway-before-crops");
-                Crop mobCrop = crop(nested, scene.mob());
+                Crop mobCrop = crop(nested, context.computeOnClient(minecraft -> drawnAs(nested, scene.mob())));
                 PortalEntityRenderTap.Sample both = context.computeOnClient(minecraft -> atPath(nested.path()));
                 assertTrue(both != null && visible(both, scene.player()),
                     "the first-person local player was not extracted and submitted in the recursive hallway: " + both);
@@ -191,13 +193,38 @@ public final class RecursivePortalEntitiesClientGameTest implements FabricClient
         PortalEntityRenderTap.Sample selected = null;
         Vec3 physicalEye = Minecraft.getInstance().player.getEyePosition();
         for (PortalEntityRenderTap.Sample sample : PortalEntityRenderTap.samples()) {
-            if (sample.depth() >= 2 && visible(sample, mob) && sample.eye().distanceTo(physicalEye) > 2.0D
-                && sample.screen().contains(sample.entities().get(mob).center())
+            UUID drawn = drawnAs(sample, mob);
+            if (sample.depth() >= 2 && visible(sample, drawn) && sample.eye().distanceTo(physicalEye) > 2.0D
+                && sample.screen().contains(sample.entities().get(drawn).center())
                 && (selected == null || sample.depth() < selected.depth())) {
                 selected = sample;
             }
         }
         return selected;
+    }
+
+    /**
+     * The identity an entity is drawn under in a view: its own, or on a streamed view the projected copy the server
+     * streams for it. The server never reveals a source's identity, so the copy is the one of the source's type.
+     */
+    private static UUID drawnAs(PortalEntityRenderTap.Sample sample, UUID source) {
+        Minecraft minecraft = Minecraft.getInstance();
+        ClientProjectedEntities projected = WormholesClient.instance().tickState().entities();
+        Entity original = null;
+        for (Entity entity : minecraft.level.entitiesForRendering()) {
+            if (entity.getUUID().equals(source)) {
+                original = entity;
+            }
+        }
+        if (sample.entities().containsKey(source) || projected == null || original == null) {
+            return source;
+        }
+        for (Entity copy : minecraft.level.entitiesForRendering()) {
+            if (copy.getType() == original.getType() && projected.meshEntity(copy.getId()) && sample.entities().containsKey(copy.getUUID())) {
+                return copy.getUUID();
+            }
+        }
+        return source;
     }
 
     private static PortalEntityRenderTap.Sample atPath(List<Object> path) {

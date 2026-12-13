@@ -84,7 +84,7 @@ final class ProjectorPlates {
     static ViewPlate<BlockData> acquire(ViewPlateCache<BlockData, World> cache, ProjectionWorldViewProvider viewProvider, ILocalPortal portal,
                                         ProjectorDestination destination, BlockData air, Target target, long destinationRevision, boolean urgent) {
         WorldChangeTracker tracker = Wormholes.projectionChangeTracker;
-        return cache.current(target.key(), destinationRevision, target.transformRevision(), tracker, urgent, previous -> {
+        return cache.current(target.key(), destinationRevision, target.transformRevision(), urgent, previous -> {
             ProjectionWorldView plateView = destination.plateView();
             long trackerVersion = tracker == null ? Long.MIN_VALUE : tracker.currentVersion();
             ViewPlateBuilder.Request<BlockData, Material, ProjectionWorldView> request = new ViewPlateBuilder.Request<BlockData, Material, ProjectionWorldView>(target.key(), portal.getStructure(), plateView, target.localFrame(), target.remoteFrame(),
@@ -105,7 +105,7 @@ final class ProjectorPlates {
         long transform = PassRevision.mix(target.transformRevision(), boundedDistance);
         WorldChangeTracker tracker = Wormholes.projectionChangeTracker;
         long revision = destination.destView.getRevision();
-        return cache.current(key, revision, transform, tracker, false, previous -> {
+        return cache.current(key, revision, transform, false, previous -> {
             ProjectionWorldView view = destination.plateView();
             ViewPlateBuilder.Request<BlockData, Material, ProjectionWorldView> request = new ViewPlateBuilder.Request<>(key,
                 portal.getStructure(), view, target.localFrame(), target.remoteFrame(), target.localOriginX(), target.localOriginY(),

@@ -16,7 +16,7 @@ import java.util.ArrayDeque;
 
 public final class IrisClipPlanes {
     private static final int MAX_DISTANCES = 8;
-    private static final ArrayDeque<Vector4fc> PLANES = new ArrayDeque<>();
+    private static final ArrayDeque<Planes> PLANES = new ArrayDeque<>();
     private static int enabled = -1;
 
     private IrisClipPlanes() {
@@ -32,8 +32,17 @@ public final class IrisClipPlanes {
         return new State(distances, enabled);
     }
 
-    public static void apply(int location, int distance) {
-        apply(location, distance, PLANES.peek());
+    /**
+     * Uploads the open layer's plane to a clipped program in the space that program clips in. A layer without a world
+     * plane leaves shadow programs unclipped.
+     */
+    public static void apply(int location, int distance, Space space) {
+        Planes planes = PLANES.peek();
+        apply(location, distance, planes == null ? null : switch (space) {
+            case CLIP -> planes.clip();
+            case VIEW -> planes.view();
+            case WORLD -> planes.world();
+        });
     }
 
     public static void apply(int location, int distance, Vector4fc plane) {
@@ -56,13 +65,27 @@ public final class IrisClipPlanes {
         }
     }
 
-    static void push(Vector4fc plane) {
-        PLANES.push(new Vector4f(plane));
+    /** Opens a layer's plane; {@code world} is camera-relative, null where the layer's shadow map needs no clipping. */
+    static void push(Vector4fc view, Vector4fc clip, Vector4fc world) {
+        PLANES.push(new Planes(new Vector4f(view), new Vector4f(clip), world == null ? null : new Vector4f(world)));
     }
 
     static void pop() {
         PLANES.pop();
         release();
+    }
+
+    /** The space a clipped program measures its distance to the plane in. */
+    public enum Space {
+        /** The final clip-space position. */
+        CLIP,
+        /** The position the program's model-view places, before projection. */
+        VIEW,
+        /** The camera-relative position, as a shadow program reaches it before the shadow view. */
+        WORLD
+    }
+
+    private record Planes(Vector4fc view, Vector4fc clip, Vector4fc world) {
     }
 
     public record State(int distances, int enabledDistance) {

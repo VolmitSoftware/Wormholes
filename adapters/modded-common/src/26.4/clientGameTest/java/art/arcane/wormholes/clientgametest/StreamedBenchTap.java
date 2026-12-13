@@ -3,7 +3,9 @@ package art.arcane.wormholes.clientgametest;
 import art.arcane.optics.render.counters.FramePhase;
 import art.arcane.optics.render.counters.FrameSnapshot;
 import art.arcane.optics.render.counters.FrameWindow;
+import art.arcane.optics.render.counters.GpuTiming;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
+import art.arcane.wormholes.modded.client.render.PortalShaderScope;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.device.DeviceInfo;
 import net.minecraft.client.Minecraft;
@@ -79,6 +81,11 @@ public final class StreamedBenchTap {
         return ClientPortalRenderer.instance().streamedViewPath().key();
     }
 
+    /** Whether a shader pack or Metal shading draws every streamed view per projection, whatever path the config asks for. */
+    static boolean singlePath() {
+        return PortalShaderScope.shaders() || ClientPortalRenderer.instance().streamedShadingActive();
+    }
+
     /** Holds texture animation still, so frames drawn at different times compare exactly. */
     static void freeze(boolean freeze) {
         frozen = freeze;
@@ -123,7 +130,7 @@ public final class StreamedBenchTap {
     }
 
     public static boolean forced() {
-        return enabled;
+        return enabled || CrossingHitchTap.portalCounting();
     }
 
     public static boolean skipped(FramePhase phase) {
@@ -131,6 +138,8 @@ public final class StreamedBenchTap {
     }
 
     public static void finished(FrameSnapshot frame) {
+        CrossingHitchTap.portalFrame(frame.cpuTotalNanos(), frame.cpuNanos(FramePhase.BUILDS), frame.cpuNanos(FramePhase.RESIDENCY),
+            frame.gpuTiming() == GpuTiming.MEASURED ? frame.gpuTotalNanos() : -1L);
         if (enabled && window != null && remaining > 0) {
             window.add(frame);
             remaining--;

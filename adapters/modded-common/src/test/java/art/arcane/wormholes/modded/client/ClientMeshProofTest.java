@@ -197,7 +197,7 @@ public class ClientMeshProofTest extends MinecraftTestBase {
             ClientPalette palette = new ClientPalette(BuiltInRegistries.BLOCK);
             palette.apply(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:stone"),
                 new ViewStreamMessage.PaletteEntry(4, "minecraft:dirt"))));
-            store = new ClientMeshSections(palette, 1024 * 1024);
+            store = new ClientMeshSections(palette);
             store.begin(7, 1, BOUNDS, 64);
             store.bind(7, new ClientMeshSections.Identity(options.environment(), options.epoch(), options.target()));
             if (!populate) {

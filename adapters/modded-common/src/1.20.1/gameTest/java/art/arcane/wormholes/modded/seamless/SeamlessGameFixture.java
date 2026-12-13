@@ -133,7 +133,7 @@ final class SeamlessGameFixture implements AutoCloseable {
         }
         caps = offer.serverCaps() & CLIENT_CAPS;
         byte[] hello = MinecraftClientViewExtensions.CODEC.encodeC2S(ViewStreamHandshake.clientHello(offer,
-            SharedConstants.getCurrentVersion().getDataVersion().getVersion(), CLIENT_CAPS, 512 * 1024, 256, 0L, "fabric"));
+            SharedConstants.getCurrentVersion().getDataVersion().getVersion(), CLIENT_CAPS, 512 * 1024, 0L, "fabric"));
         runtime.clientViews().receive(player().connection, hello);
         for (Object packet : player.drainPackets()) {
             if (frame(packet, ViewStreamCapability.ALL) instanceof ViewStreamMessage.Accept accept) {

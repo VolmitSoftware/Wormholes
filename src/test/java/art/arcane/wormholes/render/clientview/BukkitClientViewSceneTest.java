@@ -41,7 +41,6 @@ import art.arcane.wormholes.render.ClientViewPortalSource;
 import art.arcane.wormholes.portal.ILocalPortal;
 import art.arcane.optics.frame.Frame;
 import art.arcane.optics.frame.ViewWindow;
-import art.arcane.optics.frame.QuarterTurn;
 import art.arcane.optics.math.Face;
 import art.arcane.optics.math.Vec3d;
 
@@ -136,18 +135,16 @@ final class BukkitClientViewSceneTest {
     }
 
     @Test
-    void recursiveLinkedObserverRequiresSeparationFromTheComposedEye() {
+    void nestedViewsLeaveTheObserverBodyToTheClient() {
         BukkitClientViewScene scene = new BukkitClientViewScene(mock(BukkitClientViewPortalAccess.class));
         ClientViewObserver observer = new ClientViewObserver(UUID.randomUUID(), null);
         Player player = mock(Player.class);
         World world = mock(World.class);
-        Location eye = new Location(world, 0.0D, 65.6D, 0.0D);
-        observer.beginFrame(player, eye, List.of(), List.of(), Map.of(), 1L);
+        observer.beginFrame(player, new Location(world, 0.0D, 65.6D, 0.0D), List.of(), List.of(), Map.of(), 1L);
         observer.meshDepth(64);
         ILocalPortal portal = mock(ILocalPortal.class);
-        UUID portalId = UUID.randomUUID();
         UUID child = UUID.randomUUID();
-        when(portal.getId()).thenReturn(portalId);
+        when(portal.getId()).thenReturn(UUID.randomUUID());
         ClientViewPortalSource source = mock(ClientViewPortalSource.class);
         when(source.portal()).thenReturn(portal);
         Vec3d origin = new Vec3d(0.0D, 64.0D, 0.0D);
@@ -158,24 +155,7 @@ final class BukkitClientViewSceneTest {
         Vec3d composedEye = window.toward().point(new Vec3d(parentEye.getX(), parentEye.getY(), parentEye.getZ()));
         observer.nestedContext(child, source, parentEye);
         observer.reflectedEye(child, new Location(world, composedEye.x(), composedEye.y(), composedEye.z()));
-        assertTrue(scene.observerVisible(observer, child));
-        observer.nestedContext(portalId, source, eye);
-        observer.reflectedEye(portalId, observer.reflectedEye(child));
-        assertFalse(scene.observerVisible(observer, portalId), "the root view still conceals the observer");
-        observer.reflectedEye(child, eye.clone());
-        assertFalse(scene.observerVisible(observer, child), "an identity loop conceals the observer");
-        observer.reflectedEye(child, new Location(world, 0.0D, 65.6D, 1.0D));
-        assertFalse(scene.observerVisible(observer, child));
-        observer.reflectedEye(child, new Location(world, 0.0D, 65.6D, 1.001D));
-        assertTrue(scene.observerVisible(observer, child));
-        when(source.transformFrame()).thenReturn(ViewWindow.mirror(origin, frame, QuarterTurn.DEGREES_0, true, 64.0D));
-        assertFalse(scene.observerVisible(observer, child), "the client retains ownership of mirror reflections");
-        when(source.transformFrame()).thenReturn(ViewWindow.between(origin, frame, origin, frame, true, 64.0D));
-        observer.reflectedEye(child, new Location(mock(World.class), 0.0D, 65.6D, 8.0D));
-        assertFalse(scene.observerVisible(observer, child));
-        observer.reflectedEye(child, new Location(world, 0.0D, 65.6D, 8.0D));
-        observer.meshDepth(0);
-        assertFalse(scene.observerVisible(observer, child));
+        assertFalse(scene.observerVisible(observer, child), "the client draws its own body in nested views");
     }
 
     @Test

@@ -41,6 +41,16 @@ public final class PortalTerrainLighting implements AutoCloseable {
         return ARGB.multiply(shaded, ARGB.color(ambient, 0xFFFFFF));
     }
 
+    public static boolean separateAo() {
+        PortalTerrainMaterials.Lighting lighting = CURRENT.get();
+        return lighting != null && lighting.separateAo();
+    }
+
+    /** A renderer's per-vertex brightness as the vertex alpha over the unshaded colour, as Iris encodes separate AO. */
+    public static int ambientAlpha(int color, float brightness) {
+        return ARGB.color(ARGB.as8BitChannel(brightness), color);
+    }
+
     public static float directionalBrightness(float brightness) {
         PortalTerrainMaterials.Lighting lighting = CURRENT.get();
         return lighting != null && lighting.disableDirectionalShading() ? 1 : brightness;

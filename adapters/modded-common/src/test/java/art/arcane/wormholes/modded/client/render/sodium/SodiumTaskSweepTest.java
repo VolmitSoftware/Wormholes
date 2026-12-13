@@ -7,8 +7,11 @@ import net.caffeinemc.mods.sodium.client.render.chunk.lists.DeferredTaskList;
 import net.caffeinemc.mods.sodium.client.render.chunk.storage.QueuedSectionStorage;
 import net.caffeinemc.mods.sodium.client.render.chunk.tree.RemovableMultiForest;
 import net.caffeinemc.mods.sodium.client.render.viewport.Viewport;
+import net.caffeinemc.mods.sodium.client.render.viewport.frustum.Frustum;
+import net.minecraft.client.multiplayer.ClientChunkCache;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.SectionPos;
+import org.joml.FrustumIntersection;
 import org.joml.Vector3d;
 import org.junit.Test;
 
@@ -51,10 +54,8 @@ public class SodiumTaskSweepTest extends MinecraftTestBase {
         SodiumTaskSweep.Work submitted = SodiumTaskSweep.arrival(terrain.sections, viewport(8.0D), DISTANCE);
         assertTrue(submitted.pending().isEmpty());
         assertFalse(submitted.complete());
-        assertTrue(submitted.hasRunningBuilds());
         when(arrival.wormholes$terrainComplete()).thenReturn(true);
         when(arrival.wormholes$buildsPending()).thenReturn(false);
-        assertFalse(submitted.hasRunningBuilds());
         assertTrue(SodiumTaskSweep.arrival(terrain.sections, viewport(8.0D), DISTANCE).complete());
     }
 
@@ -134,7 +135,6 @@ public class SodiumTaskSweepTest extends MinecraftTestBase {
         assertFalse(work.complete());
         assertTrue(work.pending().isEmpty());
         assertEquals(1, work.unfinished().size());
-        assertTrue(work.hasRunningBuilds());
     }
 
     @Test
@@ -142,19 +142,56 @@ public class SodiumTaskSweepTest extends MinecraftTestBase {
         Terrain terrain = new Terrain();
         RenderSection section = section(0, ChunkUpdateTypes.INITIAL_BUILD, false);
         terrain.add(section);
-        DeferredTaskList initial = SodiumTaskSweep.pending(terrain.sections, viewport(8.0D), DISTANCE, false);
+        DeferredTaskList initial = SodiumTaskSweep.pending(terrain.sections, viewport(8.0D), DISTANCE, viewport(8.0D));
         assertEquals(1, initial.size());
         when(section.getPendingUpdate()).thenReturn(0);
-        assertTrue(SodiumTaskSweep.pending(terrain.sections, viewport(8.0D), DISTANCE, false).isEmpty());
+        assertTrue(SodiumTaskSweep.pending(terrain.sections, viewport(8.0D), DISTANCE, viewport(8.0D)).isEmpty());
         when(((SodiumArrivalSection) section).wormholes$terrainComplete()).thenReturn(true);
         assertTrue(SodiumTaskSweep.arrival(terrain.sections, viewport(8.0D), DISTANCE).complete());
         when(section.getPendingUpdate()).thenReturn(ChunkUpdateTypes.REBUILD);
         when(((SodiumArrivalSection) section).wormholes$terrainComplete()).thenReturn(false);
-        assertEquals(1, SodiumTaskSweep.pending(terrain.sections, viewport(8.0D), DISTANCE, false).size());
+        assertEquals(1, SodiumTaskSweep.pending(terrain.sections, viewport(8.0D), DISTANCE, viewport(8.0D)).size());
+    }
+
+    @Test
+    public void sectionsTheArrivingCameraFacesAreQueuedBeforeNearerOnesBehindIt() {
+        Terrain terrain = new Terrain();
+        terrain.add(section(-1, ChunkUpdateTypes.INITIAL_BUILD, false));
+        terrain.add(section(5, ChunkUpdateTypes.INITIAL_BUILD, false));
+
+        DeferredTaskList facingEast = SodiumTaskSweep.pending(terrain.sections, viewport(8.0D), DISTANCE, facing(8.0D, true));
+        DeferredTaskList facingWest = SodiumTaskSweep.pending(terrain.sections, viewport(8.0D), DISTANCE, facing(8.0D, false));
+
+        assertEquals(SectionPos.asLong(5, 4, 0), facingEast.dequeueNextSectionPos());
+        assertEquals(SectionPos.asLong(-1, 4, 0), facingWest.dequeueNextSectionPos());
     }
 
     private static Viewport viewport(double x) {
         return new Viewport(PortalClipFrustum.OPEN, new Vector3d(x, 72.0D, 8.0D));
+    }
+
+    private static Viewport facing(double x, boolean east) {
+        return new Viewport(new Frustum() {
+            @Override
+            public boolean testAab(float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
+                return east ? maxX > 0.0F : minX < 0.0F;
+            }
+
+            @Override
+            public int intersectAab(float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
+                return testAab(minX, minY, minZ, maxX, maxY, maxZ) ? FrustumIntersection.INTERSECT : FrustumIntersection.OUTSIDE;
+            }
+
+            @Override
+            public boolean testSection(float centerX, float centerY, float centerZ) {
+                return east == centerX > 0.0F;
+            }
+
+            @Override
+            public boolean testSectionExpanded(float centerX, float centerY, float centerZ, float extend) {
+                return testSection(centerX, centerY, centerZ);
+            }
+        }, new Vector3d(x, 72.0D, 8.0D));
     }
 
     private static RenderSection section(int x, int pending, boolean complete) {
@@ -176,9 +213,13 @@ public class SodiumTaskSweepTest extends MinecraftTestBase {
         private final RemovableMultiForest forest = new RemovableMultiForest(DISTANCE);
         private final RemovableMultiForest renderable = new RemovableMultiForest(DISTANCE);
 
+        private final ClientChunkCache chunks = mock(ClientChunkCache.class);
+
         private Terrain() {
             ClientLevel level = mock(ClientLevel.class);
             when(level.getHeight()).thenReturn(384);
+            when(level.getChunkSource()).thenReturn(chunks);
+            when(level.getSectionIndexFromSectionY(4)).thenReturn(4);
             when(sections.wormholes$level()).thenReturn(level);
             when(sections.wormholes$storage()).thenReturn(storage);
             when(sections.wormholes$arrivalSections()).thenReturn(forest);

@@ -77,8 +77,11 @@ final class ClientViewHarness {
     }
 
     ClientViewHarness(long caps) {
-        config = new WormholesClientConfig();
-        config.normalize();
+        this(defaultConfig(), caps);
+    }
+
+    ClientViewHarness(WormholesClientConfig config, long caps) {
+        this.config = config;
         session = new ClientViewSession(config, new ClientPalette(BuiltInRegistries.BLOCK), 1, "test");
         session.accept(new ViewStreamMessage.Accept(1, caps, 20, ViewStreamLimits.DEFAULT_MAX_FRAME_BYTES, 7L, 8));
         receiver = new ClientViewReceiver(session);
@@ -89,6 +92,12 @@ final class ClientViewHarness {
         surface = new FakeSurface();
         scene = new FakeScene();
         tick.attach(new Object(), surface, scene);
+    }
+
+    private static WormholesClientConfig defaultConfig() {
+        WormholesClientConfig config = new WormholesClientConfig();
+        config.normalize();
+        return config;
     }
 
     void stream() throws ViewStreamProtocolException {

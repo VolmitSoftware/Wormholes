@@ -20,6 +20,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.screens.LevelLoadingScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.WinScreen;
 import net.minecraft.core.BlockPos;
@@ -217,10 +218,14 @@ final class EndPortalFloor {
         phase.addProperty("portalMinimum", site.minimum().toShortString());
         phase.addProperty("airBelowPortal", site.drop());
         Vec3 stand = site.stand();
+        long placing = System.nanoTime();
         Vec3 placed = server.computeOnServer(minecraftServer -> build(minecraftServer, playerId, site));
         phase.addProperty("placed", vector(placed));
-        if (ticksUntil(client, minecraft -> at(minecraft, Level.OVERWORLD, stand), PLACE_TIMEOUT_TICKS) < 0) {
-            fail(phase, failures, site.phase() + ": the player never stood on the End portal frame ring at " + stand + ": "
+        int standing = ticksUntil(client, minecraft -> at(minecraft, Level.OVERWORLD, stand) && !loading(minecraft), PLACE_TIMEOUT_TICKS);
+        phase.addProperty("placedTicks", standing);
+        phase.addProperty("placedMillis", elapsedMillis(placing));
+        if (standing < 0) {
+            fail(phase, failures, site.phase() + ": the player never stood on the End portal frame ring at " + stand + " with the world loaded: "
                 + client.computeOnClient(EndPortalFloor::describeClient));
             return null;
         }
@@ -1105,6 +1110,10 @@ final class EndPortalFloor {
     private static boolean at(Minecraft minecraft, ResourceKey<Level> level, Vec3 position) {
         return minecraft.player != null && minecraft.level != null && minecraft.level.dimension().equals(level)
             && minecraft.player.position().distanceTo(position) < 0.25D;
+    }
+
+    private static boolean loading(Minecraft minecraft) {
+        return ClientGui.screen(minecraft) instanceof LevelLoadingScreen;
     }
 
     private static boolean overworldView(Minecraft minecraft, Conversion conversion) {

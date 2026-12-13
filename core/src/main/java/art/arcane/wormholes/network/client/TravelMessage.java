@@ -29,12 +29,13 @@ public sealed interface TravelMessage {
     int REMOTE_LEVEL_REOPEN = 56;
     int ENTITY_CROSSED = 57;
     int ENTITY_GRAVITY = 58;
+    int PORTAL_USE = 59;
     int FIRST_ID = 41;
     int LAST_ID = 63;
 
     int TRAVEL_FRAGMENT_BYTES = 48 * 1024;
     int MAX_LEVEL_HANDLE = 255;
-    int MAX_REMOTE_VIEW_RADIUS = 16;
+    int MAX_REMOTE_VIEW_RADIUS = 32;
     int MAX_ROUTED_PACKET_BYTES = 2 * 1024 * 1024;
     int MAX_CHUNKS_PER_TICK_HINT = 64;
 
@@ -143,7 +144,8 @@ public sealed interface TravelMessage {
         }
 
         public static OpticTransform destinationToSource(Similarity sourceToDestination) {
-            Vec3d anchor = sourceToDestination.point(new Vec3d(0.0D, 0.0D, 0.0D));
+            // Round the scale before flattening the anchors. Otherwise the translation error grows with world coordinates.
+            Vec3d anchor = Similarity.of(sourceToDestination.rigid(), (float) sourceToDestination.scale()).point(Vec3d.ZERO);
             return OpticTransform.of(sourceToDestination.rigid().permutation(), anchor.x(), anchor.y(), anchor.z()).inverse();
         }
 
@@ -154,6 +156,18 @@ public sealed interface TravelMessage {
         @Override
         public int id() {
             return TRAVEL_BEGIN;
+        }
+    }
+
+    /** The client identifies its pick so a different target cannot receive the click when the server traces again. */
+    record PortalUse(UUID token, long generation, boolean entity, long target) implements TravelMessage {
+        public PortalUse {
+            travelIdentity(token, generation);
+        }
+
+        @Override
+        public int id() {
+            return PORTAL_USE;
         }
     }
 

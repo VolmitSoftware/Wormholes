@@ -108,6 +108,7 @@ public class ClientTravelMeshReuseTest extends MinecraftTestBase {
             assertEquals(1, fixture.retained().size());
             verify(fixture.meshes.get(0L), never()).close();
             fixture.renderer.resourceReload();
+            closeRetired();
             verify(fixture.meshes.get(0L)).close();
             assertTrue(fixture.retained().isEmpty());
             assertEquals(0L, field(fixture.renderer, "retainedProofBytes"));
@@ -237,6 +238,7 @@ public class ClientTravelMeshReuseTest extends MinecraftTestBase {
             assertFalse(order.containsKey(firstSequence));
             assertTrue(order.containsKey(field(replacement, "retainedSequence")));
             assertSame(neighbor, fixture.retained().values().iterator().next());
+            closeRetired();
             verify(firstMesh).close();
             Method evict = ClientPortalRenderer.class.getDeclaredMethod("evictRetainedMesh");
             evict.setAccessible(true);
@@ -248,6 +250,7 @@ public class ClientTravelMeshReuseTest extends MinecraftTestBase {
             assertTrue(order.isEmpty());
             assertTrue(fixture.retained().isEmpty());
             assertEquals(0L, field(fixture.renderer, "retainedProofBytes"));
+            closeRetired();
             verify(replacementMesh).close();
         }
     }
@@ -311,6 +314,7 @@ public class ClientTravelMeshReuseTest extends MinecraftTestBase {
             assertTrue(fixture.retained().isEmpty());
             assertEquals(0L, field(fixture.renderer, "retainedProofBytes"));
             assertEquals(0L, field(fixture.renderer, "gpuBytes"));
+            closeRetired();
             for (GpuBuffer buffer : gpu.buffers) {
                 verify(buffer).close();
             }
@@ -327,6 +331,7 @@ public class ClientTravelMeshReuseTest extends MinecraftTestBase {
             assertSame(second, fixture.retained().values().iterator().next());
             assertTrue((long) field(fixture.renderer, "retainedProofBytes") < 32L * 1024 * 1024);
             assertEquals(60L, field(fixture.renderer, "gpuBytes"));
+            closeRetired();
             verify(gpu.buffers.get(0)).close();
             verify(gpu.buffers.get(1)).close();
             verify(gpu.buffers.get(2), never()).close();
@@ -335,8 +340,9 @@ public class ClientTravelMeshReuseTest extends MinecraftTestBase {
     }
 
     @Test
-    public void totalGpuBytePressureEvictsOldestRetainedMeshWithoutChangingProofBudget() throws Exception {
+    public void aRefusedDeviceAllocationEvictsOldestRetainedMeshWithoutChangingProofBudget() throws Exception {
         try (GpuFixture gpu = new GpuFixture(20L * 1024 * 1024); BulkFixture fixture = new BulkFixture()) {
+            set(fixture.renderer, "refusedAtBytes", 128L * 1024 * 1024);
             Object first = null;
             Object second = null;
             for (int index = 0; index < 4; index++) {
@@ -352,6 +358,7 @@ public class ClientTravelMeshReuseTest extends MinecraftTestBase {
             assertSame(second, fixture.retained().values().iterator().next());
             assertEquals(120L * 1024 * 1024, field(fixture.renderer, "gpuBytes"));
             assertTrue((long) field(fixture.renderer, "retainedProofBytes") < 32L * 1024 * 1024);
+            closeRetired();
             verify(gpu.buffers.get(0)).close();
             verify(gpu.buffers.get(1)).close();
             for (GpuBuffer buffer : gpu.buffers.subList(2, gpu.buffers.size())) {
@@ -473,7 +480,7 @@ public class ClientTravelMeshReuseTest extends MinecraftTestBase {
             ClientPalette palette = new ClientPalette(BuiltInRegistries.BLOCK);
             palette.apply(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:stone"),
                 new ViewStreamMessage.PaletteEntry(4, "minecraft:dirt"))));
-            store = new ClientMeshSections(palette, 1024 * 1024);
+            store = new ClientMeshSections(palette);
             store.begin(7, 1, BOUNDS, 64);
             bind(7);
             for (int y = -1; y <= 1; y++) {
@@ -503,6 +510,7 @@ public class ClientTravelMeshReuseTest extends MinecraftTestBase {
             ApertureDescriptor geometry = fixtureScene().geometry();
             when(scene.geometry()).thenReturn(geometry);
             when(scene.sectionKeys()).thenAnswer(invocation -> view.sectionKeys());
+            when(scene.contentRevision()).thenAnswer(invocation -> view.contentRevision());
             when(scene.revision(anyLong())).thenAnswer(invocation -> {
                 ClientMeshSections.Section section = view.section(invocation.getArgument(0));
                 return section == null ? -1L : section.revision();
@@ -583,6 +591,7 @@ public class ClientTravelMeshReuseTest extends MinecraftTestBase {
         @Override
         public void close() throws Exception {
             set(renderer, "pendingBuilds", 0);
+            set(renderer, "refusedAtBytes", 0L);
             renderer.clear();
         }
     }
@@ -691,5 +700,16 @@ public class ClientTravelMeshReuseTest extends MinecraftTestBase {
                 consumer.accept(column, (long) column.length);
             }
         }
+    }
+
+    /** Passes the two frames after which the renderer closes the meshes it dropped. */
+    private static void closeRetired() throws ReflectiveOperationException {
+        ClientPortalRenderer renderer = ClientPortalRenderer.instance();
+        Field frame = ClientPortalRenderer.class.getDeclaredField("preparedFrame");
+        frame.setAccessible(true);
+        frame.setLong(renderer, frame.getLong(renderer) + 2L);
+        Method close = ClientPortalRenderer.class.getDeclaredMethod("closeRetiredMeshes");
+        close.setAccessible(true);
+        close.invoke(renderer);
     }
 }

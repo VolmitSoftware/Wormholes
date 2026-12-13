@@ -81,20 +81,21 @@ public final class StreamedProjectionBenchClientGameTest implements FabricClient
     private static final String LINE = "[streamed-bench]";
     private static final int EDGE = 3;
     private static final int SPACING = EDGE + 1;
-    private static final int SOURCE_Y = 100;
-    private static final int SOURCE_Z = 40;
+    static final int SOURCE_Y = 100;
+    static final int SOURCE_Z = 40;
     private static final int DESTINATION_X = 4096;
     private static final int DESTINATION_Z = 4096;
     private static final int DESTINATION_STRIDE = 64;
     private static final int DESTINATION_COLUMNS = 8;
     private static final int BIOME_REACH = 40;
     private static final int BIOME_SLICE = 4;
-    private static final int FOV = 70;
-    private static final double EYE_HEIGHT = 1.62D;
+    static final int FOV = 70;
+    static final double EYE_HEIGHT = 1.62D;
     private static final double FRAME_MARGIN_BLOCKS = 3.0D;
     private static final int STABLE_TICKS = 60;
-    private static final int TIMEOUT_TICKS = 1200;
+    static final int TIMEOUT_TICKS = 1200;
     private static final int CLOCK_READS = 100_000;
+    private static final int RECORD_TICKS_PER_FRAME = 40;
     private static final Pattern RENDER_LINE = Pattern.compile("gpu=(\\d+)/(\\d+) mesh=(\\d+) pending=(\\d+)");
     private static final Predicate<FrameSnapshot> GPU_MEASURED = frame -> frame.gpuTiming() == GpuTiming.MEASURED;
 
@@ -109,6 +110,7 @@ public final class StreamedProjectionBenchClientGameTest implements FabricClient
         int settleTimeout = Integer.getInteger("wormholes.streamedBench.settleTicks", 6000);
         boolean sky = !"none".equals(System.getProperty("wormholes.streamedBench.sky", "on"));
         boolean styled = Boolean.getBoolean("wormholes.streamedBench.styles");
+        List<String> order = paths(System.getProperty("wormholes.streamedBench.paths", String.join(",", StreamedPathComparison.PATHS)));
         int largest = counts.stream().mapToInt(Integer::intValue).max().orElseThrow();
         double distance = cameraDistance(largest);
         Vec3 eye = new Vec3(0.5D, SOURCE_Y + gridHeight(largest) / 2.0D, SOURCE_Z + 0.5D + distance);
@@ -152,6 +154,10 @@ public final class StreamedProjectionBenchClientGameTest implements FabricClient
             report.addProperty("cameraDistance", distance);
             report.addProperty("fov", FOV);
             report.addProperty("destinationSky", sky);
+            boolean metal = context.computeOnClient(minecraft -> MetalBenchTap.installed());
+            boolean shaded = context.computeOnClient(minecraft -> MetalBenchTap.shaded());
+            report.addProperty("metalShaders", metal);
+            report.addProperty("streamedShading", shaded);
             double clockRead = context.computeOnClient(minecraft -> clockReadCost());
             report.addProperty("clockReadCpuNanos", clockRead);
             JsonArray runs = new JsonArray();
@@ -174,23 +180,28 @@ public final class StreamedProjectionBenchClientGameTest implements FabricClient
                     settle.drawn(), settle.meshes(), settle.pending(), settle.line());
                 if (settle.settled()) {
                     settledLargest = Math.max(settledLargest, count);
-                    List<String> order = StreamedPathComparison.PATHS;
                     Map<String, FrameWindow> timed = new LinkedHashMap<>();
+                    Map<String, JsonArray> timedFrames = new LinkedHashMap<>();
+                    Map<String, JsonArray> outerFrames = new LinkedHashMap<>();
+                    Map<String, JsonArray> movingFrames = new LinkedHashMap<>();
                     Map<String, FrameWindow> outer = new LinkedHashMap<>();
                     Map<String, FrameWindow> moving = new LinkedHashMap<>();
                     for (String path : order) {
                         timed.put(path, new FrameWindow(frames * rounds));
                         outer.put(path, new FrameWindow(frames * rounds));
                         moving.put(path, new FrameWindow(frames * rounds));
+                        timedFrames.put(path, new JsonArray());
+                        outerFrames.put(path, new JsonArray());
+                        movingFrames.put(path, new JsonArray());
                     }
                     for (int round = 0; round < rounds; round++) {
                         for (int step = 0; step < order.size(); step++) {
                             String path = order.get(round % 2 == 0 ? step : order.size() - 1 - step);
                             StreamedPathComparison.select(context, path);
-                            record(context, timed.get(path), frames, true);
-                            record(context, outer.get(path), frames, false);
+                            timedFrames.get(path).add(record(context, timed.get(path), frames, true, count));
+                            outerFrames.get(path).add(record(context, outer.get(path), frames, false, count));
                             context.runOnClient(minecraft -> StreamedBenchTap.move(true));
-                            record(context, moving.get(path), frames, true);
+                            movingFrames.get(path).add(record(context, moving.get(path), frames, true, count));
                             context.runOnClient(minecraft -> StreamedBenchTap.move(false));
                         }
                     }
@@ -200,18 +211,24 @@ public final class StreamedProjectionBenchClientGameTest implements FabricClient
                         measured.add("counters", counters(timed.get(path)));
                         measured.add("entryPointsOnly", counters(outer.get(path)));
                         measured.add("moving", counters(moving.get(path)));
+                        measured.add("frames", timedFrames.get(path));
+                        measured.add("entryPointsOnlyFrames", outerFrames.get(path));
+                        measured.add("movingFrames", movingFrames.get(path));
                         paths.add(path, measured);
+                        LOGGER.info("{} n={} path={} frames={} moving={}", LINE, count, path, timedFrames.get(path), movingFrames.get(path));
                         check(count, path, timed.get(path), failures);
                     }
                     run.add("paths", paths);
-                    JsonObject comparison = StreamedPathComparison.compare(context, output, "n" + count);
-                    run.add("comparison", comparison);
-                    LOGGER.info("{} n={} comparison={}", LINE, count, comparison);
-                    if (StreamedPathComparison.differingPixels(comparison, "tableVsPerProjection") > 0L) {
-                        failures.add("n=" + count + " table path differs from per-projection path: " + comparison);
-                    }
-                    if (StreamedPathComparison.beyondMergedTolerance(comparison, "mergedVsPerProjection")) {
-                        failures.add("n=" + count + " merged path differs from per-projection path beyond its tolerance: " + comparison);
+                    if (order.equals(StreamedPathComparison.PATHS)) {
+                        JsonObject comparison = StreamedPathComparison.compare(context, output, "n" + count);
+                        run.add("comparison", comparison);
+                        LOGGER.info("{} n={} comparison={}", LINE, count, comparison);
+                        if (StreamedPathComparison.differingPixels(comparison, "tableVsPerProjection") > 0L) {
+                            failures.add("n=" + count + " table path differs from per-projection path: " + comparison);
+                        }
+                        if (StreamedPathComparison.beyondMergedTolerance(comparison, "mergedVsPerProjection")) {
+                            failures.add("n=" + count + " merged path differs from per-projection path beyond its tolerance: " + comparison);
+                        }
                     }
                     if (styled) {
                         run.add("styles", styles(context, server, player, portals, order, frames));
@@ -254,7 +271,7 @@ public final class StreamedProjectionBenchClientGameTest implements FabricClient
             for (String path : order) {
                 StreamedPathComparison.select(context, path);
                 FrameWindow window = new FrameWindow(frames);
-                record(context, window, frames, true);
+                record(context, window, frames, true, portals.size() / 2);
                 paths.add(path, counters(window));
             }
             styles.add(variant.getKey(), paths);
@@ -292,7 +309,7 @@ public final class StreamedProjectionBenchClientGameTest implements FabricClient
     }
 
     /** Waits until every view draws, no mesh build is pending and the mesh count has held for a while. */
-    private static Settle settle(ClientGameTestContext context, int count, int timeoutTicks) {
+    static Settle settle(ClientGameTestContext context, int count, int timeoutTicks) {
         long stableSince = -1L;
         int lastMeshes = -1;
         for (int tick = 0; tick < timeoutTicks; tick++) {
@@ -324,11 +341,54 @@ public final class StreamedProjectionBenchClientGameTest implements FabricClient
         return new Settle(false, 0, drawn, meshes, pending, line);
     }
 
-    /** Adds {@code frames} finished frames to {@code window}. */
-    private static void record(ClientGameTestContext context, FrameWindow window, int frames, boolean phases) {
+    /**
+     * Adds {@code frames} finished frames to {@code window} and returns what the same frames cost beyond the window's
+     * counters: the render thread's whole-frame CPU time, the portal phases' CPU time, passes, draws and pipeline binds as
+     * mean and worst, how many frames drew all {@code views} views, and under Metal Shaders the variant compiles it ran
+     * (and how many failed), the pipelines it gave up on, and its presenting command buffers and their GPU time.
+     */
+    static JsonObject record(ClientGameTestContext context, FrameWindow window, int frames, boolean phases, int views) {
+        MetalBenchTap.Mark before = context.computeOnClient(minecraft -> {
+            MetalBenchTap.record(true);
+            return MetalBenchTap.mark();
+        });
         context.runOnClient(minecraft -> StreamedBenchTap.start(window, frames, phases));
-        context.waitFor(minecraft -> StreamedBenchTap.recorded(), TIMEOUT_TICKS);
-        context.runOnClient(minecraft -> StreamedBenchTap.stop());
+        context.waitFor(minecraft -> StreamedBenchTap.recorded(), Math.max(TIMEOUT_TICKS, frames * RECORD_TICKS_PER_FRAME));
+        return context.computeOnClient(minecraft -> {
+            StreamedBenchTap.stop();
+            MetalBenchTap.record(false);
+            MetalBenchTap.Mark after = MetalBenchTap.mark();
+            List<FrameSnapshot> recorded = MetalBenchTap.frames();
+            JsonObject json = MetalBenchTap.window(before, after, recorded.size());
+            json.add("wholeFrameCpuNanos", summary(MetalBenchTap.frameCpu()));
+            json.add("projectionTickCpuNanos", summary(MetalBenchTap.projectionTicks()));
+            json.add("viewTickCpuNanos", summary(MetalBenchTap.viewTicks()));
+            json.add("portalCpuNanos", summary(recorded.stream().map(FrameSnapshot::cpuTotalNanos).toList()));
+            json.add("passes", summary(recorded.stream().map(FrameSnapshot::passes).toList()));
+            json.add("draws", summary(recorded.stream().map(FrameSnapshot::draws).toList()));
+            json.add("pipelineBinds", summary(recorded.stream().map(FrameSnapshot::pipelineBinds).toList()));
+            json.add("pipelineNanos", summary(recorded.stream().map(FrameSnapshot::pipelineNanos).toList()));
+            json.add("sortCpuNanos", summary(recorded.stream().map(frame -> frame.cpuNanos(FramePhase.TRANSLUCENT_SORT)).toList()));
+            json.add("residencyCpuNanos", summary(recorded.stream().map(frame -> frame.cpuNanos(FramePhase.RESIDENCY)).toList()));
+            json.addProperty("framesWithAllViews", recorded.stream().filter(frame -> frame.projections() >= views).count());
+            return json;
+        });
+    }
+
+    /** Count, mean, median and worst of a list of per-frame values. */
+    private static JsonObject summary(List<Long> values) {
+        JsonObject json = new JsonObject();
+        List<Long> sorted = new ArrayList<>(values);
+        sorted.sort(Long::compare);
+        long total = 0L;
+        for (long value : sorted) {
+            total += value;
+        }
+        json.addProperty("count", sorted.size());
+        json.addProperty("mean", sorted.isEmpty() ? 0.0D : total / (double) sorted.size());
+        json.addProperty("median", sorted.isEmpty() ? 0L : sorted.get(sorted.size() / 2));
+        json.addProperty("max", sorted.isEmpty() ? 0L : sorted.get(sorted.size() - 1));
+        return json;
     }
 
     private static void check(int count, String path, FrameWindow window, List<String> failures) {
@@ -379,6 +439,8 @@ public final class StreamedProjectionBenchClientGameTest implements FabricClient
         counters.add("sections", stat(window.stat(FrameSnapshot::sections)));
         counters.add("uploads", stat(window.stat(FrameSnapshot::uploads)));
         counters.add("uploadBytes", stat(window.stat(FrameSnapshot::uploadBytes)));
+        counters.add("pipelineBinds", stat(window.stat(FrameSnapshot::pipelineBinds)));
+        counters.add("pipelineNanos", stat(window.stat(FrameSnapshot::pipelineNanos)));
         counters.add("clockReads", stat(window.stat(FrameSnapshot::clockReads)));
         counters.add("cpuTotalNanos", stat(window.stat(FrameSnapshot::cpuTotalNanos)));
         JsonObject cpu = new JsonObject();
@@ -439,7 +501,7 @@ public final class StreamedProjectionBenchClientGameTest implements FabricClient
         }
     }
 
-    private static void world(MinecraftServer server, int largest, boolean sky) {
+    static void world(MinecraftServer server, int largest, boolean sky) {
         ServerLevel level = server.overworld();
         ServerLevel destinations = destinationLevel(server, sky);
         level.getGameRules().set(GameRules.ADVANCE_TIME, false, server);
@@ -476,7 +538,7 @@ public final class StreamedProjectionBenchClientGameTest implements FabricClient
         fill(level, center - 1, y + 2, z - 2, center + 1, y + 2, z - 2, MinecraftDyedItems.glassBlock(pane).defaultBlockState());
     }
 
-    private static List<UUID> build(MinecraftServer server, ServerPlayer player, int count, int largest, boolean sky) {
+    static List<UUID> build(MinecraftServer server, ServerPlayer player, int count, int largest, boolean sky) {
         WormholesModRuntime runtime = runtime(server);
         ServerLevel level = server.overworld();
         ServerLevel destinations = destinationLevel(server, sky);
@@ -506,7 +568,7 @@ public final class StreamedProjectionBenchClientGameTest implements FabricClient
         return created;
     }
 
-    private static void remove(MinecraftServer server, ServerPlayer player, List<UUID> portals) {
+    static void remove(MinecraftServer server, ServerPlayer player, List<UUID> portals) {
         WormholesModRuntime runtime = runtime(server);
         for (UUID id : portals) {
             runtime.portals().remove(player, id);
@@ -517,7 +579,7 @@ public final class StreamedProjectionBenchClientGameTest implements FabricClient
         return sky ? server.overworld() : Objects.requireNonNull(server.getLevel(Level.NETHER));
     }
 
-    private static BlockPos destination(int index) {
+    static BlockPos destination(int index) {
         return new BlockPos(DESTINATION_X + index % DESTINATION_COLUMNS * DESTINATION_STRIDE, SOURCE_Y,
             DESTINATION_Z + index / DESTINATION_COLUMNS * DESTINATION_STRIDE);
     }
@@ -526,16 +588,28 @@ public final class StreamedProjectionBenchClientGameTest implements FabricClient
         return (int) Math.ceil(Math.sqrt(count));
     }
 
-    private static int gridHeight(int count) {
+    static int gridHeight(int count) {
         int columns = columns(count);
         int rows = (count + columns - 1) / columns;
         return rows * SPACING - 1;
     }
 
     /** The distance at which the largest grid fits the vertical field of view with a margin. */
-    private static double cameraDistance(int largest) {
+    static double cameraDistance(int largest) {
         double halfHeight = gridHeight(largest) / 2.0D + FRAME_MARGIN_BLOCKS;
         return Math.ceil(halfHeight / Math.tan(Math.toRadians(FOV / 2.0D)));
+    }
+
+    private static List<String> paths(String property) {
+        List<String> paths = new ArrayList<>();
+        for (String part : property.split(",")) {
+            String path = part.trim();
+            if (!StreamedPathComparison.PATHS.contains(path)) {
+                throw new IllegalArgumentException("bench path " + path);
+            }
+            paths.add(path);
+        }
+        return List.copyOf(paths);
     }
 
     private static List<Integer> counts(String property) {
@@ -582,6 +656,6 @@ public final class StreamedProjectionBenchClientGameTest implements FabricClient
         }
     }
 
-    private record Settle(boolean settled, int ticks, int drawn, int meshes, int pending, String line) {
+    record Settle(boolean settled, int ticks, int drawn, int meshes, int pending, String line) {
     }
 }

@@ -17,6 +17,7 @@ import it.unimi.dsi.fastutil.longs.LongIterator;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
@@ -24,6 +25,12 @@ import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.client.renderer.WeatherEffectRenderer;
+import net.minecraft.client.renderer.state.level.ParticlesRenderState;
+import net.minecraft.client.renderer.state.level.WeatherRenderState;
+import net.minecraft.world.attribute.AmbientParticle;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -37,10 +44,8 @@ import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraft.world.level.block.entity.ChestBlockEntity;
-import net.minecraft.world.level.block.entity.EnderChestBlockEntity;
-import net.minecraft.world.level.block.entity.EnchantingTableBlockEntity;
-import net.minecraft.world.level.block.entity.SkullBlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityTicker;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.TagValueInput;
 import org.slf4j.Logger;
@@ -76,6 +81,11 @@ public final class ClientMeshEntities {
     private final BlockPos.MutableBlockPos queryPosition = new BlockPos.MutableBlockPos();
     private long synchronizedRevision = -1;
     private long animationTick = Long.MIN_VALUE;
+    private ViewParticles particles;
+    private float extractedPartialTick;
+    private boolean drawn;
+    private Frustum visible;
+    private ViewWeather weather;
     private List<BlockEntityRenderState> blockStates = List.of();
     private List<EntityRenderState> entityStates = List.of();
 
@@ -91,6 +101,18 @@ public final class ClientMeshEntities {
     public static ClientMeshEntities active(Object level) {
         ClientMeshEntities active = ACTIVE.get();
         return active != null && active.level == level ? active : null;
+    }
+
+    /** The view whose destination snapshot answers {@code level}'s reads on this thread, or null. */
+    public static ClientMeshEntities inScope(Object level) {
+        ClientMeshEntities active = active(level);
+        return active != null && active.destinationQueries ? active : null;
+    }
+
+    /** Whether {@code level}'s reads answer from a view's destination snapshot on this thread. */
+    public static boolean inDestinationScope(Object level) {
+        ClientMeshEntities active = active(level);
+        return active != null && active.destinationQueries;
     }
 
     public static boolean hiddenFromWorld(Entity entity) {
@@ -144,7 +166,9 @@ public final class ClientMeshEntities {
         return EntitySelector.CAN_BE_PICKED.test(entity) && !hiddenFromWorld(entity);
     }
 
+    /** Starts a frame of the view: it counts as drawn only once this frame draws it (see {@link #tick}). */
     public void extract(int portalKey, Camera camera, float partialTick, OpticTransform transform) {
+        drawn = false;
         entitySources.clear();
         synchronize(transform);
         ArrayList<BlockEntityRenderState> blocks = new ArrayList<>(activeBlockEntities.size());
@@ -162,8 +186,8 @@ public final class ClientMeshEntities {
             sceneCamera.update(camera, cameraSpace(client == null ? null : client.session(), portalKey, transform));
             blockRenderer.prepare(sceneCamera.position());
             entityRenderer.prepare(sceneCamera, minecraft.crosshairPickEntity);
+            extractedPartialTick = partialTick;
             inDestinationWorld(() -> {
-                animate(level.getGameTime());
                 extractBlocks(blockRenderer, partialTick, blocks);
                 extractEntities(portalKey, entityRenderer, partialTick, entities);
             });
@@ -258,11 +282,16 @@ public final class ClientMeshEntities {
                         (SectionPos.y(key) << 4) + (cell >> 8), (SectionPos.z(key) << 4) + ((cell >> 4) & 15));
                     destinationCells.cellInto(position.getX(), position.getY(), position.getZ(), cellScratch);
                     BlockPos nativePosition = new BlockPos(cellScratch[0], cellScratch[1], cellScratch[2]);
-                    BlockEntity entity = block.newBlockEntity(nativePosition, state);
-                    if (entity == null) {
-                        continue;
+                    BlockEntity entity = cached == null ? null : cached.entities.get(position.asLong());
+                    if (entity != null && entity.getBlockState().is(state.getBlock())) {
+                        entity.setBlockState(state);
+                    } else {
+                        entity = block.newBlockEntity(nativePosition, state);
+                        if (entity == null) {
+                            continue;
+                        }
+                        entity.setLevel(level);
                     }
-                    entity.setLevel(level);
                     BlockEntitySample sample = snapshot.blockEntity(cell);
                     if (sample != null) {
                         load(entity, sample);
@@ -285,18 +314,135 @@ public final class ClientMeshEntities {
         }
         animationTick = tick;
         for (BlockEntity entity : activeBlockEntities) {
-            BlockPos position = entity.getBlockPos();
-            BlockState state = entity.getBlockState();
-            if (entity instanceof EnchantingTableBlockEntity table) {
-                EnchantingTableBlockEntity.bookAnimationTick(level, position, state, table);
-            } else if (entity instanceof SkullBlockEntity skull) {
-                SkullBlockEntity.animation(level, position, state, skull);
-            } else if (entity instanceof ChestBlockEntity chest) {
-                ChestBlockEntity.lidAnimateTick(level, position, state, chest);
-            } else if (entity instanceof EnderChestBlockEntity chest) {
-                EnderChestBlockEntity.lidAnimateTick(level, position, state, chest);
-            }
+            clientTick(entity);
         }
+    }
+
+    /** Runs the client ticker the block gives its entity, as the level does for its own block entities. */
+    private <T extends BlockEntity> void clientTick(T entity) {
+        @SuppressWarnings("unchecked")
+        BlockEntityType<T> type = (BlockEntityType<T>) entity.getType();
+        BlockState state = entity.getBlockState();
+        BlockEntityTicker<T> ticker = state.getTicker(level, type);
+        if (ticker != null) {
+            ticker.tick(level, entity.getBlockPos(), state, entity);
+        }
+    }
+
+    /**
+     * One client tick of the view: its block entities tick, the destination around the mapped eye emits particles, and
+     * the view's particles move, all reading the view's snapshot. A view the latest frame did not draw does none of this
+     * and drops its particles, as the level drops them when the player leaves; emission resumes when it is drawn. Ticks
+     * with no frame between them keep the latest frame's answer, so a frame rate below the tick rate loses nothing.
+     */
+    public void tick(int portalKey, Camera camera, OpticTransform transform) {
+        if (!drawn) {
+            if (particles != null) {
+                particles.clear();
+            }
+            return;
+        }
+        synchronize(transform);
+        if (sceneCamera == null) {
+            sceneCamera = new SceneCamera();
+        }
+        WormholesClient client = WormholesClient.instance();
+        sceneCamera.update(camera, cameraSpace(client == null ? null : client.session(), portalKey, transform));
+        ViewParticles view = particles();
+        Vec3 eye = sceneCamera.position();
+        inDestinationWorld(() -> {
+            animate(level.getGameTime());
+            view.tick(eye);
+        });
+    }
+
+    /**
+     * Whether the destination block at {@code position} emits this tick: only blocks inside what the view showed in its last
+     * drawn frame do, so emission scales with the aperture rather than with the cube around the mapped eye.
+     */
+    public boolean emits(BlockPos position) {
+        return visible != null && visible.isVisible(new AABB(position));
+    }
+
+    /** Takes a particle the destination emits while this view's scope is active; false when the world should take it. */
+    public boolean particle(ParticleOptions options, boolean always, boolean decreased, double x, double y, double z,
+                            double xa, double ya, double za) {
+        if (!destinationQueries) {
+            return false;
+        }
+        particles().add(options, always, decreased, x, y, z, xa, ya, za);
+        return true;
+    }
+
+    /** The view's particles inside {@code frustum}, in destination coordinates, as the last extracted camera sees them; marks the view drawn. */
+    public ParticlesRenderState particles(Frustum frustum, OpticTransform transform) {
+        drawn = true;
+        if (particles == null || sceneCamera == null || frustum == null || transform == null) {
+            return null;
+        }
+        DestinationFrustum destination = new DestinationFrustum(frustum, transform);
+        visible = destination;
+        ParticlesRenderState[] result = new ParticlesRenderState[1];
+        inDestinationWorld(() -> result[0] = particles.extract(destination, sceneCamera, extractedPartialTick));
+        return result[0];
+    }
+
+    /**
+     * Extracts the destination's weather around the mapped eye into {@code state}, as the level extracts its own around the
+     * camera; returns that eye, the origin the weather's vertices are relative to, or null before the view has a camera.
+     */
+    public Vec3 weather(WeatherEffectRenderer renderer, WeatherRenderState state, float rain) {
+        if (sceneCamera == null) {
+            return null;
+        }
+        weather().rain(rain);
+        Vec3 eye = sceneCamera.position();
+        inDestinationWorld(() -> ClientRenderAccess.extractWeather(renderer, level, extractedPartialTick, eye, state));
+        return eye;
+    }
+
+    /** The destination's rain level; valid inside this view's scope. */
+    public float rainLevel() {
+        return weather().rain();
+    }
+
+    /** The destination's motion-blocking surface at native column (x, z); valid inside this view's scope. */
+    public int surface(int x, int z) {
+        return weather().surface(x, z);
+    }
+
+    /** What falls at native {@code position} in the destination; valid inside this view's scope. */
+    public Biome.Precipitation precipitation(BlockPos position) {
+        return weather().precipitation(position);
+    }
+
+    /** The ambient particles the destination's biome emits at native {@code position}; valid inside this view's scope. */
+    public List<AmbientParticle> ambientParticles(BlockPos position) {
+        return weather().ambientParticles(position);
+    }
+
+    private ViewWeather weather() {
+        if (weather == null) {
+            weather = new ViewWeather(this, level);
+        }
+        return weather;
+    }
+
+    void displayCell(int x, int y, int z, int[] display) {
+        cells.cellInto(x, y, z, display);
+    }
+
+    /** The view's section holding native cell (x, y, z), or null; {@code display} receives the cell's display position. */
+    ClientMeshSections.Section displaySection(int x, int y, int z, int[] display) {
+        cells.cellInto(x, y, z, display);
+        return view.section(SectionPos.asLong(display[0] >> 4, display[1] >> 4, display[2] >> 4));
+    }
+
+    private ViewParticles particles() {
+        if (particles == null) {
+            particles = new ViewParticles(level);
+        }
+        return particles;
     }
 
     public void tickEntity(Entity entity, OpticTransform transform) {
@@ -381,10 +527,13 @@ public final class ClientMeshEntities {
             if (renderer == null) {
                 continue;
             }
-            BlockEntityRenderState state = ClientRenderAccess.extractBlockEntity(dispatcher, entity, partialTick, renderer.shouldRenderOffScreen());
-            if (state != null) {
-                states.add(state);
+            Vec3 eye = sceneCamera.position();
+            if (!entity.getType().isValid(entity.getBlockState()) || !renderer.shouldRender(entity, eye)) {
+                continue;
             }
+            BlockEntityRenderState state = renderer.createRenderState();
+            renderer.extractRenderState(entity, state, partialTick, eye, null);
+            states.add(state);
         }
     }
 
@@ -412,6 +561,24 @@ public final class ClientMeshEntities {
         }
         extractLocalEntities(client.localMeshes().entities(portalKey), renderer, partialTick, states);
         extractEntity(client.reflections().entity(portalKey), renderer, partialTick, states);
+        LocalPlayer viewer = Minecraft.getInstance().player;
+        ClientViewSession session = client.session();
+        ClientPortal portal = session == null ? null : session.portal(portalKey);
+        EnvironmentState environment = session == null ? null : session.environment(portalKey);
+        if (viewer != null && portal != null && environment != null && showsViewer(portal.geometry().mirror(), viewer.isSpectator(),
+            environment.world().dimensionKey(), viewer.level().dimension().identifier().toString(),
+            view.section(SectionPos.asLong(viewer.blockPosition())) != null)) {
+            extractEntity(viewer, renderer, partialTick, states);
+        }
+    }
+
+    /**
+     * Whether a view draws the local player's body: the server never streams a viewer to itself, so a view onto the
+     * viewer's own world adds it here, as a level render through the view would. A mirror shows its reflection instead.
+     * A viewer outside every section the view holds stands where the view shows nothing, so it is left out.
+     */
+    static boolean showsViewer(boolean mirror, boolean spectator, String destinationWorld, String viewerWorld, boolean held) {
+        return held && !mirror && !spectator && destinationWorld != null && destinationWorld.equals(viewerWorld);
     }
 
     void extractProjectedEntities(int portalKey, ClientProjectedEntities projected, EntityRenderDispatcher renderer, float partialTick,
@@ -528,6 +695,16 @@ public final class ClientMeshEntities {
             visible |= result;
             return result;
         }
+
+        @Override
+        public boolean pointInFrustum(double x, double y, double z) {
+            return display.pointInFrustum(x * transform.permutation().x().x() + y * transform.permutation().y().x()
+                    + z * transform.permutation().z().x() + transform.translationX(),
+                x * transform.permutation().x().y() + y * transform.permutation().y().y() + z * transform.permutation().z().y()
+                    + transform.translationY(),
+                x * transform.permutation().x().z() + y * transform.permutation().y().z() + z * transform.permutation().z().z()
+                    + transform.translationZ());
+        }
     }
 
     static final class SceneCamera extends Camera {
@@ -554,7 +731,7 @@ public final class ClientMeshEntities {
             float yaw = (float) Math.toDegrees(Math.atan2(-forward.x, forward.z));
             float pitch = (float) Math.toDegrees(Math.asin(Math.max(-1.0F, Math.min(1.0F, -forward.y))));
             setRotation(yaw, pitch);
-            rotation().identity().lookAlong(forward, up).conjugate().normalize();
+            rotation().identity().lookAlong(-forward.x, -forward.y, -forward.z, up.x, up.y, up.z).conjugate().normalize();
             setEntity(source.entity());
         }
 

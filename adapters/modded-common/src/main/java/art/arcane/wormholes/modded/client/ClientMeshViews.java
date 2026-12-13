@@ -23,6 +23,10 @@ import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.client.renderer.WeatherEffectRenderer;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.client.renderer.state.level.ParticlesRenderState;
+import net.minecraft.client.renderer.state.level.WeatherRenderState;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
@@ -70,12 +74,14 @@ public final class ClientMeshViews {
             EnvironmentState.Dimension dimension = environment == null ? null : environment.dimension();
             ClientMeshSections.Identity identity = view.identity();
             int blendRadius = Minecraft.getInstance().options.biomeBlendRadius().get();
-            boolean terrainUnchanged = scene != null && scene.view == view && Objects.equals(scene.transform, transform)
-                && Objects.equals(scene.identity, identity) && Objects.equals(scene.dimension, dimension)
-                && Objects.equals(scene.bounds, view.bounds()) && scene.blendRadius == blendRadius;
+            boolean contentUnchanged = scene != null && scene.view == view && Objects.equals(scene.transform, transform)
+                && Objects.equals(scene.identity, identity) && Objects.equals(scene.dimension, dimension) && scene.blendRadius == blendRadius;
+            boolean terrainUnchanged = contentUnchanged && Objects.equals(scene.bounds, view.bounds());
             if (!terrainUnchanged || scene.level != root || !scene.surfaceGeometry.sameSurface(portal.geometry())) {
                 boolean levelChanged = scene != null && scene.level != root;
-                boolean retain = terrainUnchanged && scene.surfaceGeometry.sameContentSurface(portal.geometry())
+                // The same view under new bounds or another depth keeps its meshes: the sections it no longer holds arrive as changes.
+                boolean retain = contentUnchanged
+                    && scene.surfaceGeometry.sameContentSurface(portal.geometry().withDepth(scene.surfaceGeometry.depthBlocks()))
                     && (!levelChanged || identity != null && scene.level.registryAccess() == root.registryAccess());
                 ClientMeshEntities features = retain && !levelChanged ? scene.features : new ClientMeshEntities(view, root);
                 PortalScene.MeshIdentity context = ClientMeshWorld.meshContext(new ClientMeshWorld.Snapshot(view, 0L,
@@ -140,6 +146,28 @@ public final class ClientMeshViews {
         }
         scene.features.tickEntity(entity, environment.transform());
         return true;
+    }
+
+    /** One client tick of every view the renderer can draw: block entity tickers and particles. */
+    public void tick(Camera camera) {
+        if (!camera.isInitialized()) {
+            return;
+        }
+        ClientPortalRenderer renderer = ClientPortalRenderer.instance();
+        for (Scene scene : scenes.values()) {
+            if (scene.level != Minecraft.getInstance().level || scene.sourceExpired()
+                || scene.session.meshes().view(scene.portalKey) != scene.view || !renderer.available(scene.portalKey)) {
+                continue;
+            }
+            try {
+                EnvironmentState environment = scene.environment();
+                if (environment != null) {
+                    scene.features.tick(scene.portalKey, camera, environment.transform());
+                }
+            } catch (RuntimeException failure) {
+                renderer.featureFailed(scene.portalKey, failure);
+            }
+        }
     }
 
     public void extract(Camera camera, float partialTick) {
@@ -237,6 +265,16 @@ public final class ClientMeshViews {
         }
 
         @Override
+        public ParticlesRenderState particles(Frustum frustum) {
+            return features.particles(frustum, transform);
+        }
+
+        @Override
+        public Vec3 weather(WeatherEffectRenderer renderer, WeatherRenderState state, float rain) {
+            return features.weather(renderer, state, rain);
+        }
+
+        @Override
         public boolean empty(long sectionKey) {
             ClientMeshSections.Section section = view.section(sectionKey);
             return section != null && section.empty();
@@ -272,6 +310,11 @@ public final class ClientMeshViews {
         @Override
         public LongIterable sectionKeys() {
             return view.sectionKeys();
+        }
+
+        @Override
+        public long contentRevision() {
+            return view.contentRevision();
         }
 
         @Override

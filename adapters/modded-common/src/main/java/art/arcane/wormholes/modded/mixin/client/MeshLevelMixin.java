@@ -7,11 +7,13 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
 import java.util.function.Predicate;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.FluidState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -55,6 +57,32 @@ public abstract class MeshLevelMixin {
         ClientMeshEntities scene = ClientMeshEntities.active(this);
         if (scene != null) {
             callback.setReturnValue(scene.blockEntity(position));
+        }
+    }
+
+    /** Inside a view's scope the level rains as the destination does. */
+    @Inject(method = "getRainLevel", at = @At("HEAD"), cancellable = true)
+    private void wormholesMeshRain(float partialTick, CallbackInfoReturnable<Float> callback) {
+        ClientMeshEntities scene = ClientMeshEntities.inScope(this);
+        if (scene != null) {
+            callback.setReturnValue(scene.rainLevel());
+        }
+    }
+
+    /** Inside a view's scope a column's height is the destination's surface there. */
+    @Inject(method = "getHeight(Lnet/minecraft/world/level/levelgen/Heightmap$Types;II)I", at = @At("HEAD"), cancellable = true)
+    private void wormholesMeshHeight(Heightmap.Types type, int x, int z, CallbackInfoReturnable<Integer> callback) {
+        ClientMeshEntities scene = ClientMeshEntities.inScope(this);
+        if (scene != null) {
+            callback.setReturnValue(scene.surface(x, z));
+        }
+    }
+
+    /** Collisions inside a view read the view's blocks, which the level's own block reads answer while the scope is active. */
+    @Inject(method = "getChunkForCollisions", at = @At("HEAD"), cancellable = true)
+    private void wormholesMeshCollisions(int chunkX, int chunkZ, CallbackInfoReturnable<BlockGetter> callback) {
+        if (ClientMeshEntities.active(this) != null) {
+            callback.setReturnValue((BlockGetter) this);
         }
     }
 

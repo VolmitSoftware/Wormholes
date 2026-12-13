@@ -30,11 +30,10 @@ import art.arcane.wormholes.modded.clientview.MinecraftClientViewExtensions;
 
 public class ClientPlateStoreTest extends MinecraftTestBase {
     private static final Path GOLDENS = goldens();
-    private static final long GENEROUS_BUDGET = 64L * 1024L * 1024L;
 
     @Test
     public void beginBricksEndCommitsAPlate() throws ViewStreamProtocolException {
-        ClientPlateStore store = new ClientPlateStore(new ClientPalette(BuiltInRegistries.BLOCK), GENEROUS_BUDGET);
+        ClientPlateStore store = new ClientPlateStore(new ClientPalette(BuiltInRegistries.BLOCK));
         PlateSectionBox sections = new PlateSectionBox(0, 4, 0, 1, 1, 1);
         BlockBox cells = new BlockBox(0, 64, 0, 16, 16, 16);
         ViewStreamMessage.PlateBegin begin = new ViewStreamMessage.PlateBegin(7, 1, sections, cells, 3, 1, null);
@@ -53,12 +52,11 @@ public class ClientPlateStoreTest extends MinecraftTestBase {
         assertEquals(ViewStreamLimits.PALETTE_AIR, plate.paletteIdAt(16, 64, 0));
         assertEquals(3, plate.backingState());
         assertTrue(store.bytes() > 0L);
-        assertTrue(store.bytes() <= store.budgetBytes());
     }
 
     @Test
     public void staleBricksAndEndsAreIgnored() throws ViewStreamProtocolException {
-        ClientPlateStore store = new ClientPlateStore(new ClientPalette(BuiltInRegistries.BLOCK), GENEROUS_BUDGET);
+        ClientPlateStore store = new ClientPlateStore(new ClientPalette(BuiltInRegistries.BLOCK));
         store.begin(new ViewStreamMessage.PlateBegin(7, 2, new PlateSectionBox(0, 0, 0, 1, 1, 1), new BlockBox(0, 0, 0, 16, 16, 16), 3, 1, null));
         assertEquals(0, store.bricks(new ViewStreamMessage.PlateBricks(7, 1, List.of(brick(0, 3, 3)))));
         assertNull(store.end(new ViewStreamMessage.PlateEnd(7, 1)));
@@ -69,7 +67,7 @@ public class ClientPlateStoreTest extends MinecraftTestBase {
 
     @Test
     public void brickMissOnlyAsksForHashesTheCacheDoesNotHold() throws ViewStreamProtocolException {
-        ClientPlateStore store = new ClientPlateStore(new ClientPalette(BuiltInRegistries.BLOCK), GENEROUS_BUDGET);
+        ClientPlateStore store = new ClientPlateStore(new ClientPalette(BuiltInRegistries.BLOCK));
         PlateSectionBox sections = new PlateSectionBox(0, 0, 0, 2, 1, 1);
         BlockBox cells = new BlockBox(0, 0, 0, 32, 16, 16);
         long[] hashes = {0x1111L, 0x2222L};
@@ -96,7 +94,7 @@ public class ClientPlateStoreTest extends MinecraftTestBase {
 
     @Test
     public void patchesRewriteBricksAndRejectRevisionGaps() throws ViewStreamProtocolException {
-        ClientPlateStore store = new ClientPlateStore(new ClientPalette(BuiltInRegistries.BLOCK), GENEROUS_BUDGET);
+        ClientPlateStore store = new ClientPlateStore(new ClientPalette(BuiltInRegistries.BLOCK));
         PlateSectionBox sections = new PlateSectionBox(0, 0, 0, 2, 1, 1);
         BlockBox cells = new BlockBox(0, 0, 0, 32, 16, 16);
         store.begin(new ViewStreamMessage.PlateBegin(3, 1, sections, cells, 3, 2, null));
@@ -121,55 +119,50 @@ public class ClientPlateStoreTest extends MinecraftTestBase {
     }
 
     @Test
-    public void plateMemoryNeverExceedsTheBudget() throws ViewStreamProtocolException {
-        long budget = 96L * 1024L;
-        ClientPlateStore store = new ClientPlateStore(new ClientPalette(BuiltInRegistries.BLOCK), budget);
+    public void plateMemoryIsCountedWithoutRefusingContent() throws ViewStreamProtocolException {
+        ClientPlateStore store = new ClientPlateStore(new ClientPalette(BuiltInRegistries.BLOCK));
         PlateSectionBox big = new PlateSectionBox(0, 0, 0, 4, 4, 4);
-        BlockBox bigCells = new BlockBox(0, 0, 0, 64, 64, 64);
-        store.begin(new ViewStreamMessage.PlateBegin(1, 1, big, bigCells, 3, 64, null));
+        store.begin(new ViewStreamMessage.PlateBegin(1, 1, big, new BlockBox(0, 0, 0, 64, 64, 64), 3, 64, null));
         Brick[] noisy = new Brick[64];
         for (int index = 0; index < noisy.length; index++) {
             noisy[index] = noisyBrick(index);
         }
-        store.bricks(new ViewStreamMessage.PlateBricks(1, 1, List.of(noisy)));
-        assertNull(store.end(new ViewStreamMessage.PlateEnd(1, 1)));
-        assertEquals(1, store.refusedPlates());
-        assertEquals(0, store.size());
-        assertTrue(store.bytes() <= budget);
+        assertEquals(64, store.bricks(new ViewStreamMessage.PlateBricks(1, 1, List.of(noisy))));
+        assertTrue(store.pendingBytes() > 0L);
+        ClientPlate plate = store.end(new ViewStreamMessage.PlateEnd(1, 1));
+        assertNotNull(plate);
+        assertEquals(0L, store.pendingBytes());
+        assertEquals(plate.bytes(), store.plateBytes());
         PlateSectionBox small = new PlateSectionBox(0, 0, 0, 1, 1, 1);
-        store.begin(new ViewStreamMessage.PlateBegin(2, 1, small, new BlockBox(0, 0, 0, 16, 16, 16), 3, 1, new long[] {42L}));
-        store.bricks(new ViewStreamMessage.PlateBricks(2, 1, List.of(noisyBrick(0))));
-        assertNotNull(store.end(new ViewStreamMessage.PlateEnd(2, 1)));
-        assertTrue(store.bytes() <= budget);
         for (int round = 0; round < 40; round++) {
-            long hash = 1000L + round;
-            store.begin(new ViewStreamMessage.PlateBegin(2, 2 + round, small, new BlockBox(0, 0, 0, 16, 16, 16), 3, 1, new long[] {hash}));
-            store.bricks(new ViewStreamMessage.PlateBricks(2, 2 + round, List.of(noisyBrick(0, round))));
-            assertNotNull(store.end(new ViewStreamMessage.PlateEnd(2, 2 + round)));
-            assertTrue("round " + round + " bytes " + store.bytes(), store.bytes() <= budget);
+            store.begin(new ViewStreamMessage.PlateBegin(2, 1 + round, small, new BlockBox(0, 0, 0, 16, 16, 16), 3, 1, new long[] {1000L + round}));
+            store.bricks(new ViewStreamMessage.PlateBricks(2, 1 + round, List.of(noisyBrick(0, round))));
+            assertNotNull(store.end(new ViewStreamMessage.PlateEnd(2, 1 + round)));
         }
-        assertTrue(store.cachedBricks() > 0);
+        assertEquals(40, store.cachedBricks());
+        assertEquals(store.plateBytes() + store.cacheBytes(), store.bytes());
+        store.drop(1);
         store.drop(2);
         assertEquals(0L, store.plateBytes());
-        assertTrue(store.bytes() <= budget);
+        assertEquals(0, store.refusedPlates());
+        assertNull(store.takeRefusal());
     }
 
     @Test
-    public void aPlateOverTheBudgetIsRefusedAndReportedOnce() throws ViewStreamProtocolException {
-        ClientPlateStore store = new ClientPlateStore(new ClientPalette(BuiltInRegistries.BLOCK), 1024L * 1024L);
+    public void aPlateAtTheSweepLimitIsCommittedWithoutRefusal() throws ViewStreamProtocolException {
+        ClientPlateStore store = new ClientPlateStore(new ClientPalette(BuiltInRegistries.BLOCK));
         PlateSectionBox sections = new PlateSectionBox(0, 0, 0, 16, 16, 16);
         BlockBox cells = new BlockBox(0, 0, 0, 256, 256, 256);
         store.begin(new ViewStreamMessage.PlateBegin(4, 2, sections, cells, 3, sections.brickCount(), null));
-        assertNull(store.end(new ViewStreamMessage.PlateEnd(4, 2)));
-        assertEquals(1, store.refusedPlates());
-        assertEquals(new ViewStreamMessage.PlateRefused(4, 2), store.takeRefusal());
+        assertNotNull(store.end(new ViewStreamMessage.PlateEnd(4, 2)));
+        assertEquals(0, store.refusedPlates());
         assertNull(store.takeRefusal());
-        assertTrue(store.bytes() <= store.budgetBytes());
+        assertEquals(1, store.size());
     }
 
     @Test
     public void aPlateBoxTheSweepCannotHoldIsRefusedAtBegin() throws ViewStreamProtocolException {
-        ClientPlateStore store = new ClientPlateStore(new ClientPalette(BuiltInRegistries.BLOCK), GENEROUS_BUDGET);
+        ClientPlateStore store = new ClientPlateStore(new ClientPalette(BuiltInRegistries.BLOCK));
         BlockBox cells = new BlockBox(0, 0, 0, 300, 200, 300);
         PlateSectionBox sections = PlateSectionBox.snap(cells);
         long[] hashes = new long[sections.brickCount()];
@@ -179,26 +172,6 @@ public class ClientPlateStoreTest extends MinecraftTestBase {
         assertEquals(0, store.bricks(new ViewStreamMessage.PlateBricks(5, 1, List.of(brick(0, 3, 3)))));
         assertNull(store.end(new ViewStreamMessage.PlateEnd(5, 1)));
         assertEquals(1, store.refusedPlates());
-    }
-
-    @Test
-    public void inFlightBricksCountAgainstTheBudget() throws ViewStreamProtocolException {
-        long budget = 256L * 1024L;
-        ClientPlateStore store = new ClientPlateStore(new ClientPalette(BuiltInRegistries.BLOCK), budget);
-        PlateSectionBox big = new PlateSectionBox(0, 0, 0, 4, 4, 4);
-        store.begin(new ViewStreamMessage.PlateBegin(1, 1, big, new BlockBox(0, 0, 0, 64, 64, 64), 3, 64, null));
-        int accepted = 0;
-        for (int index = 0; index < 64 && store.pending(1); index++) {
-            accepted += store.bricks(new ViewStreamMessage.PlateBricks(1, 1, List.of(noisyBrick(index))));
-            assertTrue("brick " + index + " bytes " + store.bytes(), store.bytes() <= budget);
-        }
-        assertFalse(store.pending(1));
-        assertTrue("accepted " + accepted, accepted > 0 && accepted < 64);
-        assertEquals(new ViewStreamMessage.PlateRefused(1, 1), store.takeRefusal());
-        assertEquals(0, store.bricks(new ViewStreamMessage.PlateBricks(1, 1, List.of(noisyBrick(63)))));
-        assertNull(store.end(new ViewStreamMessage.PlateEnd(1, 1)));
-        assertEquals(1, store.refusedPlates());
-        assertEquals(0L, store.bytes());
     }
 
     @Test
@@ -214,7 +187,7 @@ public class ClientPlateStoreTest extends MinecraftTestBase {
         int revision = goldenBricks.plateRevision();
         ViewStreamMessage.PlateBegin begin = new ViewStreamMessage.PlateBegin(portalKey, revision, goldenBegin.sections(), goldenBegin.cells(),
             goldenBegin.backingState(), goldenBegin.brickCount(), null);
-        ClientPlateStore store = new ClientPlateStore(new ClientPalette(BuiltInRegistries.BLOCK), GENEROUS_BUDGET);
+        ClientPlateStore store = new ClientPlateStore(new ClientPalette(BuiltInRegistries.BLOCK));
         assertNull(store.begin(begin));
         assertEquals(goldenBricks.bricks().size(), store.bricks(goldenBricks));
         ViewStreamMessage.PlateEnd end = goldenEnd.portalKey() == portalKey && goldenEnd.plateRevision() == revision

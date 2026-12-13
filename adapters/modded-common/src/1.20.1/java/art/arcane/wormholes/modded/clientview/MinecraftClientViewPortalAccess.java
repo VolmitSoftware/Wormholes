@@ -41,6 +41,7 @@ import art.arcane.wormholes.network.client.LocalDestination;
 import art.arcane.wormholes.network.client.LocalDestinationExtension;
 import art.arcane.wormholes.network.client.RootSource;
 import art.arcane.wormholes.network.client.RootSourceExtension;
+import art.arcane.optics.plate.PlateLease;
 import art.arcane.optics.plate.ViewPlate;
 import art.arcane.optics.math.BlockBox;
 import art.arcane.optics.view.ContentView;
@@ -270,6 +271,11 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
         }
         MinecraftPortal portal = portal(peer, contextId);
         return portal != null && portal.isMirrorMode() && peer.portals().world(portal) == player.level();
+    }
+
+    @Override
+    public PlateLease holdMeshSection(MinecraftClientViewPeer peer, ViewPlate<BlockState> plate) {
+        return runtime.projections().plates().hold(plate.key());
     }
 
     @Override
@@ -570,16 +576,10 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
     }
 
     @Override
-    public boolean refused(MinecraftClientViewPeer peer, UUID portalId) {
+    public boolean plateless(MinecraftClientViewPeer peer, UUID portalId) {
         MinecraftPortal portal = portal(peer, portalId);
-        if (portal == null || !ownable(portal) || !FidelitySettings.sharedPlate
-            || portal.getType() == PortalType.RTP && !FidelitySettings.rtpPlates) {
-            return true;
-        }
-        ServerPlayer player = peer.player();
-        MinecraftViewPlates.Target target = player == null ? null : target(peer, portal, front(player, portal));
-        MinecraftViewPlates.Resolved resolved = target == null ? null : MinecraftViewPlates.resolve(runtime, target);
-        return resolved != null && runtime.projections().plates().isRefused(resolved.key(), resolved.transformRevision());
+        return portal == null || !ownable(portal) || !FidelitySettings.sharedPlate
+            || portal.getType() == PortalType.RTP && !FidelitySettings.rtpPlates;
     }
 
     @Override

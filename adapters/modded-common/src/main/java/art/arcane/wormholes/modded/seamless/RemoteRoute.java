@@ -19,7 +19,7 @@ public final class RemoteRoute {
     private final Vec3d anchor;
     private final RouteStream stream;
     private final IntOpenHashSet paired = new IntOpenHashSet();
-    private final Long2ObjectOpenHashMap<ChunkLease> leases = new Long2ObjectOpenHashMap<>();
+    private Long2ObjectOpenHashMap<ChunkLease> leases = new Long2ObjectOpenHashMap<>();
     private int handle;
     private int sequence;
     private boolean opened;
@@ -27,7 +27,8 @@ public final class RemoteRoute {
     private boolean viewersDirty = true;
     private long viewersTick = Long.MIN_VALUE / 2;
     private long lingerUntil = Long.MAX_VALUE;
-    private long changesVersion;
+    private long arrival;
+    private boolean arrivalHeld;
     private RemoteViewerConnection viewer;
 
     public RemoteRoute(Key key, ServerLevel level, Vec3d anchor, RouteWindow window, int handle) {
@@ -125,6 +126,13 @@ public final class RemoteRoute {
         return leases;
     }
 
+    /** Hands the route's leases to the caller, leaving the route with none. */
+    public Long2ObjectOpenHashMap<ChunkLease> takeLeases() {
+        Long2ObjectOpenHashMap<ChunkLease> taken = leases;
+        leases = new Long2ObjectOpenHashMap<>();
+        return taken;
+    }
+
     public boolean viewersDue(long tick, int interval) {
         return tick - viewersTick >= (viewersDirty ? DIRTY_VIEWER_INTERVAL_TICKS : interval);
     }
@@ -146,12 +154,22 @@ public final class RemoteRoute {
         lingerUntil = tick;
     }
 
-    public long changesVersion() {
-        return changesVersion;
+    /** The column whose arrival ticket this route holds. */
+    public long arrival() {
+        return arrival;
     }
 
-    public void changesVersion(long version) {
-        changesVersion = version;
+    public boolean holdsArrival() {
+        return arrivalHeld;
+    }
+
+    public void arrivalHeld(long column) {
+        arrival = column;
+        arrivalHeld = true;
+    }
+
+    public void arrivalReleased() {
+        arrivalHeld = false;
     }
 
     public RemoteViewerConnection viewer() {

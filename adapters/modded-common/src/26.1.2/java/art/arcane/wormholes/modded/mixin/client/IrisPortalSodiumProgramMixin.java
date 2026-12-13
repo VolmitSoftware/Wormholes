@@ -29,7 +29,7 @@ public abstract class IrisPortalSodiumProgramMixin {
 
     @Inject(method = "setupState", at = @At("RETURN"))
     private void wormholes$clip(CallbackInfo callback) {
-        IrisClipPlanes.apply(wormholes$clipping.location(), wormholes$clipping.distance());
+        IrisClipPlanes.apply(wormholes$clipping.location(), wormholes$clipping.distance(), wormholes$clipping.space());
     }
 
     @Inject(method = "resetState", at = @At("RETURN"))

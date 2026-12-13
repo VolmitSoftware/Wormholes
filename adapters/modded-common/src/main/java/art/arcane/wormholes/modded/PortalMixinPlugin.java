@@ -30,6 +30,14 @@ public final class PortalMixinPlugin implements IMixinConfigPlugin {
             return true;
         }
         String name = mixinClassName.substring(CLIENT.length());
+        if (name.equals("MetalPortalTaaMixin")) {
+            var tracker = org.spongepowered.asm.service.MixinService.getService().getClassTracker();
+            return WormholesRenderers.installed(WormholesRenderers.METAL_SHADERS)
+                && tracker != null && !tracker.isClassLoaded(targetClassName);
+        }
+        if (name.startsWith("Metal")) {
+            return WormholesRenderers.installed(WormholesRenderers.METAL_SHADERS);
+        }
         if (name.startsWith("Sodium")) {
             return WormholesRenderers.installed(WormholesRenderers.SODIUM);
         }

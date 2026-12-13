@@ -2,7 +2,6 @@ package art.arcane.wormholes.modded;
 
 import art.arcane.optics.frame.Frame;
 import art.arcane.optics.aperture.ApertureCells;
-import art.arcane.optics.view.WorldChangeTracker;
 import art.arcane.optics.scan.Sample;
 import art.arcane.optics.math.CellKeys;
 import art.arcane.optics.volume.LodPolicy;
@@ -129,7 +128,7 @@ public class MinecraftViewPlateTest extends MinecraftTestBase {
             PlateCaptureJob<BlockState, ServerLevel, MinecraftPlateCaptureSource.CapturedChunk> job = new PlateCaptureJob<>(new PlateCaptureJob.Plan<>(
                 key, level, ViewPlateBuilder.footprint(request), new MinecraftPlateCaptureSource(runtime, MinecraftPlateCaptureSource.Options.column(worldId, false)),
                 captured -> ViewPlateBuilder.job(request.withDestView(new MinecraftCapturedChunkView(worldId, -64, 320, 7L, captured, biome -> -1)))));
-            assertNull(service.plates().current(key, 7L, 3L, new WorldChangeTracker(), false, previous -> job));
+            assertNull(service.plates().current(key, 7L, 3L, false, previous -> job));
             assertEquals(1, service.plateCaptureQueueSize());
             assertTrue(service.plates().isBuilding(job));
             int ticks = 0;

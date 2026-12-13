@@ -128,7 +128,7 @@ public final class IrisMeshFrame implements AutoCloseable {
         ((IrisPortalRenderingAccess) pipeline).wormholes$prepareRenderer().renderAll();
         pipeline.onBeginClear();
         pipeline.setPhase(WorldRenderingPhase.NONE);
-        IrisClipPlanes.push(view.clipPlane());
+        IrisClipPlanes.push(new Matrix4f(view.projection()).transpose().transform(new Vector4f(view.clipPlane())), view.clipPlane(), null);
         clipping = true;
     }
 

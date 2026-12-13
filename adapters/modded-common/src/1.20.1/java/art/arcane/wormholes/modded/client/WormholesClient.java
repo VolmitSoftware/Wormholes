@@ -118,8 +118,7 @@ public final class WormholesClient {
         ClientViewDebugEntry.setShown(ClientViewDebugEntry.DETAIL_ID, client.config.showDebugOverlay);
         ClientViewSession.Readiness.seamlessTravel = true;
         ClientViewSession.Readiness.arrivalPreparation = true;
-        LOGGER.info("Wormholes ClientView client ready (renderer={}, plate budget {} MiB, bulk writes {})",
-            client.config.renderer, client.config.maxPlateMemoryMb, client.config.bulkWrite);
+        LOGGER.info("Wormholes ClientView client ready (renderer={}, bulk writes {})", client.config.renderer, client.config.bulkWrite);
         return client;
     }
 
@@ -355,7 +354,7 @@ public final class WormholesClient {
         ClientViewTick state = tick;
         ProjectionOverlay overlay = state == null ? null : state.overlay();
         String view = "ClientView: " + current.state()
-            + " plates=" + current.memoryMb() + "MiB memoryUnavailable=" + current.unavailableMeshes()
+            + " plates=" + current.memoryMb() + "MiB unavailable=" + current.unavailableMeshes()
             + " overlay=" + (overlay == null ? 0 : overlay.size()) + " outbound=" + outbound.pending();
         String stream = "Stream: frames=" + stats.framesReceived() + " bytes=" + stats.bytesReceived()
             + " sweep=" + stats.sweepMicrosP50() + "us apply=" + stats.applyMicrosP50() + "us"
@@ -378,7 +377,6 @@ public final class WormholesClient {
         outbound.clear();
         localMeshes.clear();
         ClientViewSession next = new ClientViewSession(config, new ClientPalette(BuiltInRegistries.BLOCK.asLookup()), dataVersion, brandTag);
-        next.meshes().otherMemory(() -> next.plates().bytes() + localMeshes.bytes());
         next.link(WormholesClient::uncompressedLink);
         ClientViewReceiver nextReceiver = new ClientViewReceiver(next);
         nextReceiver.travel(seamlessTravel::deliver);

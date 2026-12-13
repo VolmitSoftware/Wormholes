@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.mixin.client;
 
+import art.arcane.wormholes.modded.client.render.iris.IrisDimensionPipelines;
 import art.arcane.wormholes.modded.client.render.iris.IrisPipelines;
 import art.arcane.wormholes.modded.client.render.iris.IrisViewPipelines;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
@@ -27,6 +28,7 @@ public abstract class IrisPortalViewPipelineMixin {
     @Inject(method = "destroyPipeline", at = @At("HEAD"))
     private void wormholes$releaseViewPipelines(CallbackInfo callback) {
         IrisViewPipelines.clear();
+        IrisDimensionPipelines.clear();
         IrisPipelines.destroyed();
     }
 }

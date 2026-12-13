@@ -132,6 +132,6 @@ public class ClientMeshNeighborsTest extends MinecraftTestBase {
         ClientPalette palette = new ClientPalette(BuiltInRegistries.BLOCK);
         palette.apply(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(STONE, "minecraft:stone"),
             new ViewStreamMessage.PaletteEntry(DIRT, "minecraft:dirt"), new ViewStreamMessage.PaletteEntry(CAVE_AIR, "minecraft:cave_air"))));
-        return new ClientMeshSections(palette, 1024 * 1024);
+        return new ClientMeshSections(palette);
     }
 }

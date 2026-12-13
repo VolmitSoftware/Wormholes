@@ -1,25 +1,33 @@
 package art.arcane.wormholes.modded.client.render.iris;
 
 import art.arcane.wormholes.modded.mixin.client.IrisPortalRenderingAccess;
+import art.arcane.wormholes.modded.mixin.client.IrisPortalShadowCallbacksAccess;
 import art.arcane.wormholes.modded.client.ClientRenderAccess;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import net.irisshaders.iris.Iris;
+import net.irisshaders.iris.api.v0.IrisShadowRenderCallback;
 import net.irisshaders.iris.helpers.MatrixUtils;
+import net.irisshaders.iris.mixin.LevelRendererAccessor;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.pipeline.WorldRenderingPhase;
 import net.irisshaders.iris.samplers.IrisSamplers;
 import net.irisshaders.iris.uniforms.CapturedRenderingState;
 import net.irisshaders.iris.vertices.ImmediateState;
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fStack;
 import org.joml.Matrix4fc;
+import org.joml.Vector3fc;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
+
+import java.util.List;
 
 public final class IrisMeshFrame implements AutoCloseable {
     private final IrisRenderingPipeline pipeline;
@@ -45,9 +53,20 @@ public final class IrisMeshFrame implements AutoCloseable {
     }
 
     public static IrisMeshFrame open(View view) {
-        IrisMeshFrame frame = new IrisMeshFrame(IrisViewPipelines.openMesh(view.camera()));
+        return begin(new IrisMeshFrame(IrisViewPipelines.openMesh(view.camera())), view, null);
+    }
+
+    /**
+     * A frame through the view's destination dimension pipeline ({@link IrisDimensionPipelines#prepare}), whose shadow pass
+     * draws what {@code shadows} hands it from the destination's sun before the prepare passes.
+     */
+    public static IrisMeshFrame openDimension(View view, Shadows shadows) {
+        return begin(new IrisMeshFrame(IrisDimensionPipelines.open(view.camera())), view, shadows);
+    }
+
+    private static IrisMeshFrame begin(IrisMeshFrame frame, View view, Shadows shadows) {
         try {
-            frame.begin(view);
+            frame.begin(view, shadows);
         } catch (RuntimeException | Error failure) {
             try {
                 frame.restore();
@@ -85,6 +104,14 @@ public final class IrisMeshFrame implements AutoCloseable {
         return IrisMeshTerrain.compiled(layer, reflected);
     }
 
+    /**
+     * What the view's cut leaves out of the shadow casters drawn next ({@link IrisApertureClip#caster}): the cut-away part of
+     * the blocks it caps casts nothing, every other block casts as in the destination.
+     */
+    public void casterCut(Matrix4fc cells, Vector4fc keep, Vector4fc cut, Vector3fc min, Vector3fc max, float reach) {
+        IrisApertureClip.caster(cells, keep, cut, min, max, reach);
+    }
+
     public void endTerrain() {
         pipeline.setPhase(WorldRenderingPhase.NONE);
     }
@@ -103,7 +130,7 @@ public final class IrisMeshFrame implements AutoCloseable {
         }
     }
 
-    private void begin(View view) {
+    private void begin(View view, Shadows shadows) {
         IrisLayerUniforms.transition();
         ImmediateState.skipExtension.set(false);
         ImmediateState.bypass = false;
@@ -123,15 +150,33 @@ public final class IrisMeshFrame implements AutoCloseable {
             new Vector4f(view.fogColor().x(), view.fogColor().y(), view.fogColor().z(), 0.0F), main.getDepthTexture(), 0.0D);
         pipeline.beginLevelRendering();
         pipeline.setPhase(WorldRenderingPhase.NONE);
-        ((IrisPortalRenderingAccess) pipeline).wormholes$prepareRenderer().renderAll();
+        if (shadows == null) {
+            ((IrisPortalRenderingAccess) pipeline).wormholes$prepareRenderer().renderAll();
+        } else {
+            renderShadows(shadows);
+        }
         pipeline.onBeginClear();
         pipeline.setPhase(WorldRenderingPhase.NONE);
-        IrisClipPlanes.push(view.clipPlane());
+        Vector4f viewPlane = new Matrix4f(view.projection()).transpose().transform(new Vector4f(view.clipPlane()));
+        IrisClipPlanes.push(viewPlane, view.clipPlane(), null);
         clipping = true;
+        IrisApertureClip.plane(viewPlane);
+    }
+
+    private void renderShadows(Shadows shadows) {
+        IrisShadowRenderCallback casters = (modelView, projection, x, y, z, partialTicks) -> shadows.draw(this, modelView, projection, x, y, z);
+        List<IrisShadowRenderCallback> callbacks = IrisPortalShadowCallbacksAccess.wormholes$callbacks();
+        callbacks.add(casters);
+        try {
+            pipeline.renderShadows((LevelRendererAccessor) Minecraft.getInstance().levelRenderer, shadows.camera(), shadows.state());
+        } finally {
+            callbacks.remove(casters);
+        }
     }
 
     private void restore() {
         try {
+            IrisApertureClip.clear();
             if (clipping) {
                 clipping = false;
                 IrisClipPlanes.pop();
@@ -151,6 +196,19 @@ public final class IrisMeshFrame implements AutoCloseable {
                 IrisLayerUniforms.transition();
             }
         }
+    }
+
+    /**
+     * The shadow casters of a frame: {@link #draw} runs inside the pack's shadow pass with its view and projection and the
+     * camera position its offsets are taken from, drawing through {@link #terrain}; camera and state are the level camera
+     * the pass culls the level with.
+     */
+    public interface Shadows {
+        Camera camera();
+
+        CameraRenderState state();
+
+        void draw(IrisMeshFrame frame, Matrix4fc modelView, Matrix4fc projection, double cameraX, double cameraY, double cameraZ);
     }
 
     public record View(IrisMeshCamera camera, Matrix4fc shaderView, Matrix4fc projection, Vector4fc fogColor, Vector4fc clipPlane,

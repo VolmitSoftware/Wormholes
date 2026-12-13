@@ -1,7 +1,9 @@
 package art.arcane.wormholes.modded.seamless;
 
 import art.arcane.optics.aperture.ApertureCells;
+import art.arcane.optics.frame.Frame;
 import art.arcane.optics.math.Box;
+import art.arcane.optics.math.Face;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.modded.MinecraftPortal;
 import art.arcane.wormholes.modded.MinecraftTestBase;
@@ -89,12 +91,13 @@ public class RemoteRoutesRankingTest extends MinecraftTestBase {
     }
 
     @Test
-    public void fullRadiusFollowsTheVanillaViewDistanceAndIsCappedAtSixteen() {
+    public void fullRadiusFollowsTheVanillaViewDistanceUpToTheLargestRenderDistance() {
         assertEquals(10, RemoteRoutes.fullRadius(10, 12));
         assertEquals(12, RemoteRoutes.fullRadius(32, 12));
         assertEquals(2, RemoteRoutes.fullRadius(0, 12));
-        assertEquals(16, RemoteRoutes.fullRadius(32, 32));
-        assertEquals(16, RouteWindow.MAX_RADIUS);
+        assertEquals(19, RemoteRoutes.fullRadius(19, 19));
+        assertEquals(32, RemoteRoutes.fullRadius(32, 32));
+        assertEquals(32, RouteWindow.MAX_RADIUS);
     }
 
     @Test
@@ -111,6 +114,32 @@ public class RemoteRoutesRankingTest extends MinecraftTestBase {
             }
         }
         assertEquals(ChunkPos.pack(-2, 2), window.keys().getLong(0));
+    }
+
+    @Test
+    public void windowCentresOnTheChunkThePlayerArrivesInRatherThanTheDestinationOrigin() {
+        MinecraftPortal source = aperture(new Vec3d(1.0D, 91.5D, 0.5D), new Box(0.0D, 2.0D, 90.0D, 93.0D, 0.0D, 1.0D));
+        MinecraftPortal destination = aperture(new Vec3d(0.0D, 70.5D, 32.5D), new Box(-1.0D, 1.0D, 69.0D, 72.0D, 32.0D, 33.0D));
+
+        RouteWindow left = RemoteRoutes.window(RemoteRoutes.arrival(source, destination, new Vec3d(0.5D, 90.0D, 3.5D)), 4);
+        RouteWindow right = RemoteRoutes.window(RemoteRoutes.arrival(source, destination, new Vec3d(1.5D, 90.0D, 3.5D)), 4);
+
+        assertEquals(-1, left.centerX());
+        assertEquals(2, left.centerZ());
+        assertEquals(0, right.centerX());
+        assertEquals(2, right.centerZ());
+    }
+
+    @Test
+    public void arrivalIsTheAperturePointNearestThePlayerCarriedToTheDestination() {
+        MinecraftPortal source = aperture(new Vec3d(1.0D, 91.5D, 0.5D), new Box(0.0D, 2.0D, 90.0D, 93.0D, 0.0D, 1.0D));
+        MinecraftPortal destination = aperture(new Vec3d(40.0D, 70.5D, 32.5D), new Box(39.0D, 41.0D, 69.0D, 72.0D, 32.0D, 33.0D));
+
+        Vec3d beside = RemoteRoutes.arrival(source, destination, new Vec3d(30.0D, 120.0D, 3.5D));
+
+        assertEquals(41.0D, beside.x(), 1.0E-9D);
+        assertEquals(72.0D, beside.y(), 1.0E-9D);
+        assertEquals(32.5D, beside.z(), 1.0E-9D);
     }
 
     @Test
@@ -152,6 +181,16 @@ public class RemoteRoutesRankingTest extends MinecraftTestBase {
         when(candidate.source().getGeometry()).thenReturn(geometry);
         when(candidate.source().getDimensionalKind()).thenReturn(kind);
         return candidate;
+    }
+
+    private static MinecraftPortal aperture(Vec3d origin, Box area) {
+        MinecraftPortal portal = mock(MinecraftPortal.class);
+        ApertureCells geometry = mock(ApertureCells.class);
+        when(geometry.getArea()).thenReturn(area);
+        when(portal.getGeometry()).thenReturn(geometry);
+        when(portal.getOrigin()).thenReturn(origin);
+        when(portal.getFrame()).thenReturn(Frame.canonical(Face.S));
+        return portal;
     }
 
     private static RemoteRoutes.Candidate candidate(ServerLevel level, double distance) {

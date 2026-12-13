@@ -57,7 +57,6 @@ import java.util.concurrent.Future;
 public final class ClientWorldLoader {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final boolean SODIUM = WormholesRenderers.installed(WormholesRenderers.SODIUM);
-    private static final boolean RENDERER_PER_LEVEL = WormholesRenderers.worldRendererPerLevel();
     private static final Map<ClientLevel, DimensionRenderHelper> RENDER_HELPER_MAP = new IdentityHashMap<>();
     private static final Map<ClientLevel, LevelWorld> WORLD_RENDERER_MAP = new IdentityHashMap<>();
     private static final ArrayDeque<LevelWorld> SPARE = new ArrayDeque<>();
@@ -98,9 +97,6 @@ public final class ClientWorldLoader {
         initializeIfNeeded();
         LevelWorld world = WORLD_RENDERER_MAP.get(level);
         if (world == null) {
-            if (!RENDERER_PER_LEVEL) {
-                throw new IllegalStateException("The terrain renderer keeps one terrain store, so only the main level has a world renderer");
-            }
             world = createWorldRenderer(level);
             WORLD_RENDERER_MAP.put(level, world);
         }
@@ -196,9 +192,9 @@ public final class ClientWorldLoader {
         }
     }
 
-    /** Whether each level gets its own {@link LevelRenderer}; false when a terrain mod keeps one shared store. */
+    /** Every level gets its own {@link LevelRenderer}. */
     public static boolean rendererPerLevel() {
-        return RENDERER_PER_LEVEL;
+        return true;
     }
 
     /**
@@ -214,17 +210,6 @@ public final class ClientWorldLoader {
             return;
         }
         helper(destination).install();
-        if (!RENDERER_PER_LEVEL) {
-            LevelWorld main = WORLD_RENDERER_MAP.remove(source);
-            ((PreparedLevelAccess) source).wormholes$extractor(PreparedLevelExtractor.shared());
-            ((PreparedLevelAccess) destination).wormholes$extractor(main.renderer);
-            main.renderer.setLevel(destination);
-            minecraft.getBlockEntityRenderDispatcher().setLevel(destination);
-            WORLD_RENDERER_MAP.put(destination, main);
-            FogRendererContext.onPlayerTeleport(destination);
-            mainLevel = destination;
-            return;
-        }
         LevelWorld next = (LevelWorld) worldRenderer(destination);
         ((ClientWorldMinecraftAccess) minecraft).wormholes$levelRenderer(next.renderer);
         next.attach(ClientRenderAccess.mainTarget(minecraft));

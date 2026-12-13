@@ -1,9 +1,8 @@
 package art.arcane.wormholes.modded.client.world;
 
-import it.unimi.dsi.fastutil.longs.LongIterator;
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import art.arcane.wormholes.modded.mixin.client.ArrivalExtractorAccess;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ClientChunkCache;
+import net.minecraft.client.SectionUpdateTracker;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.ViewArea;
@@ -19,46 +18,29 @@ import net.minecraft.world.phys.Vec3;
  * first frames on the far side show only fog.
  */
 final class StreamedArrivalTerrain {
-    private final LongOpenHashSet pending = new LongOpenHashSet();
+    static final int RECOVERY_TICKS = 40;
+
+    private int lastTick;
     private SectionPos center;
 
-    /** Returns true when this call created the renderer's section store. */
-    boolean prepare(ClientLevel level, LevelRenderer renderer, Vec3 camera) {
-        boolean created = false;
+    void prepare(ClientLevel level, LevelRenderer renderer, SectionUpdateTracker updates, Vec3 camera) {
         if (renderer.viewArea() == null || renderer.sectionRenderDispatcher() == null) {
             Minecraft minecraft = Minecraft.getInstance();
             renderer.invalidateCompiledGeometry(level, minecraft.options, minecraft.gameRenderer.mainCamera(), minecraft.getBlockColors());
             center = null;
-            created = true;
         }
         ViewArea viewArea = renderer.viewArea();
         SectionRenderDispatcher dispatcher = renderer.sectionRenderDispatcher();
         SectionPos cameraSection = SectionPos.of(camera);
         viewArea.repositionCamera(cameraSection);
         dispatcher.setCameraPosition(camera);
-        if (!cameraSection.equals(center)) {
+        // Scan once per client tick. Upload completed work every frame, including the last frame before crossing.
+        int tick = Minecraft.getInstance().player.tickCount;
+        if (tick != lastTick || !cameraSection.equals(center)) {
             center = cameraSection;
-            pending.clear();
-            for (SectionRenderDispatcher.RenderSection section : viewArea.getSections()) {
-                if (section.getSectionMesh() == CompiledSectionMesh.UNCOMPILED) {
-                    pending.add(section.getSectionNode());
-                }
-            }
-        }
-        ClientChunkCache chunks = level.getChunkSource();
-        RenderRegionCache regions = new RenderRegionCache();
-        LongIterator iterator = pending.iterator();
-        while (iterator.hasNext()) {
-            long node = iterator.nextLong();
-            SectionRenderDispatcher.RenderSection section = viewArea.getRenderSectionAt(SectionPos.of(node).origin());
-            if (section == null || section.getSectionNode() != node || section.getSectionMesh() != CompiledSectionMesh.UNCOMPILED) {
-                iterator.remove();
-                continue;
-            }
-            if (section.hasCompileTaskScheduled() || !neighborsLoaded(chunks, node)) {
-                continue;
-            }
-            section.compileAsync(regions.createRegion(level, node));
+            lastTick = tick;
+            updates.repositionCamera(cameraSection);
+            rebuild(level, viewArea, updates);
         }
         dispatcher.lock();
         try {
@@ -66,19 +48,54 @@ final class StreamedArrivalTerrain {
         } finally {
             dispatcher.unlock();
         }
-        return created;
     }
 
-    private static boolean neighborsLoaded(ClientChunkCache chunks, long node) {
-        int chunkX = SectionPos.x(node);
-        int chunkZ = SectionPos.z(node);
-        for (int x = chunkX - 1; x <= chunkX + 1; x++) {
-            for (int z = chunkZ - 1; z <= chunkZ + 1; z++) {
-                if (!chunks.hasChunk(x, z)) {
-                    return false;
+    // A reset or a cancelled asynchronous build can leave a clean tracker entry with no mesh. Bootstrap
+    // just the sections touching the player until the normal visibility graph can take over.
+    static boolean recover(Minecraft minecraft, int remaining) {
+        ViewArea area = minecraft.levelRenderer.viewArea();
+        SectionUpdateTracker updates = ((ArrivalExtractorAccess) minecraft.levelExtractor).wormholes$arrivalUpdates();
+        if (area == null || updates == null || remaining % 4 != 0) {
+            return true;
+        }
+        ClientLevel level = minecraft.level;
+        SectionPos center = SectionPos.of(minecraft.player.getEyePosition());
+        RenderRegionCache regions = new RenderRegionCache();
+        boolean waiting = false;
+        for (SectionPos pos : SectionPos.cube(center, 1).toList()) {
+            var section = area.getRenderSectionAt(pos.origin());
+            if (section == null || section.getSectionNode() != pos.asLong() || section.getSectionMesh() != CompiledSectionMesh.UNCOMPILED) {
+                continue;
+            }
+            waiting = true;
+            var state = updates.getDirtyState(pos.asLong());
+            if (state == null || section.hasCompileTaskScheduled() || !level.hasChunk(pos.x(), pos.z())) {
+                continue;
+            }
+            boolean lit = updates.hasAllNeighbors(level, pos.asLong());
+            if (lit || remaining <= RECOVERY_TICKS / 2) {
+                section.compileAsync(regions.createRegion(level, pos.asLong()));
+                // Keep provisional meshes dirty so light and neighbour updates can replace them.
+                if (lit) {
+                    state.setNotDirty();
                 }
             }
         }
-        return true;
+        return waiting;
+    }
+
+    // Use the extractor's dirty flags so changes received after the first build reach the arrival mesh too.
+    private static void rebuild(ClientLevel level, ViewArea area, SectionUpdateTracker updates) {
+        RenderRegionCache regions = new RenderRegionCache();
+        for (SectionRenderDispatcher.RenderSection section : area.getSections()) {
+            long node = section.getSectionNode();
+            var state = updates.getDirtyState(node);
+            if (state == null || !state.isDirty() && section.getSectionMesh() != CompiledSectionMesh.UNCOMPILED
+                || section.hasCompileTaskScheduled() || !updates.hasAllNeighbors(level, node)) {
+                continue;
+            }
+            section.compileAsync(regions.createRegion(level, node));
+            state.setNotDirty();
+        }
     }
 }

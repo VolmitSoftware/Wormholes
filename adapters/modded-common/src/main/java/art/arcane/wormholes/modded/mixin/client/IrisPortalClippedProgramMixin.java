@@ -31,7 +31,7 @@ public abstract class IrisPortalClippedProgramMixin {
         if (wormholes$clipping == null) {
             wormholes$clipping = IrisClipPrograms.bind(((GlProgram) (Object) this).getProgramId());
         }
-        IrisClipPlanes.apply(wormholes$clipping.location(), wormholes$clipping.distance());
+        IrisClipPlanes.apply(wormholes$clipping.location(), wormholes$clipping.distance(), wormholes$clipping.space());
     }
 
     @Inject(method = "iris$clearState", at = @At("RETURN"))

@@ -9,20 +9,24 @@ import art.arcane.optics.stream.PlateHandoff;
 import art.arcane.optics.client.ClientSweep;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
-import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.world.level.block.state.BlockState;
 
+import java.lang.ref.ReferenceQueue;
+import java.lang.ref.SoftReference;
 import java.util.List;
 import java.util.Objects;
-import java.util.function.LongSupplier;
 
+/**
+ * Plates are held for as long as the server streams them. Cached bricks are softly reachable, so the collector
+ * reclaims the least recently used ones only when the heap is under real pressure.
+ */
 public final class ClientPlateStore {
     private final ClientPalette palette;
-    private final long budgetBytes;
     private final Int2ObjectOpenHashMap<ClientPlate> plates;
     private final Int2ObjectOpenHashMap<PendingPlate> pending;
-    private final Long2ObjectLinkedOpenHashMap<Brick> brickCache;
-    private LongSupplier otherMemory = () -> 0L;
+    private final Long2ObjectOpenHashMap<CachedBrick> brickCache;
+    private final ReferenceQueue<Brick> clearedBricks;
     private long plateBytes;
     private long pendingBytes;
     private long cacheBytes;
@@ -32,16 +36,12 @@ public final class ClientPlateStore {
     private int staleMessages;
     private ViewStreamMessage.PlateRefused refusal;
 
-    public ClientPlateStore(ClientPalette palette, long budgetBytes) {
+    public ClientPlateStore(ClientPalette palette) {
         this.palette = Objects.requireNonNull(palette, "palette");
-        this.budgetBytes = Math.max(0L, budgetBytes);
         this.plates = new Int2ObjectOpenHashMap<>();
         this.pending = new Int2ObjectOpenHashMap<>();
-        this.brickCache = new Long2ObjectLinkedOpenHashMap<>(1024);
-    }
-
-    public void otherMemory(LongSupplier usage) {
-        otherMemory = Objects.requireNonNull(usage);
+        this.brickCache = new Long2ObjectOpenHashMap<>(1024);
+        this.clearedBricks = new ReferenceQueue<>();
     }
 
     public ViewStreamMessage.BrickMiss.Plate begin(ViewStreamMessage.PlateBegin begin) throws ViewStreamProtocolException {
@@ -50,19 +50,21 @@ public final class ClientPlateStore {
         }
         discard(begin.portalKey());
         PendingPlate plate = new PendingPlate(begin);
-        if (begin.cells().cells() > ClientSweep.MAX_BOUNDS_CELLS
-            || !reserve(plate, ClientPlate.sweepBytes(begin.cells()) + (long) begin.brickCount() * ClientPlate.BRICK_OVERHEAD_BYTES)) {
+        if (begin.cells().cells() > ClientSweep.MAX_BOUNDS_CELLS) {
             refuse(begin.portalKey(), begin.plateRevision());
             return null;
         }
+        reserve(plate, ClientPlate.sweepBytes(begin.cells()) + (long) begin.brickCount() * ClientPlate.BRICK_OVERHEAD_BYTES);
         pending.put(begin.portalKey(), plate);
         if (!begin.hasHashes()) {
             return null;
         }
+        expungeCleared();
         long[] hashes = begin.brickHashes();
         boolean[] missed = new boolean[hashes.length];
         for (int index = 0; index < hashes.length; index++) {
-            Brick cached = brickCache.getAndMoveToLast(hashes[index]);
+            CachedBrick entry = brickCache.get(hashes[index]);
+            Brick cached = entry == null ? null : entry.get();
             if (cached == null) {
                 missed[index] = true;
                 cacheMisses++;
@@ -90,12 +92,7 @@ public final class ClientPlateStore {
                 throw new ViewStreamProtocolException("brick " + brickIndex + " outside a plate of " + plate.bricks.length);
             }
             Brick stored = brick.isEmpty() ? null : brick;
-            long size = stored == null ? 0L : ClientPlate.brickBytes(stored) - ClientPlate.BRICK_OVERHEAD_BYTES;
-            if (!reserve(plate, size)) {
-                discard(plate.portalKey);
-                refuse(plate.portalKey, plate.revision);
-                return index;
-            }
+            reserve(plate, stored == null ? 0L : ClientPlate.brickBytes(stored) - ClientPlate.BRICK_OVERHEAD_BYTES);
             plate.bricks[brickIndex] = stored;
             plate.received[brickIndex] = true;
         }
@@ -111,9 +108,7 @@ public final class ClientPlateStore {
         discard(message.portalKey());
         ClientPlate built = ClientPlate.fromBricks(plate.portalKey, plate.revision, plate.begin.sections(), plate.begin.cells(),
             plate.begin.backingState(), plate.bricks);
-        if (!commit(built)) {
-            return null;
-        }
+        commit(built);
         if (plate.begin.hasHashes()) {
             remember(plate.begin.brickHashes(), plate.bricks);
         }
@@ -143,7 +138,8 @@ public final class ClientPlateStore {
         }
         ClientPlate built = ClientPlate.fromBricks(current.portalKey(), message.toRevision(), current.sections(), current.cells(),
             current.backingState(), bricks);
-        return commit(built) ? built : null;
+        commit(built);
+        return built;
     }
 
     public ClientPlate handle(ViewStreamMessage.PlateHandle message, PlateHandoff<BlockState> handoff) {
@@ -163,7 +159,8 @@ public final class ClientPlateStore {
             refuse(message.portalKey(), message.plateRevision());
             return null;
         }
-        return commit(built) ? built : null;
+        commit(built);
+        return built;
     }
 
     public ClientPlate plate(int portalKey) {
@@ -219,10 +216,6 @@ public final class ClientPlateStore {
         return plateBytes + pendingBytes + cacheBytes;
     }
 
-    public long budgetBytes() {
-        return budgetBytes;
-    }
-
     public int plateMb() {
         return (int) Math.min(65535L, (bytes() + (1024L * 1024L) - 1L) / (1024L * 1024L));
     }
@@ -244,19 +237,13 @@ public final class ClientPlateStore {
     }
 
     public int cachedBricks() {
+        expungeCleared();
         return brickCache.size();
     }
 
-    private boolean reserve(PendingPlate plate, long size) {
-        ClientPlate resident = plates.get(plate.portalKey);
-        long projected = plateBytes - (resident == null ? 0L : resident.bytes()) + pendingBytes + size;
-        trimCache(projected);
-        if (projected + cacheBytes > budgetBytes - otherMemory.getAsLong()) {
-            return false;
-        }
+    private void reserve(PendingPlate plate, long size) {
         plate.bytes += size;
         pendingBytes += size;
-        return true;
     }
 
     private void discard(int portalKey) {
@@ -271,50 +258,39 @@ public final class ClientPlateStore {
         refusal = new ViewStreamMessage.PlateRefused(portalKey, revision);
     }
 
-    private boolean commit(ClientPlate built) {
-        ClientPlate previous = plates.get(built.portalKey());
-        long previousBytes = previous == null ? 0L : previous.bytes();
-        long projected = plateBytes - previousBytes + built.bytes();
-        trimCache(projected + pendingBytes);
-        if (projected + pendingBytes + cacheBytes > budgetBytes - otherMemory.getAsLong()) {
-            refuse(built.portalKey(), built.revision());
-            return false;
-        }
-        plates.put(built.portalKey(), built);
-        plateBytes = projected;
-        return true;
+    private void commit(ClientPlate built) {
+        ClientPlate previous = plates.put(built.portalKey(), built);
+        plateBytes += built.bytes() - (previous == null ? 0L : previous.bytes());
     }
 
     private void remember(long[] hashes, Brick[] bricks) {
+        expungeCleared();
         for (int index = 0; index < hashes.length; index++) {
             Brick brick = bricks[index];
-            if (brick == null || brickCache.containsKey(hashes[index])) {
-                if (brick != null) {
-                    brickCache.getAndMoveToLast(hashes[index]);
-                }
+            if (brick == null) {
                 continue;
             }
-            long size = ClientPlate.brickBytes(brick);
-            long reserved = plateBytes + pendingBytes + size;
-            if (reserved + cacheBytes > budgetBytes - otherMemory.getAsLong()) {
-                trimCache(reserved);
-                if (reserved + cacheBytes > budgetBytes - otherMemory.getAsLong()) {
+            CachedBrick previous = brickCache.get(hashes[index]);
+            if (previous != null) {
+                if (previous.get() != null) {
                     continue;
                 }
+                brickCache.remove(hashes[index]);
+                cacheBytes -= previous.bytes;
             }
-            brickCache.putAndMoveToLast(hashes[index], brick.stripped().withLight(brick.blockLight(), brick.skyLight())
-                .withBlockEntities(brick.blockEntities()));
-            cacheBytes += size;
+            CachedBrick entry = new CachedBrick(hashes[index], brick.stripped().withLight(brick.blockLight(), brick.skyLight())
+                .withBlockEntities(brick.blockEntities()), ClientPlate.brickBytes(brick), clearedBricks);
+            brickCache.put(entry.hash, entry);
+            cacheBytes += entry.bytes;
         }
     }
 
-    private void trimCache(long reservedBytes) {
-        while (!brickCache.isEmpty() && reservedBytes + cacheBytes > budgetBytes - otherMemory.getAsLong()) {
-            Brick evicted = brickCache.removeFirst();
-            cacheBytes -= ClientPlate.brickBytes(evicted);
-        }
-        if (brickCache.isEmpty()) {
-            cacheBytes = 0L;
+    private void expungeCleared() {
+        for (CachedBrick cleared = (CachedBrick) clearedBricks.poll(); cleared != null; cleared = (CachedBrick) clearedBricks.poll()) {
+            if (brickCache.get(cleared.hash) == cleared) {
+                brickCache.remove(cleared.hash);
+                cacheBytes -= cleared.bytes;
+            }
         }
     }
 
@@ -337,6 +313,17 @@ public final class ClientPlateStore {
             return packed;
         }
         return packed.withLight(current.blockLight(), current.skyLight()).withBlockEntities(current.blockEntities());
+    }
+
+    private static final class CachedBrick extends SoftReference<Brick> {
+        private final long hash;
+        private final long bytes;
+
+        private CachedBrick(long hash, Brick brick, long bytes, ReferenceQueue<Brick> queue) {
+            super(brick, queue);
+            this.hash = hash;
+            this.bytes = bytes;
+        }
     }
 
     private static final class PendingPlate {

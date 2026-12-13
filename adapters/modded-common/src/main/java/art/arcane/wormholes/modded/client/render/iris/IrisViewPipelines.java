@@ -138,7 +138,7 @@ public final class IrisViewPipelines {
         IrisWorldSettings settings = IrisWorldSettings.capture();
         WorldRenderingPipeline selected = Iris.getPipelineManager().getPipelineNullable();
         long started = System.nanoTime();
-        try (PortalTextureScope textures = new PortalTextureScope();
+        try (PortalTextureScope textures = PortalTextureScope.capture();
              PortalFramebufferScope framebuffer = PortalFramebufferScope.capture()) {
             return CACHE.prepare(path, frame, actualCameras(), IrisViewPipelineCache.Preparation.ACTUAL);
         } finally {
@@ -461,7 +461,7 @@ public final class IrisViewPipelines {
         }
         Set<IrisViewPipelinePath> retained = new HashSet<>(actual);
         retained.addAll(MESH_PLANNED);
-        try (PortalTextureScope textures = new PortalTextureScope();
+        try (PortalTextureScope textures = PortalTextureScope.capture();
              PortalFramebufferScope framebuffer = PortalFramebufferScope.capture()) {
             continueOwnership(CACHE, CONTINUING, retained, protectedPreparations(), SystemTimeUniforms.COUNTER.getAsInt());
         }
@@ -636,7 +636,7 @@ public final class IrisViewPipelines {
         }
         long started = System.nanoTime();
         IrisCapturedState captured = IrisCapturedState.capture();
-        try (PortalTextureScope textures = new PortalTextureScope();
+        try (PortalTextureScope textures = PortalTextureScope.capture();
              PortalFramebufferScope framebuffer = PortalFramebufferScope.capture()) {
             CACHE.prepareNext(PENDING, frame, actual, actual, eligible);
         } catch (RuntimeException failure) {
@@ -792,7 +792,7 @@ public final class IrisViewPipelines {
         if (CACHE.size() == 0) {
             return;
         }
-        try (PortalTextureScope textures = new PortalTextureScope();
+        try (PortalTextureScope textures = PortalTextureScope.capture();
              PortalFramebufferScope framebuffer = PortalFramebufferScope.capture()) {
             CACHE.close();
         }
@@ -803,7 +803,7 @@ public final class IrisViewPipelines {
         if (!CACHE.hasExpired(cutoff)) {
             return;
         }
-        try (PortalTextureScope textures = new PortalTextureScope();
+        try (PortalTextureScope textures = PortalTextureScope.capture();
              PortalFramebufferScope framebuffer = PortalFramebufferScope.capture()) {
             CACHE.expire(cutoff);
         }
@@ -940,7 +940,7 @@ public final class IrisViewPipelines {
             settings = IrisWorldSettings.capture();
             captured = IrisCapturedState.capture();
             framebuffer = PortalFramebufferScope.capture();
-            textures = new PortalTextureScope();
+            textures = PortalTextureScope.capture();
         }
 
         IrisRenderingPipeline rendering() {
@@ -967,7 +967,7 @@ public final class IrisViewPipelines {
                 drawCreations++;
                 drawCreationNanos += System.nanoTime() - started;
             }
-            pipeline.settings().apply();
+            pipeline.settings().withBlockIdsFrom(settings).apply();
             setupBuffers();
         }
 
@@ -981,7 +981,7 @@ public final class IrisViewPipelines {
             this.path = path;
             lent = true;
             if (lentSettings != null) {
-                lentSettings.apply();
+                lentSettings.withBlockIdsFrom(settings).apply();
             }
             setupBuffers();
             return true;
@@ -1015,7 +1015,9 @@ public final class IrisViewPipelines {
                     }
                 } finally {
                     try {
-                        textures.close();
+                        if (textures != null) {
+                            textures.close();
+                        }
                     } finally {
                         if (framebuffer != null) {
                             framebuffer.close();

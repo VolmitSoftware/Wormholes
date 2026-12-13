@@ -31,6 +31,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -39,6 +40,9 @@ import java.util.Map;
 public abstract class VanillaPipelinePreparationAccess implements BankAccess {
     @Accessor("descriptors")
     public abstract List<RenderPipeline> wormholesTest$descriptors();
+
+    @Accessor("tableDescriptors")
+    public abstract List<RenderPipeline> wormholesTest$tableDescriptors();
 
     @Accessor("terrain")
     public abstract EnumMap<ChunkSectionLayer, RenderPipeline> wormholesTest$terrain();
@@ -67,6 +71,15 @@ public abstract class VanillaPipelinePreparationAccess implements BankAccess {
     @Accessor("sky")
     public abstract RenderPipeline wormholesTest$skyDescriptor();
 
+    @Accessor("sceneDepth")
+    public abstract RenderPipeline wormholesTest$sceneDepthDescriptor();
+
+    @Accessor("packDepth")
+    public abstract RenderPipeline wormholesTest$packDepthDescriptor();
+
+    @Accessor("packRegionProbe")
+    public abstract RenderPipeline wormholesTest$packRegionProbeDescriptor();
+
     @Accessor("prepared")
     public abstract boolean prepared();
 
@@ -90,6 +103,12 @@ public abstract class VanillaPipelinePreparationAccess implements BankAccess {
 
     @Invoker("sky")
     public abstract CompiledRenderPipeline wormholesTest$getSky(RenderPass pass);
+
+    @Invoker("sceneDepth")
+    public abstract CompiledRenderPipeline wormholesTest$getSceneDepth(RenderPass pass);
+
+    @Invoker("packDepth")
+    public abstract CompiledRenderPipeline wormholesTest$getPackDepth(boolean probe, RenderPass pass);
 
     @Unique
     private Map<PipelineCache.Key, CompiledRenderPipeline> wormholesTest$compiled() {
@@ -137,6 +156,11 @@ public abstract class VanillaPipelinePreparationAccess implements BankAccess {
     }
 
     @Override
+    public List<Key> keys() {
+        return List.of(Key.values());
+    }
+
+    @Override
     public int descriptorCount() {
         return wormholesTest$descriptors().size();
     }
@@ -144,6 +168,20 @@ public abstract class VanillaPipelinePreparationAccess implements BankAccess {
     @Override
     public int compiledCount() {
         return wormholesTest$compiled().size();
+    }
+
+    @Override
+    public List<Object> compiledDescriptors() {
+        List<Object> descriptors = new ArrayList<>(wormholesTest$compiled().size());
+        for (PipelineCache.Key key : wormholesTest$compiled().keySet()) {
+            descriptors.add(key.pipeline());
+        }
+        return descriptors;
+    }
+
+    @Override
+    public Map<String, List<?>> compiledGroups() {
+        return Map.of("table", wormholesTest$tableDescriptors());
     }
 
     @Override
@@ -181,6 +219,9 @@ public abstract class VanillaPipelinePreparationAccess implements BankAccess {
                 case FEATHER -> wormholesTest$getFeather(pass);
                 case LAYER -> wormholesTest$getLayer(pass);
                 case SKY -> wormholesTest$getSky(pass);
+                case SCENE_DEPTH -> wormholesTest$getSceneDepth(pass);
+                case PACK_DEPTH -> wormholesTest$getPackDepth(false, pass);
+                case PACK_REGION_PROBE -> wormholesTest$getPackDepth(true, pass);
                 default -> throw new AssertionError("Unsupported fixed getter: " + key);
             };
         VanillaPipelinePreparationTap.require(result == expected.compiled(), "fixed getter replaced its compiled handle: " + key);
@@ -202,6 +243,9 @@ public abstract class VanillaPipelinePreparationAccess implements BankAccess {
                 case FEATHER -> wormholesTest$featherDescriptor();
                 case LAYER -> wormholesTest$layerDescriptor();
                 case SKY -> wormholesTest$skyDescriptor();
+                case SCENE_DEPTH -> wormholesTest$sceneDepthDescriptor();
+                case PACK_DEPTH -> wormholesTest$packDepthDescriptor();
+                case PACK_REGION_PROBE -> wormholesTest$packRegionProbeDescriptor();
                 default -> throw new AssertionError("Unsupported fixed descriptor: " + key);
             };
         }

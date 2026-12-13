@@ -43,4 +43,9 @@ public interface SodiumPortalSections {
     float wormholes$searchDistance(FogParameters fog);
 
     float wormholes$buildDistance();
+
+    /** Whether arriving terrain still has sections never built, which are then queued ahead of rebuilds (SodiumFirstBuilds). */
+    boolean wormholes$firstBuildsPending();
+
+    void wormholes$firstBuildsPending(boolean pending);
 }

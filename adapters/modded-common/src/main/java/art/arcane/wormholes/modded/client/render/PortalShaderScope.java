@@ -65,6 +65,11 @@ public final class PortalShaderScope implements AutoCloseable {
         return IRIS.bindings() != null;
     }
 
+    /** Whether draws on this thread go through the game's own programs although Iris is installed, as in a bypassed view. */
+    public static boolean gamePrograms() {
+        return IRIS.bindings() != null && IRIS.bindings().gamePrograms();
+    }
+
     @Override
     public void close() {
         if (bindings != null) {
@@ -126,5 +131,8 @@ public final class PortalShaderScope implements AutoCloseable {
 
     record Bindings(ThreadLocal<Boolean> extension, VarHandle bypass, VarHandle renderingLevel, VarHandle extendedFormat,
                     VarHandle tessellation, VarHandle framebufferRouting) {
+        boolean gamePrograms() {
+            return (boolean) bypass.get();
+        }
     }
 }

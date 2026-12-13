@@ -1,6 +1,7 @@
 package art.arcane.wormholes.modded.mixin.client;
 
 import net.irisshaders.iris.pipeline.CompositeRenderer;
+import net.irisshaders.iris.shadows.ShadowRenderer;
 import net.irisshaders.iris.targets.RenderTargets;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
@@ -20,4 +21,7 @@ public interface IrisPortalRenderingAccess {
 
     @Accessor("renderTargets")
     RenderTargets wormholes$renderTargets();
+
+    @Accessor("shadowRenderer")
+    ShadowRenderer wormholes$shadowRenderer();
 }

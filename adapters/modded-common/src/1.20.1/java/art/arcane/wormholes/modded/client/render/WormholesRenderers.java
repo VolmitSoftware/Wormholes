@@ -61,11 +61,6 @@ public final class WormholesRenderers {
         return owner != null && owner.id().equals(id);
     }
 
-    /** Whether each world may have its own renderer, or the terrain owner needs every world in the one main renderer; safe at any time. */
-    public static boolean worldRendererPerLevel() {
-        return INSTALLED.worldRendererPerLevel();
-    }
-
     /** The installed modules with the device unknown; safe at any time. */
     public static RenderEnvironment installed() {
         return INSTALLED;

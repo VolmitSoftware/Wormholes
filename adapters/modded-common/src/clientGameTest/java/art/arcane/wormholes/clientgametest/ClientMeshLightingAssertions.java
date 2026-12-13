@@ -63,7 +63,7 @@ public final class ClientMeshLightingAssertions {
     }
 
     private static ClientMeshEntities scene(ClientLevel level, int block, int sky) {
-        ClientMeshSections sections = new ClientMeshSections(new ClientPalette(BuiltInRegistries.BLOCK), 1_048_576);
+        ClientMeshSections sections = new ClientMeshSections(new ClientPalette(BuiltInRegistries.BLOCK));
         byte[] blockLight = new byte[2048];
         byte[] skyLight = new byte[2048];
         Arrays.fill(blockLight, (byte) (block | block << 4));

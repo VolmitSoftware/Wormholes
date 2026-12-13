@@ -1,7 +1,7 @@
 import { deflateSync, inflateSync } from 'node:zlib'
 
-export const CHANNEL = 'wormholes:v12'
-export const WIRE_VERSION = 12
+export const CHANNEL = 'wormholes:v13'
+export const WIRE_VERSION = 13
 export const COATING_NONE = Object.freeze({ opacity: 0, sheen: 0, rgb: 0 })
 export const STYLE_NONE = Object.freeze({ gridColumns: 0, gridRows: 0, filter: 'NEAREST', frameRatio: 1, maxHz: 0, hold: false, trailHalfLife: 0 })
 export const S2C_HEADER_BYTES = 6
@@ -1489,7 +1489,7 @@ export function readBody(reader, type, caps) {
     case 'OFFER':
       return { type, wire: reader.u16(), mcDataVersion: reader.i32(), serverCaps: reader.u64(), maxFrameBytes: reader.i32(), zeroCopyNonce: reader.i64() }
     case 'HELLO':
-      return { type, wire: reader.u16(), mcDataVersion: reader.i32(), clientCaps: reader.u64(), maxFrameBytes: reader.i32(), plateMemoryMb: reader.u16(), zeroCopyNonceEcho: reader.i64(), brandTag: reader.string() }
+      return { type, wire: reader.u16(), mcDataVersion: reader.i32(), clientCaps: reader.u64(), maxFrameBytes: reader.i32(), zeroCopyNonceEcho: reader.i64(), brandTag: reader.string() }
     case 'ACCEPT':
       return { type, sessionId: reader.u32(), caps: reader.u64(), tickRate: reader.u8(), maxFrameBytes: reader.i32(), hashSalt: reader.i64(), ackWindowFrames: reader.u8() }
     case 'DECLINE':
@@ -1516,7 +1516,8 @@ export function readBody(reader, type, caps) {
     case 'PORTAL_DROP':
       return { type, portalKey: reader.varint() }
     case 'MESH_BEGIN': {
-      const message = { type, portalKey: reader.varint(), generation: reader.u32(), bounds: { minX: reader.i32(), minY: reader.i32(), minZ: reader.i32(), sizeX: reader.u16(), sizeY: reader.u16(), sizeZ: reader.u16() }, maxResidentSections: reader.varint() }
+      const message = { type, portalKey: reader.varint(), generation: reader.u32(), bounds: { minX: reader.i32(), minY: reader.i32(), minZ: reader.i32(), sizeX: reader.u16(), sizeY: reader.u16(), sizeZ: reader.u16() }, maxResidentSections: reader.varint(), carriedFrom: reader.varint() }
+      if (message.carriedFrom >= message.generation && message.carriedFrom !== 0) throw new ClientViewProtocolError(`carried generation ${message.carriedFrom} for generation ${message.generation}`)
       if (!message.maxResidentSections || !message.bounds.sizeX || !message.bounds.sizeY || !message.bounds.sizeZ) throw new ClientViewProtocolError('mesh view requires nonempty bounds and a resident budget')
       return message
     }
@@ -1728,7 +1729,6 @@ export function writeBody(writer, message) {
       writer.i32(message.mcDataVersion)
       writer.u64(message.clientCaps)
       writer.i32(message.maxFrameBytes)
-      writer.u16(message.plateMemoryMb)
       writer.i64(message.zeroCopyNonceEcho)
       writer.string(message.brandTag)
       return
@@ -1780,6 +1780,7 @@ export function writeBody(writer, message) {
       writer.u16(message.bounds.sizeY)
       writer.u16(message.bounds.sizeZ)
       writer.varint(message.maxResidentSections)
+      writer.varint(message.carriedFrom)
       return
     case 'MESH_SECTION':
     case 'MESH_DROP':
@@ -2120,7 +2121,7 @@ export function peekType(payload) {
   return typeName(payload[0])
 }
 
-export function hello({ offer, mcDataVersion, clientCaps, maxFrameBytes = DEFAULT_MAX_FRAME_BYTES, plateMemoryMb = 256, nonceFound = 0n, brandTag = '' }) {
+export function hello({ offer, mcDataVersion, clientCaps, maxFrameBytes = DEFAULT_MAX_FRAME_BYTES, nonceFound = 0n, brandTag = '' }) {
   const nonce = BigInt(nonceFound)
   const echo = offer && offer.zeroCopyNonce !== 0n && offer.zeroCopyNonce === nonce ? nonce : 0n
   return {
@@ -2129,7 +2130,6 @@ export function hello({ offer, mcDataVersion, clientCaps, maxFrameBytes = DEFAUL
     mcDataVersion,
     clientCaps: BigInt(clientCaps) & ALL_CAPS,
     maxFrameBytes: clampMaxFrameBytes(maxFrameBytes),
-    plateMemoryMb: Math.max(0, Math.min(65535, plateMemoryMb)),
     zeroCopyNonceEcho: echo,
     brandTag
   }
@@ -2140,7 +2140,7 @@ export function summarize(message) {
     case 'OFFER':
       return { wire: message.wire, mcDataVersion: message.mcDataVersion, serverCaps: capabilityNames(message.serverCaps), maxFrameBytes: message.maxFrameBytes, zeroCopyNonce: message.zeroCopyNonce !== 0n }
     case 'HELLO':
-      return { wire: message.wire, mcDataVersion: message.mcDataVersion, clientCaps: capabilityNames(message.clientCaps), maxFrameBytes: message.maxFrameBytes, plateMemoryMb: message.plateMemoryMb, zeroCopyNonceEcho: message.zeroCopyNonceEcho !== 0n, brandTag: message.brandTag }
+      return { wire: message.wire, mcDataVersion: message.mcDataVersion, clientCaps: capabilityNames(message.clientCaps), maxFrameBytes: message.maxFrameBytes, zeroCopyNonceEcho: message.zeroCopyNonceEcho !== 0n, brandTag: message.brandTag }
     case 'ACCEPT':
       return { sessionId: message.sessionId, caps: capabilityNames(message.caps), tickRate: message.tickRate, maxFrameBytes: message.maxFrameBytes, hashSalt: hex64(message.hashSalt), ackWindowFrames: message.ackWindowFrames }
     case 'DECLINE':

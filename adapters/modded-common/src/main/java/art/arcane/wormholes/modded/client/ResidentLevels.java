@@ -2,6 +2,8 @@ package art.arcane.wormholes.modded.client;
 
 import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
 import art.arcane.wormholes.modded.client.world.PreparedLevels;
+import art.arcane.wormholes.modded.mixin.client.ClientLevelParticleAccess;
+import art.arcane.wormholes.modded.mixin.client.ParticleEngineAccess;
 import art.arcane.wormholes.modded.mixin.client.PreparedPacketAccess;
 import art.arcane.wormholes.modded.seamless.RoutedPackets;
 import art.arcane.wormholes.network.client.TravelMessage;
@@ -12,11 +14,16 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ChunkBatchSizeCalculator;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
+import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
+import net.minecraft.server.level.ParticleStatus;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -166,7 +173,19 @@ public final class ResidentLevels {
             if (!resident.bound() || level == active || level == crossingSource) {
                 continue;
             }
-            withLevel(level, () -> tickLevel(level));
+            withLevel(level, () -> {
+                if (resident.consumeParticleView()) {
+                    particles.withLevel((ParticleEngineAccess) minecraft.particleEngine, level, () -> {
+                        tickLevel(level);
+                        level.tickBlockEntities();
+                        BlockPos eye = BlockPos.containing(resident.particleEye());
+                        level.animateTick(eye.getX(), eye.getY(), eye.getZ());
+                        minecraft.particleEngine.tick();
+                    });
+                } else {
+                    tickLevel(level);
+                }
+            });
         }
         ClientWorldLoader.tick();
         acknowledge();
@@ -200,8 +219,53 @@ public final class ResidentLevels {
         return find(level) != null;
     }
 
+    /**
+     * The resident level of {@code dimension} whose chunks still follow the server, or the level last left while the server
+     * has yet to bind it; null when neither is of {@code dimension}.
+     */
+    public ClientLevel retained(String dimension) {
+        ResidentLevel latest = null;
+        for (ResidentLevel resident : levels) {
+            if (resident.level() == activeLevel()) {
+                continue;
+            }
+            if (resident.bound() && resident.level().dimension().identifier().toString().equals(dimension)) {
+                return resident.level();
+            }
+            if (latest == null || resident.used() > latest.used()) {
+                latest = resident;
+            }
+        }
+        return latest != null && !latest.bound() && latest.level().dimension().identifier().toString().equals(dimension)
+            ? latest.level() : null;
+    }
+
     public ClientLevel activeLevel() {
         return routing == null ? Minecraft.getInstance().level : routing.active();
+    }
+
+    /** Extract the destination's groups with the portal camera. Never draw home particles in another level. */
+    public void extractParticles(ClientLevel level, Vec3 eye, Runnable extract) {
+        ResidentLevel resident = find(level);
+        if (resident != null) {
+            resident.viewedFrom(eye);
+        }
+        particles.withLevel((ParticleEngineAccess) Minecraft.getInstance().particleEngine, level, extract);
+    }
+
+    public boolean particle(ClientLevel level, ParticleOptions options, boolean always, boolean decreased,
+                            double x, double y, double z, double xa, double ya, double za) {
+        if (!muted(level)) {
+            return false;
+        }
+        ResidentLevel resident = find(level);
+        var engine = Minecraft.getInstance().particleEngine;
+        if (resident != null && resident.particleEye() != null && ((ParticleEngineAccess) engine).wormholes$level() == level
+            && (always || resident.particleEye().distanceToSqr(x, y, z) <= 1024.0D
+                && ((ClientLevelParticleAccess) level).wormholes$particleLevel(decreased) != ParticleStatus.MINIMAL)) {
+            engine.createParticle(options, x, y, z, xa, ya, za);
+        }
+        return true;
     }
 
     public boolean muted(Object level) {
@@ -239,7 +303,7 @@ public final class ResidentLevels {
         long total = 0L;
         for (ResidentLevel resident : levels) {
             if (resident.level() != active) {
-                total += ResidentLevel.estimate(resident.level());
+                total += resident.bytes();
             }
         }
         return total;
@@ -247,6 +311,14 @@ public final class ResidentLevels {
 
     public void clear() {
         clear(null);
+    }
+
+    /** A column of {@code level} was received, replaced or dropped. */
+    public void columnChanged(ClientLevel level, int chunkX, int chunkZ) {
+        ResidentLevel resident = find(level);
+        if (resident != null) {
+            resident.columnChanged(chunkX, chunkZ);
+        }
     }
 
     public void clear(ClientLevel keep) {
@@ -292,7 +364,14 @@ public final class ResidentLevels {
             chunkRate.onBatchStart();
         }
         try {
-            withLevel(resident.level(), () -> packet.handle(connection));
+            if (packet instanceof ClientboundLevelParticlesPacket && resident.level() != activeLevel()) {
+                if (resident.particleEye() != null) {
+                    withLevel(resident.level(), () -> particles.withLevel((ParticleEngineAccess) Minecraft.getInstance().particleEngine,
+                        resident.level(), () -> packet.handle(connection)));
+                }
+            } else {
+                withLevel(resident.level(), () -> packet.handle(connection));
+            }
         } catch (RuntimeException failure) {
             LOGGER.warn("Unable to apply routed {} to resident level {}", packet.type(), resident.handle(), failure);
             return;
@@ -394,7 +473,7 @@ public final class ResidentLevels {
             if (oldest == null) {
                 return;
             }
-            total -= ResidentLevel.estimate(oldest.level());
+            total -= oldest.bytes();
             levels.remove(oldest);
             forget(oldest.level());
         }

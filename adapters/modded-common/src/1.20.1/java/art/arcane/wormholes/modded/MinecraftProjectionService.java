@@ -103,7 +103,7 @@ public final class MinecraftProjectionService implements AutoCloseable {
             state -> !state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty(), Blocks.BARRIER.defaultBlockState());
         this.scheduler = new MinecraftOpticsScheduler(runtime, () -> tick);
         this.entityVisibility = new LocalOcclusionArbiter<>(MinecraftEntityVisualHost.FEED, new MinecraftEntityPackets(runtime), scheduler);
-        this.platePipeline = new PlatePipeline<>(FidelitySettings.plateMaxBytes, scheduler,
+        this.platePipeline = new PlatePipeline<>(changes, scheduler,
             (message, failure) -> LOGGER.error("Wormholes plate " + message, failure));
         this.plates = platePipeline.cache();
     }
@@ -214,8 +214,7 @@ public final class MinecraftProjectionService implements AutoCloseable {
             hurtEventTicks.values().removeIf(eventTick -> tick - eventTick > 100);
         }
         ProjectionConfig config = config();
-        plates.recap(FidelitySettings.plateMaxBytes);
-        plates.refreshDirt(changes);
+        plates.sweep();
         SectionCache.Limits configured = limits(config);
         if (!configured.equals(limits)) {
             limits = configured;
@@ -385,6 +384,13 @@ public final class MinecraftProjectionService implements AutoCloseable {
         runtime.requireServerThread();
         if (!closed) {
             changes.markChanged(worldIds.computeIfAbsent(world, MinecraftProjectionWorldView::worldId), chunkX << 4, chunkZ << 4);
+        }
+    }
+
+    public void sectionChanged(ServerLevel world, int sectionX, int sectionY, int sectionZ) {
+        runtime.requireServerThread();
+        if (!closed) {
+            changes.markSectionChanged(worldIds.computeIfAbsent(world, MinecraftProjectionWorldView::worldId), sectionX, sectionY, sectionZ);
         }
     }
 

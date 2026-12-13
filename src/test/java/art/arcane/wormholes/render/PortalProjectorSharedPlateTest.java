@@ -71,7 +71,7 @@ public final class PortalProjectorSharedPlateTest {
         StoneView destinationView = new StoneView();
 
         List<ViewPlateBuilder.Job<BlockData, World>> scheduled = new ArrayList<>();
-        ViewPlateCache<BlockData, World> cache = new ViewPlateCache<BlockData, World>(4_000_000L, scheduled::add);
+        ViewPlateCache<BlockData, World> cache = new ViewPlateCache<BlockData, World>(null, scheduled::add);
         PortalProjector first = projector(portal, structure, destinationView, cache, 32);
         PortalProjector second = projector(portal, structure, destinationView, cache, 4);
 
@@ -108,7 +108,7 @@ public final class PortalProjectorSharedPlateTest {
             Frame.canonical(Face.E), 4L);
 
         List<ViewPlateBuilder.Job<BlockData, World>> scheduled = new ArrayList<>();
-        ViewPlateCache<BlockData, World> cache = new ViewPlateCache<BlockData, World>(4_000_000L, scheduled::add);
+        ViewPlateCache<BlockData, World> cache = new ViewPlateCache<BlockData, World>(null, scheduled::add);
         PortalProjector first = rtpProjector(portal, destinationView, cache, route);
         PortalProjector second = rtpProjector(portal, destinationView, cache, sameRoute);
         Location eye = eye(structure, 4.0D);
@@ -137,7 +137,7 @@ public final class PortalProjectorSharedPlateTest {
             world(UUID.fromString("00000000-0000-0000-0000-0000000000e3")), 30.5D, 70.0D, 30.5D,
             Frame.canonical(Face.N), 2L);
         List<ViewPlateBuilder.Job<BlockData, World>> scheduled = new ArrayList<>();
-        ViewPlateCache<BlockData, World> cache = new ViewPlateCache<BlockData, World>(4_000_000L, scheduled::add);
+        ViewPlateCache<BlockData, World> cache = new ViewPlateCache<BlockData, World>(null, scheduled::add);
         PortalProjector projector = rtpProjector(portal, destinationView, cache, route);
         projector.setRtpProjectionTarget(route);
         assertNull(acquirePlate(projector, eye(structure, 4.0D), route));
@@ -161,7 +161,7 @@ public final class PortalProjectorSharedPlateTest {
                 world(UUID.fromString("00000000-0000-0000-0000-0000000000e2")), 10.5D, 70.0D, 10.5D,
                 Frame.canonical(Face.N), 1L);
             List<ViewPlateBuilder.Job<BlockData, World>> scheduled = new ArrayList<>();
-            ViewPlateCache<BlockData, World> cache = new ViewPlateCache<BlockData, World>(4_000_000L, scheduled::add);
+            ViewPlateCache<BlockData, World> cache = new ViewPlateCache<BlockData, World>(null, scheduled::add);
             PortalProjector projector = rtpProjector(portal, destinationView, cache, route);
 
             assertNull(acquirePlate(projector, eye(structure, 4.0D), route));
@@ -193,7 +193,7 @@ public final class PortalProjectorSharedPlateTest {
 
     private static long predictedPlateBytes(ILocalPortal portal, PortalStructure structure, StoneView destinationView) throws Exception {
         List<ViewPlateBuilder.Job<BlockData, World>> scheduled = new ArrayList<>();
-        ViewPlateCache<BlockData, World> cache = new ViewPlateCache<BlockData, World>(400_000_000L, scheduled::add);
+        ViewPlateCache<BlockData, World> cache = new ViewPlateCache<BlockData, World>(null, scheduled::add);
         PortalProjector projector = projector(portal, structure, destinationView, cache, 8);
         acquirePlate(projector, eye(structure, 4.0D));
         assertEquals(1, scheduled.size());

@@ -79,26 +79,26 @@ public final class ClientViewSceneFx<P> implements ViewStreamScene<P> {
     public ViewStreamMessage.Environment environment(P observer, UUID portal, int portalKey, long tick, boolean full) {
         prune(tick);
         PortalState state = state(observer, portal, portalKey, tick);
-        if (!full && tick < state.nextEnvironmentTick) {
-            return null;
-        }
-        if (full) {
-            state.environment = null;
-        }
-        return environment(state, effects.environment(observer, portal, tick), tick);
+        return environmentDue(state, tick, full) ? environment(state, effects.environment(observer, portal, tick), tick) : null;
     }
 
     @Override
     public ViewStreamMessage.Environment nestedEnvironment(P observer, UUID parent, UUID portal, int portalKey, long tick, boolean full) {
         prune(tick);
         PortalState state = state(observer, portal, portalKey, tick);
-        if (!full && tick < state.nextEnvironmentTick) {
-            return null;
-        }
+        return environmentDue(state, tick, full) ? environment(state, effects.nestedEnvironment(observer, parent, portal, tick), tick) : null;
+    }
+
+    /**
+     * A view that has no environment yet cannot draw, and its capture can finish on any tick, so it asks on every tick
+     * until one is sent. A sent environment refreshes every five ticks.
+     */
+    private static boolean environmentDue(PortalState state, long tick, boolean full) {
         if (full) {
             state.environment = null;
+            return true;
         }
-        return environment(state, effects.nestedEnvironment(observer, parent, portal, tick), tick);
+        return state.environment == null || tick >= state.nextEnvironmentTick;
     }
 
     private static ViewStreamMessage.Environment environment(PortalState state, EnvironmentState sample, long tick) {
@@ -111,8 +111,8 @@ public final class ClientViewSceneFx<P> implements ViewStreamScene<P> {
     }
 
     @Override
-    public boolean environmentUnavailable(P observer, UUID parent, UUID portal) {
-        return effects.environmentUnavailable(observer, parent, portal);
+    public boolean environmentUnavailable(P observer, UUID parent, UUID portal, long tick) {
+        return effects.environmentUnavailable(observer, parent, portal, tick);
     }
 
     public int states() {
@@ -159,7 +159,7 @@ public final class ClientViewSceneFx<P> implements ViewStreamScene<P> {
 
         Sample atmosphere(P observer, UUID portal, long tick);
 
-        default boolean environmentUnavailable(P observer, UUID parent, UUID portal) {
+        default boolean environmentUnavailable(P observer, UUID parent, UUID portal, long tick) {
             return false;
         }
 

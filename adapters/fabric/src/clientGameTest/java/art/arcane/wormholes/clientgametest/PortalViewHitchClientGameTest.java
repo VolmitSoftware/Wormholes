@@ -14,7 +14,6 @@ import art.arcane.wormholes.portal.ProjectionMode;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
@@ -66,16 +65,19 @@ public final class PortalViewHitchClientGameTest implements FabricClientGameTest
     private static final BlockPos SECOND_LEFT = new BlockPos(2400, 90, 0);
     private static final BlockPos SECOND_RIGHT = new BlockPos(2403, 90, 0);
     private static final String POCKETS = "wormholes:pockets";
+    // Iris can be loaded with shaders off (the owner list always loads it); pipeline lending exists only while a pack is in use.
+    private static final boolean SHADER_PACK = Boolean.getBoolean("wormholes.test.shaderPackRequested");
     private static final Set<String> LENDING = Set.of("nether-ignite", "nether-back", "nether-front-again", "nether-cross", "nether-return",
         "personal-door", "public-door");
 
     @Override
     public void runTest(ClientGameTestContext context) {
-        boolean shaders = FabricLoader.getInstance().isModLoaded("iris");
+        boolean shaders = SHADER_PACK;
         String mode = shaders ? "shaders" : "plain";
         boolean hidden = context.computeOnClient(minecraft -> ClientGui.hudHidden(minecraft));
         ClientViewTestConfig.enableSeamless(true);
         List<Measured> reports = new ArrayList<>(12);
+        List<String> presented = new ArrayList<>(3);
         try (TestSingleplayerContext world = context.worldBuilder().adjustSettings(settings -> settings.setAllowCommands(true)).create()) {
             FabricSeamlessClient client = new FabricSeamlessClient(context, FabricConnection.of(world));
             SeamlessScenario.join(client);
@@ -99,7 +101,7 @@ public final class PortalViewHitchClientGameTest implements FabricClientGameTest
                 server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "weather clear");
             });
             pairedDoors(context, client, world, reports);
-            nether(context, client, world, reports);
+            nether(context, client, world, reports, presented);
             pocketDoor(context, client, world, PERSONAL, DoorItemIdentity.newPersonal(DoorForm.DOOR), "personal-door", reports);
             pocketDoor(context, client, world, PUBLIC, DoorItemIdentity.newPublic(DoorForm.DOOR), "public-door", reports);
             mirror(context, client, world, reports);
@@ -116,6 +118,7 @@ public final class PortalViewHitchClientGameTest implements FabricClientGameTest
         for (Measured measured : reports) {
             LOGGER.info(measured.report().line(mode));
         }
+        assertTrue(presented.isEmpty(), "the presented frame lost the Nether view: " + String.join("; ", presented));
         if (shaders) {
             List<String> failures = new ArrayList<>(reports.size() * 4);
             for (Measured measured : reports) {
@@ -155,17 +158,30 @@ public final class PortalViewHitchClientGameTest implements FabricClientGameTest
         return failures;
     }
 
+    /**
+     * The frame stands before {@link NetherFrameWall}'s magenta wall. The presented frame is judged from the front outside
+     * the measured windows: with no view the wall must fill the aperture, then once the view draws and again after the
+     * orbit it must not show there.
+     */
     private static void nether(ClientGameTestContext context, FabricSeamlessClient client, TestSingleplayerContext world,
-                               List<Measured> reports) {
+                               List<Measured> reports, List<String> presented) {
         Vec3 front = new Vec3(NETHER.getX() + 1.0D, NETHER.getY(), NETHER.getZ() + 0.5D + ORBIT_BLOCKS);
         world.getServer().runOnServer(server -> {
             ServerPlayer player = FabricConnection.of(world).getServerPlayer();
             PortalViewFixture.netherFrame(server.overworld(), NETHER);
+            PortalViewFixture.fill(server.overworld(), NETHER.offset(-12, 0, -13), 27, 19, 5, Blocks.AIR.defaultBlockState());
+            NetherFrameWall.build(server.overworld());
             player.teleportTo(server.overworld(), front.x, front.y, front.z, Set.of(), 180.0F, 0.0F, false);
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.FLINT_AND_STEEL));
         });
         settle(client, front);
         client.lookAt(180.0F, 0.0F);
+        client.waitTicks(CROSS_SETTLE_TICKS);
+        PresentedAperture.Count absent = NetherFrameWall.presented(client);
+        LOGGER.info("WORMHOLES_FRAME_HITCH_PRESENTED phase=absent samples={} wall={}", absent.samples(), absent.matched());
+        if (!NetherFrameWall.covers(absent)) {
+            presented.add(String.format(Locale.ROOT, "with no view the wall fills %d of %d aperture pixels", absent.matched(), absent.samples()));
+        }
         record(client, "nether-ignite", reports, () -> {
             world.getServer().runOnServer(server -> {
                 ServerPlayer player = FabricConnection.of(world).getServerPlayer();
@@ -183,6 +199,7 @@ public final class PortalViewHitchClientGameTest implements FabricClientGameTest
             awaitView(client, "nether-ignite", "minecraft:the_nether", minecraft -> drawsViews(minecraft, "minecraft:the_nether", 1));
             client.waitTicks(VIEW_TICKS);
         });
+        presented(client, "before", presented);
         context.takeScreenshot("hitch-nether-front");
         Vec3 center = new Vec3(NETHER.getX() + 1.0D, NETHER.getY(), NETHER.getZ() + 0.5D);
         record(client, "nether-back", reports, () -> {
@@ -194,6 +211,7 @@ public final class PortalViewHitchClientGameTest implements FabricClientGameTest
             orbit(client, center, ORBIT_BLOCKS, Math.PI, 0.0D);
             client.waitTicks(HOLD_TICKS);
         });
+        presented(client, "after", presented);
         record(client, "nether-cross", reports, () -> {
             PortalViewFixture.cross(client);
             client.waitTicks(CROSS_SETTLE_TICKS);
@@ -206,6 +224,16 @@ public final class PortalViewHitchClientGameTest implements FabricClientGameTest
             PortalViewFixture.cross(client);
             client.waitTicks(CROSS_SETTLE_TICKS);
         });
+    }
+
+    private static void presented(FabricSeamlessClient client, String phase, List<String> failures) {
+        PresentedAperture.Count count = NetherFrameWall.presented(client);
+        LOGGER.info("WORMHOLES_FRAME_HITCH_PRESENTED phase={} samples={} wall={}", phase, count.samples(), count.matched());
+        if (count.samples() == 0) {
+            failures.add(phase + ": the aperture is not on screen");
+        } else if (NetherFrameWall.lost(count)) {
+            failures.add(String.format(Locale.ROOT, "%s: %d of %d aperture pixels show the wall", phase, count.matched(), count.samples()));
+        }
     }
 
     private static void orbit(FabricSeamlessClient client, Vec3 center, double radius, double from, double to) {
@@ -400,7 +428,7 @@ public final class PortalViewHitchClientGameTest implements FabricClientGameTest
     }
 
     private static void record(FabricSeamlessClient client, String scenario, List<Measured> reports, Runnable workload) {
-        boolean shaders = FabricLoader.getInstance().isModLoaded("iris");
+        boolean shaders = SHADER_PACK;
         IrisCounters before = shaders ? IrisDiagnostics.counters(client) : null;
         client.runOnClient(minecraft -> FrameHitchTap.start());
         try {
@@ -423,7 +451,7 @@ public final class PortalViewHitchClientGameTest implements FabricClientGameTest
     }
 
     private static void cameras(FabricSeamlessClient client, String scenario) {
-        if (FabricLoader.getInstance().isModLoaded("iris")) {
+        if (SHADER_PACK) {
             for (String line : IrisDiagnostics.cameras(client, scenario)) {
                 LOGGER.info(line);
             }

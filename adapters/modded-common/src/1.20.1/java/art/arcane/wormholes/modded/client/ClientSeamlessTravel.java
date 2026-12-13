@@ -259,14 +259,7 @@ public final class ClientSeamlessTravel {
     }
 
     static boolean crossed(ApertureDescriptor geometry, Vec3 previous, Vec3 current) {
-        double side = geometry.frontSide() ? 1 : -1;
-        double before = geometry.signedDistance(previous.x, previous.y, previous.z) * side;
-        double after = geometry.signedDistance(current.x, current.y, current.z) * side;
-        if (before <= 0 || after > 0) {
-            return false;
-        }
-        Vec3 intersection = previous.lerp(current, before / (before - after));
-        return geometry.containsPoint(intersection.x, intersection.y, intersection.z);
+        return Double.isFinite(geometry.crossingFraction(ClientTravelMotion.vector(previous), ClientTravelMotion.vector(current)));
     }
 
     static TravelMessage.TravelPose crossingPose(LocalPlayer player, float partial) {
@@ -328,7 +321,9 @@ public final class ClientSeamlessTravel {
     private TravelMessage.TravelBegin crossedArm(LocalPlayer player, float partial, ClientLevel level, Vec3 previous, Vec3 eye) {
         String dimension = level.dimension().location().toString();
         TravelMessage.TravelBegin nearest = null;
-        double nearestDistance = Double.POSITIVE_INFINITY;
+        double first = Double.POSITIVE_INFINITY;
+        Vec3d from = ClientTravelMotion.vector(previous);
+        Vec3d to = ClientTravelMotion.vector(eye);
         Box traveller = null;
         for (TravelMessage.TravelBegin arm : arms.values()) {
             ApertureDescriptor geometry = arm.sourceGeometry();
@@ -336,19 +331,21 @@ public final class ClientSeamlessTravel {
                 continue;
             }
             String destination = arm.world().dimension();
+            double fraction = geometry.crossingFraction(from, to);
             if (EndPortalContact.contactArm(geometry, destination)) {
                 traveller = traveller == null ? traveller(player, partial) : traveller;
                 if (EndPortalContact.contact(geometry, destination, traveller) == null) {
                     continue;
                 }
             } else if (EndPortalContact.returnArm(geometry, destination) && geometry.frontSide() != EndPortalContact.underside(geometry.facingDirection())
-                || !crossed(geometry, previous, eye) && rest(level, player, partial, geometry, eye) == null) {
+                || !Double.isFinite(fraction) && rest(level, player, partial, geometry, eye) == null) {
                 continue;
             }
-            double distance = Math.abs(geometry.signedDistance(previous.x, previous.y, previous.z));
-            if (distance < nearestDistance) {
+            // Body contact and resting on a horizontal opening are checked at the end of the movement.
+            fraction = Math.min(1.0D, fraction);
+            if (fraction < first) {
                 nearest = arm;
-                nearestDistance = distance;
+                first = fraction;
             }
         }
         return nearest;

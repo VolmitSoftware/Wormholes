@@ -41,6 +41,7 @@ import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.attribute.EnvironmentAttributeProbe;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4fc;
 import org.slf4j.Logger;
 
 import java.util.ArrayList;
@@ -49,11 +50,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.function.Consumer;
 
 public final class ClientWorldLoader {
     private static final Logger LOGGER = LogUtils.getLogger();
+    private static final boolean METAL = WormholesRenderers.installed(WormholesRenderers.METAL_SHADERS);
     private static final boolean SODIUM = WormholesRenderers.installed(WormholesRenderers.SODIUM);
-    private static final boolean RENDERER_PER_LEVEL = WormholesRenderers.worldRendererPerLevel();
     private static final Map<ClientLevel, DimensionRenderHelper> RENDER_HELPER_MAP = new IdentityHashMap<>();
     private static final Map<ClientLevel, WorldRenderer> WORLD_RENDERER_MAP = new IdentityHashMap<>();
     private static ClientLevel mainLevel;
@@ -86,9 +88,6 @@ public final class ClientWorldLoader {
         initializeIfNeeded();
         WorldRenderer world = WORLD_RENDERER_MAP.get(level);
         if (world == null) {
-            if (!RENDERER_PER_LEVEL) {
-                throw new IllegalStateException("The terrain renderer keeps one terrain store, so only the main level has a world renderer");
-            }
             world = createWorldRenderer(level);
             WORLD_RENDERER_MAP.put(level, world);
         }
@@ -148,7 +147,7 @@ public final class ClientWorldLoader {
     }
 
     public static boolean rendererPerLevel() {
-        return RENDERER_PER_LEVEL;
+        return true;
     }
 
     public static void changeLevel(ClientLevel destination, Vec3 camera) {
@@ -159,10 +158,6 @@ public final class ClientWorldLoader {
         helper.enter(camera);
         helper.install();
         ((ClientWorldLightmapAccess) ((ClientWorldGameRendererAccess) minecraft.gameRenderer).wormholes$lightmapExtractor()).wormholes$needsUpdate(true);
-        if (!RENDERER_PER_LEVEL) {
-            moveMainRenderer(source, destination);
-            return;
-        }
         WorldRenderer previous = WORLD_RENDERER_MAP.get(source);
         WorldRenderer next = worldRenderer(destination);
         LevelRenderState mainState = ClientRenderAccess.gameState(minecraft).levelRenderState;
@@ -175,18 +170,6 @@ public final class ClientWorldLoader {
         access.wormholes$levelRenderer(next.renderer);
         access.wormholes$levelExtractor(next.extractor);
         next.attach(ClientRenderAccess.mainTarget(minecraft));
-        FogRendererContext.onPlayerTeleport(destination);
-        mainLevel = destination;
-    }
-
-    /** Hands the one main renderer to the destination, which rebuilds its terrain as a vanilla level change does. */
-    private static void moveMainRenderer(ClientLevel source, ClientLevel destination) {
-        Minecraft minecraft = Minecraft.getInstance();
-        WorldRenderer main = WORLD_RENDERER_MAP.remove(source);
-        ((PreparedLevelAccess) source).wormholes$extractor(new PreparedLevelExtractor(minecraft));
-        ((PreparedLevelAccess) destination).wormholes$extractor(main.extractor);
-        main.extractor.setLevel(destination);
-        WORLD_RENDERER_MAP.put(destination, main);
         FogRendererContext.onPlayerTeleport(destination);
         mainLevel = destination;
     }
@@ -293,8 +276,18 @@ public final class ClientWorldLoader {
         forceFullSectionDiscovery = true;
     }
 
-    public static void prepareArrivalTerrain(ClientLevel level, Vec3 camera, boolean fullColumns) {
-        if (!SODIUM) {
+    /** Prepares the arrival terrain the camera will face after a seamless crossing, within the destination fog. */
+    public static void prepareArrivalTerrain(ClientLevel level, Vec3 camera, Matrix4fc facing) {
+        prepareArrivalTerrain(level, camera, renderer -> SodiumSectionDiscovery.prepareArrival(renderer, camera, facing));
+    }
+
+    /** Prepares every arrival section around the camera for an arrival whose view direction is not known. */
+    public static void prepareArrivalTerrain(ClientLevel level, Vec3 camera) {
+        prepareArrivalTerrain(level, camera, renderer -> SodiumSectionDiscovery.prepareArrival(renderer, camera));
+    }
+
+    private static void prepareArrivalTerrain(ClientLevel level, Vec3 camera, Consumer<LevelRenderer> prepare) {
+        if (!SODIUM && !METAL) {
             return;
         }
         initializeIfNeeded();
@@ -303,11 +296,21 @@ public final class ClientWorldLoader {
         }
         WorldRenderer world = worldRenderer(level);
         Minecraft minecraft = Minecraft.getInstance();
-        withWorldRenderer(level, world, () -> {
+        if (METAL) {
             settlePendingTerrain(world.extractor, world.renderer, level, minecraft.options, ClientRenderAccess.mainCamera(minecraft),
                 minecraft.getBlockColors());
-            SodiumSectionDiscovery.prepareArrival(world.renderer, camera, fullColumns);
-        });
+            if (world.arrival == null) {
+                world.arrival = new MetalArrivalTerrain();
+            }
+            world.arrival.prepare(level, world.renderer, ((ArrivalExtractorAccess) world.extractor).wormholes$arrivalUpdates(),
+                camera, minecraft.player.tickCount);
+        } else {
+            withWorldRenderer(level, world, () -> {
+                settlePendingTerrain(world.extractor, world.renderer, level, minecraft.options, ClientRenderAccess.mainCamera(minecraft),
+                    minecraft.getBlockColors());
+                prepare.accept(world.renderer);
+            });
+        }
         world.rendered();
     }
 
@@ -334,18 +337,31 @@ public final class ClientWorldLoader {
         if (!forceFullSectionDiscovery || switchedLevel != null || extractor != minecraft.levelExtractor) {
             return;
         }
-        forceFullSectionDiscovery = false;
         if (SODIUM) {
+            forceFullSectionDiscovery = false;
             SodiumSectionDiscovery.request(minecraft.levelRenderer);
             return;
         }
         LevelRenderer renderer = minecraft.levelRenderer;
+        if (METAL && minecraft.player != null) {
+            ArrivalExtractorAccess pending = (ArrivalExtractorAccess) extractor;
+            if (pending.wormholes$arrivalGeometryPending() || pending.wormholes$arrivalLevelPending()) {
+                // A resource reload can discard the prepared area during the swap. Rebuild at the incoming eye.
+                settlePendingTerrain(extractor, renderer, minecraft.level, minecraft.options, ClientRenderAccess.mainCamera(minecraft),
+                    minecraft.getBlockColors());
+                MetalArrivalTerrain.recover(minecraft.level, renderer, pending.wormholes$arrivalUpdates(), minecraft.player.getEyePosition());
+            }
+        }
         ViewArea viewArea = renderer.viewArea();
         SectionRenderDispatcher dispatcher = renderer.sectionRenderDispatcher();
         CameraRenderState camera = ClientRenderAccess.gameState(minecraft).levelRenderState.cameraRenderState;
-        if (viewArea == null || dispatcher == null || !camera.initialized) {
+        // Keep the request until the extractor has installed the incoming view area.
+        ArrivalExtractorAccess pending = (ArrivalExtractorAccess) extractor;
+        if (viewArea == null || dispatcher == null || !camera.initialized || pending.wormholes$arrivalGeometryPending()
+            || pending.wormholes$arrivalLevelPending() || viewArea.getViewDistance() != minecraft.options.getEffectiveRenderDistance()) {
             return;
         }
+        forceFullSectionDiscovery = false;
         viewArea.repositionCamera(SectionPos.of(camera.pos));
         dispatcher.setCameraPosition(camera.pos);
         SectionOcclusionGraph graph = renderer.sectionOcclusionGraph();
@@ -479,6 +495,9 @@ public final class ClientWorldLoader {
             minecraft.gameRenderer, main.width, main.height);
         LevelRenderState state = new LevelRenderState();
         ((ClientWorldLevelRendererAccess) renderer).wormholes$levelRenderState(state);
+        // Vanilla builds the sky renderer in its first render, after the extract that needs it; without one that extract
+        // leaves the sky unset and the renderer's first frame as the main one is drawn as a skyless dimension.
+        ((ClientWorldLevelRendererAccess) renderer).wormholes$skyRenderer(new SkyRenderer(minecraft.getTextureManager(), minecraft.getAtlasManager(), main));
         LevelExtractor extractor = new LevelExtractor(minecraft, state, renderer);
         WorldRenderer world = new WorldRenderer(renderer, extractor, state, main.width, main.height);
         ((ClientWorldCloudAccess) renderer.cloudRenderer()).wormholes$texture(
@@ -533,6 +552,7 @@ public final class ClientWorldLoader {
         private int width;
         private int height;
         private boolean rendered;
+        private MetalArrivalTerrain arrival;
 
         private WorldRenderer(LevelRenderer renderer, LevelExtractor extractor, LevelRenderState state, int width, int height) {
             this.renderer = renderer;

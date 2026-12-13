@@ -75,7 +75,9 @@ public final class ClientCrossingView {
         Vec3 position = camera.getPosition();
         String dimension = minecraft.level.dimension().location().toString();
         double nearest = Double.POSITIVE_INFINITY;
-        double throughDistance = Double.POSITIVE_INFINITY;
+        double first = Double.POSITIVE_INFINITY;
+        Vec3d from = ClientTravelMotion.vector(eye);
+        Vec3d to = ClientTravelMotion.vector(position);
         TravelMessage.TravelBegin through = null;
         for (TravelMessage.TravelBegin arm : arms) {
             if (!arm.sourceWorld().equals(dimension)) {
@@ -83,10 +85,10 @@ public final class ClientCrossingView {
             }
             ApertureDescriptor geometry = arm.sourceGeometry();
             nearest = Math.min(nearest, distance(geometry, eye));
-            double eyeDistance = Math.abs(geometry.signedDistance(eye.x, eye.y, eye.z));
-            if (eyeDistance < throughDistance && ClientSeamlessTravel.crossed(geometry, eye, position)) {
+            double fraction = geometry.crossingFraction(from, to);
+            if (fraction < first) {
                 through = arm;
-                throughDistance = eyeDistance;
+                first = fraction;
             }
         }
         if (returning != null && returning.source() == minecraft.level) {

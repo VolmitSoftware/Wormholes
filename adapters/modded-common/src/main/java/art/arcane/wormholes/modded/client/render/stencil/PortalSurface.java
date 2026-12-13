@@ -152,12 +152,6 @@ public final class PortalSurface {
         return planePoint.distance(other.planePoint) < COINCIDENT_BLOCKS && servedNormal.dot(other.servedNormal) > COINCIDENT_ALIGNMENT;
     }
 
-    public boolean sameOpening(ApertureDescriptor other) {
-        return placement.isRigid() && placement.rigid().isIdentity() && geometry.originX() == other.originX()
-            && geometry.originY() == other.originY() && geometry.originZ() == other.originZ() && geometry.facing() == other.facing()
-            && geometry.apertureWidth() == other.apertureWidth() && geometry.apertureHeight() == other.apertureHeight();
-    }
-
     public boolean sameOpening(PortalSurface other) {
         if (this == other) {
             return true;
@@ -188,6 +182,11 @@ public final class PortalSurface {
             }
         }
         return true;
+    }
+
+    /** Works out the opening now, so the first comparison against it does not. */
+    void resolve() {
+        opening();
     }
 
     private Opening opening() {

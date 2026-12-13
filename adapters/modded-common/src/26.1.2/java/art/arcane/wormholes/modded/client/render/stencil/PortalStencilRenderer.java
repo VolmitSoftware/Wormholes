@@ -16,11 +16,9 @@ import art.arcane.optics.render.RenderPathDecision;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.WormholesClientConfig;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
-import art.arcane.wormholes.modded.client.render.PortalShaderScope;
 import art.arcane.wormholes.modded.client.render.PortalGpuMesh;
 import art.arcane.wormholes.modded.client.render.PortalPasses;
 import art.arcane.wormholes.modded.client.render.iris.IrisClipPlanes;
-import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
 import art.arcane.wormholes.modded.client.ClientRenderAccess;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -55,7 +53,6 @@ public final class PortalStencilRenderer {
     private static final int MAX_VIEWS_PER_FRAME = 12;
     private static final long FAILURE_RETRY_MILLIS = 5_000L;
     private static final double NEAR_CULL_BLOCKS = 0.5D;
-    private static final double SHARED_MARGIN_CHUNKS = 1.0D;
     private static final Matrix4f IDENTITY = new Matrix4f();
 
     private final StencilLayers layers = new StencilLayers(MAX_DEPTH);
@@ -73,7 +70,7 @@ public final class PortalStencilRenderer {
     private boolean pipelinesReady;
     private RenderPathDecision renderPath;
     private int pipelineGeneration = -1;
-    private Vec3 homeEye = Vec3.ZERO;
+    private Vec3d homeEye = Vec3d.ZERO;
     private int preparedViews;
     private long skippedViews;
 
@@ -82,6 +79,10 @@ public final class PortalStencilRenderer {
             candidates.add(new ArrayList<>());
             selectedViews.add(new ArrayList<>());
         }
+    }
+
+    public static boolean hasCaps(PortalLayer layer) {
+        return false;
     }
 
     public static PortalStencilRenderer instance() {
@@ -143,8 +144,9 @@ public final class PortalStencilRenderer {
     }
 
     public boolean claims(ApertureDescriptor geometry) {
+        PortalSurface surface = PortalSurface.of(geometry);
         for (PortalView view : claimed) {
-            if (view.surface().sameOpening(geometry)) {
+            if (view.surface().sameOpening(surface)) {
                 return true;
             }
         }
@@ -385,7 +387,7 @@ public final class PortalStencilRenderer {
         if (client == null || player == null || minecraft.level == null || !(player.level() instanceof ClientLevel home)) {
             return false;
         }
-        homeEye = camera.pos;
+        homeEye = new Vec3d(camera.pos.x, camera.pos.y, camera.pos.z);
         Vec3 eye = player.getEyePosition();
         WormholesClientConfig config = client.config();
         client.portalViews().frame(home, new Vec3d(eye.x, eye.y, eye.z), client.seamlessTravel().arms(),
@@ -400,8 +402,8 @@ public final class PortalStencilRenderer {
         layers.beginFrame(MAX_VIEWS_PER_FRAME);
         long now = System.currentTimeMillis();
         for (PortalView view : client.portalViews().current()) {
-            if ((view.kind() == PortalView.Kind.ARM || view.kind() == PortalView.Kind.MIRROR) && view.source() == minecraft.level
-                && renderable(view, now)) {
+            if ((view.kind() == PortalView.Kind.ARM || view.kind() == PortalView.Kind.RETURN || view.kind() == PortalView.Kind.MIRROR)
+                && view.source() == minecraft.level && view.renderable(world.homeLevel(), homeEye, now)) {
                 claimed.add(view);
             }
         }
@@ -445,7 +447,7 @@ public final class PortalStencilRenderer {
         List<PortalView> selected = selectedViews.get(layers.depth());
         selected.clear();
         selected.addAll(PortalViewSelection.collect(nested, client.portalViews().current(),
-            new PortalViewSelection.Options(level, layers.depth(), recursionCeiling(), range, view -> renderable(view, now)), selection));
+            new PortalViewSelection.Options(level, layers.depth(), recursionCeiling(), range, view -> view.renderable(world.homeLevel(), homeEye, now)), selection));
         for (PortalView view : selected) {
             visible.add(new Candidate(view, view.surface().distance(selection.eye())));
         }
@@ -461,27 +463,6 @@ public final class PortalStencilRenderer {
             }
         }
         return true;
-    }
-
-    private boolean renderable(PortalView view, long now) {
-        if (view.failing(now)) {
-            return false;
-        }
-        // the streamed renderer captures styled views; near the aperture the view is live and native again
-        if (!view.style().isNone() && !PortalShaderScope.shaders()
-            && !ClientPortalRenderer.styleLive(view.surface().geometry(), new Vec3d(homeEye.x, homeEye.y, homeEye.z))) {
-            return false;
-        }
-        ClientLevel destination = view.destination();
-        if (destination != world.homeLevel()) {
-            return destination == ClientWorldLoader.mainLevel() || ClientWorldLoader.residentRenderer(destination) != null;
-        }
-        Minecraft minecraft = Minecraft.getInstance();
-        Vec3d mapped = view.toDestination().point(view.surface().planePoint());
-        double reach = (minecraft.options.getEffectiveRenderDistance() - SHARED_MARGIN_CHUNKS) * 16.0D;
-        double dx = mapped.x() - homeEye.x;
-        double dz = mapped.z() - homeEye.z;
-        return dx * dx + dz * dz <= reach * reach;
     }
 
     private void renderView(PortalView view, CameraRenderState camera, int outer, RenderTarget main, int subdivisions) {

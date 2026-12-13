@@ -6,8 +6,12 @@
  */
 package art.arcane.wormholes.modded.client.render.stencil;
 
+import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
 import art.arcane.wormholes.modded.client.render.CoatingUniforms;
+import art.arcane.wormholes.modded.client.render.PackRenderRegion;
 import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewResolution;
+import art.arcane.wormholes.modded.client.render.iris.IrisViewTarget;
 import art.arcane.wormholes.modded.client.render.PortalDepthCopy;
 import art.arcane.wormholes.modded.client.render.PortalGpuMesh;
 import art.arcane.wormholes.modded.client.render.PortalPasses;
@@ -39,6 +43,7 @@ final class DeferredLayers implements AutoCloseable {
 
     private final TextureTarget[] targets;
     private final boolean[] captured;
+    private TextureTarget scaled;
     private GpuBuffer projection;
     private final PortalDepthCopy depthCopy = new PortalDepthCopy();
 
@@ -47,11 +52,36 @@ final class DeferredLayers implements AutoCloseable {
         captured = new boolean[maxDepth + 1];
     }
 
+    // Siblings finish compositing before the next camera starts. Nested views inherit the same target.
+    RenderTarget scaled(RenderTarget main, ViewResolution resolution) {
+        int width = resolution.size(main.width, 0, true);
+        int height = resolution.size(main.height, 0, true);
+        if (width == main.width && height == main.height) {
+            return main;
+        }
+        if (scaled == null || scaled.width != width || scaled.height != height
+            || scaled.getColorTexture().getFormat() != main.getColorTexture().getFormat()
+            || scaled.getDepthTexture().getFormat() != main.getDepthTexture().getFormat()) {
+            if (scaled != null) {
+                scaled.destroyBuffers();
+                scaled = null;
+            }
+            scaled = IrisViewTarget.create(main, width, height);
+        }
+        return scaled;
+    }
+
     void capture(RenderTarget main, int depth) {
         TextureTarget layer = target(main, depth);
         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
         encoder.copyTextureToTexture(main.getColorTexture(), layer.getColorTexture(), 0, 0, 0, 0, 0, main.width, main.height);
-        depthCopy.copy(main.getDepthTexture(), layer.getDepthTexture(), main.width, main.height);
+        PackRenderRegion region = ClientPortalRenderer.instance().packRegion();
+        if (region.identity()) {
+            depthCopy.copy(main.getDepthTexture(), layer.getDepthTexture(), main.width, main.height);
+        } else {
+            // the aperture marks and depth that follow are full resolution, so a pack that drew its scene scaled is read back to full size
+            ClientPortalRenderer.instance().resamplePackDepth(region, main.getDepthTextureView(), layer);
+        }
         captured[depth] = true;
     }
 
@@ -69,7 +99,7 @@ final class DeferredLayers implements AutoCloseable {
         try (PortalShaderScope scope = PortalShaderScope.rendering();
              RenderPass pass = open(layer, "Wormholes deferred portal mark")) {
             PortalStencil.mark(depth);
-            pass.setPipeline(PortalPasses.compiled(StencilPipelines.mask(shaped), pass));
+            pass.setPipeline(PortalPasses.compiled(StencilPipelines.mark(shaped), pass));
             RenderSystem.bindDefaultUniforms(pass);
             pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(aperture));
             mesh.draw(pass);
@@ -87,7 +117,8 @@ final class DeferredLayers implements AutoCloseable {
             PortalStencil.limit(inner);
             pass.setPipeline(PortalPasses.compiled(RenderPipelines.TRACY_BLIT, pass));
             RenderSystem.bindDefaultUniforms(pass);
-            pass.setUniform("InSampler", source, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            pass.setUniform("InSampler", source, RenderSystem.getSamplerCache().getClampToEdge(
+                main.width == targets[outer].width && main.height == targets[outer].height ? FilterMode.NEAREST : FilterMode.LINEAR));
             pass.draw(3, 1, 0, 0);
         } finally {
             PortalStencil.restore(0);
@@ -119,25 +150,6 @@ final class DeferredLayers implements AutoCloseable {
         }
     }
 
-    void writeDepth(int depth, PortalGpuMesh mesh, boolean shaped, Matrix4f aperture, Matrix4fc projectionMatrix, Vector4fc clipPlane) {
-        GpuBufferSlice previousProjection = RenderSystem.getProjectionMatrixBuffer();
-        ProjectionType previousType = RenderSystem.getProjectionType();
-        RenderSystem.setProjectionMatrix(projection(projectionMatrix, clipPlane == null ? NO_PLANE : clipPlane), ProjectionType.PERSPECTIVE);
-        PortalStencil.clipping(clipPlane != null);
-        try (PortalShaderScope scope = PortalShaderScope.rendering();
-             RenderPass pass = open(targets[depth], "Wormholes deferred portal depth")) {
-            PortalStencil.limit(depth + 1);
-            pass.setPipeline(PortalPasses.compiled(StencilPipelines.depth(shaped), pass));
-            RenderSystem.bindDefaultUniforms(pass);
-            pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(aperture));
-            mesh.draw(pass);
-        } finally {
-            PortalStencil.clipping(false);
-            PortalStencil.restore(0);
-            RenderSystem.setProjectionMatrix(previousProjection, previousType);
-        }
-    }
-
     void finish(RenderTarget main) {
         TextureTarget layer = targets[0];
         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
@@ -158,6 +170,10 @@ final class DeferredLayers implements AutoCloseable {
         if (projection != null) {
             projection.close();
             projection = null;
+        }
+        if (scaled != null) {
+            scaled.destroyBuffers();
+            scaled = null;
         }
         depthCopy.close();
     }

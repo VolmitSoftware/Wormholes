@@ -7,6 +7,10 @@
 #include <minecraft:texture_sampling.glsl>
 
 uniform sampler2D Sampler0;
+#ifdef PORTAL_SHADOW
+// Read by the Metal fragment stage for streamed Overworld lighting.
+uniform sampler2D PortalShadow;
+#endif
 
 layout(location = 0) in float sphericalVertexDistance;
 layout(location = 1) in float cylindricalVertexDistance;

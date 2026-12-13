@@ -18,11 +18,37 @@ import java.util.Queue;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 public class ClientParticleLevelsTest extends MinecraftTestBase {
+    @Test
+    public void failedNestedExtractionRestoresHomeAndKeepsTheRemoteQueueForArrival() {
+        ClientLevel home = ResidentTestFixtures.level(ResidentTestFixtures.OVERWORLD);
+        ClientLevel remote = ResidentTestFixtures.level(ResidentTestFixtures.OVERWORLD);
+        FakeEngine engine = new FakeEngine(home);
+        Particle queued = mock(Particle.class);
+        ParticleGroup<?> smoke = group(false);
+        engine.particles.put(ParticleRenderType.SINGLE_QUADS, smoke);
+        ClientParticleLevels levels = new ClientParticleLevels();
+
+        assertThrows(IllegalStateException.class, () -> levels.withLevel(engine, remote, () -> {
+            assertTrue(engine.particles.isEmpty());
+            engine.pending.add(queued);
+            levels.withLevel(engine, home, () -> assertSame(smoke, engine.particles.get(ParticleRenderType.SINGLE_QUADS)));
+            assertSame(remote, engine.level);
+            throw new IllegalStateException("interrupted extract");
+        }));
+
+        assertSame(home, engine.level);
+        assertSame(smoke, engine.particles.get(ParticleRenderType.SINGLE_QUADS));
+        assertTrue(engine.pending.isEmpty());
+        levels.swap(engine, remote);
+        assertSame(queued, engine.pending.peek());
+    }
+
     @Test
     public void swappingKeepsEachLevelsParticlesForItsReturn() {
         ClientLevel overworld = ResidentTestFixtures.level(ResidentTestFixtures.OVERWORLD);

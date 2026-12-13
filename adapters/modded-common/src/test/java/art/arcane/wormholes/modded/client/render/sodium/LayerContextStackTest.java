@@ -14,6 +14,14 @@ import static org.junit.Assert.assertTrue;
 
 public class LayerContextStackTest {
     @Test
+    public void irisOwnsDedicatedTerrainWhileSharedRenderersKeepSeparateLists() {
+        assertFalse(SodiumTerrainBackend.needsLayer(false, true));
+        assertTrue(SodiumTerrainBackend.needsLayer(true, true));
+        assertTrue(SodiumTerrainBackend.needsLayer(false, false));
+        assertTrue(SodiumTerrainBackend.needsLayer(true, false));
+    }
+
+    @Test
     public void enteringCapturesTheOuterStateAndExitingPutsItBack() {
         LayerContextStack<String> stack = new LayerContextStack<>();
         Renderer home = new Renderer("main lists");

@@ -198,8 +198,7 @@ Closure<Void> configureModdedInputs = { Task task, String targetVersion, List<St
     null
 }
 List<String> nestedBuildArguments = [gradle.startParameter.buildCacheEnabled ? '--build-cache' : '--no-build-cache']
-String nestedJvmArguments = providers.gradleProperty('org.gradle.jvmargs').getOrElse('') +
-    ' -XX:ActiveProcessorCount=2'
+String nestedJvmArguments = providers.gradleProperty('org.gradle.jvmargs').getOrElse('')
 if (gradle.startParameter.refreshDependencies) {
     nestedBuildArguments.add('--refresh-dependencies')
 }
@@ -263,7 +262,7 @@ Map<String, File> selectedModdedArtifacts = [:]
             label.set("${display} ${targetVersion}".toString())
             projectDirectory.set(file("adapters/${loader}"))
             List<Object> arguments = [file(wrapper).absolutePath, ':build', ':core:assemble', '--console=plain',
-                "--max-workers=${Math.min(2, gradle.startParameter.maxWorkerCount)}",
+                "--max-workers=${gradle.startParameter.maxWorkerCount}",
                 "-Dorg.gradle.jvmargs=${nestedJvmArguments.trim()}",
                 "-Dorg.gradle.daemon.registry.base=${file(".gradle/wormholes-daemons/slot-${daemonSlot}").absolutePath}",
                 '-Dorg.gradle.daemon.idletimeout=3600000',

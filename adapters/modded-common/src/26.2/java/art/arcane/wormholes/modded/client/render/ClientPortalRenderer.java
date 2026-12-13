@@ -34,6 +34,7 @@ import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.logging.LogUtils;
+import com.mojang.blaze3d.GpuOutOfMemoryException;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.systems.RenderPass;
@@ -43,8 +44,10 @@ import com.mojang.blaze3d.textures.AddressMode;
 import com.mojang.blaze3d.textures.FilterMode;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.doubles.DoubleArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import net.minecraft.client.Minecraft;
@@ -59,6 +62,7 @@ import net.minecraft.client.renderer.block.FluidStateModelSet;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
@@ -75,6 +79,7 @@ import org.joml.Vector4fc;
 import org.lwjgl.system.MemoryUtil;
 import org.slf4j.Logger;
 
+import java.lang.invoke.MethodHandles;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -83,8 +88,10 @@ import java.util.List;
 import java.util.Set;
 import java.util.Map;
 import java.util.NavigableMap;
+import java.util.Objects;
 import java.util.LinkedHashMap;
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.TreeMap;
 import java.util.Optional;
 import java.util.OptionalDouble;
@@ -98,8 +105,8 @@ import java.util.function.BooleanSupplier;
 public final class ClientPortalRenderer {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final BooleanSupplier CLIP_DEPTH = () -> ClientRenderAccess.zeroToOneDepth();
-    private static final long MAX_GPU_BYTES = 128L * 1024L * 1024L;
     static final long RETRY_NANOS = 5_000_000_000L;
+    private static final long SECTION_FAILURE_LOG_NANOS = 1_000_000_000L;
     private static final long BUILD_DISPATCH_NANOS = 2_000_000L;
     /** An eye this close to a styled aperture sees it live, so walking through it never meets a held picture. */
     public static final double STYLE_LIVE_DISTANCE = 2.0D;
@@ -113,8 +120,13 @@ public final class ClientPortalRenderer {
     private final Int2ObjectOpenHashMap<Portal> portals = new Int2ObjectOpenHashMap<>();
     private final ExecutorService compiler = Executors.newFixedThreadPool(MESH_WORKERS, Thread.ofPlatform().daemon()
         .priority(Thread.NORM_PRIORITY - 1).name("Wormholes portal mesher ", 1).factory());
-    private final double[] candidateDistances = new double[BUILD_SLOTS];
+    private final LongArrayList selectionMoved = new LongArrayList();
+    private final FrameRetirement<AutoCloseable> retiredMeshes = new FrameRetirement<>();
+    private long sectionDrawFailures;
+    private long sectionBuildFailures;
+    private long lastSectionFailureLog;
     private final ConcurrentLinkedQueue<MeshCompletion> meshCompletions = new ConcurrentLinkedQueue<>();
+    private final ConcurrentLinkedQueue<CapCompletion> capCompletions = new ConcurrentLinkedQueue<>();
     private final List<Portal> visible = new ArrayList<>();
     private final List<Portal> buildDemand = new ArrayList<>();
     private final List<Portal> shaded = new ArrayList<>();
@@ -135,6 +147,14 @@ public final class ClientPortalRenderer {
     private long buildBudgetNanos = BUILD_DISPATCH_NANOS;
     private long retainedSequence;
     private long gpuBytes;
+    /** The view mesh bytes held when the device last refused an allocation; 0 while no refusal holds. */
+    private long refusedAtBytes;
+    /** Whether the device refused an allocation since the last trim. */
+    private boolean refusedThisFrame;
+    /** The mesh bytes the last trim under the refusal left; 0 while none ran since it. */
+    private long trimmedBytes;
+    /** How far, in sections, a view can show: the client's render distance, which bounds every view's fog. */
+    private int reachSections = Integer.MAX_VALUE / 32;
     private long preparedFrame;
     private long terrainFrames;
     private long terrainDraws;
@@ -150,6 +170,7 @@ public final class ClientPortalRenderer {
     private boolean rgss;
     private int anisotropy;
     private boolean ambientOcclusion;
+    private boolean cutoutLeaves;
     private PortalTerrainMaterials shadedMaterials;
     private boolean drawingShaded;
     private int recursionCeiling = PortalRenderTargets.DEPTHS;
@@ -159,7 +180,13 @@ public final class ClientPortalRenderer {
     private int styleRevision = -1;
     private long styleNanos;
 
+    /** Loads the eviction math with the renderer; the first frame over the mesh budget would otherwise load it. */
     private ClientPortalRenderer() {
+        try {
+            MethodHandles.lookup().ensureInitialized(MeshBudget.class);
+        } catch (IllegalAccessException failure) {
+            throw new IllegalStateException(failure);
+        }
     }
 
     public static ClientPortalRenderer instance() {
@@ -375,6 +402,7 @@ public final class ClientPortalRenderer {
         anyStyled = false;
         clearRetainedMeshes();
         finishBuilds();
+        retiredMeshes.closeAll();
         visible.clear();
         buildDemand.clear();
         residentBuilds = 0;
@@ -407,10 +435,45 @@ public final class ClientPortalRenderer {
         if (displayed != null) {
             displayed.identity = null;
         }
+        markDirty(portal, sectionKey, changed);
+    }
+
+    /** Marks a section for building, a changed one ahead of the other rebuilds. */
+    private void markDirty(Portal portal, long key, boolean changed) {
         if (changed) {
-            portal.dirty.addAndMoveToFirst(sectionKey);
+            portal.dirty.addAndMoveToFirst(key);
         } else {
-            portal.dirty.add(sectionKey);
+            portal.dirty.add(key);
+        }
+        if (portal.sections.containsKey(key)) {
+            portal.firstBuilds.remove(key);
+            if (changed) {
+                portal.rebuilds.addAndMoveToFirst(key);
+            } else {
+                portal.rebuilds.add(key);
+            }
+        } else {
+            portal.rebuilds.remove(key);
+            portal.firstBuilds.add(key);
+        }
+        if (portal.scene.revision(key) >= 0L && (portal.scene.empty(key) || reusableMesh(portal, key))) {
+            portal.cheap.add(key);
+        }
+    }
+
+    private static void clearDirty(Portal portal, long key) {
+        portal.dirty.remove(key);
+        portal.rebuilds.remove(key);
+        portal.firstBuilds.remove(key);
+        portal.cheap.remove(key);
+    }
+
+    /** Records whether a resident section holds mesh bytes, which the budget may evict. */
+    private static void held(Portal portal, Section section) {
+        if (section.layers.isEmpty()) {
+            portal.held.remove(section.key);
+        } else {
+            portal.held.add(section.key);
         }
     }
 
@@ -455,6 +518,11 @@ public final class ClientPortalRenderer {
         MeshCompletion completion;
         while ((completion = meshCompletions.poll()) != null) {
             finish(completion.portal(), completion.key(), completion.revision(), completion.generation(), completion.identity(), completion.mesh(), completion.failure());
+        }
+        trim();
+        CapCompletion cap;
+        while ((cap = capCompletions.poll()) != null) {
+            finishCap(cap);
         }
     }
 
@@ -519,10 +587,14 @@ public final class ClientPortalRenderer {
         if (!streamedContext()) {
             if (!PortalStencilRenderer.instance().nested()) {
                 discardFrame();
+                retiredMeshes.closeAll();
             }
             return;
         }
         preparedFrame++;
+        if (!PortalStencilRenderer.instance().nested()) {
+            closeRetiredMeshes();
+        }
         frameTerrainDraws = 0L;
         frameLevel = activeLevel();
         shaded.clear();
@@ -563,9 +635,10 @@ public final class ClientPortalRenderer {
             portal.generation++;
             portal.materials = PortalTerrainMaterials.VANILLA;
             portal.evicted.clear();
+            portal.residency++;
             release(portal);
             for (LongIterator iterator = portal.scene.sectionKeys().iterator(); iterator.hasNext();) {
-                portal.dirty.add(iterator.nextLong());
+                markDirty(portal, iterator.nextLong(), false);
             }
         }
         clearRetainedMeshes();
@@ -594,12 +667,15 @@ public final class ClientPortalRenderer {
         Minecraft minecraft = Minecraft.getInstance();
         BlockStateModelSet currentModels = minecraft.getModelManager().getBlockStateModelSet();
         boolean currentAmbientOcclusion = minecraft.options.ambientOcclusion().get();
-        if (models != currentModels || currentAmbientOcclusion != ambientOcclusion) {
+        boolean currentCutoutLeaves = minecraft.options.cutoutLeaves().get();
+        if (models != currentModels || currentAmbientOcclusion != ambientOcclusion || currentCutoutLeaves != cutoutLeaves) {
             invalidateMeshes();
             models = currentModels;
             ambientOcclusion = currentAmbientOcclusion;
+            cutoutLeaves = currentCutoutLeaves;
         }
-        rgss = minecraft.options.textureFiltering().get() == TextureFilteringMethod.RGSS;
+        reachSections = minecraft.options.getEffectiveRenderDistance();
+        rgss =minecraft.options.textureFiltering().get() == TextureFilteringMethod.RGSS;
         int requestedAnisotropy = minecraft.options.textureFiltering().get() == TextureFilteringMethod.ANISOTROPIC
             ? minecraft.options.maxAnisotropyValue() : 1;
         if (terrainSampler == null || requestedAnisotropy != anisotropy) {
@@ -636,16 +712,15 @@ public final class ClientPortalRenderer {
             if (sourceCurrent(portal.scene, minecraft.level) && !portal.scene.fullWorld() && portal.scene.geometry().parentPortalKey() == 0
                 && !PortalStencilRenderer.instance().claims(portal.scene.geometry()) && renderTree(portal, new Matrix4d(), null, dimensions)
                 && shadedMaterials == null) {
-                if (portalLayer == null) {
+                boolean first = portalLayer == null;
+                if (first) {
                     portalLayer = targets.layer(main.width, main.height);
-                    try (RenderPass clear = PortalPasses.cleared("Wormholes portal layer clear", portalLayer.getColorTextureView(),
-                        portalLayer.getDepthTextureView())) {
-                    }
                 }
                 visible.add(portal);
                 prepareComposite(portal);
-                try (RenderPass pass = PortalPasses.open("Wormholes aperture layer", portalLayer.getColorTextureView(),
-                    portalLayer.getDepthTextureView())) {
+                try (RenderPass pass = first
+                    ? PortalPasses.cleared("Wormholes aperture layer", portalLayer.getColorTextureView(), portalLayer.getDepthTextureView())
+                    : PortalPasses.open("Wormholes aperture layer", portalLayer.getColorTextureView(), portalLayer.getDepthTextureView())) {
                     composite(portal, null, pass);
                 }
             }
@@ -908,7 +983,7 @@ public final class ClientPortalRenderer {
     }
 
     public void composite() {
-        if (PortalShaderScope.shadowPass() || PortalShaderScope.shaders() || !frameCurrent()) {
+        if (PortalShaderScope.shadowPass() || PortalShaderScope.shaders() || !frameCurrent() || visible.isEmpty() || portalLayer == null) {
             return;
         }
         RenderTarget main = ClientRenderAccess.mainTarget(Minecraft.getInstance());
@@ -965,6 +1040,16 @@ public final class ClientPortalRenderer {
     }
 
     private void drawLayer(RenderPass pass, RenderTarget layer) {
+        // The layer is full size. Only the bounds of the root apertures can contribute colour or depth.
+        int left = layer.width, bottom = layer.height, right = 0, top = 0;
+        for (Portal portal : visible) {
+            PortalViewport view = portal.viewport;
+            left = Math.min(left, view.x());
+            bottom = Math.min(bottom, view.y());
+            right = Math.max(right, view.x() + view.width());
+            top = Math.max(top, view.y() + view.height());
+        }
+        pass.enableScissor(left, bottom, right - left, top - bottom);
         pass.setPipeline(pipelines.layer());
         RenderSystem.bindDefaultUniforms(pass);
         pass.bindTexture("Sampler0", layer.getColorTextureView(), sampler());
@@ -1002,7 +1087,7 @@ public final class ClientPortalRenderer {
         if (toRoot.equals(new Matrix4d()) && PortalStencilRenderer.instance().nested()) {
             PortalViewSelection.Camera selection = PortalStencilRenderer.instance().selectionCamera(rootCamera);
             portal.updateAffine();
-            if (portal.affine == null && !PortalViewSelection.visible(PortalSurface.of(portal.geometry), selection)) {
+            if (portal.affine == null && !PortalViewSelection.visible(portal.placed, selection)) {
                 return false;
             }
             PortalViewport enclosing = viewport(selection.window(), dimensions.width(), dimensions.height());
@@ -1114,6 +1199,14 @@ public final class ClientPortalRenderer {
     static Matrix4d affineContentSpace(Matrix4d toRoot, ViewStreamMessage.PortalAffine sample, EnvironmentState environment) {
         return new Matrix4d(toRoot).mul(PortalProjection.matrix(sample.sourceToDestination()).invert())
             .mul(PortalProjection.destinationToSource(environment.transform()).invert());
+    }
+
+    /**
+     * Whether content drawn with this camera has mirrored winding: through a reflecting portal chain, or with a reflected
+     * root camera such as a view nested in a mirror's stencil layer, where the streamed scope draws with the default front face.
+     */
+    static boolean reflected(CameraRenderState contentCamera) {
+        return contentCamera.viewRotationMatrix.determinant3x3() < 0;
     }
 
     static CameraRenderState transformedCamera(CameraRenderState rootCamera, Matrix4d toRoot, Matrix4f projection) {
@@ -1249,32 +1342,41 @@ public final class ClientPortalRenderer {
         int cameraSectionZ = camera.blockPos.getZ() >> 4;
         long cameraSection = SectionPos.asLong(cameraSectionX, cameraSectionY, cameraSectionZ);
         if (portal.cameraSection != cameraSection) {
-            portal.evicted.clear();
             portal.cameraSection = cameraSection;
+            releaseBeyondReach(portal);
+            readmitEvicted(portal);
         }
-        for (LongIterator iterator = portal.scene.sectionKeys().iterator(); iterator.hasNext();) {
-            long key = iterator.nextLong();
-            if (!portal.sections.containsKey(key) && !portal.building.contains(key) && !portal.evicted.contains(key)) {
-                portal.dirty.add(key);
+        long content = portal.scene.contentRevision();
+        if (portal.scannedScene != portal.scene || portal.scannedContent != content || portal.scannedResidency != portal.residency) {
+            for (LongIterator iterator = portal.scene.sectionKeys().iterator(); iterator.hasNext();) {
+                long key = iterator.nextLong();
+                if (!portal.sections.containsKey(key) && !portal.building.contains(key) && !portal.evicted.contains(key) && !portal.dirty.contains(key)) {
+                    markDirty(portal, key, false);
+                }
             }
-        }
-        LongIterator existing = portal.sections.keySet().iterator();
-        while (existing.hasNext()) {
-            long key = existing.nextLong();
-            if (portal.scene.revision(key) < 0 && !portal.scene.refreshing(key)) {
-                closeSection(portal.sections.get(key));
-                existing.remove();
-                portal.orderDirty = true;
+            LongIterator existing = portal.sections.keySet().iterator();
+            while (existing.hasNext()) {
+                long key = existing.nextLong();
+                if (portal.scene.revision(key) < 0 && !portal.scene.refreshing(key)) {
+                    closeSection(portal.sections.get(key));
+                    existing.remove();
+                    portal.held.remove(key);
+                    portal.orderDirty = true;
+                }
             }
+            portal.scannedScene = portal.scene;
+            portal.scannedContent = content;
+            portal.scannedResidency = portal.residency;
         }
-        if (selectNextSection(portal)) {
+        if (selectNextSection(portal) || !portal.cheap.isEmpty()) {
             buildDemand.add(portal);
         }
     }
 
     /**
-     * Scans the dirty sections once for up to {@link #BUILD_SLOTS} rebuilds in queue order and the {@link #BUILD_SLOTS}
-     * nearest first builds, so a frame can fill every slot without rescanning.
+     * Takes up to {@link #BUILD_SLOTS} visible rebuilds in queue order and the {@link #BUILD_SLOTS} nearest visible first
+     * builds, so a frame can fill every slot without looking again. Nothing is looked at while every compile slot is
+     * taken, and each walk stops once it has what the slots can take.
      */
     private boolean selectNextSection(Portal portal) {
         LongArrayList resident = portal.residentQueue;
@@ -1283,42 +1385,80 @@ public final class ClientPortalRenderer {
         initial.clear();
         portal.residentTruncated = false;
         portal.initialTruncated = false;
-        for (LongIterator iterator = portal.dirty.iterator(); iterator.hasNext();) {
+        if (pendingBuilds >= BUILD_SLOTS) {
+            portal.residentTruncated = !portal.rebuilds.isEmpty();
+            portal.initialTruncated = !portal.firstBuilds.isEmpty();
+            return pickNextSection(portal);
+        }
+        LongArrayList moved = selectionMoved;
+        moved.clear();
+        for (LongIterator iterator = portal.rebuilds.iterator(); iterator.hasNext();) {
             long key = iterator.nextLong();
-            if (portal.scene.revision(key) < 0) {
-                if (!portal.scene.refreshing(key)) {
-                    iterator.remove();
-                }
-            } else if (!portal.building.contains(key) && visibleSection(portal, key)) {
-                if (!portal.sections.containsKey(key)) {
-                    portal.initialTruncated |= queueNearest(initial, key, distance(key));
-                } else if (resident.size() < BUILD_SLOTS) {
-                    resident.add(key);
-                } else {
-                    portal.residentTruncated = true;
-                }
+            if (resident.size() == BUILD_SLOTS) {
+                portal.residentTruncated = true;
+                break;
+            }
+            if (!buildable(portal, key, moved)) {
+                continue;
+            }
+            if (!portal.sections.containsKey(key)) {
+                moved.add(key);
+            } else if (withinReach(portal, key) && visibleSection(portal, key)) {
+                resident.add(key);
             }
         }
+        settleMoved(portal, moved);
+        portal.firstBuilds.nearest(SectionPos.x(portal.cameraSection), SectionPos.y(portal.cameraSection), SectionPos.z(portal.cameraSection),
+            (int x, int z, int minY, int maxY) -> visibleColumn(portal, x, z, minY, maxY), (long key, boolean columnVisible) -> {
+            if (initial.size() == BUILD_SLOTS) {
+                portal.initialTruncated = true;
+                return false;
+            }
+            int ring = Math.max(Math.abs(SectionPos.x(key) - SectionPos.x(portal.cameraSection)),
+                Math.abs(SectionPos.z(key) - SectionPos.z(portal.cameraSection)));
+            if (ring > reachSections) {
+                return false;
+            }
+            if (!buildable(portal, key, moved)) {
+                return true;
+            }
+            if (portal.sections.containsKey(key)) {
+                moved.add(key);
+            } else if (columnVisible && visibleSection(portal, key)) {
+                initial.add(key);
+            }
+            return true;
+        });
+        settleMoved(portal, moved);
         return pickNextSection(portal);
     }
 
-    /** Inserts a first build into the queue kept nearest first; true when the full queue dropped a candidate. */
-    private boolean queueNearest(LongArrayList queue, long key, double distance) {
-        boolean full = queue.size() == BUILD_SLOTS;
-        if (full) {
-            if (distance >= candidateDistances[BUILD_SLOTS - 1]) {
-                return true;
+    /** False for a section that cannot be built now; one the scene dropped for good is queued in {@code dropped} to leave. */
+    private static boolean buildable(Portal portal, long key, LongArrayList dropped) {
+        if (portal.scene.revision(key) < 0) {
+            if (!portal.scene.refreshing(key)) {
+                dropped.add(key);
             }
-            queue.removeLong(BUILD_SLOTS - 1);
+            return false;
         }
-        int index = queue.size();
-        while (index > 0 && candidateDistances[index - 1] > distance) {
-            candidateDistances[index] = candidateDistances[index - 1];
-            index--;
+        if (!portal.dirty.contains(key)) {
+            dropped.add(key);
+            return false;
         }
-        candidateDistances[index] = distance;
-        queue.add(index, key);
-        return full;
+        return !portal.building.contains(key);
+    }
+
+    /** Files the sections a walk met in the wrong queue, or dropped from the scene, where they now belong. */
+    private void settleMoved(Portal portal, LongArrayList moved) {
+        for (int index = 0; index < moved.size(); index++) {
+            long key = moved.getLong(index);
+            if (portal.scene.revision(key) < 0 || !portal.dirty.contains(key)) {
+                clearDirty(portal, key);
+            } else {
+                markDirty(portal, key, false);
+            }
+        }
+        moved.clear();
     }
 
     private boolean pickNextSection(Portal portal) {
@@ -1370,14 +1510,18 @@ public final class ClientPortalRenderer {
         CameraRenderState previous = camera;
         try {
             while (System.nanoTime() < deadline) {
-                boolean canCompile = pendingBuilds < BUILD_SLOTS;
+                if (pendingBuilds >= BUILD_SLOTS) {
+                    dispatchCheap(deadline);
+                    return;
+                }
                 boolean resident = residentBuilds < 3;
-                Portal portal = nextBuildPortal(resident, canCompile, deadline);
+                Portal portal = nextBuildPortal(resident);
                 if (portal == null) {
                     resident = !resident;
-                    portal = nextBuildPortal(resident, canCompile, deadline);
+                    portal = nextBuildPortal(resident);
                 }
                 if (portal == null) {
+                    dispatchCheap(deadline);
                     return;
                 }
                 camera = portal.contentCamera;
@@ -1401,7 +1545,7 @@ public final class ClientPortalRenderer {
         }
     }
 
-    private Portal nextBuildPortal(boolean resident, boolean canCompile, long deadline) {
+    private Portal nextBuildPortal(boolean resident) {
         int start = 0;
         for (int index = 0; index < buildDemand.size(); index++) {
             if (buildDemand.get(index).key == lastBuildPortal) {
@@ -1411,34 +1555,42 @@ public final class ClientPortalRenderer {
         }
         for (int checked = 0; checked < buildDemand.size(); checked++) {
             Portal portal = buildDemand.get((start + checked) % buildDemand.size());
-            if (portal.active && (resident ? portal.hasResidentBuild : portal.hasInitialBuild)
-                && (canCompile || selectCheapSection(portal, resident, deadline))) {
+            if (portal.active && (resident ? portal.hasResidentBuild : portal.hasInitialBuild)) {
                 return portal;
             }
         }
         return null;
     }
 
-    private boolean selectCheapSection(Portal portal, boolean resident, long deadline) {
-        for (LongIterator iterator = portal.dirty.iterator(); iterator.hasNext();) {
-            if (System.nanoTime() >= deadline) {
-                return false;
-            }
-            long key = iterator.nextLong();
-            if (portal.scene.revision(key) < 0 || portal.building.contains(key)
-                || portal.sections.containsKey(key) != resident || !visibleSection(portal, key)) {
+    /**
+     * Installs the dirty sections that need no compile slot, empty ones and those with a reusable mesh, until none is
+     * left or the deadline passes. A section that stopped being cheap stays dirty for a slot.
+     */
+    private void dispatchCheap(long deadline) {
+        for (int index = 0; index < buildDemand.size(); index++) {
+            Portal portal = buildDemand.get(index);
+            if (!portal.active) {
                 continue;
             }
-            if (portal.scene.empty(key) || reusableMesh(portal, key)) {
-                if (resident) {
-                    portal.residentSection = key;
-                } else {
-                    portal.initialSection = key;
+            camera = portal.contentCamera;
+            while (!portal.cheap.isEmpty()) {
+                if (System.nanoTime() >= deadline) {
+                    return;
                 }
-                return true;
+                long key = portal.cheap.removeFirstLong();
+                if (!portal.dirty.contains(key) || portal.building.contains(key) || portal.scene.revision(key) < 0
+                    || !portal.scene.empty(key) && !(reusableMesh(portal, key) && visibleSection(portal, key))) {
+                    continue;
+                }
+                try {
+                    schedule(portal, key);
+                } catch (RuntimeException failure) {
+                    portal.contentFailureSection = key;
+                    fail(portal, Failure.CONTENT, failure);
+                    break;
+                }
             }
         }
-        return false;
     }
 
     private boolean reusableMesh(Portal portal, long key) {
@@ -1457,7 +1609,8 @@ public final class ClientPortalRenderer {
     private void schedule(Portal portal, long key) {
         Minecraft minecraft = Minecraft.getInstance();
         if (portal.scene.empty(key)) {
-            portal.dirty.remove(key);
+            clearDirty(portal, key);
+            portal.held.remove(key);
             Section previous = portal.sections.put(key, new Section(key, portal.scene.revision(key)));
             if (previous != null) {
                 closeSection(previous);
@@ -1479,14 +1632,15 @@ public final class ClientPortalRenderer {
         long revision = portal.scene.revision(key);
         int generation = portal.generation;
         boolean smoothLighting = ambientOcclusion;
+        boolean cutout = cutoutLeaves;
         PortalTerrainMaterials materials = portal.materials;
-        portal.dirty.remove(key);
+        clearDirty(portal, key);
         portal.building.add(key);
         pendingBuilds++;
         residentBuilds = portal.sections.containsKey(key) ? Math.min(3, residentBuilds + 1) : 0;
         lastBuildPortal = portal.key;
         CompletableFuture.supplyAsync(() -> PortalSectionMesh.compile(key, world, blockModels, fluidModels, colors, smoothLighting,
-            materials), compiler)
+            cutout, materials), compiler)
             .whenComplete((mesh, failure) -> meshCompletions.add(new MeshCompletion(portal, key, revision, generation, identity, mesh, failure)));
     }
 
@@ -1503,7 +1657,7 @@ public final class ClientPortalRenderer {
             return;
         }
         if (currentRevision != revision) {
-            portal.dirty.add(key);
+            markDirty(portal, key, false);
         }
         if (failure != null) {
             if (portal.dirty.contains(key)) {
@@ -1516,11 +1670,12 @@ public final class ClientPortalRenderer {
             if (cause instanceof Error error) {
                 throw error;
             }
-            fail(portal, Failure.SECTION, failure);
+            sectionBuildFailed(portal, key, revision, cause);
             return;
         }
         try (mesh) {
             Section section = new Section(key, revision);
+            section.animated = mesh.animatedSprites();
             Section previous = portal.sections.put(key, section);
             portal.orderDirty = true;
             if (previous != null) {
@@ -1531,46 +1686,222 @@ public final class ClientPortalRenderer {
                 section.layers.put(entry.getKey(), uploaded);
                 gpuBytes += uploaded.bytes();
             }
+            held(portal, section);
             if (currentRevision == revision && !portal.dirty.contains(key)) {
                 section.identity = identity;
             }
-            trim();
-            recovered(portal, Failure.SECTION);
+        } catch (GpuOutOfMemoryException refused) {
+            refusedAtBytes = gpuBytes;
+            refusedThisFrame = true;
+            trimmedBytes = 0L;
+            release(portal, key);
         } catch (RuntimeException uploadFailure) {
-            fail(portal, Failure.SECTION, uploadFailure);
+            Section partial = portal.sections.remove(key);
+            if (partial != null) {
+                closeSection(partial);
+            }
+            sectionBuildFailed(portal, key, revision, uploadFailure);
         }
     }
 
+    /**
+     * Contains a section that failed to mesh or upload: the view keeps the mesh it showed, or an empty section where it
+     * had none, and builds the section again once its content changes. The rest of the view is untouched.
+     */
+    private void sectionBuildFailed(Portal portal, long key, long revision, Throwable failure) {
+        sectionBuildFailures++;
+        long now = System.nanoTime();
+        if (sectionBuildFailures == 1L || now - lastSectionFailureLog >= SECTION_FAILURE_LOG_NANOS) {
+            lastSectionFailureLog = now;
+            LOGGER.error("Native portal {} section [{}, {}, {}] failed to build; it is built again when its content changes ({} section build failures)",
+                portal.key, SectionPos.x(key), SectionPos.y(key), SectionPos.z(key), sectionBuildFailures, failure);
+        }
+        clearDirty(portal, key);
+        if (!portal.sections.containsKey(key)) {
+            portal.sections.put(key, new Section(key, revision));
+            portal.held.remove(key);
+            portal.orderDirty = true;
+        }
+    }
+
+    /** Section meshes or caps that failed to build since the client started; each was contained to its section. */
+    public long sectionBuildFailures() {
+        return sectionBuildFailures;
+    }
+
+    /**
+     * Trims the view meshes as {@link MeshBudget#trim} decides: under a refusal the device enforced, and on the frame of
+     * one, retained meshes and then resident meshes farthest from their view's camera go until use is back to seven
+     * eighths of it. A refusal holds until {@link MeshBudget#ceiling} releases it. Sections without mesh bytes free
+     * nothing and are never evicted.
+     */
     private void trim() {
-        while (gpuBytes > MAX_GPU_BYTES) {
-            if (!retainedMeshes.isEmpty()) {
-                evictRetainedMesh();
+        refusedAtBytes = MeshBudget.ceiling(gpuBytes, refusedAtBytes, trimmedBytes);
+        MeshBudget.Trim trim = MeshBudget.trim(gpuBytes, refusedAtBytes, refusedThisFrame, 0L, 0L);
+        refusedThisFrame = false;
+        if (trim != null) {
+            evict(trim);
+        }
+        trimmedBytes = refusedAtBytes > 0L ? gpuBytes : 0L;
+    }
+
+    /** Evicts retained meshes, then, where {@code trim} allows, resident ones farthest first, down to its target. */
+    private void evict(MeshBudget.Trim trim) {
+        long usage = trim.usage();
+        long target = trim.target();
+        while (usage > target && !retainedMeshes.isEmpty()) {
+            long before = gpuBytes;
+            evictRetainedMesh();
+            usage -= before - gpuBytes;
+        }
+        long overflow = usage - target;
+        if (overflow <= 0L) {
+            return;
+        }
+        List<Portal> owners = new ArrayList<>();
+        LongArrayList keys = new LongArrayList();
+        DoubleArrayList distances = new DoubleArrayList();
+        LongArrayList bytes = new LongArrayList();
+        for (Portal portal : portals.values()) {
+            if (portal.held.isEmpty()) {
                 continue;
             }
-            Portal owner = null;
-            Section farthest = null;
-            double distance = -1.0;
-            for (Portal portal : portals.values()) {
-                for (Section section : portal.sections.values()) {
-                    CameraRenderState current = camera;
-                    camera = portal.contentCamera == null ? rootCamera : portal.contentCamera;
-                    double candidate = distance(section.key);
-                    camera = current;
-                    if (candidate > distance) {
-                        owner = portal;
-                        farthest = section;
-                        distance = candidate;
-                    }
+            long[] offered = {0L};
+            portal.held.farthest(eyeSectionX(portal), eyeSectionY(portal), eyeSectionZ(portal), (long key) -> {
+                Section section = portal.sections.get(key);
+                long size = section == null ? 0L : meshBytes(section);
+                if (size == 0L) {
+                    portal.held.remove(key);
+                    return true;
+                }
+                owners.add(portal);
+                keys.add(key);
+                distances.add(distance(key, portal));
+                bytes.add(size);
+                offered[0] += size;
+                return offered[0] < overflow;
+            });
+        }
+        for (int index : MeshBudget.evictions(distances.toDoubleArray(), bytes.toLongArray(), usage, target)) {
+            Portal owner = owners.get(index);
+            long key = keys.getLong(index);
+            release(owner, key);
+            clearDirty(owner, key);
+            owner.evicted.add(key);
+        }
+    }
+
+    private boolean underPressure() {
+        return MeshBudget.trim(gpuBytes, refusedAtBytes, false, 0L, 0L) != null;
+    }
+
+    /** Drops a resident section's mesh; the section stays dirty so it is built again once wanted. */
+    private void release(Portal portal, long key) {
+        Section section = portal.sections.remove(key);
+        portal.held.remove(key);
+        portal.orderDirty = true;
+        if (section != null) {
+            closeSection(section);
+        }
+        if (portal.scene.revision(key) >= 0L) {
+            markDirty(portal, key, false);
+        }
+    }
+
+    /**
+     * Releases the meshes of sections more than two sections beyond the view's reach, which no view camera this close
+     * can show; the two-section margin keeps a camera moving along the edge from releasing and rebuilding the same ones.
+     */
+    private void releaseBeyondReach(Portal portal) {
+        int x = eyeSectionX(portal);
+        int z = eyeSectionZ(portal);
+        long limit = (long) (reachSections + 2) * (reachSections + 2);
+        LongArrayList beyond = selectionMoved;
+        beyond.clear();
+        portal.held.farthest(x, eyeSectionY(portal), z, (long key) -> {
+            long dx = SectionPos.x(key) - x;
+            long dz = SectionPos.z(key) - z;
+            if (dx * dx + dz * dz <= limit) {
+                return false;
+            }
+            beyond.add(key);
+            return true;
+        });
+        for (int index = 0; index < beyond.size(); index++) {
+            release(portal, beyond.getLong(index));
+        }
+        beyond.clear();
+    }
+
+    /** Whether a section lies within the view's reach of the camera section, measured between section columns. */
+    private boolean withinReach(Portal portal, long key) {
+        long dx = SectionPos.x(key) - SectionPos.x(portal.cameraSection);
+        long dz = SectionPos.z(key) - SectionPos.z(portal.cameraSection);
+        return dx * dx + dz * dz <= (long) reachSections * reachSections;
+    }
+
+    private static long meshBytes(Section section) {
+        long bytes = 0L;
+        for (PortalGpuMesh mesh : section.layers.values()) {
+            bytes += mesh.bytes();
+        }
+        return bytes;
+    }
+
+    private Vec3 eye(Portal portal) {
+        return (portal.contentCamera == null ? rootCamera : portal.contentCamera).pos;
+    }
+
+    private int eyeSectionX(Portal portal) {
+        return SectionPos.blockToSectionCoord(eye(portal).x);
+    }
+
+    private int eyeSectionY(Portal portal) {
+        return SectionPos.blockToSectionCoord(eye(portal).y);
+    }
+
+    private int eyeSectionZ(Portal portal) {
+        return SectionPos.blockToSectionCoord(eye(portal).z);
+    }
+
+
+    /**
+     * After the camera moves, evicted sections come back nearest first, only where they would not be the first evicted
+     * again, and go straight back to the build queue.
+     */
+    private void readmitEvicted(Portal portal) {
+        if (portal.evicted.isEmpty()) {
+            return;
+        }
+        double[] farthest = {0.0D};
+        portal.held.farthest(eyeSectionX(portal), eyeSectionY(portal), eyeSectionZ(portal), (long key) -> {
+            farthest[0] = distance(key, portal);
+            return false;
+        });
+        double horizon = refusedAtBytes == 0L ? Double.POSITIVE_INFINITY : MeshBudget.readmitHorizon(farthest[0], gpuBytes, refusedAtBytes);
+        Vec3 eye = eye(portal);
+        portal.evicted.nearest(eyeSectionX(portal), eyeSectionY(portal), eyeSectionZ(portal), (long key) -> {
+            double x = (SectionPos.x(key) << 4) + 8.0 - eye.x;
+            double z = (SectionPos.z(key) << 4) + 8.0 - eye.z;
+            if (x * x + z * z >= horizon) {
+                return false;
+            }
+            if (distance(key, portal) < horizon) {
+                portal.evicted.remove(key);
+                if (portal.scene.revision(key) >= 0L) {
+                    markDirty(portal, key, false);
                 }
             }
-            if (owner == null) {
-                return;
-            }
-            owner.sections.remove(farthest.key);
-            owner.orderDirty = true;
-            owner.evicted.add(farthest.key);
-            closeSection(farthest);
-        }
+            return true;
+        });
+    }
+
+    private double distance(long key, Portal portal) {
+        Vec3 eye = (portal.contentCamera == null ? rootCamera : portal.contentCamera).pos;
+        double x = (SectionPos.x(key) << 4) + 8.0 - eye.x;
+        double y = (SectionPos.y(key) << 4) + 8.0 - eye.y;
+        double z = (SectionPos.z(key) << 4) + 8.0 - eye.z;
+        return x * x + y * y + z * z;
     }
 
     private boolean renderPortal(Portal portal, RenderDimensions dimensions) {
@@ -1645,7 +1976,7 @@ public final class ClientPortalRenderer {
             }
             portal.updateAffine();
             if (toRoot.equals(new Matrix4d()) && selection.camera().exit() != null
-                && portal.affine == null && !PortalViewSelection.visible(PortalSurface.of(portal.geometry), selection.camera())) {
+                && portal.affine == null && !PortalViewSelection.visible(portal.placed, selection.camera())) {
                 continue;
             }
             RenderDimensions dimensions = new RenderDimensions(selection.width(), selection.height(), depth);
@@ -1682,7 +2013,7 @@ public final class ClientPortalRenderer {
         Matrix4d viewProjection = new Matrix4d(projection).mul(new Matrix4d(camera.viewRotationMatrix))
             .translate(-camera.pos.x, -camera.pos.y, -camera.pos.z);
         PortalViewport viewport = PortalViewport.coverage(portal.renderAperture(), portal.affine == null ? viewProjection
-            : new Matrix4d(viewProjection).mul(portal.affine.meshToSource()), dimensions.width(), dimensions.height(), clipDepth.getAsBoolean());
+            : new Matrix4d(viewProjection).mul(portal.affine.meshToSource()), dimensions.width(), dimensions.height(), clipDepth.getAsBoolean(), 16);
         if (viewport != null && parentViewport != null) {
             viewport = viewport.intersect(parentViewport);
         }
@@ -1717,12 +2048,11 @@ public final class ClientPortalRenderer {
         GpuBufferSlice previousProjection = RenderSystem.getProjectionMatrixBuffer();
         GpuBufferSlice previousFog = RenderSystem.getShaderFog();
         ProjectionType projectionType = RenderSystem.getProjectionType();
-        boolean reflected = portal.contentCamera.viewRotationMatrix.determinant3x3() < 0;
         PortalFeatureRenderer features = targets.features(dimensions.depth());
         IrisMeshFrame.View view = new IrisMeshFrame.View(meshCamera(portal), shaderCamera.getViewRotationMatrix(new Matrix4f()), frameProjection,
             portal.environment.fogData().color, PortalProjection.clipDistance(frameProjection, camera.viewRotationMatrix, cameraPlane(portal)),
             Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false));
-        try (PortalTextureScope textures = new PortalTextureScope();
+        try (PortalTextureScope textures = PortalTextureScope.capture();
              PortalFramebufferScope framebuffer = PortalFramebufferScope.capture();
              PortalLightmapScope lightmap = new PortalLightmapScope(portal.environment.lightmap());
              IrisMeshFrame frame = IrisMeshFrame.open(view)) {
@@ -1731,17 +2061,10 @@ public final class ClientPortalRenderer {
             frame.sky(() -> portal.environment.renderSky(portal.scene.fullWorld() ? targets.travelSky(portal.key) : targets.sky(dimensions.depth())));
             frame.content(camera.viewRotationMatrix);
             features.prepare(portal.scene, camera, portal.cullFrustum);
-            writeTerrainTransforms(portal, true);
-            try (RenderPass pass = shadedPass()) {
-                drawShadedTerrain(portal, frame, ChunkSectionLayer.SOLID, pass, reflected);
-                drawShadedTerrain(portal, frame, ChunkSectionLayer.CUTOUT, pass, reflected);
-            }
+            drawOpaqueTerrain(portal, frame);
             features.executeSolid();
             frame.translucents();
-            writeTerrainTransforms(portal, true);
-            try (RenderPass pass = shadedPass()) {
-                drawShadedTerrain(portal, frame, ChunkSectionLayer.TRANSLUCENT, pass, reflected);
-            }
+            drawTranslucentTerrain(portal, frame);
             features.executeTranslucent();
             portal.environment.renderClouds();
         } finally {
@@ -1754,33 +2077,6 @@ public final class ClientPortalRenderer {
                 RenderSystem.setShaderFog(previousFog);
                 camera = portal.camera;
             }
-        }
-    }
-
-    private void drawShadedTerrain(Portal portal, IrisMeshFrame frame, ChunkSectionLayer layer, RenderPass pass, boolean reflected) {
-        RenderPipeline pipeline = frame.terrain(layer, reflected);
-        try {
-            if (pipeline == null) {
-                return;
-            }
-            pass.setPipeline(pipeline);
-            RenderSystem.bindDefaultUniforms(pass);
-            pass.bindTexture("Sampler0", Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView(),
-                IrisMeshFrame.terrainSampler(anisotropy));
-            pass.bindTexture("Sampler2", portal.environment.lightmap(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
-            for (Section section : portal.drawSections) {
-                PortalGpuMesh mesh = section.layers.get(layer);
-                if (mesh == null) {
-                    continue;
-                }
-                pass.setUniform("DynamicTransforms", section.transform);
-                mesh.draw(pass);
-                terrainDraws++;
-                frameTerrainDraws++;
-                portal.lastDrawFrame = preparedFrame;
-            }
-        } finally {
-            frame.endTerrain();
         }
     }
 
@@ -1830,12 +2126,14 @@ public final class ClientPortalRenderer {
         }
         portal.materials = materials;
         portal.sections.clear();
+        portal.held.clear();
+        closeCaps(portal);
         portal.sortedSections.clear();
         portal.drawSections.clear();
         portal.orderDirty = true;
         portal.evicted.clear();
         for (LongIterator sections = portal.scene.sectionKeys().iterator(); sections.hasNext();) {
-            portal.dirty.add(sections.nextLong());
+            markDirty(portal, sections.nextLong(), false);
         }
     }
 
@@ -1862,19 +2160,34 @@ public final class ClientPortalRenderer {
             portal.environment = new PortalEnvironmentRenderer();
         }
         portal.environment.prepare(portal.scene.environment(), portal.scene.contentReach(), camera);
+        updateCaps(portal);
         portal.drawSections.clear();
         for (Section section : orderedSections(portal)) {
-            section.transform = null;
-            if (portal.cullFrustum.isVisible(section.bounds)) {
-                portal.drawSections.add(section);
-                PortalGpuMesh translucent = section.layers.get(ChunkSectionLayer.TRANSLUCENT);
-                if (translucent != null) {
-                    if (translucentSorting == null) {
-                        translucentSorting = new ByteBufferBuilder(4096);
-                    }
-                    translucent.sort(translucentSorting, (float) (camera.pos.x - (SectionPos.x(section.key) << 4)),
-                        (float) (camera.pos.y - (SectionPos.y(section.key) << 4)), (float) (camera.pos.z - (SectionPos.z(section.key) << 4)));
+            portal.drawSections.add(section);
+        }
+        for (Cap cap : portal.caps.values()) {
+            if (!cap.section().layers.isEmpty() && portal.cullFrustum.isVisible(cap.section().bounds)) {
+                portal.drawSections.add(cap.section());
+            }
+        }
+        markAnimated(portal);
+        for (Section section : portal.drawSections) {
+            PortalGpuMesh translucent = section.layers.get(ChunkSectionLayer.TRANSLUCENT);
+            if (translucent != null) {
+                if (translucentSorting == null) {
+                    translucentSorting = new ByteBufferBuilder(4096);
                 }
+                translucent.sort(translucentSorting, (float) (camera.pos.x - (SectionPos.x(section.key) << 4)),
+                    (float) (camera.pos.y - (SectionPos.y(section.key) << 4)), (float) (camera.pos.z - (SectionPos.z(section.key) << 4)));
+            }
+        }
+    }
+
+    /** Keeps the animated textures of the sections this view draws animating (see {@link PortalSpriteActivity}). */
+    private static void markAnimated(Portal portal) {
+        for (Section section : portal.drawSections) {
+            if (section.animated.length != 0) {
+                PortalSpriteActivity.drawn(section.animated);
             }
         }
     }
@@ -1907,11 +2220,7 @@ public final class ClientPortalRenderer {
     }
 
     private void drawDestinationSolid(Portal portal, PortalFeatureRenderer features) {
-        writeTerrainTransforms(portal, false);
-        try (RenderPass pass = destinationPass(portal, Optional.empty())) {
-            drawTerrain(portal, ChunkSectionLayer.SOLID, pass);
-            drawTerrain(portal, ChunkSectionLayer.CUTOUT, pass);
-        }
+        drawOpaqueTerrain(portal, null);
         try (PortalDrawScope drawing = new PortalDrawScope(portal.target, portal.viewport)) {
             features.executeSolid();
         }
@@ -1940,10 +2249,7 @@ public final class ClientPortalRenderer {
     }
 
     private void drawDestinationTranslucent(Portal portal, PortalFeatureRenderer features) {
-        writeTerrainTransforms(portal, false);
-        try (RenderPass pass = destinationPass(portal, Optional.empty())) {
-            drawTerrain(portal, ChunkSectionLayer.TRANSLUCENT, pass);
-        }
+        drawTranslucentTerrain(portal, null);
         try (PortalDrawScope drawing = new PortalDrawScope(portal.target, portal.viewport)) {
             features.executeTranslucent();
             portal.environment.renderClouds();
@@ -1954,39 +2260,126 @@ public final class ClientPortalRenderer {
         return PortalPasses.area("Wormholes destination", portal.target, clear, portal.viewport);
     }
 
-    private void drawTerrain(Portal portal, ChunkSectionLayer layer, RenderPass pass) {
-        pass.setPipeline(pipelines.terrain(layer, portal.contentToRoot.determinant3x3() < 0, rgss));
-        RenderSystem.bindDefaultUniforms(pass);
-        pass.bindTexture("Sampler0", Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView(),
-            terrainSampler);
-        pass.bindTexture("Sampler2", portal.environment.lightmap(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
+    private static boolean drawsLayer(Portal portal, ChunkSectionLayer layer) {
         for (Section section : portal.drawSections) {
-            PortalGpuMesh mesh = section.layers.get(layer);
-            if (mesh == null) {
-                continue;
+            if (!section.failed && section.layers.containsKey(layer)) {
+                return true;
             }
-            if (section.clip == null) {
-                AperturePolygon.Plane plane = portal.contentPlane();
-                float side = portal.scene.geometry().frontSide() ? 1.0f : -1.0f;
-                section.clip = uniform(portal.scene.fullWorld() ? new Vector4f(0.0f) : new Vector4f(side * (float) plane.x(), side * (float) plane.y(), side * (float) plane.z(),
-                    side * (float) (plane.offset() + plane.x() * (SectionPos.x(section.key) << 4)
-                        + plane.y() * (SectionPos.y(section.key) << 4) + plane.z() * (SectionPos.z(section.key) << 4))), portal.viewport);
+        }
+        return false;
+    }
+
+    private void drawOpaqueTerrain(Portal portal, IrisMeshFrame frame) {
+        // All layers share the transforms, including a view with only translucent terrain.
+        for (Section section : portal.drawSections) {
+            section.transform = PortalPasses.transform(frame == null ? terrainTransform(camera, section.key) : shaderTerrainTransform(camera, section.key));
+        }
+        boolean solid = drawsLayer(portal, ChunkSectionLayer.SOLID);
+        boolean cutout = drawsLayer(portal, ChunkSectionLayer.CUTOUT);
+        if (!solid && !cutout) {
+            return;
+        }
+        try (RenderPass pass = frame == null ? destinationPass(portal, Optional.empty()) : shadedPass()) {
+            if (solid) {
+                drawTerrain(portal, frame, ChunkSectionLayer.SOLID, pass);
             }
-            pass.setUniform("DynamicTransforms", section.transform);
-            pass.setUniform("Portal", section.clip);
-            mesh.draw(pass);
-            terrainDraws++;
-            frameTerrainDraws++;
-            portal.lastDrawFrame = preparedFrame;
+            if (cutout) {
+                drawTerrain(portal, frame, ChunkSectionLayer.CUTOUT, pass);
+            }
         }
     }
 
-    private void writeTerrainTransforms(Portal portal, boolean shader) {
-        for (Section section : portal.drawSections) {
-            if (section.transform == null && !section.layers.isEmpty()) {
-                section.transform = PortalPasses.transform(shader ? shaderTerrainTransform(camera, section.key) : terrainTransform(camera, section.key));
+    private void drawTranslucentTerrain(Portal portal, IrisMeshFrame frame) {
+        if (!drawsLayer(portal, ChunkSectionLayer.TRANSLUCENT)) {
+            return;
+        }
+        try (RenderPass pass = frame == null ? destinationPass(portal, Optional.empty()) : shadedPass()) {
+            drawTerrain(portal, frame, ChunkSectionLayer.TRANSLUCENT, pass);
+        }
+    }
+
+    private void drawTerrain(Portal portal, IrisMeshFrame frame, ChunkSectionLayer layer, RenderPass pass) {
+        boolean reflected = reflected(portal.contentCamera);
+        RenderPipeline pipeline = frame == null ? pipelines.terrain(layer, reflected, rgss) : frame.terrain(layer, reflected);
+        try {
+            if (pipeline == null) {
+                return;
+            }
+            pass.setPipeline(pipeline);
+            RenderSystem.bindDefaultUniforms(pass);
+            pass.bindTexture("Sampler0", Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView(),
+                frame == null ? terrainSampler : IrisMeshFrame.terrainSampler(anisotropy));
+            pass.bindTexture("Sampler2", portal.environment.lightmap(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
+            // The list is in blend order. Opaque draws benefit from early depth rejection in the opposite order.
+            int count = portal.drawSections.size();
+            for (int i = 0; i < count; i++) {
+                Section section = portal.drawSections.get(layer == ChunkSectionLayer.TRANSLUCENT ? i : count - 1 - i);
+                PortalGpuMesh mesh = section.layers.get(layer);
+                if (mesh == null || section.failed) {
+                    continue;
+                }
+                pass.setUniform("DynamicTransforms", section.transform);
+                if (frame == null) {
+                    pass.setUniform("Portal", sectionClip(portal, section));
+                }
+                if (drawSection(portal, section, mesh, pass)) {
+                    terrainDraws++;
+                    frameTerrainDraws++;
+                    portal.lastDrawFrame = preparedFrame;
+                }
+            }
+        } finally {
+            if (frame != null) {
+                frame.endTerrain();
             }
         }
+    }
+
+    private static GpuBuffer sectionClip(Portal portal, Section section) {
+        if (section.clip == null) {
+            AperturePolygon.Plane plane = portal.contentPlane();
+            float side = portal.scene.geometry().frontSide() ? 1.0f : -1.0f;
+            section.clip = uniform(portal.scene.fullWorld() ? new Vector4f(0.0f) : new Vector4f(side * (float) plane.x(), side * (float) plane.y(), side * (float) plane.z(),
+                side * (float) (plane.offset() + plane.x() * (SectionPos.x(section.key) << 4)
+                    + plane.y() * (SectionPos.y(section.key) << 4) + plane.z() * (SectionPos.z(section.key) << 4))), portal.viewport);
+        }
+        return section.clip;
+    }
+
+    /** Draws one section; a section whose draw fails is dropped and built again while the rest of the view still draws. */
+    private boolean drawSection(Portal portal, Section section, PortalGpuMesh mesh, RenderPass pass) {
+        try {
+            mesh.draw(pass);
+            return true;
+        } catch (RuntimeException failure) {
+            sectionDrawFailed(portal, section, failure);
+            return false;
+        }
+    }
+
+    private void sectionDrawFailed(Portal portal, Section section, RuntimeException failure) {
+        sectionDrawFailures++;
+        section.failed = true;
+        long now = System.nanoTime();
+        if (sectionDrawFailures == 1L || now - lastSectionFailureLog >= SECTION_FAILURE_LOG_NANOS) {
+            lastSectionFailureLog = now;
+            LOGGER.error("Native portal {} section [{}, {}, {}] failed to draw and is built again ({} section draw failures)",
+                portal.key, SectionPos.x(section.key), SectionPos.y(section.key), SectionPos.z(section.key), sectionDrawFailures, failure);
+        }
+        Portal stream = portal;
+        Cap cap = stream.caps.get(section.key);
+        if (cap != null && cap.section() == section) {
+            stream.caps.remove(section.key);
+            closeSection(section);
+            stream.orderDirty = true;
+        } else if (stream.sections.get(section.key) == section) {
+            release(stream, section.key);
+        }
+    }
+
+    /** Section draws that failed since the client started; each failed section was dropped and built again. */
+    public long sectionDrawFailures() {
+        return sectionDrawFailures;
     }
 
     private static void clearTerrainTransforms(Portal portal) {
@@ -2022,16 +2415,17 @@ public final class ClientPortalRenderer {
     }
 
     private List<Section> orderedSections(Portal portal) {
-        if (portal.orderDirty || !camera.pos.equals(portal.sortPosition)) {
+        PortalViewport crop = portal.cullFrustum == null ? null : portal.viewport;
+        if (portal.orderDirty || !portal.sortView.matches(camera.pos, crop, frameProjection, camera.viewRotationMatrix)) {
+            portal.sortView.set(camera.pos, crop, frameProjection, camera.viewRotationMatrix);
             portal.sortedSections.clear();
             for (Section section : portal.sections.values()) {
-                if (!section.layers.isEmpty()) {
+                if (!section.layers.isEmpty() && (portal.cullFrustum == null || portal.cullFrustum.isVisible(section.bounds))) {
                     section.sortDistance = distance(section.key);
                     portal.sortedSections.add(section);
                 }
             }
             portal.sortedSections.sort(FARTHER_SECTION_FIRST);
-            portal.sortPosition = camera.pos;
             portal.orderDirty = false;
         }
         return portal.sortedSections;
@@ -2154,6 +2548,12 @@ public final class ClientPortalRenderer {
             || camera.cullFrustum.isVisible(portal.bounds);
     }
 
+    /** Whether any held section of a column between heights {@code minY} and {@code maxY} can be within reach and in view. */
+    private boolean visibleColumn(Portal portal, int x, int z, int minY, int maxY) {
+        return withinReach(portal, SectionPos.asLong(x, 0, z)) && portal.cullFrustum.isVisible(new AABB((x << 4) - 1, (minY << 4) - 1,
+            (z << 4) - 1, (x << 4) + 17, (maxY << 4) + 17, (z << 4) + 17));
+    }
+
     private boolean visibleSection(Portal portal, long key) {
         int x = SectionPos.x(key) << 4;
         int y = SectionPos.y(key) << 4;
@@ -2168,6 +2568,8 @@ public final class ClientPortalRenderer {
             }
         }
         portal.sections.clear();
+        portal.held.clear();
+        closeCaps(portal);
         portal.sortedSections.clear();
         portal.drawSections.clear();
         portal.orderDirty = true;
@@ -2208,6 +2610,7 @@ public final class ClientPortalRenderer {
         if (!portal.active && portal.failure != null && portal.failure != Failure.CONTENT && now - portal.retryAt >= 0L) {
             portal.active = true;
             portal.evicted.clear();
+            portal.residency++;
         }
     }
 
@@ -2219,6 +2622,7 @@ public final class ClientPortalRenderer {
 
     private static void releaseTarget(Portal portal) {
         portal.target = null;
+        portal.orderDirty = true;
         if (portal.compositeUniform != null) {
             portal.compositeUniform.close();
             portal.compositeUniform = null;
@@ -2255,7 +2659,7 @@ public final class ClientPortalRenderer {
         section.retainedSequence = ++retainedSequence;
         retainedMeshes.put(key, section);
         retainedMeshOrder.put(section.retainedSequence, key);
-        while (!retainedMeshes.isEmpty() && (retainedProofBytes > 32L * 1024 * 1024 || gpuBytes > MAX_GPU_BYTES)) {
+        while (!retainedMeshes.isEmpty() && (retainedProofBytes > 32L * 1024 * 1024 || underPressure())) {
             evictRetainedMesh();
         }
         return true;
@@ -2334,7 +2738,8 @@ public final class ClientPortalRenderer {
         if (previous != null) {
             closeSection(previous);
         }
-        portal.dirty.remove(cached.key);
+        held(portal, cached);
+        clearDirty(portal, cached.key);
         portal.orderDirty = true;
         lastBuildPortal = portal.key;
     }
@@ -2385,15 +2790,182 @@ public final class ClientPortalRenderer {
         }
     }
 
+    /**
+     * Keeps a cap for every built section the view's clip plane crosses inside its aperture: drops caps whose section or
+     * plane is gone, and builds again those whose section mesh or plane changed, showing the old cap until then.
+     */
+    private void updateCaps(Portal portal) {
+        PortalCut cut = portalCut(portal);
+        if (!Objects.equals(cut, portal.cut)) {
+            portal.cut = cut;
+            portal.cutSections = cut == null ? new LongArrayList() : cut.sections();
+        }
+        for (Iterator<Long2ObjectMap.Entry<Cap>> iterator = portal.caps.long2ObjectEntrySet().iterator(); iterator.hasNext();) {
+            Long2ObjectMap.Entry<Cap> entry = iterator.next();
+            Section basis = portal.sections.get(entry.getLongKey());
+            if (cut == null || basis == null || basis.layers.isEmpty() || !portal.cutSections.contains(entry.getLongKey())) {
+                closeSection(entry.getValue().section());
+                iterator.remove();
+            }
+        }
+        if (cut == null || models == null) {
+            return;
+        }
+        for (int index = 0; index < portal.cutSections.size(); index++) {
+            long key = portal.cutSections.getLong(index);
+            Section basis = portal.sections.get(key);
+            if (basis == null || basis.layers.isEmpty() || portal.capBuilding.contains(key)) {
+                continue;
+            }
+            Cap cap = portal.caps.get(key);
+            if (cap == null || cap.basis() != basis || !cap.cut().equals(cut)) {
+                if (cut.capsAny(key, portal.scene.world(key))) {
+                    scheduleCap(portal, key, basis, cut);
+                } else {
+                    Cap previous = portal.caps.put(key, new Cap(new Section(key, basis.revision), basis, cut));
+                    if (previous != null) {
+                        closeSection(previous.section());
+                    }
+                }
+            }
+        }
+        int drawable = 0;
+        for (Cap cap : portal.caps.values()) {
+            drawable += cap.section().layers.isEmpty() ? 0 : 1;
+        }
+        PortalCutStats.queued(drawable);
+    }
+
+    /**
+     * The view's clip plane with the kept side positive and the aperture box, in the coordinates its meshes are built in.
+     * The terrain shaders discard where the camera plane is positive, so the kept side is the camera plane's negative side.
+     */
+    private static PortalCut portalCut(Portal portal) {
+        if (portal.scene.fullWorld() || portal.scene.geometry().mirror() || portal.bounds == null) {
+            return null;
+        }
+        AperturePolygon.Plane plane = portal.contentPlane();
+        double side = portal.scene.geometry().frontSide() ? -1.0D : 1.0D;
+        Matrix4d sourceToContent = contentSpace(portal, new Matrix4d()).invert();
+        AABB bounds = portal.bounds;
+        double minX = Double.POSITIVE_INFINITY;
+        double minY = Double.POSITIVE_INFINITY;
+        double minZ = Double.POSITIVE_INFINITY;
+        double maxX = Double.NEGATIVE_INFINITY;
+        double maxY = Double.NEGATIVE_INFINITY;
+        double maxZ = Double.NEGATIVE_INFINITY;
+        Vector3d corner = new Vector3d();
+        for (int index = 0; index < 8; index++) {
+            sourceToContent.transformPosition((index & 1) == 0 ? bounds.minX : bounds.maxX, (index & 2) == 0 ? bounds.minY : bounds.maxY,
+                (index & 4) == 0 ? bounds.minZ : bounds.maxZ, corner);
+            minX = Math.min(minX, corner.x);
+            minY = Math.min(minY, corner.y);
+            minZ = Math.min(minZ, corner.z);
+            maxX = Math.max(maxX, corner.x);
+            maxY = Math.max(maxY, corner.y);
+            maxZ = Math.max(maxZ, corner.z);
+        }
+        return new PortalCut(side * plane.x(), side * plane.y(), side * plane.z(), side * plane.offset(), minX, minY, minZ, maxX, maxY, maxZ);
+    }
+
+    private void scheduleCap(Portal portal, long key, Section basis, PortalCut cut) {
+        Minecraft minecraft = Minecraft.getInstance();
+        BlockAndTintGetter world = portal.scene.world(key);
+        BlockStateModelSet blockModels = models;
+        FluidStateModelSet fluidModels = minecraft.getModelManager().getFluidStateModelSet();
+        BlockColors colors = minecraft.getBlockColors();
+        boolean smoothLighting = ambientOcclusion;
+        boolean cutout = cutoutLeaves;
+        PortalTerrainMaterials materials = portal.materials;
+        int generation = portal.generation;
+        portal.capBuilding.add(key);
+        PortalCutStats.built();
+        CompletableFuture.supplyAsync(() -> PortalSectionMesh.compileCaps(key, world, blockModels, fluidModels, colors, smoothLighting, cutout,
+                materials, cut), compiler)
+            .whenComplete((mesh, failure) -> capCompletions.add(new CapCompletion(portal, key, basis, cut, generation, mesh, failure)));
+    }
+
+    private void finishCap(CapCompletion completion) {
+        Portal portal = completion.portal();
+        PortalSectionMesh mesh = completion.mesh();
+        portal.capBuilding.remove(completion.key());
+        if (!portal.active || portal.generation != completion.generation() || !completion.cut().equals(portal.cut)
+            || portal.sections.get(completion.key()) == null) {
+            if (mesh != null) {
+                mesh.close();
+            }
+            return;
+        }
+        if (completion.failure() != null) {
+            Throwable cause = completion.failure().getCause() == null ? completion.failure() : completion.failure().getCause();
+            if (cause instanceof Error error) {
+                throw error;
+            }
+            capBuildFailed(portal, completion, cause);
+            return;
+        }
+        try (mesh) {
+            Section section = new Section(completion.key(), completion.basis().revision);
+            for (Map.Entry<ChunkSectionLayer, MeshData> entry : mesh.meshes().entrySet()) {
+                PortalGpuMesh uploaded = new PortalGpuMesh(entry.getValue(), entry.getKey() == ChunkSectionLayer.TRANSLUCENT ? mesh.translucentSort() : null);
+                section.layers.put(entry.getKey(), uploaded);
+                gpuBytes += uploaded.bytes();
+            }
+            Cap previous = portal.caps.put(completion.key(), new Cap(section, completion.basis(), completion.cut()));
+            if (previous != null) {
+                closeSection(previous.section());
+            }
+        } catch (RuntimeException uploadFailure) {
+            capBuildFailed(portal, completion, uploadFailure);
+        }
+    }
+
+    /** Keeps an empty cap for the failed basis and cut, so the cap is built again only once its section or plane changes. */
+    private void capBuildFailed(Portal portal, CapCompletion completion, Throwable failure) {
+        sectionBuildFailures++;
+        long now = System.nanoTime();
+        if (sectionBuildFailures == 1L || now - lastSectionFailureLog >= SECTION_FAILURE_LOG_NANOS) {
+            lastSectionFailureLog = now;
+            LOGGER.error("Native portal {} cap of section [{}, {}, {}] failed to build ({} section build failures)", portal.key,
+                SectionPos.x(completion.key()), SectionPos.y(completion.key()), SectionPos.z(completion.key()), sectionBuildFailures, failure);
+        }
+        Cap previous = portal.caps.put(completion.key(), new Cap(new Section(completion.key(), completion.basis().revision), completion.basis(), completion.cut()));
+        if (previous != null) {
+            closeSection(previous.section());
+        }
+        portal.orderDirty = true;
+    }
+
+    private void closeCaps(Portal portal) {
+        for (Cap cap : portal.caps.values()) {
+            closeSection(cap.section());
+        }
+        portal.caps.clear();
+        portal.cut = null;
+        portal.cutSections = new LongArrayList();
+    }
+
+    /** Drops a section's meshes and clip; they close once no draw list of this frame can still hold them. */
     private void closeSection(Section section) {
         section.transform = null;
         for (PortalGpuMesh mesh : section.layers.values()) {
             gpuBytes -= mesh.bytes();
-            mesh.close();
+            retiredMeshes.retire(mesh, preparedFrame);
         }
         if (section.clip != null) {
-            section.clip.close();
+            retiredMeshes.retire(section.clip, preparedFrame);
         }
+    }
+
+    private void closeRetiredMeshes() {
+        retiredMeshes.closeBefore(preparedFrame);
+    }
+
+    /** A section's cut cap, built from the section mesh it sits in and the plane it caps. */
+    private record Cap(Section section, Section basis, PortalCut cut) {
+    }
+
+    private record CapCompletion(Portal portal, long key, Section basis, PortalCut cut, int generation, PortalSectionMesh mesh, Throwable failure) {
     }
 
     private record MeshCompletion(Portal portal, long key, long revision, int generation, PortalScene.MeshIdentity identity, PortalSectionMesh mesh, Throwable failure) {
@@ -2405,7 +2977,6 @@ public final class ClientPortalRenderer {
     private enum Failure {
         CONTENT,
         FRAME,
-        SECTION,
         FEATURES
     }
 
@@ -2413,11 +2984,13 @@ public final class ClientPortalRenderer {
         private final int key;
         private PortalScene scene;
         private ApertureDescriptor geometry;
+        /** The aperture's placed surface, built once per {@link #geometry}. */
+        private PortalSurface placed;
         private final Matrix4d toRoot = new Matrix4d();
         private final Matrix4d contentToRoot = new Matrix4d();
         private final List<Section> drawSections = new ArrayList<>();
         private final List<Section> sortedSections = new ArrayList<>();
-        private Vec3 sortPosition;
+        private final PortalSortView sortView = new PortalSortView();
         private boolean orderDirty = true;
         private CameraRenderState camera;
         private CameraRenderState contentCamera;
@@ -2440,6 +3013,14 @@ public final class ClientPortalRenderer {
         private AABB bounds;
         private final Long2ObjectOpenHashMap<Section> sections = new Long2ObjectOpenHashMap<>();
         private final LongLinkedOpenHashSet dirty = new LongLinkedOpenHashSet();
+        /** Dirty sections that had a mesh when marked, changed ones first; a section evicted since moves to {@link #firstBuilds} when met. */
+        private final LongLinkedOpenHashSet rebuilds = new LongLinkedOpenHashSet();
+        /** Dirty sections that had no mesh when marked, walked nearest first; a section built since moves to {@link #rebuilds} when met. */
+        private final SectionColumns firstBuilds = new SectionColumns();
+        /** Dirty sections that were empty or had a reusable mesh when marked: installed without a compile slot. */
+        private final LongLinkedOpenHashSet cheap = new LongLinkedOpenHashSet();
+        /** Resident sections holding mesh bytes, walked farthest first when the budget evicts. */
+        private final SectionColumns held = new SectionColumns();
         private long nextSection;
         private long residentSection;
         private long initialSection;
@@ -2450,8 +3031,18 @@ public final class ClientPortalRenderer {
         private boolean residentTruncated;
         private boolean initialTruncated;
         private final LongOpenHashSet building = new LongOpenHashSet();
-        private final LongOpenHashSet evicted = new LongOpenHashSet();
+        private final SectionColumns evicted = new SectionColumns();
+        /** Where the view's clip plane slices blocks, by section, drawn after the sections; null while the view has no plane. */
+        private PortalCut cut;
+        private LongArrayList cutSections = new LongArrayList();
+        private final Long2ObjectOpenHashMap<Cap> caps = new Long2ObjectOpenHashMap<>();
+        private final LongOpenHashSet capBuilding = new LongOpenHashSet();
         private long cameraSection = Long.MIN_VALUE;
+        /** Advances when the view is rebuilt from nothing, so the next maintain scans the scene again. */
+        private long residency;
+        private PortalScene scannedScene;
+        private long scannedContent = -1L;
+        private long scannedResidency = -1L;
         private long restoreSequence;
         private boolean active = true;
         private Failure failure;
@@ -2524,6 +3115,7 @@ public final class ClientPortalRenderer {
 
         private void updateGeometry() {
             geometry = scene.geometry();
+            placed = PortalSurface.of(geometry);
             aperture = AperturePolygon.from(geometry);
             Vec3d min = aperture.point(0, 0);
             Vec3d max = aperture.point(scene.geometry().apertureWidth(), scene.geometry().apertureHeight());
@@ -2541,6 +3133,10 @@ public final class ClientPortalRenderer {
         private final EnumMap<ChunkSectionLayer, PortalGpuMesh> layers = new EnumMap<>(ChunkSectionLayer.class);
         private GpuBuffer clip;
         private GpuBufferSlice transform;
+        /** Its draw failed; skipped until it is built again. */
+        private boolean failed;
+        /** The animated sprites its mesh samples. */
+        private TextureAtlasSprite[] animated = new TextureAtlasSprite[0];
 
         private Section(long key, long revision) {
             this.key = key;

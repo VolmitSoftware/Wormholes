@@ -200,7 +200,7 @@ public class MinecraftClientViewNegotiatorTest extends MinecraftTestBase {
 
     private byte[] hello(ViewStreamMessage.Offer offer) throws ViewStreamProtocolException {
         clock.addAndGet(60_000_000L);
-        return MinecraftClientViewExtensions.CODEC.encodeC2S(ViewStreamHandshake.clientHello(offer, DATA_VERSION, ViewStreamCapability.ALL, 512 * 1024, 256, 0L, "fabric"));
+        return MinecraftClientViewExtensions.CODEC.encodeC2S(ViewStreamHandshake.clientHello(offer, DATA_VERSION, ViewStreamCapability.ALL, 512 * 1024, 0L, "fabric"));
     }
 
     private void open(ViewStreamOptions options) {
@@ -259,7 +259,7 @@ public class MinecraftClientViewNegotiatorTest extends MinecraftTestBase {
         }
 
         @Override
-        public boolean refused(MinecraftClientViewPeer observer, UUID portal) {
+        public boolean plateless(MinecraftClientViewPeer observer, UUID portal) {
             return true;
         }
 

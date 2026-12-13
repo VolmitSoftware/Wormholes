@@ -17,9 +17,7 @@ public final class PortalGpuMesh implements AutoCloseable {
     private final IndexType indexType;
     private final int indexCount;
     private final MeshData.SortState sorting;
-    private float sortX = Float.NaN;
-    private float sortY;
-    private float sortZ;
+    private final TranslucentResort resort = new TranslucentResort();
 
     PortalGpuMesh(MeshData mesh, MeshData.SortState sorting) {
         vertices = RenderSystem.getDevice().createBuffer(() -> "Portal vertices", GpuBuffer.USAGE_VERTEX, mesh.vertexBuffer());
@@ -82,7 +80,7 @@ public final class PortalGpuMesh implements AutoCloseable {
     }
 
     void sort(ByteBufferBuilder builder, float x, float y, float z) {
-        if (sorting == null || (x == sortX && y == sortY && z == sortZ)) {
+        if (sorting == null || !resort.due(x, y, z)) {
             return;
         }
         try (ByteBufferBuilder.Result sorted = sorting.buildSortedIndexBuffer(builder, VertexSorting.byDistance(x, y, z))) {
@@ -90,9 +88,6 @@ public final class PortalGpuMesh implements AutoCloseable {
         } finally {
             builder.clear();
         }
-        sortX = x;
-        sortY = y;
-        sortZ = z;
     }
 
     public void draw(RenderPass pass) {

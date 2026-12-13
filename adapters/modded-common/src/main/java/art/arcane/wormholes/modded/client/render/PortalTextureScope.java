@@ -31,8 +31,9 @@ public final class PortalTextureScope implements AutoCloseable {
     private final int indexBuffer;
     private boolean closed;
 
-    public PortalTextureScope() {
-        this(OPEN_GL);
+    /** Captures the GL texture, program and buffer bindings to restore on close; null on a device without GL state. */
+    public static PortalTextureScope capture() {
+        return WormholesRenderers.openGl() ? new PortalTextureScope(OPEN_GL) : null;
     }
 
     PortalTextureScope(Bindings bindings) {
@@ -66,7 +67,7 @@ public final class PortalTextureScope implements AutoCloseable {
     }
 
     static Batch batch() {
-        return PortalShaderScope.shaders() ? batch(OPEN_GL) : null;
+        return PortalShaderScope.shaders() && WormholesRenderers.openGl() ? batch(OPEN_GL) : null;
     }
 
     static Batch batch(Bindings bindings) {
@@ -80,24 +81,36 @@ public final class PortalTextureScope implements AutoCloseable {
         }
         closed = true;
         for (int slot = 0; slot < storage.length; slot++) {
-            bindings.storage(slot, storage[slot]);
+            bindings.storage(slot, live(GL43C.GL_BUFFER, storage[slot]));
         }
         if (textures != null) {
             for (int unit = 0; unit < textures.length; unit++) {
                 bindings.activeTexture(GL13C.GL_TEXTURE0 + unit);
                 for (int target = 0; target < TARGETS.length; target++) {
-                    bindings.texture(TARGETS[target], textures[unit][target]);
+                    bindings.texture(TARGETS[target], live(GL11C.GL_TEXTURE, textures[unit][target]));
                 }
-                bindings.sampler(unit, samplers[unit]);
+                bindings.sampler(unit, live(GL43C.GL_SAMPLER, samplers[unit]));
             }
         }
         bindings.activeTexture(active);
         if (storage.length > 0) {
-            bindings.buffer(GL43C.GL_SHADER_STORAGE_BUFFER, storageBuffer);
+            bindings.buffer(GL43C.GL_SHADER_STORAGE_BUFFER, live(GL43C.GL_BUFFER, storageBuffer));
         }
-        bindings.program(program);
-        bindings.vertexArray(vertexArray);
-        bindings.buffer(GL15C.GL_ELEMENT_ARRAY_BUFFER, indexBuffer);
+        bindings.program(live(GL43C.GL_PROGRAM, program));
+        int array = live(GL11C.GL_VERTEX_ARRAY, vertexArray);
+        bindings.vertexArray(array);
+        if (array == vertexArray) {
+            bindings.buffer(GL15C.GL_ELEMENT_ARRAY_BUFFER, live(GL43C.GL_BUFFER, indexBuffer));
+        }
+    }
+
+    /**
+     * The captured name, or 0 when the object was deleted inside the scope. Binding a deleted name makes the driver create an
+     * object under a name its allocator has already freed; the next generated buffer then reuses that name and macOS GL
+     * crashes walking the stale object's bind points.
+     */
+    private int live(int identifier, int name) {
+        return name == 0 || bindings.live(identifier, name) ? name : 0;
     }
 
     interface Bindings {
@@ -120,6 +133,9 @@ public final class PortalTextureScope implements AutoCloseable {
         void program(int program);
 
         void vertexArray(int array);
+
+        /** Whether the name still names an object of the kind given by its debug object identifier (GL_TEXTURE, GL_BUFFER, ...). */
+        boolean live(int identifier, int name);
     }
 
     static final class Batch implements AutoCloseable {
@@ -205,6 +221,18 @@ public final class PortalTextureScope implements AutoCloseable {
         @Override
         public void vertexArray(int array) {
             GlStateManager._glBindVertexArray(array);
+        }
+
+        @Override
+        public boolean live(int identifier, int name) {
+            return switch (identifier) {
+                case GL11C.GL_TEXTURE -> GL11C.glIsTexture(name);
+                case GL43C.GL_SAMPLER -> GL33C.glIsSampler(name);
+                case GL43C.GL_BUFFER -> GL15C.glIsBuffer(name);
+                case GL43C.GL_PROGRAM -> GL20C.glIsProgram(name);
+                case GL11C.GL_VERTEX_ARRAY -> GL30C.glIsVertexArray(name);
+                default -> throw new IllegalArgumentException("Unexpected GL object identifier " + identifier);
+            };
         }
     }
 }

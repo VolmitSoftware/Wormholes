@@ -81,6 +81,11 @@ public final class IrisPipelines {
         return true;
     }
 
+    /** True once every dimension of the current connection has its pack pipeline built or has failed to build one. */
+    public static boolean settled() {
+        return pending().isEmpty();
+    }
+
     public static void createAll() {
         FAILED.clear();
         captureCurrentSettings();
@@ -334,7 +339,7 @@ public final class IrisPipelines {
         IrisWorldSettings settings = current ? null : IrisWorldSettings.capture();
         IrisCapturedState captured = current ? null : IrisCapturedState.capture();
         long started = System.nanoTime();
-        try (PortalTextureScope textures = current ? null : new PortalTextureScope();
+        try (PortalTextureScope textures = current ? null : PortalTextureScope.capture();
              PortalFramebufferScope framebuffer = current ? null : PortalFramebufferScope.capture();
              OptionalCompilation compilation = new OptionalCompilation(target, !current)) {
             WorldRenderingPipeline pipeline = manager.preparePipeline(target);
@@ -405,13 +410,20 @@ public final class IrisPipelines {
 
     private static void captureCurrentSettings() {
         NamespacedId current = Iris.getCurrentDimension();
-        if (current == null || Iris.getCurrentPack().isEmpty() || SETTINGS.containsKey(text(current))) {
+        if (current == null || Iris.getCurrentPack().isEmpty()) {
+            return;
+        }
+        IrisWorldSettings stored = SETTINGS.get(text(current));
+        if (stored != null && stored.blocks() != null) {
             return;
         }
         if (Iris.getPipelineManager().getPipelineNullable() instanceof IrisRenderingPipeline selected
             && ((IrisPortalPipelineAccess) Iris.getPipelineManager()).wormholes$pipelines().get(current) == selected
             && ((IrisPortalRenderingAccess) selected).wormholes$initializedBlockIds()) {
-            SETTINGS.put(text(current), IrisWorldSettings.capture());
+            IrisWorldSettings live = IrisWorldSettings.capture();
+            if (live.blocks() != null) {
+                SETTINGS.put(text(current), stored == null ? live : stored.withBlockIdsFrom(live));
+            }
         }
     }
 

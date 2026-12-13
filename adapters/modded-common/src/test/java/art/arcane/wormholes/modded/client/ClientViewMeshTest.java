@@ -115,12 +115,12 @@ public class ClientViewMeshTest extends MinecraftTestBase {
     }
 
     @Test
-    public void memoryFailureRefusesOnlyCurrentGenerationOnceAndKeepsNativeOwnership() throws Exception {
+    public void residentLimitRefusalCoversOnlyTheCurrentGenerationOnceAndKeepsNativeOwnership() throws Exception {
         ClientViewHarness harness = new ClientViewHarness(ViewStreamCapability.ALL);
         begin(harness);
         harness.receive(new ViewStreamMessage.Portal(2, 1, ClientViewHarness.geometry(), ApertureCoating.NONE, ViewStyle.NONE), 0);
-        harness.receive(new ViewStreamMessage.MeshBegin(2, 1, new BlockBox(-16, 48, -16, 48, 48, 48), 27), 0);
-        harness.receive(new ViewStreamMessage.MeshBegin(1, 2, new BlockBox(-16, 48, -16, 48, 48, 48), 27), 0);
+        harness.receive(new ViewStreamMessage.MeshBegin(2, 1, new BlockBox(-16, 48, -16, 48, 48, 48), 27, 0), 0);
+        harness.receive(new ViewStreamMessage.MeshBegin(1, 2, new BlockBox(-16, 48, -16, 48, 48, 48), 27, 0), 0);
         harness.tick(1.5, 65.5, 15.5);
         harness.session.refuseMesh(1, 1, harness.tick);
         assertNotNull(harness.session.meshes().view(1));
@@ -130,27 +130,28 @@ public class ClientViewMeshTest extends MinecraftTestBase {
         assertNull(harness.session.meshes().view(1));
         assertNotNull(harness.session.portal(1));
         assertEquals(ClientViewSession.State.CLIENT_VIEW, harness.session.state());
-        assertEquals(ClientViewSession.MeshFailure.MEMORY, harness.session.meshFailure(1));
+        assertEquals(ClientViewSession.MeshFailure.RESIDENT_LIMIT, harness.session.meshFailure(1));
         assertNotNull(harness.session.meshes().view(2));
         assertEquals(1, harness.sent.stream().filter(message -> message.equals(new ViewStreamMessage.PlateRefused(1, 2))).count());
     }
 
     @Test
-    public void exhaustedNativeMemoryRetriesAtTheSameDistanceWithoutPacketProjection() throws Exception {
+    public void residentLimitOverrunRetriesAtTheSameDistanceWithoutPacketProjection() throws Exception {
         ClientViewHarness harness = new ClientViewHarness(ViewStreamCapability.ALL);
-        begin(harness);
+        harness.receive(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:stone"))), 0);
+        harness.receive(new ViewStreamMessage.Portal(1, 1, ClientViewHarness.geometry(), ApertureCoating.NONE, ViewStyle.NONE), 0);
+        harness.receive(new ViewStreamMessage.MeshBegin(1, 1, new BlockBox(-16, 48, -16, 48, 48, 48), 1, 0), 0);
         harness.tick(1.5, 65.5, 15.5);
         double distance = harness.session.portal(1).geometry().depthBlocks();
-        harness.session.meshes().otherMemory(harness.config::plateMemoryBytes);
         harness.receive(new ViewStreamMessage.MeshSection(1, 1, 0, 4, 0, 1, 3, Brick.single(0, 3), SectionBiomes.NONE), 0);
+        harness.receive(new ViewStreamMessage.MeshSection(1, 1, 0, 3, 0, 1, 3, Brick.single(0, 3), SectionBiomes.NONE), 0);
         harness.tick(1.5, 65.5, 15.5);
         assertEquals(ClientViewSession.State.CLIENT_VIEW, harness.session.state());
         assertTrue(harness.session.nativeSelected());
-        assertEquals(ClientViewSession.MeshFailure.MEMORY, harness.session.meshFailure(1));
+        assertEquals(ClientViewSession.MeshFailure.RESIDENT_LIMIT, harness.session.meshFailure(1));
         assertEquals(distance, harness.session.portal(1).geometry().depthBlocks(), 0);
         assertEquals(0, harness.surface.changedCells());
-        harness.session.meshes().otherMemory(() -> 0L);
-        harness.receive(new ViewStreamMessage.MeshBegin(1, 2, new BlockBox(-16, 48, -16, 48, 48, 48), 27), 0);
+        harness.receive(new ViewStreamMessage.MeshBegin(1, 2, new BlockBox(-16, 48, -16, 48, 48, 48), 27, 0), 0);
         harness.receive(new ViewStreamMessage.MeshSection(1, 2, 0, 4, 0, 1, 3, Brick.single(0, 3), SectionBiomes.NONE), 0);
         harness.tick(1.5, 65.5, 15.5);
         assertNull(harness.session.meshFailure(1));
@@ -182,7 +183,7 @@ public class ClientViewMeshTest extends MinecraftTestBase {
             assertNull(portal.content());
             assertNull(portal.sweep());
         }
-        harness.receive(new ViewStreamMessage.MeshBegin(1, 1, new BlockBox(-16, 48, -16, 48, 48, 48), 27), 0);
+        harness.receive(new ViewStreamMessage.MeshBegin(1, 1, new BlockBox(-16, 48, -16, 48, 48, 48), 27, 0), 0);
         harness.receive(new ViewStreamMessage.MeshSection(1, 1, 0, 4, 0, 1, 3, Brick.single(0, 0), SectionBiomes.NONE), 0);
         harness.tick(1.5, 65.5, 15.5);
         assertNotNull(harness.session.meshes().view(1).section(SectionPos.asLong(0, 4, 0)));
@@ -246,7 +247,7 @@ public class ClientViewMeshTest extends MinecraftTestBase {
         EnvironmentState environment = PortalEnvironmentTest.environment(OpticTransform.IDENTITY);
         harness.receive(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:stone"))), 0);
         harness.receive(new ViewStreamMessage.Portal(1, 1, front, ApertureCoating.NONE, ViewStyle.NONE), 0);
-        harness.receive(new ViewStreamMessage.MeshBegin(1, 1, MeshPlan.bounds(front), MeshPlan.capacity(front)), 0);
+        harness.receive(new ViewStreamMessage.MeshBegin(1, 1, MeshPlan.bounds(front), MeshPlan.capacity(front), 0), 0);
         harness.receive(new ViewStreamMessage.Environment(1, environment), 0);
         long frontSection = SectionPos.asLong(0, 4, 0);
         harness.receive(section(1, frontSection, 3), 0);
@@ -254,14 +255,14 @@ public class ClientViewMeshTest extends MinecraftTestBase {
         ClientMeshSections.Section frontContent = harness.session.meshes().view(1).section(frontSection);
 
         harness.receive(new ViewStreamMessage.Portal(1, 2, rear, ApertureCoating.NONE, ViewStyle.NONE), 0);
-        harness.receive(new ViewStreamMessage.MeshBegin(1, 2, MeshPlan.bounds(rear), MeshPlan.capacity(rear)), 0);
+        harness.receive(new ViewStreamMessage.MeshBegin(1, 2, MeshPlan.bounds(rear), MeshPlan.capacity(rear), 0), 0);
         harness.receive(new ViewStreamMessage.Environment(1, environment), 0);
         harness.receive(section(2, frontSection, 0), 0);
         harness.tick(ClientViewHarness.EYE_X, ClientViewHarness.EYE_Y, 4.5D);
         assertNotSame(frontContent, harness.session.meshes().view(1).section(frontSection));
 
         harness.receive(new ViewStreamMessage.Portal(1, 3, front, ApertureCoating.NONE, ViewStyle.NONE), 0);
-        harness.receive(new ViewStreamMessage.MeshBegin(1, 3, MeshPlan.bounds(front), MeshPlan.capacity(front)), 0);
+        harness.receive(new ViewStreamMessage.MeshBegin(1, 3, MeshPlan.bounds(front), MeshPlan.capacity(front), 0), 0);
         harness.tick(ClientViewHarness.EYE_X, ClientViewHarness.EYE_Y, ClientViewHarness.EYE_Z);
         harness.session.flushCached(harness.sent::add);
 
@@ -297,9 +298,42 @@ public class ClientViewMeshTest extends MinecraftTestBase {
             source.kind(), source.planeOffset(), 0, 0L, nested);
     }
 
+    @Test
+    public void aCarriedGenerationKeepsTheSectionsInsideItsBoundsAndDropsTheRest() throws Exception {
+        ClientViewHarness harness = new ClientViewHarness(ViewStreamCapability.ALL);
+        begin(harness);
+        harness.receive(new ViewStreamMessage.MeshSection(1, 1, 0, 4, 0, 1, 3, Brick.single(0, 3), SectionBiomes.NONE), 0);
+        harness.receive(new ViewStreamMessage.MeshSection(1, 1, 1, 4, 1, 2, 3, Brick.single(0, 3), SectionBiomes.NONE), 0);
+        harness.tick(1.5, 65.5, 15.5);
+        ClientMeshSections.View view = harness.session.meshes().view(1);
+        ClientMeshSections.Section kept = view.section(SectionPos.asLong(0, 4, 0));
+        assertNotNull(kept);
+        assertNotNull(view.section(SectionPos.asLong(1, 4, 1)));
+        long held = harness.session.meshes().bytes();
+        view.changed().clear();
+
+        harness.receive(new ViewStreamMessage.MeshBegin(1, 2, new BlockBox(-16, 48, -16, 32, 48, 32), 8, 1), 0);
+        harness.tick(1.5, 65.5, 15.5);
+
+        assertSame(view, harness.session.meshes().view(1));
+        assertEquals(2, view.generation());
+        assertSame(kept, view.section(SectionPos.asLong(0, 4, 0)));
+        assertNull(view.section(SectionPos.asLong(1, 4, 1)));
+        assertTrue(view.changed().contains(SectionPos.asLong(1, 4, 1)));
+        assertTrue(harness.session.meshes().bytes() < held);
+        harness.receive(new ViewStreamMessage.MeshSection(1, 2, 0, 4, 0, 1, 3, Brick.single(0, 3), SectionBiomes.NONE), 0);
+        harness.tick(1.5, 65.5, 15.5);
+        assertSame(kept, view.section(SectionPos.asLong(0, 4, 0)));
+
+        harness.receive(new ViewStreamMessage.MeshBegin(1, 3, new BlockBox(-16, 48, -16, 32, 48, 32), 8, 1), 0);
+        harness.tick(1.5, 65.5, 15.5);
+        assertNotSame(view, harness.session.meshes().view(1));
+        assertEquals(0, harness.tick.protocolFailures());
+    }
+
     private static void begin(ClientViewHarness harness) throws Exception {
         harness.receive(new ViewStreamMessage.Palette(List.of(new ViewStreamMessage.PaletteEntry(3, "minecraft:stone"))), 0);
         harness.receive(new ViewStreamMessage.Portal(1, 1, ClientViewHarness.geometry(), ApertureCoating.NONE, ViewStyle.NONE), 0);
-        harness.receive(new ViewStreamMessage.MeshBegin(1, 1, new BlockBox(-16, 48, -16, 48, 48, 48), 27), 0);
+        harness.receive(new ViewStreamMessage.MeshBegin(1, 1, new BlockBox(-16, 48, -16, 48, 48, 48), 27, 0), 0);
     }
 }

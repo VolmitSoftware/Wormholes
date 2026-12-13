@@ -180,7 +180,7 @@ public class ClientViewFailureTest extends MinecraftTestBase {
         assertEquals(2L, harness.sent.stream().filter(message -> message instanceof ViewStreamMessage.Hello).count());
         harness.receive(new ViewStreamMessage.SessionReset(ViewStreamMessage.ResetReason.PROTOCOL), 0);
         harness.receive(new ViewStreamMessage.Portal(ClientViewHarness.PORTAL_KEY, 2, ClientViewHarness.geometry(), ApertureCoating.NONE, ViewStyle.NONE), 0);
-        harness.receive(new ViewStreamMessage.MeshBegin(ClientViewHarness.PORTAL_KEY, 2, new BlockBox(-16, 48, -16, 48, 48, 48), 27), 0);
+        harness.receive(new ViewStreamMessage.MeshBegin(ClientViewHarness.PORTAL_KEY, 2, new BlockBox(-16, 48, -16, 48, 48, 48), 27, 0), 0);
         harness.tick(EYE_X, EYE_Y, EYE_Z);
         assertEquals(ClientViewSession.State.CLIENT_VIEW, harness.session.state());
         assertTrue(harness.session.meshes().view(ClientViewHarness.PORTAL_KEY) != null);

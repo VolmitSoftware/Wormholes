@@ -1,6 +1,7 @@
 package art.arcane.wormholes.modded.client.render.iris;
 
 import art.arcane.wormholes.modded.client.render.PortalShaderScope;
+import art.arcane.wormholes.modded.client.render.WormholesRenderers;
 import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
 import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import org.lwjgl.opengl.GL11C;
@@ -16,7 +17,7 @@ public final class IrisFullscreenScope implements AutoCloseable {
     }
 
     public static IrisFullscreenScope open() {
-        if (!PortalStencilRenderer.instance().nested() && !PortalShaderScope.isRendering()) {
+        if (!WormholesRenderers.openGl() || !PortalStencilRenderer.instance().nested() && !PortalShaderScope.isRendering()) {
             return INACTIVE;
         }
         IrisFullscreenScope scope = new IrisFullscreenScope(new State(IrisClipPlanes.capture(), GL11C.glGetInteger(GL11C.GL_FRONT_FACE),
