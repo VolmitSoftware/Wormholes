@@ -49,6 +49,7 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.TagValueInput;
 import org.slf4j.Logger;
+import org.joml.Matrix3f;
 import org.joml.Vector3f;
 import org.joml.Vector3d;
 import org.joml.Vector3fc;
@@ -719,6 +720,7 @@ public final class ClientMeshEntities {
         private final Vector3f forward = new Vector3f();
         private final Vector3f up = new Vector3f();
         private final Vector3f left = new Vector3f();
+        private final Matrix3f orientation = new Matrix3f();
         private final Vector3d forwardBasis = new Vector3d();
         private final Vector3d upBasis = new Vector3d();
         private final Vector3d leftBasis = new Vector3d();
@@ -739,7 +741,10 @@ public final class ClientMeshEntities {
             float yaw = (float) Math.toDegrees(Math.atan2(-forward.x, forward.z));
             float pitch = (float) Math.toDegrees(Math.asin(Math.max(-1.0F, Math.min(1.0F, -forward.y))));
             setRotation(yaw, pitch);
-            rotation().identity().lookAlong(-forward.x, -forward.y, -forward.z, up.x, up.y, up.z).conjugate().normalize();
+            // JOML 1.10.8 and 1.10.9 disagree on lookAlong's forward sign. Map the
+            // camera's local +X, +Y and +Z axes to right, up and back explicitly.
+            orientation.set(-left.x, -left.y, -left.z, up.x, up.y, up.z, -forward.x, -forward.y, -forward.z);
+            rotation().setFromNormalized(orientation).normalize();
             setEntity(source.entity());
         }
 

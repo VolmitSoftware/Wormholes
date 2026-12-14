@@ -77,7 +77,8 @@ List<String> clientTestClasses = [
     'art.arcane.wormholes.modded.client.render.iris.IrisArrivalReadinessTest',
     'art.arcane.wormholes.modded.client.render.stencil.LayerResourcesTest',
     'art.arcane.wormholes.modded.client.world.ClientArrivalRendererTransactionTest',
-    'art.arcane.wormholes.modded.client.world.PreparedTerrainTest'
+    'art.arcane.wormholes.modded.client.world.PreparedTerrainTest',
+    'art.arcane.wormholes.modded.client.world.StreamedArrivalTerrainTest'
 ]
 boolean irisStandIn = target['neoForgeIrisNestedJars'] != null
 // No NeoForge Iris build exists for this target, so these run on Fabric only.
