@@ -20,7 +20,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(ClientLevel.class)
 public abstract class MeshParticleMixin {
     // Terrain particles bypass doAddParticle and go directly to the Minecraft engine.
-    @ModifyExpressionValue(method = {"addBreakingParticles", "addBreakingBlockEffect", "lambda$addDestroyBlockEffect$0"},
+    // NeoForge 26.1–26.2 delegates to an overload with a HitResult. Its extension hooks
+    // also receive the particle engine directly, before the vanilla particle is created.
+    @ModifyExpressionValue(method = {"addBreakingParticles", "addBreakingBlockEffect*", "addBreakingBlockEffects",
+        "addDestroyBlockEffect", "lambda$addDestroyBlockEffect$0"},
         at = @At(value = "FIELD", target = "Lnet/minecraft/client/Minecraft;particleEngine:Lnet/minecraft/client/particle/ParticleEngine;"),
         require = 2)
     private ParticleEngine wormholes$terrainParticles(ParticleEngine engine) {
