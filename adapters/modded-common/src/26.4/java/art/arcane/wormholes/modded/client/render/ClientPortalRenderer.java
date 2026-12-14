@@ -1047,7 +1047,7 @@ public final class ClientPortalRenderer {
             } else if (portal.apertureMesh == null || portal.compositeUniform == null) {
                 portal.direct.forget();
             }
-            portal.direct.begin(portal.plannedDemand.viewport(), portal.aperture.coverageRectangles().size() == 1);
+            portal.direct.begin(portal.plannedDemand.viewport(), portal.renderAperture().coverageRectangles().size() == 1);
             views.add(portal.direct);
         }
         // Every stream has one owner. Aliases use the same stream, even in a recursive view.
@@ -1474,24 +1474,23 @@ public final class ClientPortalRenderer {
     }
 
     private GpuBufferSlice viewDepthTransform(Portal portal) {
-        Matrix4f unclipped = new Matrix4f(frameProjection).mul(clippedProjection(portal, portal.camera).invert());
+        Matrix4f unclipped = new Matrix4f(frameProjection).mul(clippedProjection(portal).invert());
         return targets.viewDepthTransform().getBuffer(unclipped);
     }
 
     private void captureViewDepth(Portal portal, RenderTarget main) {
         if (directRoots) {
             // Preserve both matrices until the final depth pass without overwriting a shared uniform.
-            var geometry = portal.scene.geometry();
-            var view = portal.camera;
-            Matrix4f aperture = new Matrix4f(view.viewRotationMatrix).translate((float) (geometry.originX() - view.pos.x),
-                (float) (geometry.originY() - view.pos.y), (float) (geometry.originZ() - view.pos.z));
+            Matrix4f aperture = apertureView(portal);
+            // Capture rays rotate with the entrance. Their depth comes from the destination lens.
+            Matrix4f rotation = portal.camera.viewRotationMatrix;
             // The same transform maps captured scene depth to today's clip space and, in reverse,
             // maps the rotating aperture back to its captured color and depth coordinates.
             if (!portal.direct.reuse()) {
-                Matrix4f inverse = clippedProjection(portal, view).mul(view.viewRotationMatrix).invert();
+                Matrix4f inverse = clippedProjection(portal).mul(rotation).invert();
                 portal.direct.remember(portal.target, inverse, rootCamera, frameProjection, frameLevel.getGameTime(), animatedTree);
             }
-            Matrix4f unclipped = new Matrix4f(frameProjection).mul(view.viewRotationMatrix).mul(portal.direct.inverse());
+            Matrix4f unclipped = new Matrix4f(frameProjection).mul(rotation).mul(portal.direct.inverse());
             portal.directTransform = RenderSystem.getDynamicUniforms().writeTransform(
                 new DynamicGpuData.Transform(aperture, inlineDepth ? INLINE_DEPTH : WHITE, new Vector3f(), unclipped));
             return;
@@ -1875,7 +1874,7 @@ public final class ClientPortalRenderer {
         CameraRenderState content = demand.contentCamera();
         Vector4f apertureClip = portal.planParent == null ? new Vector4f(0.0f)
             : parentClipPlane(portal, portal.planParent, portal.planParent.plannedToRoot, portal.plannedToRoot);
-        Matrix4f depthToRoot = new Matrix4f(frameProjection).mul(clippedProjection(portal, demand.camera()).invert());
+        Matrix4f depthToRoot = new Matrix4f(frameProjection).mul(clippedProjection(portal, content).invert());
         FogData fog = portal.environment.fogData();
         EnvironmentState.Color feather = portal.scene.environment().fog().color();
         return StreamedProjectionRows.row(parentRow, depth, portal.key, row, demand.contentToRoot(), rootEye,
@@ -3752,7 +3751,9 @@ public final class ClientPortalRenderer {
     }
 
     private Matrix4f clippedProjection(Portal portal) {
-        return clippedProjection(portal, camera);
+        // The clipping plane lives in mesh space. Recover depth with the same eye and
+        // rotation that drew the terrain, even after the entrance camera has been restored.
+        return clippedProjection(portal, portal.contentCamera);
     }
 
     private Matrix4f clippedProjection(Portal portal, CameraRenderState view) {
@@ -4171,6 +4172,9 @@ public final class ClientPortalRenderer {
     }
 
     private static PortalGpuMesh apertureMesh(Portal portal) {
+        if (!portal.shaped()) {
+            return PortalApertureMesh.quads(portal.renderAperture(), portal.affine == null ? portal.geometry : portal.affine.localGeometry());
+        }
         if (portal.affine != null) {
             ApertureDescriptor local = portal.affine.localGeometry();
             int subdivisions = PortalApertureMesh.subdivisions(requestedShapeSubdivisions(), local.apertureWidth(), local.apertureHeight());
@@ -4178,9 +4182,6 @@ public final class ClientPortalRenderer {
             portal.apertureFeather = edgeFeather();
             portal.apertureShape = portal.opening.mesh(portal.affine.localShape(), subdivisions, local.apertureMask());
             return PortalApertureMesh.shaped(portal.apertureShape, portal.affine.localAperture(), local);
-        }
-        if (!portal.shaped()) {
-            return PortalApertureMesh.quads(portal.aperture, portal.geometry);
         }
         int requested = requestedShapeSubdivisions();
         int subdivisions = PortalApertureMesh.subdivisions(requested, portal.geometry.apertureWidth(), portal.geometry.apertureHeight());
@@ -4205,7 +4206,7 @@ public final class ClientPortalRenderer {
         if (!portal.apertureReady) {
             return true;
         }
-        if (portal.affine == null && !portal.aperture.hasShape()) {
+        if (!portal.shaped()) {
             return true;
         }
         return portal.apertureSubdivisions == shapeSubdivisions(portal) && portal.apertureFeather == edgeFeather();
@@ -4878,7 +4879,7 @@ public final class ClientPortalRenderer {
         }
 
         private boolean shaped() {
-            return opening.active() || affine != null || aperture.hasShape();
+            return opening.active() || (affine == null ? aperture.hasShape() : !affine.sample().shape().isFull());
         }
 
         private void advanceOpening() {

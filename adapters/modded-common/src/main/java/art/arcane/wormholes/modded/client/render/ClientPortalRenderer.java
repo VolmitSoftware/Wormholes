@@ -1111,7 +1111,7 @@ public final class ClientPortalRenderer {
     }
 
     private GpuBufferSlice viewDepthTransform(Portal portal) {
-        Matrix4f unclipped = new Matrix4f(frameProjection).mul(clippedProjection(portal, portal.camera).invert());
+        Matrix4f unclipped = new Matrix4f(frameProjection).mul(clippedProjection(portal).invert());
         return targets.viewDepthTransform().getBuffer(unclipped);
     }
 
@@ -2558,7 +2558,9 @@ public final class ClientPortalRenderer {
     }
 
     private Matrix4f clippedProjection(Portal portal) {
-        return clippedProjection(portal, camera);
+        // The clipping plane lives in mesh space. Recover depth with the same eye and
+        // rotation that drew the terrain, even after the entrance camera has been restored.
+        return clippedProjection(portal, portal.contentCamera);
     }
 
     private Matrix4f clippedProjection(Portal portal, CameraRenderState view) {
@@ -2927,6 +2929,9 @@ public final class ClientPortalRenderer {
     }
 
     private static PortalGpuMesh apertureMesh(Portal portal) {
+        if (!portal.shaped()) {
+            return PortalApertureMesh.quads(portal.renderAperture(), portal.affine == null ? portal.geometry : portal.affine.localGeometry());
+        }
         if (portal.affine != null) {
             ApertureDescriptor local = portal.affine.localGeometry();
             int subdivisions = PortalApertureMesh.subdivisions(requestedShapeSubdivisions(), local.apertureWidth(), local.apertureHeight());
@@ -2934,9 +2939,6 @@ public final class ClientPortalRenderer {
             portal.apertureFeather = edgeFeather();
             portal.apertureShape = portal.opening.mesh(portal.affine.localShape(), subdivisions, local.apertureMask());
             return PortalApertureMesh.shaped(portal.apertureShape, portal.affine.localAperture(), local);
-        }
-        if (!portal.shaped()) {
-            return PortalApertureMesh.quads(portal.aperture, portal.geometry);
         }
         int requested = requestedShapeSubdivisions();
         int subdivisions = PortalApertureMesh.subdivisions(requested, portal.geometry.apertureWidth(), portal.geometry.apertureHeight());
@@ -2956,7 +2958,7 @@ public final class ClientPortalRenderer {
             return true;
         }
         ApertureDescriptor geometry = portal.affine == null ? portal.geometry : portal.affine.localGeometry();
-        if (portal.affine == null && !portal.aperture.hasShape()) {
+        if (!portal.shaped()) {
             return true;
         }
         return portal.apertureSubdivisions == PortalApertureMesh.subdivisions(requestedShapeSubdivisions(),
@@ -3599,7 +3601,7 @@ public final class ClientPortalRenderer {
         }
 
         private boolean shaped() {
-            return opening.active() || affine != null || aperture.hasShape();
+            return opening.active() || (affine == null ? aperture.hasShape() : !affine.sample().shape().isFull());
         }
 
         private void advanceOpening() {
