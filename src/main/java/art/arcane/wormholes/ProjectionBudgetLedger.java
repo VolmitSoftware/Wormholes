@@ -276,6 +276,8 @@ final class ProjectionBudgetLedger {
         private final boolean admitsBlocks;
         private final long startedNanos;
         private final long deadlineNanos;
+        private UUID firstViewPortal;
+        private final long spareNanos;
         private boolean renderedBlocks;
         private boolean closed;
 
@@ -288,12 +290,25 @@ final class ProjectionBudgetLedger {
                 || estimate <= Math.max(0L, frameBudget.limitNanos - execution.spentNanos);
             this.startedNanos = nanoTime.getAsLong();
             long remainingNanos = Math.max(0L, frameBudget.limitNanos - execution.spentNanos);
+            this.spareNanos = remainingNanos;
             this.deadlineNanos = frameBudget.limitNanos == 0L || startedNanos > Long.MAX_VALUE - remainingNanos
                 ? Long.MAX_VALUE : startedNanos + remainingNanos;
         }
 
         boolean admitsBlocks() {
             return admitsBlocks;
+        }
+
+        // A whole crowd may arrive at one portal together. Use only the current
+        // thread's completed first views of that portal in this frame as estimates.
+        // Leave room for a second scan of the largest cost if the next eye differs.
+        boolean admitsSinglePortal(UUID portal) {
+            if (cost.peakNanos > 0L || portal == null) {
+                return admitsBlocks;
+            }
+            firstViewPortal = portal;
+            return admitsBlocks || (portal.equals(execution.firstViewPortal)
+                && execution.firstViewPeak > 0L && execution.firstViewPeak <= spareNanos / 2L);
         }
 
         long deadlineNanos() {
@@ -314,6 +329,13 @@ final class ProjectionBudgetLedger {
             long elapsedNanos = Math.max(0L, nanoTime.getAsLong() - startedNanos);
             execution.spentNanos += Math.min(elapsedNanos, Long.MAX_VALUE - execution.spentNanos);
             if (renderedBlocks && observerCosts.get(observerId) == cost) {
+                if (firstViewPortal != null) {
+                    if (!firstViewPortal.equals(execution.firstViewPortal)) {
+                        execution.firstViewPortal = firstViewPortal;
+                        execution.firstViewPeak = 0L;
+                    }
+                    execution.firstViewPeak = Math.max(execution.firstViewPeak, elapsedNanos);
+                }
                 cost.lastBlock = blockSequence.incrementAndGet();
                 long decayedPeak = cost.peakNanos - cost.peakNanos / OBSERVER_COST_DECAY_DIVISOR;
                 cost.peakNanos = Math.max(elapsedNanos, decayedPeak);
@@ -327,6 +349,8 @@ final class ProjectionBudgetLedger {
     }
 
     private static final class ExecutionBudget {
+        private UUID firstViewPortal;
+        private long firstViewPeak;
         private long spentNanos;
         private boolean startedBlocks;
     }

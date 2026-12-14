@@ -191,7 +191,9 @@ final class ProjectionInterestFrame {
                 blockCandidates.add(gazeCandidate(projector.getPortal(), eye, new GazeState(pendingScan, false, true)));
             }
         }
-        int desiredBlocks = observerBudget.admitsBlocks()
+        boolean admitted = blockCandidates.size() == 1 && !blockCandidates.getFirst().retiring()
+            ? observerBudget.admitsSinglePortal(blockCandidates.getFirst().id()) : observerBudget.admitsBlocks();
+        int desiredBlocks = admitted
             ? Math.min(Settings.PROJECTION_MAX_PORTALS_PER_OBSERVER_TICK, blockCandidates.size())
             : 0;
         int reservedUsed = Math.min(reservedBudget, desiredBlocks);

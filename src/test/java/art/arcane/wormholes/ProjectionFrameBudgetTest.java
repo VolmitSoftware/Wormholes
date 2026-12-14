@@ -59,6 +59,46 @@ final class ProjectionFrameBudgetTest {
     }
 
     @Test
+    void firstViewsShareOnlyASamePortalEstimateWithDoubleHeadroom() {
+        UUID portal = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        var frame = ledger.beginFrame(30_000);
+        for (int i = 0; i < 5; i++) {
+            try (var observer = frame.beginObserver(UUID.randomUUID())) {
+                assertTrue(observer.admitsSinglePortal(portal));
+                observer.recordBlockWork();
+                now.addAndGet(5_000_000L);
+            }
+            try (var observer = frame.beginObserver(UUID.randomUUID())) {
+                assertFalse(observer.admitsSinglePortal(other));
+            }
+        }
+        try (var observer = frame.beginObserver(UUID.randomUUID())) {
+            assertFalse(observer.admitsSinglePortal(portal));
+        }
+        var next = ledger.beginFrame(30_000);
+        render(next, UUID.randomUUID(), 1_000_000L);
+        try (var observer = next.beginObserver(UUID.randomUUID())) {
+            assertFalse(observer.admitsSinglePortal(portal));
+        }
+    }
+
+    @Test
+    void crowdEstimateCannotOverrideKnownSlowObserver() {
+        UUID slow = seed(26_000_000L);
+        UUID portal = UUID.randomUUID();
+        var frame = ledger.beginFrame(30_000);
+        try (var first = frame.beginObserver(UUID.randomUUID())) {
+            assertTrue(first.admitsSinglePortal(portal));
+            first.recordBlockWork();
+            now.addAndGet(5_000_000L);
+        }
+        try (var observer = frame.beginObserver(slow)) {
+            assertFalse(observer.admitsSinglePortal(portal));
+        }
+    }
+
+    @Test
     void firstOversizedObserverStillMakesProgress() {
         UUID expensive = seed(50_000_000L);
         UUID cheap = seed(1_000_000L);
