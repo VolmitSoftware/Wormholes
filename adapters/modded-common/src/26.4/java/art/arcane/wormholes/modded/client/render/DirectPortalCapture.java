@@ -84,7 +84,7 @@ final class DirectPortalCapture {
 
     /** The direct target is full resolution. Unchanged rays can sample the exact screen texel. */
     boolean pixelAligned(CameraRenderState camera, Matrix4fc lens) {
-        return !reuse || history.rotation().equals(camera.viewRotationMatrix) && history.lens().equals(lens);
+        return !reuse || history.pixelAligned(camera, lens);
     }
 
     private boolean matches(CameraRenderState camera, Matrix4fc lens, long tick, int width, int height) {

@@ -34,6 +34,11 @@ func makePipeline(_ mode: String) throws -> MTLRenderPipelineState {
     format.attributes[0].format = .float3
     format.attributes[0].offset = 0
     format.attributes[0].bufferIndex = 29
+    if mode == "history" {
+        format.attributes[1].format = .float2
+        format.attributes[1].bufferIndex = 28
+        format.layouts[28].stride = 8
+    }
     format.layouts[29].stride = 12
     desc.vertexDescriptor = format
     return try device.makeRenderPipelineState(descriptor: desc)
@@ -70,6 +75,12 @@ desc.isDepthWriteEnabled = true
 let depthState = device.makeDepthStencilState(descriptor: desc)!
 let direct = try makePipeline("direct")
 let regular = try makePipeline("composite")
+let history = try makePipeline("history")
+let corners: [Float] = [0, 0, 1, 0, 1, 1, 0, 1]
+let linear = MTLSamplerDescriptor()
+linear.minFilter = .linear
+linear.magFilter = .linear
+let historySampler = device.makeSamplerState(descriptor: linear)!
 let motion = try makePipeline("motion")
 let restore = try makePipeline("depth")
 let readback = device.makeBuffer(length: w * h * 4, options: .storageModeShared)!
@@ -102,6 +113,13 @@ func render(_ mode: String, _ model: simd_float4x4, _ map: simd_float4x4, _ alig
         enc.setFragmentSamplerState(sampler, index: slot)
     }
     switch mode {
+    case "history":
+        enc.setRenderPipelineState(history)
+        enc.setVertexBytes(corners, length: 32, index: 28)
+        enc.setVertexBytes(&dyn, length: 160, index: 0)
+        enc.setVertexBytes(&projection, length: 64, index: 1)
+        enc.setFragmentTexture(scene, index: 0)
+        enc.setFragmentSamplerState(historySampler, index: 0)
     case "direct":
         enc.setRenderPipelineState(direct)
         enc.setFragmentBytes(&dyn, length: 160, index: 0)
@@ -207,6 +225,65 @@ for (id, m) in cases.enumerated() {
     different += wrong
     total += drawn
 }
+// Stencil replay uses a linear sampler and explicit UV vertices. A stationary camera
+// must preserve the exact edges and high-frequency detail of the original screen.
+for (id, m) in cases.enumerated() {
+    _ = try render("history", m, m, true)
+    var wrong = 0
+    var drawn = 0
+    for i in result.indices where result[i].x >= 0 {
+        if result[i] != color[i] { wrong += 1 }
+        drawn += 1
+    }
+    if drawn == 0 { errors += 1 }
+    print("history", id, drawn, "samples", wrong, "different")
+    different += wrong
+    total += drawn
+}
+// Render an actual coverage mask first. A zero outside the aperture represents
+// the home world, or a different view sharing this target. Check both filters.
+for (id, m) in cases.enumerated() {
+    var samples = 0
+    var leaked = 0
+    for step in 0..<48 {
+        let angle = Float(step) * .pi / 8
+        var map = identity
+        map.columns.3.x = 2 * cos(angle) * 0.78 / Float(w)
+        map.columns.3.y = 2 * sin(angle) * 0.78 / Float(h)
+        if step >= 16 {
+            let scale: Float = step >= 32 ? 1.41 : 0.86
+            map.columns.0.x = scale * cos(angle * 0.04)
+            map.columns.1.y = map.columns.0.x
+            map.columns.0.y = scale * sin(angle * 0.04)
+            map.columns.1.x = -map.columns.0.y
+            map.columns.0.w = 0.03 * cos(angle)
+            map.columns.1.w = 0.03 * sin(angle)
+        }
+        let previous = map.inverse
+        let old = previous * m
+        scene.replace(region: region, mipmapLevel: 0, withBytes: color, bytesPerRow: w * 8)
+        _ = try render("regular", old, identity, true)
+        let mask = result.map { SIMD4<Float16>(repeating: $0.x < 0 ? 0 : 1) }
+        scene.replace(region: region, mipmapLevel: 0, withBytes: mask, bytesPerRow: w * 8)
+        for mode in ["direct", "history"] {
+            _ = try render(mode, m, mode == "direct" ? map : old, false)
+            for i in result.indices where result[i].x >= 0 {
+                let x = (Float(i % w) + 0.5) * 2 / Float(w) - 1
+                let y = (Float(i / w) + 0.5) * 2 / Float(h) - 1
+                let ray = previous * F(x, y, 0, 1)
+                // Rays outside the previous screen are rejected by the CPU coverage test.
+                if max(abs(ray.x), abs(ray.y)) >= ray.w * 0.99 { continue }
+                samples += 1
+                if result[i].x != 1 { leaked += 1 }
+            }
+        }
+    }
+    if samples == 0 { errors += 1 }
+    print("mask", id, samples, "samples", leaked, "outside")
+    total += samples
+    different += leaked
+}
+scene.replace(region: region, mipmapLevel: 0, withBytes: color, bytesPerRow: w * 8)
 // Reuse a shifted capture. Exclude the deliberate inset around its edge.
 for shift in [-4, -1, 1, 7] {
     var transform = identity
@@ -220,10 +297,10 @@ for shift in [-4, -1, 1, 7] {
     }
 }
 print(total, "drawn", different, "sampling errors", errors, "depth or reference errors")
-for mode in ["regular", "direct"] {
+for mode in ["regular", "direct", "history"] {
     var times = [Double]()
     for j in 0..<18 {
-        let elapsed = try render(mode, cases[0], identity, true, 128)
+        let elapsed = try render(mode, cases[0], mode == "history" ? cases[0] : identity, true, 128)
         if j >= 4 { times.append(elapsed) }
     }
     print(mode, times.sorted()[times.count / 2], "us/draw")

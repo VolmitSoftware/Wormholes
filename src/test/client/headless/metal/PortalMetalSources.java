@@ -78,6 +78,10 @@ public final class PortalMetalSources {
             Files.writeString(dir.resolve(mode + ".vs.metal"), translate("portal_composite", true, defines));
             Files.writeString(dir.resolve(mode + ".fs.metal"), translate(mode.equals("depth") ? "portal_view_depth" : "portal_composite", false, defines));
         }
+        for (boolean vertex : List.of(false, true)) {
+            Files.writeString(dir.resolve(vertex ? "history.vs.metal" : "history.fs.metal"),
+                translate("portal_stencil_aperture", vertex, "#define PORTAL_HISTORY"));
+        }
         Files.write(dir.resolve("weather.cpu"), MetalCloudTextures.bakeWeather()[0]);
         Files.write(dir.resolve("noise.cpu"), MetalCloudTextures.bakeNoise()[0]);
         String clouds = ShadeMsl.resource("clouds.metal");

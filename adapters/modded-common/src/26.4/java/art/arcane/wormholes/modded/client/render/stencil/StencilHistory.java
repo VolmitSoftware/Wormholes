@@ -215,11 +215,12 @@ final class StencilHistory implements AutoCloseable {
         }
     }
 
-    void draw(RenderPass pass, CameraRenderState camera) {
+    void draw(RenderPass pass, CameraRenderState camera, Matrix4fc projection) {
         pass.setUniform("Sampler0", color.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
-        Matrix4f previous = new Matrix4f(pose.lens()).mul(pose.rotation());
+        boolean aligned = pose.pixelAligned(camera, projection);
+        Matrix4f previous = aligned ? new Matrix4f() : new Matrix4f(pose.lens()).mul(pose.rotation());
         pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(
-            new DynamicGpuData.Transform(camera.viewRotationMatrix, new Vector4f(1), new Vector3f(), previous)));
+            new DynamicGpuData.Transform(camera.viewRotationMatrix, new Vector4f(1), new Vector3f(aligned ? 1 : 0, 0, 0), previous)));
         batch.draw(pass);
     }
 

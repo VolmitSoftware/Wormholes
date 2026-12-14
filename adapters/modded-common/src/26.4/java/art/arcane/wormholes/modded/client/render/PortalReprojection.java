@@ -107,6 +107,11 @@ public final class PortalReprojection<T> {
         return Math.max(Math.abs(u), Math.abs(v)) < w * (1 - 1.0e-5);
     }
 
+    /** Even a subpixel lens jitter needs reprojection, although it can safely reuse the image. */
+    public boolean pixelAligned(CameraRenderState camera, Matrix4fc projection) {
+        return camera.pos.equals(eye) && rotation.equals(camera.viewRotationMatrix) && lens.equals(projection);
+    }
+
     private boolean sameFrustum(CameraRenderState camera, Matrix4fc projection) {
         // TAA shifts the optical center by subpixel offsets, even at rest. The sampler clamps
         // those edge samples. A real turn or zoom can expose rays outside a clipped capture.

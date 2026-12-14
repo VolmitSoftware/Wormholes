@@ -23,7 +23,7 @@ void main() {
     gl_FragDepth = min(depth, 1.0);
     vec2 uv = (gl_FragCoord.xy - TargetSize.zw) / TargetSize.xy;
 #ifdef PORTAL_DIRECT
-    if (ModelOffset.x < 0.5) uv = portalCaptureUV(capture, corner);
+    if (ModelOffset.x < 0.5) uv = portalCaptureUV(capture, corner, vec2(textureSize(Sampler0, 0)));
 #endif
     fragColor = texture(Sampler0, uv);
 #ifdef PORTAL_DIRECT

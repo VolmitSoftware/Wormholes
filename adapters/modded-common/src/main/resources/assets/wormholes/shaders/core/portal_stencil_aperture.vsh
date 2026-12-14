@@ -18,10 +18,12 @@ layout(location = 1) out vec3 portalViewPosition;
 
 #ifdef PORTAL_HISTORY
 layout(location = 1) out vec3 capture;
+layout(location = 2) flat out float pixelAligned;
 #endif
 void main() {
 #ifdef PORTAL_HISTORY
-    capture = (TextureMat * vec4(Position, 1.0)).xyw;
+    pixelAligned = ModelOffset.x;
+    capture = pixelAligned > 0.5 ? vec3(0.0, 0.0, 1.0) : (TextureMat * vec4(Position, 1.0)).xyw;
 #endif
     vec4 position = ProjMat * ModelViewMat * vec4(Position, 1.0);
 #ifdef PORTAL_COATING

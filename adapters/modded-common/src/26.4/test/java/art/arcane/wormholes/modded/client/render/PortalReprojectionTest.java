@@ -27,6 +27,22 @@ public class PortalReprojectionTest extends MinecraftTestBase {
     }
 
     @Test
+    public void onlyExactScreenRaysCanBypassHistorySampling() {
+        history.remember(camera, lens, openings, 1, true, false);
+        assertTrue(history.pixelAligned(camera, new Matrix4f(lens)));
+        Matrix4f jittered = new Matrix4f(lens).m21(.0001f);
+        assertTrue(history.matches(camera, jittered, openings, 1));
+        assertFalse(history.pixelAligned(camera, jittered));
+        camera.viewRotationMatrix.rotateZ(.0001f);
+        assertFalse(history.pixelAligned(camera, lens));
+        camera.viewRotationMatrix.identity();
+        camera.pos = camera.pos.add(0, 0, .0001);
+        assertFalse(history.pixelAligned(camera, lens));
+        history.forget();
+        assertFalse(history.pixelAligned(camera, lens));
+    }
+
+    @Test
     public void turnsWithoutCurrentBoundsRequireFullCaptures() {
         history.remember(camera, lens, openings, 1, false, false);
         camera.viewRotationMatrix.rotateY(.05f);

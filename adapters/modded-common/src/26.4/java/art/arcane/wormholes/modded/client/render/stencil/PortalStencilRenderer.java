@@ -350,7 +350,7 @@ public final class PortalStencilRenderer {
         pendingHistory = false;
         pass.setPipeline(compiled(StencilPipelines.HISTORY, pass));
         RenderSystem.bindDefaultUniforms(pass);
-        history.draw(pass, camera);
+        history.draw(pass, camera, projection);
         for (int i = 0; i < selectedViews.get(0).size(); i++) {
             layers.claimView();
         }
