@@ -55,7 +55,7 @@ public final class MotionServerProbe implements ModInitializer {
     private static final Path ENABLE = Path.of("motion-probe.enabled");
     private static final Path PLACEMENT = Path.of("motion-probe.saved");
     private static final long CAPS = ViewStreamCapability.of(ViewStreamCapability.PLATES, ViewStreamCapability.MESH_RENDER,
-        ViewStreamCapability.AFFINE_PORTALS, ViewStreamCapability.LOCAL_MESH, ViewStreamCapability.MESH_EMPTY,
+        ViewStreamCapability.AFFINE_PORTALS, ViewStreamCapability.LOCAL_MESH, ViewStreamCapability.MESH_EMPTY, ViewStreamCapability.MESH_REUSE,
         ViewStreamCapability.BRICK_CACHE, ViewStreamCapability.DEST_LIGHT) | ClientViewExtensions.PORTAL_GRAB | ClientViewExtensions.PORTAL_GRAB_SNAP | ClientViewExtensions.REMOTE_VIEW
         | ClientViewExtensions.SEAMLESS_TRAVEL | ClientViewExtensions.ROOT_SOURCE | ClientViewExtensions.PORTAL_USE
         | ClientViewExtensions.PORTAL_ACTION;
@@ -235,7 +235,7 @@ public final class MotionServerProbe implements ModInitializer {
                     server.overworld().removeBlock(newInput, false);
                     runtime.portals().flushWrites().join();
                     Files.write(PLACEMENT, List.of(source.getId().toString(), released.toString()));
-                    finish("PASS live");
+                    pass("live");
                 }
             }
         } catch (Throwable failure) {
@@ -335,7 +335,7 @@ public final class MotionServerProbe implements ModInitializer {
                 require(player.level() == destination() && Math.abs(player.getX() - 12.5) < 1, "crossing reaches linked exit");
                 require(dimensionReset == crossDimension, "dimension reset matches the crossing");
                 editor.connection.acknowledgePosition();
-                finish("PASS restart");
+                pass("restart");
             }
         }
     }
@@ -353,8 +353,20 @@ public final class MotionServerProbe implements ModInitializer {
         System.out.println("MOTION_CHECK " + tick + " " + label);
     }
 
+    private void pass(String stage) {
+        require(editor.meshBegins > 0 && editor.cacheCycles == editor.meshBegins, "cache claims and revocations for each generation");
+        require(editor.localCycles == (crossDimension ? 0 : editor.meshBegins), "local claims for same-world generations");
+        require(editor.stale == 0 && (!restarted || editor.acknowledged > 0), "mesh acknowledgements");
+        finish("PASS " + stage);
+    }
+
     private void finish(String status) {
         done = true;
+        if (editor != null) {
+            System.out.println("MOTION_MESH begins=" + editor.meshBegins + " cached=" + editor.cacheCycles
+                + " local=" + editor.localCycles + " ack=" + editor.acknowledged + " stale=" + editor.stale
+                + " negotiated=" + editor.negotiated);
+        }
         MinecraftGameTestPlayer.closeConnected();
         System.out.println("MOTION_RESULT " + status);
     }
@@ -363,6 +375,13 @@ public final class MotionServerProbe implements ModInitializer {
         final MinecraftGameTestPlayer connection;
         final Map<Integer, ViewStreamMessage.PortalAffine> samples = new HashMap<>();
         TravelMessage.TravelBegin arm;
+        int meshBegins;
+        int acknowledged;
+        int cacheCycles;
+        int localCycles;
+        int stale;
+        int sequence;
+        long negotiated;
         boolean accepted;
         boolean held;
 
@@ -419,7 +438,17 @@ public final class MotionServerProbe implements ModInitializer {
                             CAPS, 512 * 1024, 0, "fabric");
                         require(runtime.clientViews().receivePlay(player(), CODEC.encodeC2S(hello)) == ViewStreamInbound.HELLO_ACCEPTED, "hello");
                     }
-                    case ViewStreamMessage.Accept accept -> accepted = (accept.caps() & ClientViewExtensions.PORTAL_GRAB) != 0;
+                    case ViewStreamMessage.Accept accept -> {
+                        negotiated = accept.caps();
+                        accepted = (negotiated & ClientViewExtensions.PORTAL_GRAB) != 0;
+                    }
+                    case ViewStreamMessage.MeshBegin begin -> claims(begin);
+                    case ViewStreamMessage.MeshSection section -> {
+                        var ack = new ViewStreamMessage.MeshAck(section.portalKey(), section.generation(),
+                            section.sectionX(), section.sectionY(), section.sectionZ(), section.revision());
+                        if (sendMesh(ack)) acknowledged++;
+                        else stale++;
+                    }
                     case ViewStreamMessage.Extension extension -> {
                         if (extension.payload() instanceof TravelMessage.TravelBegin route && route.sourcePortal().equals(source.getId())) {
                             arm = route;
@@ -441,6 +470,33 @@ public final class MotionServerProbe implements ModInitializer {
                 }
                 if ((frame.flags() & ViewStreamLimits.FLAG_LAST) != 0 && accepted) {
                     runtime.clientViews().receivePlay(player(), CODEC.encodeC2S(new ViewStreamMessage.Ack(frame.seq(), tick, 0)));
+                }
+            }
+        }
+
+        private boolean sendMesh(ViewStreamMessage message) throws Exception {
+            return runtime.clientViews().receivePlay(player(), CODEC.encodeC2S(message)) == ViewStreamInbound.HANDLED;
+        }
+
+        private void claims(ViewStreamMessage.MeshBegin begin) throws Exception {
+            meshBegins++;
+            var grid = begin.bounds().sectionBounds();
+            int key = begin.portalKey();
+            int generation = begin.generation();
+            var first = new ViewStreamMessage.MeshCoordinate(grid.minX(), grid.minY(), grid.minZ());
+            var last = new ViewStreamMessage.MeshCoordinate(grid.maxX(), grid.maxY(), grid.maxZ());
+            if (ViewStreamCapability.MESH_REUSE.in(negotiated)) {
+                var claim = new ViewStreamMessage.MeshClaim(first.x(), first.y(), first.z(), 71);
+                if (sendMesh(new ViewStreamMessage.MeshCached(key, generation, ++sequence, true, List.of(claim, claim)))
+                    && sendMesh(new ViewStreamMessage.MeshCached(key, generation, ++sequence, false, List.of(claim)))) {
+                    cacheCycles++;
+                }
+            }
+            if (!crossDimension && ViewStreamCapability.LOCAL_MESH.in(negotiated)) {
+                var sections = List.of(first, last, first);
+                if (sendMesh(new ViewStreamMessage.MeshLocal(key, generation, ++sequence, true, sections, List.of()))
+                    && sendMesh(new ViewStreamMessage.MeshLocal(key, generation, ++sequence, false, sections, List.of()))) {
+                    localCycles++;
                 }
             }
         }

@@ -39,6 +39,11 @@ From the Wormholes checkout, build the production mod and test mod together.
 5. Treat any `MOTION_RESULT FAIL` or missing result as a failure. After
    shutdown, remove the disposable instance and its world.
 
+Each generation exercises duplicate cached mesh claims and revocations. Same-world
+views also claim and release local sections at both extremes of the section grid.
+Check `MOTION_MESH` for accepted acknowledgements on restart and zero stale
+acknowledgements on both runs.
+
 The simulated players acknowledge teleports and request actions through the
 server's packet handlers. The probe verifies server state and outbound messages.
 It cannot measure client frame timing, draw shader output or emulate network latency.
