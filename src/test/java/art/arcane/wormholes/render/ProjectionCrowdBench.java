@@ -35,10 +35,12 @@ public final class ProjectionCrowdBench {
     private static final ThreadMXBean CPU = (ThreadMXBean) ManagementFactory.getThreadMXBean();
     private static final ServerVersion VERSION = ServerVersion.getLatest();
     private final ProjectionClientChunkTracker tracker = new ProjectionClientChunkTracker();
+    private boolean sent = true;
+    private long revision = 1;
     private final ProjectionChunkVisibility chunks = new ProjectionChunkVisibility() {
-        public boolean isChunkSent(Player player, int x, int z) { return true; }
+        public boolean isChunkSent(Player player, int x, int z) { return sent; }
         public boolean tracksWriteCompletion() { return true; }
-        public long revision(Player player) { return 1L; }
+        public long revision(Player player) { return revision; }
         public long chunkRevision(Player player, int x, int z) { return 1L; }
         public void watchBlockUpdates(UUID id, ProjectionBlockUpdateRepair repair) { tracker.watchBlockUpdates(id, repair); }
         public void unwatchBlockUpdates(UUID id, ProjectionBlockUpdateRepair repair) { tracker.unwatchBlockUpdates(id, repair); }
@@ -177,6 +179,47 @@ public final class ProjectionCrowdBench {
         arbiter.clear();
     }
 
+    // Slow clients often receive unrelated chunks while waiting for the aperture.
+    // Time only retries. Loading the missing chunk must still deliver every cell.
+    private void deferred(int rounds) {
+        sent = false;
+        var claims = new Long2ObjectOpenHashMap<BlockClaim<BlockData, ProjectionWorldView>>(cells);
+        var block = claim(21);
+        for (int i = 0; i < cells; i++) {
+            claims.put(CellKeys.pack(-16 + (i & 15), 64 + (i >>> 8), -17 + ((i >>> 4) & 15)), block);
+        }
+        for (Player viewer : viewers) {
+            if (arbiter.submit(viewer, portal, world, claims, 2, false).getBlockChanges() != 0) throw new AssertionError();
+        }
+        long[] nanos = new long[rounds];
+        long[] allocated = new long[rounds];
+        for (int pass = -5; pass < rounds; pass++) {
+            revision++;
+            long alloc = CPU.getCurrentThreadAllocatedBytes();
+            long start = System.nanoTime();
+            for (Player viewer : viewers) {
+                if (arbiter.retryPending(viewer, world).getBlockChanges() != 0) throw new AssertionError();
+            }
+            if (pass >= 0) {
+                nanos[pass] = System.nanoTime() - start;
+                allocated[pass] = CPU.getCurrentThreadAllocatedBytes() - alloc;
+            }
+        }
+        if (!recorder.sent().isEmpty()) throw new AssertionError("Wrote into missing chunk");
+        sent = true;
+        revision++;
+        for (int i = 0; i < viewers.length; i++) {
+            if (arbiter.retryPending(viewers[i], world).getBlockChanges() != cells) throw new AssertionError();
+            deliver(i, cells, claims.clone());
+        }
+        Arrays.sort(nanos);
+        Arrays.sort(allocated);
+        System.out.printf("DEFERRED viewers=%d cells=%d packets=%d bytes=%d median_ns=%d p95_ns=%d alloc=%d%n",
+            viewers.length, cells, packets, bytes, nanos[rounds / 2], nanos[(int) Math.ceil(rounds * 0.95) - 1],
+            allocated[rounds / 2]);
+        arbiter.clear();
+    }
+
     private void run(int edits, int rounds) {
         var a = new Long2ObjectOpenHashMap<BlockClaim<BlockData, ProjectionWorldView>>(cells);
         var b = new Long2ObjectOpenHashMap<BlockClaim<BlockData, ProjectionWorldView>>(cells);
@@ -244,6 +287,10 @@ public final class ProjectionCrowdBench {
         }
         var recorder = ProjectedEntityPacketRecorder.installWithBatchUser();
         try {
+            if (args.length == 4 && args[3].equals("deferred")) {
+                new ProjectionCrowdBench(count, cells, recorder).deferred(rounds);
+                return;
+            }
             if (opening) {
                 new ProjectionCrowdBench(count, cells, recorder).opening(rounds);
                 return;

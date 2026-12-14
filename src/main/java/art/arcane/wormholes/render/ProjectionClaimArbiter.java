@@ -743,10 +743,13 @@ public final class ProjectionClaimArbiter {
                             observerClaims.lighting.discardChunk(chunkX, chunkZ);
                         }
                         if (winner != null) {
-                            observerClaims.pendingSendKeys.add(key);
-                            if (winner.requiresLightOverlay(sourceLightingEnabled(observerClaims))) {
-                                observerClaims.pendingLightingKeys.add(key);
+                            observerClaims.waitingChunks.computeIfAbsent(chunkKey, ChunkCellSet::new).add(key);
+                        } else {
+                            ChunkCellSet waiting = observerClaims.waitingChunks.get(chunkKey);
+                            if (waiting != null && waiting.remove(key) && waiting.isEmpty()) {
+                                observerClaims.waitingChunks.remove(chunkKey);
                             }
+                            observerClaims.blockRepair.release(key);
                         }
                         continue;
                     }
@@ -975,6 +978,27 @@ public final class ProjectionClaimArbiter {
         return Settings.LIGHTING_FIDELITY || !state.sourceLightingPortals.isEmpty();
     }
 
+    // Paper's sent-chunk query can catch up after the write callback. Retry once
+    // per missing chunk even if the packet tracker has no newer revision.
+    private void collectReadyChunks(Player observer, ObserverClaims state) {
+        if (state.waitingChunks.isEmpty()) return;
+        var iterator = Long2ObjectMaps.fastIterator(state.waitingChunks);
+        while (iterator.hasNext()) {
+            var entry = iterator.next();
+            long chunk = entry.getLongKey();
+            if (!chunkVisibility.isChunkSent(observer, CellKeys.chunkX(chunk), CellKeys.chunkZ(chunk))) continue;
+            state.chunkSentMemo.remove(chunk);
+            state.chunkRevisionMemo.remove(chunk);
+            entry.getValue().forEach(key -> {
+                var winner = state.claimSet.getWinningClaim(key);
+                if (winner == null) return;
+                state.pendingSendKeys.add(key);
+                if (winner.requiresLightOverlay(sourceLightingEnabled(state))) state.pendingLightingKeys.add(key);
+            });
+            iterator.remove();
+        }
+    }
+
     private void reconcileClientChunks(Player observer, ObserverClaims state) {
         long lifecycle = state.blockRepair.lifecycle();
         if (state.repairLifecycle != lifecycle) {
@@ -1024,6 +1048,7 @@ public final class ProjectionClaimArbiter {
         overwritten.clear();
         reconcileFidelity(observer, state);
         replayBiomes(observer, state);
+        collectReadyChunks(observer, state);
         long revision = chunkVisibility.revision(observer);
         if (revision != Long.MIN_VALUE && revision == state.clientChunkRevision) {
             return;
@@ -1408,6 +1433,7 @@ public final class ProjectionClaimArbiter {
         state.restoreWrites.clear();
         state.restoringBlockEntities.clear();
         state.sentChunks.clear();
+        state.waitingChunks.clear();
         state.chunkSentMemo.clear();
         state.chunkRevisionMemo.clear();
         state.discardedLightingChunks.clear();
@@ -1490,6 +1516,7 @@ public final class ProjectionClaimArbiter {
         private final LongOpenHashSet externalBlockKeys;
         private final Long2ObjectOpenHashMap<BlockData> sentBlocks;
         private final Long2ObjectOpenHashMap<SentChunk> sentChunks;
+        private final Long2ObjectOpenHashMap<ChunkCellSet> waitingChunks = new Long2ObjectOpenHashMap<>(2);
         private final Long2ByteOpenHashMap chunkSentMemo;
         private final Long2LongOpenHashMap chunkRevisionMemo;
         private final LongOpenHashSet discardedLightingChunks;

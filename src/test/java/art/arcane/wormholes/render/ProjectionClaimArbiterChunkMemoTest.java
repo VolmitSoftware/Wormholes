@@ -237,6 +237,64 @@ public final class ProjectionClaimArbiterChunkMemoTest {
     }
 
     @Test
+    public void visibilityCanCatchUpAfterTheLastChunkPacketWithoutAnotherRevision() {
+        AtomicLong revision = new AtomicLong(3L);
+        AtomicBoolean visible = new AtomicBoolean(false);
+        List<Location> sent = new ArrayList<>();
+        Player observer = player(sent);
+        World world = world();
+        ILocalPortal portal = portal();
+        ProjectionClaimArbiter arbiter = new ProjectionClaimArbiter(ignored -> availableView(world),
+            new BukkitProjectionOutput(countingVisibility(new AtomicInteger(), visible, revision, new AtomicLong(1L)),
+                portalId -> List.of()));
+        assertEquals(0, arbiter.submit(observer, portal, world, claims(blockData("a")), 2, false).getBlockChanges());
+        for (int tick = 0; tick < 5; tick++) {
+            assertEquals(0, arbiter.retryPending(observer, world).getBlockChanges());
+        }
+        visible.set(true);
+        assertEquals(1, arbiter.retryPending(observer, world).getBlockChanges());
+        assertEquals(0, arbiter.retryPending(observer, world).getBlockChanges());
+        assertEquals(1, sent.size());
+    }
+
+    @Test
+    public void independentlyArrivingChunksUseOnlyCurrentClaims() {
+        AtomicBoolean west = new AtomicBoolean();
+        AtomicBoolean east = new AtomicBoolean();
+        List<Location> sent = new ArrayList<>();
+        Player observer = player(sent);
+        World world = world();
+        ILocalPortal portal = portal();
+        ProjectionChunkVisibility visibility = (player, x, z) -> x < 0 ? west.get() : east.get();
+        ProjectionClaimArbiter arbiter = new ProjectionClaimArbiter(ignored -> availableView(world),
+            new BukkitProjectionOutput(visibility, portalId -> List.of()));
+        var initial = claims(blockData("old"));
+        initial.put(packKey(-1, -20, 5), initial.get(CELL));
+        initial.put(packKey(-5, 70, 5), initial.get(CELL));
+        assertEquals(0, arbiter.submit(observer, portal, world, initial, 2, false).getBlockChanges());
+        var current = claims(blockData("new"));
+        current.put(packKey(-1, -20, 5), current.get(CELL));
+        assertEquals(0, arbiter.submit(observer, portal, world, current, 2, false).getBlockChanges());
+        west.set(true);
+        assertEquals(1, arbiter.retryPending(observer, world).getBlockChanges());
+        assertEquals(-1, sent.getFirst().getBlockX());
+        assertEquals(-20, sent.getFirst().getBlockY());
+        assertEquals(0, arbiter.retryPending(observer, world).getBlockChanges());
+        east.set(true);
+        assertEquals(1, arbiter.retryPending(observer, world).getBlockChanges());
+        assertEquals(3, sent.getLast().getBlockX());
+        west.set(false);
+        east.set(false);
+        assertEquals(0, arbiter.retryPending(observer, world).getBlockChanges());
+        assertEquals(0, arbiter.release(observer, portal, world, false).getBlockChanges());
+        assertTrue(arbiter.isIdle());
+        west.set(true);
+        east.set(true);
+        assertEquals(0, arbiter.retryPending(observer, world).getBlockChanges());
+        assertEquals(2, sent.size());
+    }
+
+    @Test
     public void unsupportedRevisionRequeriesVisibilityEveryPass() {
         AtomicInteger sentQueries = new AtomicInteger();
         AtomicBoolean chunkSent = new AtomicBoolean(true);
