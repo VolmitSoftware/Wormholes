@@ -107,7 +107,7 @@ sourceSets {
             java.exclude(testClass.replace('.', '/') + '.java')
         }
     }
-    clientTestLauncher {
+    isolatedTestLauncher {
         compileClasspath += sourceSets.test.compileClasspath
         runtimeClasspath += sourceSets.test.runtimeClasspath
     }
@@ -189,7 +189,7 @@ dependencies {
     bundle('com.github.VolmitSoftware.VolmLib:volmlib-web:master-SNAPSHOT')
     testImplementation('junit:junit:4.13.2')
     testImplementation('org.mockito:mockito-core:5.23.0')
-    clientTestLauncherImplementation('org.junit.platform:junit-platform-launcher:6.1.2')
+    isolatedTestLauncherImplementation('org.junit.platform:junit-platform-launcher:6.1.2')
     testRuntimeOnly('org.junit.platform:junit-platform-launcher:6.1.2')
     testRuntimeOnly('org.junit.vintage:junit-vintage-engine:6.1.2')
 }
@@ -248,11 +248,7 @@ tasks.named('test').configure {
 TaskProvider<Test> clientTest = tasks.register('clientTest', Test) {
     group = 'verification'
     description = 'Runs client unit tests with the client-side FML test launcher.'
-    systemProperty('wormholes.clientTestRoot', layout.buildDirectory.dir('client-junit').get().asFile.absolutePath)
     testClassesDirs = sourceSets.test.output.classesDirs
-    classpath = sourceSets.clientTestLauncher.output + sourceSets.test.runtimeClasspath.filter { File dependency ->
-        !dependency.name.startsWith('junit-fml-')
-    }
     useJUnitPlatform()
     Test serverTest = tasks.named('test', Test).get()
     dependsOn(serverTest.dependsOn)
@@ -263,6 +259,17 @@ TaskProvider<Test> clientTest = tasks.register('clientTest', Test) {
     }
     for (String testClass : irisRuntimeTestClasses) {
         exclude(testClass.replace('.', '/') + '*.class')
+    }
+}
+
+// junit-fml uses the process working directory for every fork. Both distributions
+// need distinct game directories even when their tests run at the same time.
+tasks.withType(Test).configureEach {
+    String distribution = name == 'clientTest' ? 'CLIENT' : 'DEDICATED_SERVER'
+    systemProperty('wormholes.testDist', distribution)
+    systemProperty('wormholes.testRoot', layout.buildDirectory.dir("junit/${name}").get().asFile.absolutePath)
+    classpath = sourceSets.isolatedTestLauncher.output + sourceSets.test.runtimeClasspath.filter { File dependency ->
+        !dependency.name.startsWith('junit-fml-')
     }
 }
 
