@@ -19,6 +19,6 @@ public abstract class VanillaTerrainExtractorMixin {
     @Inject(method = "extract", at = @At(value = "INVOKE",
         target = "Lnet/minecraft/client/renderer/LevelRenderer;visibleSections()Lit/unimi/dsi/fastutil/objects/ObjectArrayList;"))
     private void wormholes$discoverInitializedTerrain(DeltaTracker tracker, Camera camera, float partialTicks, CallbackInfo callback) {
-        VanillaTerrainBackend.INSTANCE.discoverSections(levelRenderer);
+        VanillaTerrainBackend.INSTANCE.discoverSections(levelRenderer, camera);
     }
 }

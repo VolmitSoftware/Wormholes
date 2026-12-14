@@ -37,7 +37,7 @@ public class SodiumTaskSweepTest extends MinecraftTestBase {
         terrain.renderable.prepareForTraversal();
         terrain.renderable.traverse((x, y, z) -> rendered.add(SectionPos.asLong(x, y, z)), viewport(8.0D), DISTANCE, false);
         assertTrue(rendered.isEmpty());
-        SodiumTaskSweep.Work work = SodiumTaskSweep.arrival(terrain.sections, viewport(8.0D), DISTANCE);
+        SodiumTaskSweep.Work work = terrain.sweep(8.0D);
         assertFalse(work.complete());
         assertEquals(1, work.pending().size());
         assertEquals(SectionPos.asLong(1, 4, 0), work.pending().dequeueNextSectionPos());
@@ -51,12 +51,12 @@ public class SodiumTaskSweepTest extends MinecraftTestBase {
         SodiumArrivalSection arrival = (SodiumArrivalSection) dirty;
         when(arrival.wormholes$buildsPending()).thenReturn(true);
         terrain.add(dirty);
-        SodiumTaskSweep.Work submitted = SodiumTaskSweep.arrival(terrain.sections, viewport(8.0D), DISTANCE);
+        SodiumTaskSweep.Work submitted = terrain.sweep(8.0D);
         assertTrue(submitted.pending().isEmpty());
         assertFalse(submitted.complete());
         when(arrival.wormholes$terrainComplete()).thenReturn(true);
         when(arrival.wormholes$buildsPending()).thenReturn(false);
-        assertTrue(SodiumTaskSweep.arrival(terrain.sections, viewport(8.0D), DISTANCE).complete());
+        assertTrue(terrain.sweep(8.0D).complete());
     }
 
     @Test
@@ -66,9 +66,9 @@ public class SodiumTaskSweepTest extends MinecraftTestBase {
         first.add(section(80, ChunkUpdateTypes.INITIAL_BUILD, false));
         Terrain second = new Terrain();
         second.add(section(0, ChunkUpdateTypes.REBUILD, false));
-        assertTrue(SodiumTaskSweep.arrival(first.sections, viewport(8.0D), DISTANCE).complete());
-        assertFalse(SodiumTaskSweep.arrival(first.sections, viewport(1288.0D), DISTANCE).complete());
-        assertFalse(SodiumTaskSweep.arrival(second.sections, viewport(8.0D), DISTANCE).complete());
+        assertTrue(first.sweep(8.0D).complete());
+        assertFalse(first.sweep(1288.0D).complete());
+        assertFalse(second.sweep(8.0D).complete());
     }
 
     @Test
@@ -80,10 +80,10 @@ public class SodiumTaskSweepTest extends MinecraftTestBase {
         RenderSection replacement = section(0, ChunkUpdateTypes.INITIAL_BUILD, false);
         terrain.add(replacement);
         assertEquals(previous, terrain.storage.getCurrent(0, 4, 0));
-        assertFalse(SodiumTaskSweep.arrival(terrain.sections, viewport(8.0D), DISTANCE).complete());
+        assertFalse(terrain.sweep(8.0D).complete());
         terrain.forest.remove(0, 4, 0);
         terrain.storage.queueRemove(SectionPos.asLong(0, 4, 0));
-        assertTrue(SodiumTaskSweep.arrival(terrain.sections, viewport(8.0D), DISTANCE).complete());
+        assertTrue(terrain.sweep(8.0D).complete());
         terrain.storage.endSafeReadPhase();
     }
 
@@ -92,9 +92,8 @@ public class SodiumTaskSweepTest extends MinecraftTestBase {
         Terrain terrain = new Terrain();
         terrain.add(section(8, ChunkUpdateTypes.REBUILD, false));
         terrain.add(section(9, ChunkUpdateTypes.REBUILD, false));
-        SodiumTaskSweep.Work work = SodiumTaskSweep.arrival(terrain.sections, viewport(8.0D), DISTANCE);
+        SodiumTaskSweep.Work work = terrain.sweep(8.0D);
         assertFalse(work.complete());
-        assertEquals(1, work.unfinished().size());
         assertEquals(1, work.pending().size());
         assertEquals(SectionPos.asLong(8, 4, 0), work.pending().dequeueNextSectionPos());
     }
@@ -104,8 +103,8 @@ public class SodiumTaskSweepTest extends MinecraftTestBase {
         Terrain terrain = new Terrain();
         terrain.add(section(-9, ChunkUpdateTypes.REBUILD, false));
         terrain.add(section(-10, ChunkUpdateTypes.REBUILD, false));
-        SodiumTaskSweep.Work work = SodiumTaskSweep.arrival(terrain.sections, viewport(-0.25D), DISTANCE);
-        assertEquals(1, work.unfinished().size());
+        SodiumTaskSweep.Work work = terrain.sweep(-0.25D);
+        assertFalse(work.complete());
         assertEquals(1, work.pending().size());
         assertEquals(SectionPos.asLong(-9, 4, 0), work.pending().dequeueNextSectionPos());
     }
@@ -115,10 +114,9 @@ public class SodiumTaskSweepTest extends MinecraftTestBase {
         Terrain terrain = new Terrain();
         terrain.add(section(0, 0, true));
         terrain.add(section(1024, ChunkUpdateTypes.INITIAL_BUILD, false));
-        SodiumTaskSweep.Work work = SodiumTaskSweep.arrival(terrain.sections, viewport(8.0D), DISTANCE);
+        SodiumTaskSweep.Work work = terrain.sweep(8.0D);
         assertTrue(work.complete());
         assertTrue(work.pending().isEmpty());
-        assertTrue(work.unfinished().isEmpty());
     }
 
     @Test
@@ -127,14 +125,13 @@ public class SodiumTaskSweepTest extends MinecraftTestBase {
         RenderSection far = section(80, 0, false);
         when(((SodiumArrivalSection) far).wormholes$buildsPending()).thenReturn(true);
         terrain.add(far);
-        assertTrue(SodiumTaskSweep.arrival(terrain.sections, viewport(8.0D), DISTANCE).complete());
+        assertTrue(terrain.sweep(8.0D).complete());
         RenderSection near = section(0, 0, false);
         when(((SodiumArrivalSection) near).wormholes$buildsPending()).thenReturn(true);
         terrain.add(near);
-        SodiumTaskSweep.Work work = SodiumTaskSweep.arrival(terrain.sections, viewport(8.0D), DISTANCE);
+        SodiumTaskSweep.Work work = terrain.sweep(8.0D);
         assertFalse(work.complete());
         assertTrue(work.pending().isEmpty());
-        assertEquals(1, work.unfinished().size());
     }
 
     @Test
@@ -142,15 +139,15 @@ public class SodiumTaskSweepTest extends MinecraftTestBase {
         Terrain terrain = new Terrain();
         RenderSection section = section(0, ChunkUpdateTypes.INITIAL_BUILD, false);
         terrain.add(section);
-        DeferredTaskList initial = SodiumTaskSweep.pending(terrain.sections, viewport(8.0D), DISTANCE, viewport(8.0D));
+        DeferredTaskList initial = terrain.sweep(8.0D).pending();
         assertEquals(1, initial.size());
         when(section.getPendingUpdate()).thenReturn(0);
-        assertTrue(SodiumTaskSweep.pending(terrain.sections, viewport(8.0D), DISTANCE, viewport(8.0D)).isEmpty());
+        assertTrue(terrain.sweep(8.0D).pending().isEmpty());
         when(((SodiumArrivalSection) section).wormholes$terrainComplete()).thenReturn(true);
-        assertTrue(SodiumTaskSweep.arrival(terrain.sections, viewport(8.0D), DISTANCE).complete());
+        assertTrue(terrain.sweep(8.0D).complete());
         when(section.getPendingUpdate()).thenReturn(ChunkUpdateTypes.REBUILD);
         when(((SodiumArrivalSection) section).wormholes$terrainComplete()).thenReturn(false);
-        assertEquals(1, SodiumTaskSweep.pending(terrain.sections, viewport(8.0D), DISTANCE, viewport(8.0D)).size());
+        assertEquals(1, terrain.sweep(8.0D).pending().size());
     }
 
     @Test
@@ -159,11 +156,25 @@ public class SodiumTaskSweepTest extends MinecraftTestBase {
         terrain.add(section(-1, ChunkUpdateTypes.INITIAL_BUILD, false));
         terrain.add(section(5, ChunkUpdateTypes.INITIAL_BUILD, false));
 
-        DeferredTaskList facingEast = SodiumTaskSweep.pending(terrain.sections, viewport(8.0D), DISTANCE, facing(8.0D, true));
-        DeferredTaskList facingWest = SodiumTaskSweep.pending(terrain.sections, viewport(8.0D), DISTANCE, facing(8.0D, false));
+        DeferredTaskList facingEast = SodiumTaskSweep.collect(terrain.sections, viewport(8.0D), DISTANCE, facing(8.0D, true)).pending();
+        DeferredTaskList facingWest = SodiumTaskSweep.collect(terrain.sections, viewport(8.0D), DISTANCE, facing(8.0D, false)).pending();
 
         assertEquals(SectionPos.asLong(5, 4, 0), facingEast.dequeueNextSectionPos());
         assertEquals(SectionPos.asLong(-1, 4, 0), facingWest.dequeueNextSectionPos());
+    }
+
+    @Test
+    public void incompleteUploadDoesNotStopCollectionOfOtherDirtySections() {
+        Terrain terrain = new Terrain();
+        terrain.add(section(0, 0, false));
+        terrain.add(section(1, ChunkUpdateTypes.INITIAL_BUILD, false));
+        terrain.add(section(2, ChunkUpdateTypes.REBUILD, false));
+        SodiumTaskSweep.Work work = terrain.sweep(8.0D);
+        assertFalse(work.complete());
+        assertEquals(2, work.pending().size());
+        work.pending().dequeueNextSectionPos();
+        work.pending().dequeueNextSectionPos();
+        assertFalse(work.complete());
     }
 
     private static Viewport viewport(double x) {
@@ -223,6 +234,11 @@ public class SodiumTaskSweepTest extends MinecraftTestBase {
             when(sections.wormholes$storage()).thenReturn(storage);
             when(sections.wormholes$arrivalSections()).thenReturn(forest);
             when(sections.wormholes$renderable()).thenReturn(renderable);
+        }
+
+        private SodiumTaskSweep.Work sweep(double x) {
+            Viewport view = viewport(x);
+            return SodiumTaskSweep.collect(sections, view, DISTANCE, view);
         }
 
         private void add(RenderSection section) {

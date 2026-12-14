@@ -9,16 +9,13 @@ import net.caffeinemc.mods.sodium.client.render.viewport.CameraTransform;
 import net.caffeinemc.mods.sodium.client.render.viewport.Viewport;
 import net.minecraft.core.SectionPos;
 
-import java.util.ArrayList;
-import java.util.List;
-
 final class SodiumTaskSweep implements CoordinateSectionVisitor {
     private final SodiumPortalSections sections;
     private final TaskCollectingTree tasks;
     private final Viewport facing;
     private final CameraTransform camera;
     private final float distance;
-    private List<SodiumArrivalSection> unfinished;
+    private boolean complete = true;
 
     private SodiumTaskSweep(SodiumPortalSections sections, Viewport viewport, float distance, Viewport facing) {
         this.sections = sections;
@@ -36,24 +33,13 @@ final class SodiumTaskSweep implements CoordinateSectionVisitor {
      * the camera that will draw them, ahead of the rest. While the terrain is arriving, first builds go ahead of every
      * rebuild, until a sweep finds no section left unbuilt.
      */
-    static DeferredTaskList pending(SodiumPortalSections sections, Viewport viewport, float distance, Viewport facing) {
+    static Work collect(SodiumPortalSections sections, Viewport viewport, float distance, Viewport facing) {
         SodiumTaskSweep sweep = new SodiumTaskSweep(sections, viewport, distance, facing);
         sweep.traverse(viewport, distance);
         if ((Object) sweep.tasks instanceof SodiumFirstBuilds builds && builds.wormholes$firstBuildsFirst() && builds.wormholes$firstBuilds() == 0) {
             sections.wormholes$firstBuildsPending(false);
         }
-        return sweep.tasks.getPendingTaskLists();
-    }
-
-    /**
-     * Every section within the distance that is not finished: unbuilt, dirty, or with a build or sort still on its way to
-     * the GPU, with the tasks of those that are dirty.
-     */
-    static Work arrival(SodiumPortalSections sections, Viewport viewport, float distance) {
-        SodiumTaskSweep sweep = new SodiumTaskSweep(sections, viewport, distance, viewport);
-        sweep.unfinished = new ArrayList<>();
-        sweep.traverse(viewport, distance);
-        return new Work(sweep.tasks.getPendingTaskLists(), sweep.unfinished);
+        return new Work(sweep.tasks.getPendingTaskLists(), sweep.complete);
     }
 
     @Override
@@ -62,11 +48,12 @@ final class SodiumTaskSweep implements CoordinateSectionVisitor {
         if (section == null || section.isDisposed() || !withinDistance(section)) {
             return;
         }
-        if (unfinished != null && !((SodiumArrivalSection) section).wormholes$terrainComplete()) {
-            unfinished.add((SodiumArrivalSection) section);
-        }
+        // Once any build is outstanding, keep collecting tasks but skip further readiness checks.
         if (section.getPendingUpdate() != 0) {
+            complete = false;
             tasks.visit(section, facing.isBoxVisible(section.getCenterX(), section.getCenterY(), section.getCenterZ()));
+        } else if (complete) {
+            complete = ((SodiumArrivalSection) section).wormholes$terrainComplete();
         }
     }
 
@@ -89,9 +76,6 @@ final class SodiumTaskSweep implements CoordinateSectionVisitor {
         return min > 0 ? min : Math.min(max, 0);
     }
 
-    record Work(DeferredTaskList pending, List<SodiumArrivalSection> unfinished) {
-        boolean complete() {
-            return pending.isEmpty() && unfinished.isEmpty();
-        }
+    record Work(DeferredTaskList pending, boolean complete) {
     }
 }

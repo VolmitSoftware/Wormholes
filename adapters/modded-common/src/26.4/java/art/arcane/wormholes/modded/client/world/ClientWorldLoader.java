@@ -8,6 +8,7 @@ package art.arcane.wormholes.modded.client.world;
 
 import art.arcane.wormholes.modded.client.render.WormholesRenderers;
 import art.arcane.wormholes.modded.client.render.sodium.SodiumSectionDiscovery;
+import art.arcane.wormholes.modded.client.render.stencil.VanillaTerrainBackend;
 import art.arcane.wormholes.modded.client.render.stencil.PortalBackends;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.mixin.client.ArrivalExtractorAccess;
@@ -17,7 +18,6 @@ import art.arcane.wormholes.modded.mixin.client.ClientWorldGameRendererAccess;
 import art.arcane.wormholes.modded.mixin.client.ClientWorldLevelRendererAccess;
 import art.arcane.wormholes.modded.mixin.client.ClientWorldLightmapAccess;
 import art.arcane.wormholes.modded.mixin.client.ClientWorldMinecraftAccess;
-import art.arcane.wormholes.modded.mixin.client.ClientWorldOcclusionAccess;
 import art.arcane.wormholes.modded.mixin.client.PreparedLevelAccess;
 import art.arcane.wormholes.modded.client.ClientRenderAccess;
 import com.mojang.blaze3d.pipeline.RenderTarget;
@@ -35,7 +35,6 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.SkyRenderer;
 import net.minecraft.client.renderer.Lightmap;
-import net.minecraft.client.renderer.SectionOcclusionGraph;
 import net.minecraft.client.renderer.ViewArea;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.client.renderer.extract.LevelExtractor;
@@ -54,8 +53,6 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Future;
 import java.util.function.Consumer;
 
 public final class ClientWorldLoader {
@@ -380,27 +377,13 @@ public final class ClientWorldLoader {
             recoveryTicks = StreamedArrivalTerrain.recover(minecraft, StreamedArrivalTerrain.RECOVERY_TICKS)
                 ? StreamedArrivalTerrain.RECOVERY_TICKS - 1 : 0;
         }
-        SectionOcclusionGraph graph = renderer.sectionOcclusionGraph();
-        graph.invalidate();
         ClientChunkCache chunks = minecraft.level.getChunkSource();
         ChunkLoadingRenderState loading = new ChunkLoadingRenderState();
         loading.addedLoadedChunks = chunks.addedLoadedChunks();
         loading.removedLoadedChunks = chunks.removedLoadedChunks();
         loading.addedEmptySections = chunks.addedEmptySections();
         loading.removedEmptySections = chunks.removedEmptySections();
-        graph.update(camera, minecraft.options.fov().get(), loading);
-        Future<?> discovery = ((ClientWorldOcclusionAccess) graph).wormholes$fullUpdateTask();
-        if (discovery == null) {
-            return;
-        }
-        try {
-            discovery.get();
-        } catch (InterruptedException failure) {
-            Thread.currentThread().interrupt();
-            LOGGER.error("Interrupted while discovering the sections around a crossing", failure);
-        } catch (ExecutionException failure) {
-            LOGGER.error("Unable to discover the sections around a crossing", failure);
-        }
+        VanillaTerrainBackend.INSTANCE.arrive(renderer, camera, minecraft.options.fov().get(), loading);
     }
 
     /**
@@ -483,6 +466,7 @@ public final class ClientWorldLoader {
         RENDER_HELPER_MAP.clear();
         mainLevel = null;
         recoveryTicks = 0;
+        VanillaTerrainBackend.INSTANCE.clearArrival();
         forceFullSectionDiscovery = false;
         FogRendererContext.clear();
         RuntimeException failure = null;

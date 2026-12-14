@@ -87,7 +87,9 @@ final class SodiumLayerTerrain implements LayerContextStack.Context<SodiumTerrai
         Vector3d origin = new Vector3d(position.x, position.y, position.z);
         long section = section(origin);
         SodiumArrivalPreparation preparation = internals.wormholes$arrivalPreparation();
-        if (!preparation.needed(section, internals.wormholes$terrainRevision()) || !world.wormholes$claimBuild()) {
+        // Keep the revision we actually inspected. Edits during build or upload require another sweep.
+        long revision = internals.wormholes$terrainRevision();
+        if (!preparation.needed(section, revision) || !world.wormholes$claimBuild()) {
             return;
         }
         internals.wormholes$firstBuildsPending(true);
@@ -101,9 +103,8 @@ final class SodiumLayerTerrain implements LayerContextStack.Context<SodiumTerrai
         SodiumTerrainState state = capture(extension, world);
         RenderDevice.enterManagedCode();
         try {
-            build(world, open, new Viewport(facing, origin), origin, true, distance);
-            preparation.prepared(section, internals.wormholes$terrainRevision(),
-                SodiumTaskSweep.arrival(internals, open, distance).complete());
+            boolean complete = build(world, open, new Viewport(facing, origin), origin, true, distance);
+            preparation.prepared(section, revision, complete);
         } finally {
             RenderDevice.exitManagedCode();
             restore(extension, world, state);
@@ -148,7 +149,7 @@ final class SodiumLayerTerrain implements LayerContextStack.Context<SodiumTerrai
         }
     }
 
-    private static void build(SodiumPortalRenderer world, Viewport viewport, Viewport facing, Vector3d origin, boolean arrival, float distance) {
+    private static boolean build(SodiumPortalRenderer world, Viewport viewport, Viewport facing, Vector3d origin, boolean arrival, float distance) {
         RenderSectionManager sections = world.wormholes$sections();
         SodiumPortalSections internals = (SodiumPortalSections) sections;
         UniformBufferManager uniforms = world.wormholes$uniforms();
@@ -166,15 +167,19 @@ final class SodiumLayerTerrain implements LayerContextStack.Context<SodiumTerrai
         sections.cleanupAndFlip(uniforms);
         long section = section(origin);
         long now = System.nanoTime();
+        boolean complete = false;
         if (arrival || section != world.wormholes$sweptSection()
             || sections.needsUpdate() && now - world.wormholes$sweptAt() >= SWEEP_INTERVAL_NANOS) {
             Viewport open = new Viewport(PortalClipFrustum.OPEN, origin);
-            internals.wormholes$taskLists(SodiumTaskSweep.pending(internals, open, distance, facing));
+            SodiumTaskSweep.Work work = SodiumTaskSweep.collect(internals, open, distance, facing);
+            internals.wormholes$taskLists(work.pending());
+            complete = work.complete();
             world.wormholes$swept(section, now);
             internals.wormholes$graphUpdated();
         }
         sections.updateChunks(viewport, false);
         sections.processChunkBuilds(viewport, uniforms);
+        return complete;
     }
 
     private static long section(Vector3d origin) {

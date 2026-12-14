@@ -5,14 +5,19 @@
  */
 package art.arcane.wormholes.modded.client.render.stencil;
 
+import art.arcane.wormholes.modded.mixin.client.ClientWorldOcclusionAccess;
 import art.arcane.wormholes.modded.mixin.client.PortalLevelRendererAccess;
 import art.arcane.wormholes.modded.mixin.client.VanillaTerrainRendererAccess;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import net.minecraft.client.Camera;
 import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.SectionOcclusionGraph;
 import net.minecraft.client.renderer.ViewArea;
+import net.minecraft.client.renderer.chunk.CompiledSectionMesh;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.client.renderer.state.level.ChunkLoadingRenderState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.phys.AABB;
@@ -22,12 +27,14 @@ import org.joml.Vector4dc;
 import java.util.ArrayDeque;
 import java.util.Comparator;
 import java.util.Deque;
+import java.util.concurrent.Future;
 
 public final class VanillaTerrainBackend implements TerrainBackend {
     public static final VanillaTerrainBackend INSTANCE = new VanillaTerrainBackend();
     private static final double NEARBY_BLOCKS = 32.0D;
 
     private final Deque<LayerPreparation> layers = new ArrayDeque<>();
+    private Arrival arrival;
 
     private VanillaTerrainBackend() {
     }
@@ -58,7 +65,63 @@ public final class VanillaTerrainBackend implements TerrainBackend {
         layers.pop();
     }
 
-    public void discoverSections(LevelRenderer renderer) {
+    /** Start discovery now, but let the extractor draw resident sections while the worker builds its graph. */
+    public void arrive(LevelRenderer renderer, CameraRenderState camera, int fov, ChunkLoadingRenderState loading) {
+        SectionOcclusionGraph graph = renderer.sectionOcclusionGraph();
+        Future<?> previous = ((ClientWorldOcclusionAccess) graph).wormholes$fullUpdateTask();
+        graph.invalidate();
+        graph.update(camera, fov, loading);
+        arrival = camera.isFrustumCaptured ? null : new Arrival(renderer.viewArea(), previous);
+    }
+
+    public void clearArrival() {
+        arrival = null;
+    }
+
+    private static final class Arrival {
+        private final ViewArea area;
+        private Future<?> previous;
+        private Future<?> incoming;
+
+        Arrival(ViewArea area, Future<?> previous) {
+            this.area = area;
+            this.previous = previous;
+        }
+
+        boolean draw(LevelRenderer renderer, Camera camera) {
+            if (renderer.viewArea() != area) {
+                return false;
+            }
+            SectionOcclusionGraph graph = renderer.sectionOcclusionGraph();
+            renderer.clearVisibleSections();
+            Frustum frustum = camera.getCullFrustum();
+            // A reversal can find the outgoing job still in flight. Vanilla schedules the replacement
+            // on its next graph update. Only a job started after this crossing can retire the fallback.
+            if (incoming == null) {
+                Future<?> task = ((ClientWorldOcclusionAccess) graph).wormholes$fullUpdateTask();
+                if (task != previous) {
+                    incoming = task;
+                }
+            }
+            if (incoming != null && incoming.isDone()) {
+                if (incoming.state() == Future.State.SUCCESS) {
+                    graph.addSectionsInFrustum(frustum, renderer.visibleSections(), renderer.nearbyVisibleSections());
+                    return false;
+                }
+                previous = incoming;
+                incoming = null;
+                graph.invalidate();
+            }
+            discover(area, new Frustum(frustum).offsetToFullyIncludeCameraCube(8), null, camera.position(),
+                renderer.visibleSections(), renderer.nearbyVisibleSections());
+            return true;
+        }
+    }
+
+    public void discoverSections(LevelRenderer renderer, Camera cameraView) {
+        if (arrival != null && layers.isEmpty() && !arrival.draw(renderer, cameraView)) {
+            arrival = null;
+        }
         LayerPreparation preparation = current(renderer);
         if (preparation == null) {
             return;
@@ -111,25 +174,35 @@ public final class VanillaTerrainBackend implements TerrainBackend {
         return preparation != null && preparation.layer.renderer() == renderer ? preparation : null;
     }
 
-    private static void discover(ViewArea area, Frustum frustum, Vector4dc plane, Vec3 camera,
-                                 ObjectArrayList<SectionRenderDispatcher.RenderSection> visible,
-                                 ObjectArrayList<SectionRenderDispatcher.RenderSection> nearby) {
+    static void discover(ViewArea area, Frustum frustum, Vector4dc plane, Vec3 camera,
+                         ObjectArrayList<SectionRenderDispatcher.RenderSection> visible,
+                         ObjectArrayList<SectionRenderDispatcher.RenderSection> nearby) {
         SectionPos center = area.getCameraSectionPos();
         int radius = area.getViewDistance();
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
         for (int x = center.x() - radius; x <= center.x() + radius; x++) {
             for (int z = center.z() - radius; z <= center.z() + radius; z++) {
+                AABB column = new AABB(x << 4, area.minSectionY() << 4, z << 4,
+                    (x + 1) << 4, (area.maxSectionY() + 1) << 4, (z + 1) << 4);
+                if (!frustum.isVisible(column) || plane != null && clipped(column, plane)) {
+                    continue;
+                }
                 for (int y = area.minSectionY(); y <= area.maxSectionY(); y++) {
                     SectionRenderDispatcher.RenderSection section = area.getRenderSectionAt(cursor.set(x << 4, y << 4, z << 4));
                     if (section == null || section.getSectionNode() != SectionPos.asLong(x, y, z)) {
                         continue;
                     }
                     AABB bounds = section.getBoundingBox();
-                    if (!frustum.isVisible(bounds) || clipped(bounds, plane)) {
+                    if (!frustum.isVisible(bounds) || plane != null && clipped(bounds, plane)) {
+                        continue;
+                    }
+                    boolean near = bounds.distanceToSqr(camera) <= NEARBY_BLOCKS * NEARBY_BLOCKS;
+                    // During handoff, don't enqueue a whole frustum of cold builds ahead of vanilla's occlusion result.
+                    if (plane == null && !near && section.getSectionMesh() == CompiledSectionMesh.UNCOMPILED) {
                         continue;
                     }
                     visible.add(section);
-                    if (bounds.distanceToSqr(camera) <= NEARBY_BLOCKS * NEARBY_BLOCKS) {
+                    if (near) {
                         nearby.add(section);
                     }
                 }
