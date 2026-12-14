@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -65,6 +66,9 @@ public final class ProjectionClaimArbiter {
 
     private final ConcurrentHashMap<UUID, ObserverClaims> observers;
     private final ConcurrentHashMap<BlockData, Integer> blockGlobalIds;
+    // Each in-flight send takes exclusive ownership. Keep at most one empty
+    // batch per size class so a single edit never clears a full redraw's maps.
+    private final AtomicReferenceArray<BlockChangeBatch> idleBatches = new AtomicReferenceArray<>(Integer.SIZE);
     private final ProjectionWorldViewProvider viewProvider;
     private final BukkitProjectionOutput output;
     private final ProjectionChunkVisibility chunkVisibility;
@@ -553,6 +557,9 @@ public final class ProjectionClaimArbiter {
     }
 
     public void clear() {
+        for (int i = 0; i < idleBatches.length(); i++) {
+            idleBatches.set(i, null);
+        }
         for (Map.Entry<UUID, ObserverClaims> entry : observers.entrySet()) {
             ObserverClaims state = entry.getValue();
             synchronized (state) {
@@ -682,8 +689,8 @@ public final class ProjectionClaimArbiter {
             return new ClaimUpdateResult(0, setResult.getConflicts(),
                 setResult.getWinnerChanges(), setResult.getReverts());
         }
-        BlockChangeBatch batch = observerClaims.blockBatch;
-        observerClaims.blockBatch = null;
+        int bucket = Integer.SIZE - Integer.numberOfLeadingZeros(expectedChanges - 1);
+        BlockChangeBatch batch = idleBatches.getAndSet(bucket, null);
         if (batch == null) {
             batch = new BlockChangeBatch(expectedChanges);
         }
@@ -833,10 +840,10 @@ public final class ProjectionClaimArbiter {
             return new ClaimUpdateResult(blockChanges.size(), setResult.getConflicts(),
                 setResult.getWinnerChanges(), setResult.getReverts());
         } finally {
-            batch.blocks.clear();
-            batch.ids.clear();
             if (expectedChanges <= 65_536 && !observerClaims.retired) {
-                observerClaims.blockBatch = batch;
+                batch.blocks.clear();
+                batch.ids.clear();
+                idleBatches.compareAndSet(bucket, null, batch);
             }
         }
     }
@@ -1388,7 +1395,6 @@ public final class ProjectionClaimArbiter {
         state.sentBlocks.clear();
         state.restoreWrites.clear();
         state.restoringBlockEntities.clear();
-        state.blockBatch = null;
         state.sentChunks.clear();
         state.chunkSentMemo.clear();
         state.chunkRevisionMemo.clear();
@@ -1490,7 +1496,6 @@ public final class ProjectionClaimArbiter {
         private final Long2ObjectOpenHashMap<int[][]> externalBiomeBaselines = new Long2ObjectOpenHashMap<int[][]>();
         private BiomeClaimSet biomes;
         private ObserverFrame frame;
-        private BlockChangeBatch blockBatch;
         private long repairLifecycle;
         private long clientChunkRevision;
         private long chunkMemoRevision;
