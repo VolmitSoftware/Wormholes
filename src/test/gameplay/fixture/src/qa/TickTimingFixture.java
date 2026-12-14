@@ -1,5 +1,6 @@
 package qa;
 
+import art.arcane.optics.scan.ResampleSchedule;
 import art.arcane.wormholes.Wormholes;
 import art.arcane.wormholes.render.PortalProjector;
 import com.destroystokyo.paper.event.server.ServerTickEndEvent;
@@ -20,7 +21,7 @@ final class TickTimingFixture implements Listener {
     private static final int[] SLICE_COUNTS = new int[DURATIONS.length];
     private static final double[] SCAN_MILLIS = new double[DURATIONS.length];
     private static final double[] FINALIZE_MILLIS = new double[DURATIONS.length];
-    private static final Field BLOCK_PASSES = field(PortalProjector.class, "blockPasses");
+    private static final Field SCHEDULE = field(PortalProjector.class, "schedule");
     private static final Field LAST_PROJECT_NANOS = field(PortalProjector.class, "lastProjectNanos");
     private static final Field COMPLETED_SCANS = field(PortalProjector.class, "completedScans");
     private static final Field SCAN_SLICES = field(PortalProjector.class, "scanSlices");
@@ -133,7 +134,7 @@ final class TickTimingFixture implements Listener {
                 Map<?, ?> observers = (Map<?, ?>) value;
                 for (Object candidate : observers.values()) {
                     PortalProjector projector = (PortalProjector) candidate;
-                    long passes = BLOCK_PASSES.getLong(projector);
+                    long passes = ((ResampleSchedule) SCHEDULE.get(projector)).passCount();
                     long completed = COMPLETED_SCANS.getLong(projector);
                     long slices = SCAN_SLICES.getLong(projector);
                     Long previous = PASS_VERSIONS.put(projector, passes);

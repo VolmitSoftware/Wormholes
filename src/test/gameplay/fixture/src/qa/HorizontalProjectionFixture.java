@@ -54,6 +54,33 @@ final class HorizontalProjectionFixture {
                 }
                 setup(plugin, player);
             }
+            case "crowd" -> {
+                int staged = 0;
+                for (Player viewer : player.getWorld().getPlayers()) {
+                    if (viewer.getName().matches("WhCrowd[0-9]+")
+                        && viewer.teleport(new Location(player.getWorld(), 6.5, 124, 8.5, 0, 90))) {
+                        staged++;
+                    }
+                }
+                player.sendMessage("HORIZONTAL crowd=" + staged);
+            }
+            case "marker" -> {
+                Material marker = switch (args[2]) {
+                    case "gold_block" -> Material.GOLD_BLOCK;
+                    case "diamond_block" -> Material.DIAMOND_BLOCK;
+                    case "emerald_block" -> Material.EMERALD_BLOCK;
+                    case "air" -> Material.AIR;
+                    default -> throw new IllegalArgumentException("Unknown marker");
+                };
+                World world = player.getWorld();
+                for (int x = 133; x <= 135; x++) {
+                    for (int z = 7; z <= 9; z++) {
+                        setBlock(world.getBlockAt(x, 115, z), marker);
+                        Wormholes.projectionChangeTracker.markChanged(world.getUID(), x, 115, z);
+                    }
+                }
+                player.sendMessage("HORIZONTAL marker=" + args[2]);
+            }
             case "stage" -> {
                 double x = args.length > 2 && args[2].equals("oblique") ? 11.5D : 6.5D;
                 player.teleportAsync(new Location(player.getWorld(), x, 124, 8.5, 0, 90))
