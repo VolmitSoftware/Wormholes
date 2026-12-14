@@ -339,11 +339,14 @@ public final class MinecraftPortalMenuGameTest {
                 "Ambient red channel did not step down");
             click(40);
         });
-        step(() -> chest().clicked(26, 1, ContainerInput.PICKUP, owner.player()));
+        step(() -> {
+            source.setSurfaceSkin("minecraft:stone");
+            chest().clicked(26, 1, ContainerInput.PICKUP, owner.player());
+        });
         step(() -> {
             window(3, MinecraftDyedItems.pane(DyeColor.CYAN), homeTitle, "surface skins");
-            slot(4, Items.GLASS, false);
-            named(12, Items.GLASS, WormholesMessages.PORTAL_MENU_SURFACE_SKIN_GLASS);
+            slot(4, Items.STONE, false);
+            slot(12, MinecraftDyedItems.pane(DyeColor.CYAN), false);
             named(14, Items.BARRIER, WormholesMessages.PORTAL_MENU_SURFACE_SKIN_CLEAR);
             named(22, Items.ARROW, WormholesMessages.PORTAL_MENU_BACK_SETTINGS);
             permissions = runtime.access().register((player, node) -> (player == owner.player() || player == surface.player())
@@ -351,12 +354,11 @@ public final class MinecraftPortalMenuGameTest {
             click(12);
         });
         step(() -> {
-            helper.assertTrue(source.getSurfaceSkin().equals("minecraft:glass"), "Skin picker did not apply glass");
-            slot(12, Items.GLASS, true);
+            helper.assertTrue(source.getSurfaceSkin().equals("minecraft:stone"), "The former glass button changed a command-only skin");
             click(14);
         });
         step(() -> {
-            helper.assertTrue(source.getSurfaceSkin().isEmpty(), "Skin picker did not clear glass");
+            helper.assertTrue(source.getSurfaceSkin().isEmpty(), "Clear did not remove the existing skin");
             MinecraftPortalSurfaceGameTest.run(new MinecraftPortalSurfaceGameTest.Options(helper, runtime, surface.player(), surface.channel()));
             closePermissions();
             click(22);
