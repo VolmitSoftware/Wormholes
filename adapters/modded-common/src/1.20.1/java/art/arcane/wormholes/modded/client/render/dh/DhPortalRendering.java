@@ -89,18 +89,6 @@ public final class DhPortalRendering {
         }
     }
 
-    /** Adds the portal clip plane to a Distant Horizons vertex shader source as DH loads it. */
-    public static void patchShader(String path, StringBuilder source) {
-        if (PRESENT) {
-            DhClipPlanes.patch(path, source);
-        }
-    }
-
-    /** Adds the portal clip plane to the vertex source of a shader pack's Distant Horizons program. */
-    public static String patchPackShader(String source) {
-        return PRESENT ? DhClipPlanes.vertex(source) : source;
-    }
-
     /** A shader pack's Distant Horizons program was just bound. */
     public static void packProgramBound() {
         if (PRESENT) {

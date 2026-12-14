@@ -17,18 +17,12 @@ public final class PortalMixinPlugin implements IMixinConfigPlugin {
     private static final boolean SODIUM = present("me/jellysquid/mods/sodium/client/render/SodiumWorldRenderer.class");
     // Embeddium-only members such as the stored viewport need their own gate.
     private static final boolean EMBEDDIUM = present("org/embeddedt/embeddium/api/ChunkDataBuiltEvent.class");
-    private static final boolean IRIS = present("net/coderbot/iris/Iris.class", "net/irisshaders/iris/Iris.class");
+    private static final boolean IRIS = present("net/irisshaders/iris/Iris.class");
     private static final boolean FORGE = present("net/minecraftforge/fml/loading/FMLLoader.class");
     private static final boolean DISTANT_HORIZONS = present("com/seibel/distanthorizons/core/api/internal/ClientApi.class");
 
-    private static boolean present(String... resourcePaths) {
-        ClassLoader loader = PortalMixinPlugin.class.getClassLoader();
-        for (String path : resourcePaths) {
-            if (loader.getResource(path) != null) {
-                return true;
-            }
-        }
-        return false;
+    private static boolean present(String path) {
+        return PortalMixinPlugin.class.getClassLoader().getResource(path) != null;
     }
 
     @Override
@@ -64,6 +58,9 @@ public final class PortalMixinPlugin implements IMixinConfigPlugin {
         }
         if (name.startsWith("DhPortal")) {
             return DISTANT_HORIZONS;
+        }
+        if (name.startsWith("IrisPortalDh")) {
+            return IRIS && DISTANT_HORIZONS;
         }
         return !name.startsWith("IrisPortal") || IRIS;
     }

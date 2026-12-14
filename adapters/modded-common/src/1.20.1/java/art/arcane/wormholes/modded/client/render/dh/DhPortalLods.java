@@ -66,9 +66,8 @@ final class DhPortalLods {
         if (translucent) {
             DhTerrainOccluder.occlude(target);
         }
-        DhClipPlanes.State clip = DhClipPlanes.open(plane, nearDepth);
-        Loan lent = lend(destination, eye);
-        try {
+        try (DhClipPlanes.State clip = DhClipPlanes.open(plane, nearDepth);
+             Loan lent = lend(destination, eye)) {
             write(MODEL_VIEW, state, view);
             write(PROJECTION, state, projection);
             ((ClientWorldMinecraftAccess) minecraft).wormholes$mainRenderTarget(target);
@@ -81,8 +80,6 @@ final class DhPortalLods {
         } finally {
             DhLodPasses.endView();
             ((ClientWorldMinecraftAccess) minecraft).wormholes$mainRenderTarget(main);
-            lent.close();
-            DhClipPlanes.restore(clip);
             restore(MODEL_VIEW, state, modelView);
             restore(PROJECTION, state, lens);
         }
@@ -122,27 +119,25 @@ final class DhPortalLods {
         int stencilFunc = GL11C.glGetInteger(GL11C.GL_STENCIL_FUNC);
         int stencilRef = GL11C.glGetInteger(GL11C.GL_STENCIL_REF);
         int stencilMask = GL11C.glGetInteger(GL11C.GL_STENCIL_VALUE_MASK);
-        GL11C.glDisable(GL11C.GL_STENCIL_TEST);
-        scratch.clear(Minecraft.ON_OSX);
-        DhClipPlanes.State clipped = DhClipPlanes.open(layer.plane(), 0.0F);
-        Loan lent = lend(layer.destination(), layer.eye());
-        try {
-            ((ClientWorldMinecraftAccess) minecraft).wormholes$mainRenderTarget(scratch);
-            DhLodPasses.beginView();
-            ClientApi.INSTANCE.renderLods();
-        } finally {
-            DhLodPasses.endView();
-            ((ClientWorldMinecraftAccess) minecraft).wormholes$mainRenderTarget(main);
-            lent.close();
-            // The blend below runs a program that writes no clip distance.
+        try (DhClipPlanes.State clipped = DhClipPlanes.open(layer.plane(), 0.0F)) {
+            GL11C.glDisable(GL11C.GL_STENCIL_TEST);
+            try (Loan lent = lend(layer.destination(), layer.eye())) {
+                scratch.clear(Minecraft.ON_OSX);
+                ((ClientWorldMinecraftAccess) minecraft).wormholes$mainRenderTarget(scratch);
+                DhLodPasses.beginView();
+                ClientApi.INSTANCE.renderLods();
+            } finally {
+                DhLodPasses.endView();
+                ((ClientWorldMinecraftAccess) minecraft).wormholes$mainRenderTarget(main);
+                enable(GL11C.GL_SCISSOR_TEST, scissor);
+                GL11C.glStencilFunc(stencilFunc, stencilRef, stencilMask);
+                enable(GL11C.GL_STENCIL_TEST, stencil);
+                main.bindWrite(true);
+            }
+            // The blend program writes no clip distance. Restore the enclosing pass even if blending fails.
             DhClipPlanes.release();
-            enable(GL11C.GL_SCISSOR_TEST, scissor);
-            GL11C.glStencilFunc(stencilFunc, stencilRef, stencilMask);
-            enable(GL11C.GL_STENCIL_TEST, stencil);
+            blend(scratch, main.width, main.height);
         }
-        main.bindWrite(true);
-        blend(scratch, main.width, main.height);
-        DhClipPlanes.restore(clipped);
         return true;
     }
 

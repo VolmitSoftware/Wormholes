@@ -17,6 +17,7 @@
     "client.SodiumPortalVertexTypeAccess",
     "client.DhPortalClientApiMixin",
     "client.DhPortalShaderSourceMixin",
+    "client.DhPortalGlShaderSourceMixin",
     "client.IrisPortalDhProgramMixin",
     "client.IrisPortalBiomeMixin",
     "client.IrisPortalCompositeMixin",

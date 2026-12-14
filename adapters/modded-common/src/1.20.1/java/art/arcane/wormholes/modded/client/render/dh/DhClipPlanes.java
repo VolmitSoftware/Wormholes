@@ -15,8 +15,6 @@ import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL30C;
 
-import java.util.Optional;
-
 /**
  * Clips a portal view's Distant Horizons LODs at the portal plane, so terrain between the view's eye and the
  * destination opening never shows in the view, and optionally at a near plane, so LODs start where the view's streamed
@@ -27,10 +25,6 @@ import java.util.Optional;
  * Render thread only; Distant Horizons must be present.
  */
 final class DhClipPlanes {
-    private static final String NEAR_PLANE = "WormholesDhNearPlane";
-    private static final String PORTAL_DISTANCE = "    gl_ClipDistance[0] = dot(gl_Position, " + ClipShaderTransformation.CLIP_PLANE + ");\n";
-    private static final String PORTAL_UNIFORM = "uniform vec4 " + ClipShaderTransformation.CLIP_PLANE + ";\n";
-
     private static Vector4fc viewPlane;
     private static Vector4fc nearPlane;
     private static boolean listening;
@@ -40,32 +34,8 @@ final class DhClipPlanes {
     private DhClipPlanes() {
     }
 
-    /** Patches a DH vertex shader source as DH loads it. */
-    static void patch(String path, StringBuilder source) {
-        if (!path.endsWith(".vert")) {
-            return;
-        }
-        Optional<String> patched = transform(path, source.toString());
-        if (patched.isPresent()) {
-            source.setLength(0);
-            source.append(patched.get());
-        }
-    }
-
-    /** Patches the vertex source of a DH program a shader pack builds. */
-    static String vertex(String source) {
-        return source == null ? null : transform("dh", source).orElse(source);
-    }
-
-    /** The portal clip patch every core shader gets, plus the near plane in {@code gl_ClipDistance[1]}. */
-    private static Optional<String> transform(String name, String source) {
-        return ClipShaderTransformation.vertex(name, source).filter(patched -> patched.contains(PORTAL_DISTANCE))
-            .map(patched -> patched.replace(PORTAL_UNIFORM, PORTAL_UNIFORM + "uniform vec4 " + NEAR_PLANE + ";\n")
-                .replace(PORTAL_DISTANCE, PORTAL_DISTANCE + "    gl_ClipDistance[1] = dot(gl_Position, " + NEAR_PLANE + ");\n"));
-    }
-
     /**
-     * Clips the DH passes run until {@link #restore} at the view-space {@code plane}, whose positive side is kept, or
+     * Clips the DH passes run until {@link State#close()} at the view-space {@code plane}, whose positive side is kept, or
      * not at all when it is {@code null}, and drops LODs within {@code nearDepth} blocks along the view axis when it is
      * positive.
      */
@@ -79,7 +49,8 @@ final class DhClipPlanes {
                 }
             });
         }
-        State state = new State(GL11C.glIsEnabled(GL30C.GL_CLIP_DISTANCE0), GL11C.glIsEnabled(GL30C.GL_CLIP_DISTANCE1));
+        State state = new State(GL11C.glIsEnabled(GL30C.GL_CLIP_DISTANCE0), GL11C.glIsEnabled(GL30C.GL_CLIP_DISTANCE1),
+            viewPlane, nearPlane);
         viewPlane = plane;
         nearPlane = nearDepth > 0.0F ? new Vector4f(0.0F, 0.0F, -1.0F, -nearDepth) : null;
         enable(GL30C.GL_CLIP_DISTANCE0, viewPlane != null);
@@ -93,14 +64,6 @@ final class DhClipPlanes {
         nearPlane = null;
         enable(GL30C.GL_CLIP_DISTANCE0, false);
         enable(GL30C.GL_CLIP_DISTANCE1, false);
-    }
-
-    /** Stops clipping DH passes and puts the clip distances back as {@link #open} found them. */
-    static void restore(State state) {
-        viewPlane = null;
-        nearPlane = null;
-        enable(GL30C.GL_CLIP_DISTANCE0, state.portal());
-        enable(GL30C.GL_CLIP_DISTANCE1, state.near());
     }
 
     private static void enable(int capability, boolean enabled) {
@@ -143,7 +106,7 @@ final class DhClipPlanes {
     private static void upload(int program, Matrix4fc projection) {
         Matrix4f toClip = new Matrix4f(projection).invert().transpose();
         upload(program, ClipShaderTransformation.CLIP_PLANE, viewPlane, toClip);
-        upload(program, NEAR_PLANE, nearPlane, toClip);
+        upload(program, DhClipTransformation.NEAR_PLANE, nearPlane, toClip);
     }
 
     private static void upload(int program, String uniform, Vector4fc plane, Matrix4fc toClip) {
@@ -161,6 +124,13 @@ final class DhClipPlanes {
             matrix.m02, matrix.m12, matrix.m22, matrix.m32, matrix.m03, matrix.m13, matrix.m23, matrix.m33);
     }
 
-    record State(boolean portal, boolean near) {
+    record State(boolean portal, boolean near, Vector4fc previousView, Vector4fc previousNear) implements AutoCloseable {
+        @Override
+        public void close() {
+            viewPlane = previousView;
+            nearPlane = previousNear;
+            enable(GL30C.GL_CLIP_DISTANCE0, portal);
+            enable(GL30C.GL_CLIP_DISTANCE1, near);
+        }
     }
 }
