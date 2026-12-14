@@ -26,7 +26,7 @@ public class ClientLocalMeshSelectionTest {
     private static final String NETHER = "minecraft:the_nether";
 
     @Test
-    public void movedMeshUsesTheSameEyeAsTheServerAcrossObliqueAndReversedPlanes() {
+    public void movedMeshKeepsTheSourceEyeUntilTheFrustumTransformsIt() {
         ClientViewSession session = mock(ClientViewSession.class);
         var geometry = ClientViewHarness.geometry();
         var portal = new ClientPortal(1, geometry, 1, 0);
@@ -39,9 +39,40 @@ public class ClientLocalMeshSelectionTest {
             var affine = new ViewStreamMessage.PortalAffine(1, degrees + 1, moved.affine(), moved.toward(base, 1), geometry.shape());
             when(session.affine(1)).thenReturn(affine);
             Vec3d worldEye = base.toward(moved, 1).point(eye);
-            Vec3d planned = ClientLocalMeshSources.sourceEye(session, portal, worldEye, OVERWORLD);
-            assertEquals(0, eye.distance(planned), 1e-8);
+            Vec3d planned = ClientMeshEye.source(session, portal, worldEye, OVERWORLD);
+            assertEquals(worldEye, planned);
         }
+    }
+
+    @Test
+    public void aNestedEyeUsesTheExactParentPoseInsteadOfItsCardinalSectionGrid() {
+        var session = mock(ClientViewSession.class);
+        ClientPortal parent = portal(1, 0);
+        ClientPortal child = portal(2, 1);
+        when(session.portal(1)).thenReturn(parent);
+        when(session.environment(1)).thenReturn(PortalEnvironmentTest.environment(OpticTransform.IDENTITY));
+        var source = new PortalPose(new Vec3d(9, 70, 5), Quaternion.IDENTITY, 3, 5);
+        var exit = new PortalPose(new Vec3d(-112, 80, 4096), Quaternion.axisAngleDegrees(Vec3d.UNIT_Y, 37), 3, 5);
+        var travel = source.toward(exit, 1.5);
+        var sample = new ViewStreamMessage.PortalAffine(1, 1, source.affine(), travel, ShapeDescriptor.FULL);
+        when(session.affine(1)).thenReturn(sample);
+        var eye = new Vec3d(9.8, 70, 12);
+        assertEquals(travel.point(eye), ClientMeshEye.source(session, child, eye, OVERWORLD));
+    }
+
+    @Test
+    public void aScaledParentCarriesTheEyeAboutItsOwnPlaneCenter() {
+        var session = mock(ClientViewSession.class);
+        var geometry = ClientViewHarness.geometry();
+        var parent = new ClientPortal(1, geometry, 1, 0);
+        var child = portal(2, 1);
+        var transform = OpticTransform.translation(73, -13, 17);
+        when(session.portal(1)).thenReturn(parent);
+        when(session.environment(1)).thenReturn(PortalEnvironmentTest.environment(transform).withScale(2));
+        Vec3d center = geometry.planeCenter();
+        Vec3d offset = new Vec3d(3, -6, 4);
+        assertEquals(transform.inverse().point(center.add(offset)),
+            ClientMeshEye.source(session, child, center.add(offset.multiply(2)), OVERWORLD));
     }
 
     @Test
@@ -60,15 +91,15 @@ public class ClientLocalMeshSelectionTest {
         Vec3d carried = transform.point(eye);
         assertTrue(geometry.signedDistance(carried.x(), carried.y(), carried.z()) < 0.0D);
 
-        Vec3d placed = ClientLocalMeshSources.sourceEye(session, root, eye, OVERWORLD);
+        Vec3d placed = ClientMeshEye.source(session, root, eye, OVERWORLD);
 
         assertEquals(carried.x(), placed.x(), 1.0E-9D);
         assertEquals(carried.y(), placed.y(), 1.0E-9D);
         assertEquals(Math.abs(geometry.signedDistance(carried.x(), carried.y(), carried.z())),
             geometry.signedDistance(placed.x(), placed.y(), placed.z()), 1.0E-9D);
-        assertNull(ClientLocalMeshSources.sourceEye(session, root, eye, "minecraft:the_end"));
+        assertNull(ClientMeshEye.source(session, root, eye, "minecraft:the_end"));
         when(session.rootSourceWorld(1)).thenReturn(OVERWORLD);
-        assertEquals(eye, ClientLocalMeshSources.sourceEye(session, root, eye, OVERWORLD));
+        assertEquals(eye, ClientMeshEye.source(session, root, eye, OVERWORLD));
     }
 
     @Test
@@ -76,7 +107,7 @@ public class ClientLocalMeshSelectionTest {
         ClientViewSession session = mock(ClientViewSession.class);
         ClientPortal root = portal(1, 0);
         Vec3d eye = new Vec3d(4.5, 12.25, -3.75);
-        assertEquals(eye, ClientLocalMeshSources.sourceEye(session, root, eye, OVERWORLD));
+        assertEquals(eye, ClientMeshEye.source(session, root, eye, OVERWORLD));
     }
 
     @Test
@@ -89,7 +120,7 @@ public class ClientLocalMeshSelectionTest {
         EnvironmentState environment = PortalEnvironmentTest.environment(reflection);
         when(session.environment(1)).thenReturn(environment);
         assertEquals(new Vec3d(2.5, 3.25, -4.75),
-            ClientLocalMeshSources.sourceEye(session, child, new Vec3d(2.5, 3.25, 14.75), OVERWORLD));
+            ClientMeshEye.source(session, child, new Vec3d(2.5, 3.25, 14.75), OVERWORLD));
     }
 
     @Test
@@ -105,9 +136,9 @@ public class ClientLocalMeshSelectionTest {
         when(session.environment(1)).thenReturn(rootEnvironment);
         when(session.environment(2)).thenReturn(parentEnvironment);
         assertEquals(new Vec3d(2, 3, 4),
-            ClientLocalMeshSources.sourceEye(session, child, new Vec3d(96, 23, -46), OVERWORLD));
+            ClientMeshEye.source(session, child, new Vec3d(96, 23, -46), OVERWORLD));
         assertEquals(new Vec3d(0, 4, 6),
-            ClientLocalMeshSources.sourceEye(session, child, new Vec3d(94, 24, -44), OVERWORLD));
+            ClientMeshEye.source(session, child, new Vec3d(94, 24, -44), OVERWORLD));
     }
 
     @Test
@@ -115,17 +146,17 @@ public class ClientLocalMeshSelectionTest {
         ClientViewSession session = mock(ClientViewSession.class);
         ClientPortal child = portal(3, 2);
         Vec3d eye = new Vec3d(4, 5, 6);
-        assertNull(ClientLocalMeshSources.sourceEye(session, child, eye, OVERWORLD));
+        assertNull(ClientMeshEye.source(session, child, eye, OVERWORLD));
         ClientPortal parent = portal(2, 0);
         when(session.portal(2)).thenReturn(parent);
-        assertNull(ClientLocalMeshSources.sourceEye(session, child, eye, OVERWORLD));
+        assertNull(ClientMeshEye.source(session, child, eye, OVERWORLD));
         EnvironmentState environment = PortalEnvironmentTest.environment(OpticTransform.IDENTITY);
         when(session.environment(2)).thenReturn(environment);
         parent = portal(2, 3);
         when(session.portal(2)).thenReturn(parent);
         when(session.portal(3)).thenReturn(child);
         when(session.environment(3)).thenReturn(environment);
-        assertNull(ClientLocalMeshSources.sourceEye(session, child, eye, OVERWORLD));
+        assertNull(ClientMeshEye.source(session, child, eye, OVERWORLD));
     }
 
     private static ClientPortal portal(int key, int parent) {

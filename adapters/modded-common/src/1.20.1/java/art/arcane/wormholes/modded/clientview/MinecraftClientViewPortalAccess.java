@@ -255,11 +255,6 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
     }
 
     @Override
-    public Vec3d meshEye(MinecraftClientViewPeer peer, UUID portalId) {
-        return PortalTransforms.meshEye(portal(peer, portalId), meshEye(peer));
-    }
-
-    @Override
     public WorldChangeTracker meshChanges(MinecraftClientViewPeer observer) {
         return runtime.projections().changes();
     }

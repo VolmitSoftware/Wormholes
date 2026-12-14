@@ -13,6 +13,9 @@ import art.arcane.optics.stream.Brick;
 import art.arcane.optics.stream.SectionBiomes;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.client.MeshPlan;
+import art.arcane.optics.client.MeshFrustum;
+import art.arcane.optics.portal.PortalPose;
+import art.arcane.optics.transform.Quaternion;
 import art.arcane.optics.math.BlockBox;
 import art.arcane.optics.math.Face;
 import art.arcane.optics.frame.OpticTransform;
@@ -406,20 +409,12 @@ public class ClientLocalMeshSourcesTest extends MinecraftTestBase {
     public void aReplanNamesExactlyTheSectionsThatLeftTheSelection() throws Exception {
         Fixture fixture = new Fixture();
         ApertureDescriptor geometry = fixture.session.portal(1).geometry().withDepth(128);
-        BlockBox bounds = MeshPlan.bounds(geometry);
-        Class<?> planType = Class.forName(ClientLocalMeshSources.class.getName() + "$Plan");
-        java.lang.reflect.Method of = planType.getDeclaredMethod("of", ApertureDescriptor.class, BlockBox.class, Vec3d.class,
-            it.unimi.dsi.fastutil.longs.LongOpenHashSet.class);
-        of.setAccessible(true);
-        java.lang.reflect.Method selectedOf = planType.getDeclaredMethod("selected");
-        java.lang.reflect.Method droppedOf = planType.getDeclaredMethod("dropped");
-        selectedOf.setAccessible(true);
-        droppedOf.setAccessible(true);
-        Object first = of.invoke(null, geometry, bounds, new Vec3d(0.5, 0.5, 5), new it.unimi.dsi.fastutil.longs.LongOpenHashSet());
-        it.unimi.dsi.fastutil.longs.LongOpenHashSet before = (it.unimi.dsi.fastutil.longs.LongOpenHashSet) selectedOf.invoke(first);
-        assertEquals(0, ((long[]) droppedOf.invoke(first)).length);
-        Object next = of.invoke(null, geometry, bounds, new Vec3d(48, 20, 16), before);
-        it.unimi.dsi.fastutil.longs.LongOpenHashSet after = (it.unimi.dsi.fastutil.longs.LongOpenHashSet) selectedOf.invoke(next);
+        var first = ClientLocalMeshSources.Plan.of(MeshPlan.visible(geometry, new Vec3d(0.5, 0.5, 5)),
+            new it.unimi.dsi.fastutil.longs.LongOpenHashSet());
+        var before = first.selected();
+        assertEquals(0, first.dropped().length);
+        var next = ClientLocalMeshSources.Plan.of(MeshPlan.visible(geometry, new Vec3d(48, 20, 16)), before);
+        var after = next.selected();
         Set<Long> expected = new HashSet<>();
         for (long key : before.toLongArray()) {
             if (!after.contains(key)) {
@@ -427,7 +422,7 @@ public class ClientLocalMeshSourcesTest extends MinecraftTestBase {
             }
         }
         Set<Long> dropped = new HashSet<>();
-        for (long key : (long[]) droppedOf.invoke(next)) {
+        for (long key : next.dropped()) {
             dropped.add(key);
         }
         assertFalse(expected.isEmpty());
@@ -557,6 +552,35 @@ public class ClientLocalMeshSourcesTest extends MinecraftTestBase {
         Field field = ClientLocalMeshSources.class.getDeclaredField("snapshots");
         field.setAccessible(true);
         return ((Map<?, ?>) field.get(fixture.sources)).get(constructor.newInstance(world, section));
+    }
+
+    @Test
+    public void turningTheFarSideChangesLocalTerrainWithAStationaryCamera() throws Exception {
+        Fixture f = new Fixture();
+        var geometry = f.session.portal(1).geometry().withDepth(128);
+        var bounds = MeshPlan.bounds(geometry);
+        var grid = PortalEnvironmentTest.identity();
+        f.session.handle(new ViewStreamMessage.Portal(1, 2, geometry, ApertureCoating.NONE, ViewStyle.NONE), f.sink);
+        f.session.handle(new ViewStreamMessage.MeshBegin(1, 2, bounds, MeshPlan.capacity(geometry), 0), f.sink);
+        f.session.handle(new ViewStreamMessage.Environment(1, PortalEnvironmentTest.environment(grid)), f.sink);
+        var source = PortalPose.of(geometry);
+        Vec3d eye = source.center().add(new Vec3d(1, 0, 12));
+        List<Long> previous = List.of();
+        int revision = 0;
+        for (int degrees : new int[]{0, 42, -42, 0}) {
+            var exit = new PortalPose(source.center(), Quaternion.axisAngleDegrees(Vec3d.UNIT_Y, degrees), 1, 1);
+            var sample = new ViewStreamMessage.PortalAffine(1, ++revision, source.affine(), source.toward(exit, 1), geometry.shape());
+            f.session.handle(sample, f.sink);
+            for (int tick = 0; tick < 3; tick++) {
+                f.sources.update(f.session, f.level, eye.x(), eye.y(), eye.z());
+            }
+            var expected = MeshFrustum.visible(geometry, bounds, eye, sample, grid).stream()
+                .map(section -> SectionPos.asLong(section.x(), section.y(), section.z())).toList();
+            var actual = selection(f);
+            assertNotEquals(previous, actual);
+            assertEquals(expected, actual);
+            previous = actual;
+        }
     }
 
     @Test

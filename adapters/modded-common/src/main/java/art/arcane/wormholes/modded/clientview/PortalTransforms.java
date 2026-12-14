@@ -1,6 +1,5 @@
 package art.arcane.wormholes.modded.clientview;
 
-import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.transform.Affine;
 import art.arcane.optics.stream.ViewStreamMessage.PortalAffine;
 import art.arcane.wormholes.modded.MinecraftPortal;
@@ -12,12 +11,6 @@ final class PortalTransforms {
 
     static MinecraftPortal destination(MinecraftClientViewPeer peer, MinecraftPortal portal) {
         return portal == null || portal.isMirrorMode() || peer.portals() == null ? null : peer.portals().projectionDestination(portal);
-    }
-
-    /** The section planner works in the immutable template frame. */
-    static Vec3d meshEye(MinecraftPortal portal, Vec3d eye) {
-        return eye == null || portal == null || !portal.hasPose() ? eye
-            : portal.pose().toward(portal.basePose(), 1).point(eye);
     }
 
     static boolean moved(MinecraftPortal source, MinecraftPortal destination) {

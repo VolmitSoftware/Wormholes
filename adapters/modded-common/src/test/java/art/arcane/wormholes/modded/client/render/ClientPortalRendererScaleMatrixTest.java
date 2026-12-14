@@ -30,7 +30,7 @@ public class ClientPortalRendererScaleMatrixTest extends MinecraftTestBase {
 
     @Test
     public void scaledContentShrinksAboutTheApertureCentre() {
-        Vec3d center = ClientPortalRenderer.scaleCenter(WALL);
+        Vec3d center = WALL.planeCenter();
         Matrix4d content = ClientPortalRenderer.contentSpace(new Matrix4d(), WALL, 1.0F / 3.0F);
 
         assertEquals(new Vec3d(11.5D, 65.5D, -3.5D), center);

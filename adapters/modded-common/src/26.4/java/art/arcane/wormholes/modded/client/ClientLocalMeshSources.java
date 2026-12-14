@@ -14,9 +14,9 @@ import art.arcane.optics.stream.ViewStreamLimits;
 import art.arcane.optics.stream.SectionBiomes;
 import art.arcane.optics.fidelity.BlockEntitySample;
 import art.arcane.optics.fidelity.BlockEntitySanitizer;
+import art.arcane.optics.client.MeshFrustum;
 import art.arcane.optics.client.MeshPlan;
 import art.arcane.optics.math.BlockBox;
-import art.arcane.optics.math.Face;
 import art.arcane.optics.frame.OpticTransform;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
@@ -65,7 +65,6 @@ public final class ClientLocalMeshSources {
     private static final long SNAPSHOT_LIGHT_BYTES = 2L * 2_048L;
     /** The copied block states at the widest palette, 15 bits a cell, and the biome container. */
     private static final long SNAPSHOT_STATE_BYTES = 8_192L + 1_024L;
-    private static final double PLANE_SIDE_NUDGE = 1.0E-3D;
     private static final int CAPTURES_IN_FLIGHT = 256;
     private static final long[] NO_SECTIONS = new long[0];
     /** A display section samples its own source section and the 26 around it, so this many displays depend on one source. */
@@ -228,7 +227,7 @@ public final class ClientLocalMeshSources {
                 }
                 continue;
             }
-            Vec3d eye = sourceEye(session, portal, new Vec3d(eyeX, eyeY, eyeZ), world(current));
+            Vec3d eye = ClientMeshEye.source(session, portal, new Vec3d(eyeX, eyeY, eyeZ), world(current));
             if (eye == null) {
                 Route removed = routes.remove(portal.portalKey());
                 if (removed != null) {
@@ -258,8 +257,9 @@ public final class ClientLocalMeshSources {
                 route = replacement;
                 routes.put(portal.portalKey(), route);
             }
-            if (route.planning == null && (route.eye == null || tick - route.plannedTick >= 8 && route.eye.distance(eye) > 0.5)) {
-                route.plan(portal.geometry(), eye, tick, planner);
+            var pose = session.affine(portal.portalKey());
+            if (route.planning == null && MeshFrustum.changed(route.eye, eye, route.pose, pose, tick - route.plannedTick)) {
+                route.plan(portal.geometry(), eye, pose, tick, planner);
             }
             route.adopt();
             if (route.source == current && portal.geometry().mirror() && session.has(ViewStreamCapability.LOCAL_MESH)) {
@@ -354,53 +354,6 @@ public final class ClientLocalMeshSources {
     private ClientLevel source(EnvironmentState environment, ClientLevel current) {
         String content = environment.world().dimensionKey();
         return content.equals(world(current)) ? current : levels.retained(content);
-    }
-
-    /**
-     * The eye {@code portal}'s sections are selected from. A root view whose aperture lies in another level than
-     * {@code currentWorld}, such as the return view of a crossing, is seen from the eye carried into the aperture's level
-     * and placed on the side the view is seen from; it has none unless its content is the current level.
-     */
-    static Vec3d sourceEye(ClientViewSession session, ClientPortal portal, Vec3d eye, String currentWorld) {
-        List<OpticTransform> ancestors = new ArrayList<>();
-        ClientPortal root = portal;
-        int parent = portal.geometry().parentPortalKey();
-        Set<Integer> visited = new HashSet<>();
-        visited.add(portal.portalKey());
-        while (parent != 0) {
-            if (!visited.add(parent) || ancestors.size() >= ViewStreamLimits.MAX_GEOMETRY_DEPTH) {
-                return null;
-            }
-            ClientPortal ancestor = session.portal(parent);
-            EnvironmentState environment = session.environment(parent);
-            if (ancestor == null || environment == null) {
-                return null;
-            }
-            ancestors.add(environment.transform());
-            root = ancestor;
-            parent = ancestor.geometry().parentPortalKey();
-        }
-        String rootWorld = session.rootSourceWorld(root.portalKey());
-        if (rootWorld != null && !rootWorld.equals(currentWorld)) {
-            EnvironmentState environment = session.environment(root.portalKey());
-            if (environment == null || !environment.world().dimensionKey().equals(currentWorld)) {
-                return null;
-            }
-            eye = viewingSide(root.geometry(), environment.transform().point(eye));
-        }
-        for (int index = ancestors.size() - 1; index >= 0; index--) {
-            eye = ancestors.get(index).inverse().point(eye);
-        }
-        var sample = session.affine(portal.portalKey());
-        return sample == null ? eye : portal.templateToSource(sample).inverse().point(eye);
-    }
-
-    private static Vec3d viewingSide(ApertureDescriptor geometry, Vec3d eye) {
-        double distance = geometry.signedDistance(eye.x(), eye.y(), eye.z());
-        double placed = Math.max(Math.abs(distance), PLANE_SIDE_NUDGE);
-        double shift = (geometry.frontSide() ? placed : -placed) - distance;
-        Face normal = geometry.facingDirection();
-        return new Vec3d(eye.x() + normal.x() * shift, eye.y() + normal.y() * shift, eye.z() + normal.z() * shift);
     }
 
     private void dirty(ClientLevel current, long source) {
@@ -732,6 +685,7 @@ public final class ClientLocalMeshSources {
         private int cursor;
         private int sequence;
         private Vec3d eye;
+        private ViewStreamMessage.PortalAffine pose;
         private long plannedTick;
 
         private boolean inBounds(long section) {
@@ -823,12 +777,14 @@ public final class ClientLocalMeshSources {
         }
 
         /** Plans the sections seen from {@code eye} on {@code planner}; {@link #adopt} applies the plan once it lands. */
-        private void plan(ApertureDescriptor geometry, Vec3d eye, long tick, Executor planner) {
+        private void plan(ApertureDescriptor geometry, Vec3d eye, ViewStreamMessage.PortalAffine pose, long tick, Executor planner) {
             this.eye = eye;
+            this.pose = pose;
             plannedTick = tick;
             BlockBox bounds = view.bounds();
             LongOpenHashSet previous = selected;
-            planning = CompletableFuture.supplyAsync(() -> Plan.of(geometry, bounds, eye, previous), planner);
+            planning = CompletableFuture.supplyAsync(() ->
+                Plan.of(MeshFrustum.visible(geometry, bounds, eye, pose, transform), previous), planner);
         }
 
         private void adopt() {
@@ -853,18 +809,15 @@ public final class ClientLocalMeshSources {
         }
     }
 
-    private record Plan(long[] order, LongOpenHashSet selected, long[] dropped) {
-        private static Plan of(ApertureDescriptor geometry, BlockBox bounds, Vec3d eye, LongOpenHashSet previous) {
-            List<MeshPlan.Section> sections = MeshPlan.visible(geometry, eye);
+    record Plan(long[] order, LongOpenHashSet selected, long[] dropped) {
+        static Plan of(List<MeshPlan.Section> sections, LongOpenHashSet previous) {
             long[] order = new long[sections.size()];
             LongOpenHashSet selected = new LongOpenHashSet(sections.size());
             int count = 0;
             for (MeshPlan.Section section : sections) {
                 long key = SectionPos.asLong(section.x(), section.y(), section.z());
-                if (Route.inBounds(bounds, key)) {
-                    order[count++] = key;
-                    selected.add(key);
-                }
+                order[count++] = key;
+                selected.add(key);
             }
             long[] dropped = new long[previous.size()];
             int droppedCount = 0;
@@ -874,7 +827,7 @@ public final class ClientLocalMeshSources {
                     dropped[droppedCount++] = key;
                 }
             }
-            return new Plan(Arrays.copyOf(order, count), selected, Arrays.copyOf(dropped, droppedCount));
+            return new Plan(order, selected, Arrays.copyOf(dropped, droppedCount));
         }
     }
 

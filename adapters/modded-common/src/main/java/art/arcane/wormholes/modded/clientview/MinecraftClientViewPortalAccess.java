@@ -271,7 +271,7 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
         MinecraftPortal portal = portal(peer, portalId);
         ServerPlayer player = peer.player();
         Vec3d eye = portal == null || player == null ? null : viewEye(peer, player, portal);
-        return PortalTransforms.meshEye(portal, eye == null ? meshEye(peer) : eye);
+        return eye == null ? meshEye(peer) : eye;
     }
 
     @Override

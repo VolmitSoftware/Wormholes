@@ -1177,18 +1177,9 @@ public final class ClientPortalRenderer {
         if (scale == 1.0F) {
             return content;
         }
-        Vec3d center = scaleCenter(geometry);
+        Vec3d center = geometry.planeCenter();
         Frame frame = geometry.frame();
         return content.mul(PortalProjection.matrix(Similarity.between(frame, center, frame, center, scale)));
-    }
-
-    static Vec3d scaleCenter(ApertureDescriptor geometry) {
-        Frame canonical = Frame.canonical(geometry.facingDirection());
-        double[] center = {geometry.originX(), geometry.originY(), geometry.originZ()};
-        center[canonical.getRight().axisIndex()] += geometry.apertureWidth() / 2.0D;
-        center[canonical.getUp().axisIndex()] += geometry.apertureHeight() / 2.0D;
-        center[geometry.facingDirection().axisIndex()] = geometry.planeCoordinate();
-        return new Vec3d(center[0], center[1], center[2]);
     }
 
     private static Matrix4d contentSpace(Portal portal, Matrix4d toRoot) {

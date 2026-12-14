@@ -10,10 +10,10 @@ import art.arcane.optics.stream.ViewStreamCapability;
 import art.arcane.optics.stream.EnvironmentState;
 import art.arcane.optics.stream.ViewStreamMessage;
 import art.arcane.optics.stream.ViewStreamProtocolException;
-import art.arcane.optics.stream.ViewStreamLimits;
 import art.arcane.optics.stream.SectionBiomes;
 import art.arcane.optics.fidelity.BlockEntitySample;
 import art.arcane.optics.fidelity.BlockEntitySanitizer;
+import art.arcane.optics.client.MeshFrustum;
 import art.arcane.optics.client.MeshPlan;
 import art.arcane.optics.math.BlockBox;
 import art.arcane.optics.frame.OpticTransform;
@@ -195,7 +195,7 @@ public final class ClientLocalMeshSources {
                 }
                 continue;
             }
-            Vec3d eye = sourceEye(session, portal, new Vec3d(eyeX, eyeY, eyeZ));
+            Vec3d eye = ClientMeshEye.source(session, portal, new Vec3d(eyeX, eyeY, eyeZ), world(current));
             if (eye == null) {
                 Route removed = routes.remove(portal.portalKey());
                 if (removed != null) {
@@ -223,8 +223,9 @@ public final class ClientLocalMeshSources {
                 route = replacement;
                 routes.put(portal.portalKey(), route);
             }
-            if (route.planning == null && (route.eye == null || tick - route.plannedTick >= 8 && route.eye.distance(eye) > 0.5)) {
-                route.plan(portal.geometry(), eye, tick, planner);
+            var pose = session.affine(portal.portalKey());
+            if (route.planning == null && MeshFrustum.changed(route.eye, eye, route.pose, pose, tick - route.plannedTick)) {
+                route.plan(portal.geometry(), eye, pose, tick, planner);
             }
             route.adopt();
             if (route.replanned) {
@@ -327,30 +328,6 @@ public final class ClientLocalMeshSources {
 
     private static boolean eligible(ClientPortal portal, EnvironmentState environment, ClientLevel level) {
         return portal.geometry().mirror() && environment.world().dimensionKey().equals(level.dimension().location().toString());
-    }
-
-    static Vec3d sourceEye(ClientViewSession session, ClientPortal portal, Vec3d eye) {
-        List<OpticTransform> ancestors = new ArrayList<>();
-        int parent = portal.geometry().parentPortalKey();
-        Set<Integer> visited = new HashSet<>();
-        visited.add(portal.portalKey());
-        while (parent != 0) {
-            if (!visited.add(parent) || ancestors.size() >= ViewStreamLimits.MAX_GEOMETRY_DEPTH) {
-                return null;
-            }
-            ClientPortal ancestor = session.portal(parent);
-            EnvironmentState environment = session.environment(parent);
-            if (ancestor == null || environment == null) {
-                return null;
-            }
-            ancestors.add(environment.transform());
-            parent = ancestor.geometry().parentPortalKey();
-        }
-        for (int index = ancestors.size() - 1; index >= 0; index--) {
-            eye = ancestors.get(index).inverse().point(eye);
-        }
-        var sample = session.affine(portal.portalKey());
-        return sample == null ? eye : portal.templateToSource(sample).inverse().point(eye);
     }
 
     private void dirty(ClientLevel current, long source) {
@@ -569,6 +546,7 @@ public final class ClientLocalMeshSources {
         private int cursor;
         private int sequence;
         private Vec3d eye;
+        private ViewStreamMessage.PortalAffine pose;
         private long plannedTick;
         private boolean replanned;
 
@@ -632,11 +610,13 @@ public final class ClientLocalMeshSources {
         }
 
         /** Plans the sections seen from {@code eye} on {@code planner}; {@link #adopt} applies the plan once it lands. */
-        private void plan(ApertureDescriptor geometry, Vec3d eye, long tick, Executor planner) {
+        private void plan(ApertureDescriptor geometry, Vec3d eye, ViewStreamMessage.PortalAffine pose, long tick, Executor planner) {
             this.eye = eye;
+            this.pose = pose;
             plannedTick = tick;
             BlockBox bounds = view.bounds();
-            planning = CompletableFuture.supplyAsync(() -> Plan.of(geometry, bounds, eye), planner);
+            planning = CompletableFuture.supplyAsync(() ->
+                Plan.of(MeshFrustum.visible(geometry, bounds, eye, pose, transform)), planner);
         }
 
         private void adopt() {
@@ -653,20 +633,17 @@ public final class ClientLocalMeshSources {
         }
     }
 
-    private record Plan(long[] order, LongOpenHashSet selected) {
-        private static Plan of(ApertureDescriptor geometry, BlockBox bounds, Vec3d eye) {
-            List<MeshPlan.Section> sections = MeshPlan.visible(geometry, eye);
+    record Plan(long[] order, LongOpenHashSet selected) {
+        static Plan of(List<MeshPlan.Section> sections) {
             long[] order = new long[sections.size()];
             LongOpenHashSet selected = new LongOpenHashSet(sections.size());
             int count = 0;
             for (MeshPlan.Section section : sections) {
                 long key = SectionPos.asLong(section.x(), section.y(), section.z());
-                if (Route.inBounds(bounds, key)) {
-                    order[count++] = key;
-                    selected.add(key);
-                }
+                order[count++] = key;
+                selected.add(key);
             }
-            return new Plan(Arrays.copyOf(order, count), selected);
+            return new Plan(order, selected);
         }
     }
 
