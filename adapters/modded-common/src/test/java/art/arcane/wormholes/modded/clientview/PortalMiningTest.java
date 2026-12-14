@@ -46,7 +46,7 @@ public class PortalMiningTest extends MinecraftTestBase {
     }
 
     private final class Miner {
-        final ServerPlayer actor = mock(ServerPlayer.class, withSettings().extraInterfaces(PortalInteractionContext.class));
+        final ServerPlayer actor = mock(ServerPlayer.class);
         final ServerPlayerGameMode mode = mock(ServerPlayerGameMode.class);
         final ClientViewTravel<?> session = mock(ClientViewTravel.class);
         final PortalMining mining = new PortalMining();
@@ -59,6 +59,9 @@ public class PortalMiningTest extends MinecraftTestBase {
             when(mode.getGameModeForPlayer()).thenReturn(GameType.SURVIVAL);
             when(actor.getInventory()).thenReturn(mock(Inventory.class));
             when(actor.level()).thenReturn(home);
+            when(actor.position()).thenReturn(Vec3.ZERO);
+            when(actor.getEyePosition()).thenReturn(new Vec3(0, 1.62, 0));
+            when(actor.getBoundingBox()).thenReturn(new net.minecraft.world.phys.AABB(0, 0, 0, 1, 2, 1));
             var tool = mock(ItemStack.class);
             when(tool.copy()).thenReturn(tool);
             when(tool.canDestroyBlock(stone, world, BLOCK, actor)).thenReturn(true);
@@ -75,7 +78,7 @@ public class PortalMiningTest extends MinecraftTestBase {
         }
 
         void tick(int tick) {
-            mining.tick(session, actor, tick, allow, ignored -> new PortalMining.Target(world, pick));
+            mining.tick(session, actor, tick, allow, ignored -> new PortalPick.Target(world, pick));
         }
     }
 
@@ -155,9 +158,10 @@ public class PortalMiningTest extends MinecraftTestBase {
     public void callbackExceptionRestoresThePlayerContext() throws Exception {
         Miner miner = new Miner();
         assertThrows(IllegalStateException.class, () -> PortalInteractionContext.run(miner.actor, world, pick, () -> {
+            org.junit.Assert.assertSame(world, PortalInteractionContext.current(miner.actor).view().world());
             throw new IllegalStateException();
         }));
         verify(miner.mode).setLevel(miner.home);
-        verify((PortalInteractionContext) miner.actor).wormholes$interactionLevel(null);
+        org.junit.Assert.assertNull(PortalInteractionContext.current(miner.actor));
     }
 }

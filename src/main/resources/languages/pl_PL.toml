@@ -254,6 +254,7 @@ enabled = "Rejestrowanie debugowania włączone."
 disabled = "Rejestrowanie debugowania wyłączone."
 
 [command.help]
+skin = "Trzymaj blok w drugiej ręce i użyj /wh skin. /wh skin clear"
 version = "Pokaż wersję zainstalowanej wtyczki"
 debug = "Narzędzia diagnostyczne Wormholes"
 debug_dump = "Utwórz raport diagnostyczny i opcjonalnie go prześlij"
@@ -301,6 +302,10 @@ pocket = "Podgląd i przebudowa wymiarów kieszonkowych"
 no_permission = "&8[&6Wormholes&8] &cNie masz uprawnień."
 no_permission_use = "&8[&6Wormholes&8] &cNie masz uprawnień do użycia tego polecenia."
 only_players = "&8[&6Wormholes&8] &cTylko gracze mogą otrzymać przedmioty."
+
+[command.skin]
+offhand = "&eTrzymaj blok w drugiej ręce i użyj /wh skin."
+target = "&eSpójrz na pobliski portal."
 
 [command.wand]
 granted_wand = "&8[&6Wormholes&8] &aPrzyznano Różdżkę Portalu."
@@ -516,8 +521,7 @@ aperture_shape = ["&b&lKształt otworu&r", "&7Obrys otworu wewnątrz ramy.", "",
 "aperture_shape.current" = "&8[&6Wormholes&8] &f{portal}&7: kształt otworu &f{shape}&7 (otwarte komórki: {cells})"
 "aperture_shape.set" = "&8[&6Wormholes&8] &f{portal}&a: ustawiono kształt otworu &f{shape}&a (otwarte komórki: {cells})."
 surface_skin = ["&b&lSkórka powierzchni&r", "&7Zakryj otwór portalu wyrenderowanym panelem bloku lub cieczy.", "", "&7Skórka: &f{skin}", "", "&8Lewy: usuń skórkę.", "&8Prawy: otwórz opcje skórki."]
-"surface_skin.placard" = ["&6&lSkórka powierzchni&r", "&7Kliknij portal prawym przyciskiem, trzymając blok lub wiadro, aby zastosować skórkę.", "", "&7Skórka: &f{skin}"]
-"surface_skin.glass" = ["&b&lSzklana skórka&r", "&7Przezroczyste szklane okno nad otworem.", "", "&8Kliknij, aby zastosować szkło."]
+"surface_skin.placard" = ["&6&lSkórka powierzchni&r", "&7Trzymaj blok w drugiej ręce i użyj /wh skin.", "", "&7Skórka: &f{skin}"]
 "surface_skin.clear" = ["&c&lUsuń skórkę&r", "&7Usuwa skórkę i przywraca projekcje.", "", "&8Kliknij, aby usunąć skórkę."]
 gateway_destination = ["&6&lParowanie & Cel&r", "&7Sparuj inny serwer lub wybierz bramę.", "&7Bieżące połączenie: {destination}", "", "&8Kliknij, aby otworzyć centrum parowania."]
 rtp_destination = ["&6&lLosowy cel&r", "&7Ustaw, gdzie i kiedy ten portal losuje nowy cel.", "&7Rotacja: &b{rotation}", "", "&8Kliknij, aby otworzyć ustawienia losowej teleportacji."]

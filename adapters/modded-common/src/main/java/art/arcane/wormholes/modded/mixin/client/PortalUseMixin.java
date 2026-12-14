@@ -18,6 +18,14 @@ public abstract class PortalUseMixin {
         }
     }
 
+    @Inject(method = "pickBlockOrEntity", at = @At("HEAD"), cancellable = true)
+    private void wormholes$pickItem(CallbackInfo callback) {
+        WormholesClient client = WormholesClient.instance();
+        if (client != null && client.seamlessTravel().interaction().pickItem(client.session())) {
+            callback.cancel();
+        }
+    }
+
     @Inject(method = "startAttack", at = @At("HEAD"), cancellable = true)
     private void wormholes$startAttack(CallbackInfoReturnable<Boolean> callback) {
         WormholesClient client = WormholesClient.instance();

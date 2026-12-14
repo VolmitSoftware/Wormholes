@@ -114,7 +114,7 @@ def configure_server(server, mod, benchmark, door):
     player = uuid.UUID(bytes=hashlib.md5(b"OfflinePlayer:PrismProbe").digest(), version=3)
     (server / "whitelist.json").write_text(json.dumps([{"name": "PrismProbe", "uuid": str(player)}]))
     shutil.copy2(mod, server / "mods/Wormholes.jar")
-    if door:
+    if door or MC == "26.4" and not benchmark:
         (server / "ops.json").write_text(json.dumps([{"name": "PrismProbe", "uuid": str(player), "level": 4, "bypassesPlayerLimit": False}]))
     fixture(server, "server", "PortalRoom", benchmark, door=door)
 
@@ -441,7 +441,8 @@ def main():
             if benchmark or door:
                 continue
             if MC == "26.4":
-                markers = ("PRISM_DENIED", "PRISM_REMOTE_MINE", "PRISM_MENU", "PRISM_OFFHAND", "PRISM_ENTITY")
+                markers = ("PRISM_SKIN", "PRISM_CONTEXT", "PRISM_DENIED", "PRISM_REMOTE_MINE", "PRISM_MENU", "PRISM_OFFHAND", "PRISM_ENTITY", "PRISM_PICK",
+                           "PRISM_FILL", "PRISM_EMPTY", "PRISM_CRAFTING")
                 events = log(server)[start:]
                 if any(f"PRISM_OPEN tick={tick} count=1" not in events for tick in range(10, 51, 10)):
                     raise RuntimeError("Remote chest lost its opener during item transfers")

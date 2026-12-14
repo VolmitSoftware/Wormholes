@@ -254,6 +254,7 @@ enabled = "Registrazione di debug attivata."
 disabled = "Registrazione di debug disattivata."
 
 [command.help]
+skin = "Tieni un blocco nella mano secondaria e usa /wh skin. /wh skin clear"
 version = "Mostra la versione del plugin installato"
 debug = "Strumenti diagnostici di Wormholes"
 debug_dump = "Crea un rapporto diagnostico e, facoltativamente, caricalo"
@@ -301,6 +302,10 @@ pocket = "Ispeziona e rimodella le dimensioni tascabili"
 no_permission = "&8[&6Wormholes&8] &cNon hai il permesso."
 no_permission_use = "&8[&6Wormholes&8] &cNon hai il permesso di usare quel comando."
 only_players = "&8[&6Wormholes&8] &cSolo i giocatori possono ricevere oggetti."
+
+[command.skin]
+offhand = "&eTieni un blocco nella mano secondaria e usa /wh skin."
+target = "&eGuarda un portale vicino."
 
 [command.wand]
 granted_wand = "&8[&6Wormholes&8] &aBacchetta del portale consegnata."
@@ -551,8 +556,7 @@ aperture_shape = ["&b&lForma dell'apertura&r", "&7Il contorno dell'apertura all'
 "aperture_shape.current" = "&8[&6Wormholes&8] &f{portal}&7: forma dell'apertura &f{shape}&7 ({cells} celle aperte)"
 "aperture_shape.set" = "&8[&6Wormholes&8] &f{portal}&a: forma dell'apertura impostata su &f{shape}&a ({cells} celle aperte)."
 surface_skin = ["&b&lAspetto superficie&r", "&7Copri l'apertura del portale con un pannello di blocco o fluido renderizzato.", "", "&7Aspetto: &f{skin}", "", "&8Sinistro: rimuovi l'aspetto.", "&8Destro: apri le opzioni aspetto."]
-"surface_skin.placard" = ["&6&lAspetto superficie&r", "&7Fai clic destro sul portale con un blocco o un secchio per applicare un aspetto.", "", "&7Aspetto: &f{skin}"]
-"surface_skin.glass" = ["&b&lAspetto vetro&r", "&7Una finestra di vetro trasparente sull'apertura.", "", "&8Fai clic per applicare il vetro."]
+"surface_skin.placard" = ["&6&lAspetto superficie&r", "&7Tieni un blocco nella mano secondaria e usa /wh skin.", "", "&7Aspetto: &f{skin}"]
 "surface_skin.clear" = ["&c&lRimuovi aspetto&r", "&7Rimuove l'aspetto e ripristina le proiezioni.", "", "&8Fai clic per rimuovere l'aspetto."]
 gateway_destination = ["&6&lAssociazione & Destinazione&r", "&7Associa un altro server o scegli un varco.", "&7Collegamento attuale: {destination}", "", "&8Fai clic per aprire il centro di associazione."]
 rtp_destination = ["&6&lDestinazione casuale&r", "&7Configura dove e quando questo portale sceglie una nuova destinazione.", "&7Rotazione: &b{rotation}", "", "&8Fai clic per aprire le impostazioni di teletrasporto casuale."]

@@ -1,17 +1,12 @@
 package art.arcane.wormholes.modded.client;
 
-import art.arcane.optics.math.Vec3d;
-import art.arcane.wormholes.modded.mixin.client.ParticleEngineAccess;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.state.BlockState;
-import java.util.ArrayList;
-import java.util.UUID;
-import java.util.function.Consumer;
-
 import art.arcane.optics.aperture.ApertureDescriptor;
+import art.arcane.optics.interaction.ProgressPreview;
 import art.arcane.optics.interaction.ViewPick;
+import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.modded.MinecraftPortalTools;
 import art.arcane.wormholes.modded.clientview.PortalPick;
+import art.arcane.wormholes.modded.mixin.client.ParticleEngineAccess;
 import art.arcane.wormholes.network.client.ClientViewExtensions;
 import art.arcane.wormholes.network.client.TravelMessage;
 import art.arcane.wormholes.render.client.session.SeamlessCrossCheck;
@@ -19,8 +14,15 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
+
+import java.util.ArrayList;
+import java.util.UUID;
+import java.util.function.Consumer;
 
 /** Single pick shared by input and all render passes. Remote coordinates never enter the local game mode. */
 public final class ClientPortalInteraction {
@@ -30,7 +32,7 @@ public final class ClientPortalInteraction {
     private TravelMessage.PortalUse held;
     private long action;
     private long sequence;
-    private int stage = -1;
+    private final ProgressPreview preview = new ProgressPreview(10);
     private int retryAt;
     private int hitTicks;
     private boolean enabled;
@@ -42,7 +44,7 @@ public final class ClientPortalInteraction {
 
     public void pick(ClientViewSession session) {
         Minecraft game = Minecraft.getInstance();
-        aim = trace(game, session);
+        aim = trace(game, session, ClipContext.Fluid.NONE);
         enabled = session != null && session.has(ClientViewExtensions.PORTAL_ACTION);
         if (held != null && (aim.target() == null || !held.equals(aim.target().request()))) {
             stop();
@@ -54,7 +56,7 @@ public final class ClientPortalInteraction {
         }
     }
 
-    private PortalPick.Aim trace(Minecraft game, ClientViewSession session) {
+    private PortalPick.Aim trace(Minecraft game, ClientViewSession session, ClipContext.Fluid fluid) {
         var player = game.player;
         if (session == null || !session.active() || !session.has(ClientViewExtensions.PORTAL_USE)
             || player == null || player != game.getCameraEntity() || game.level == null || player.isSpectator()
@@ -69,7 +71,7 @@ public final class ClientPortalInteraction {
                 barriers.add(ViewPick.Opening.readOnly(new UUID(0, portal.portalKey()), portal.geometryRevision(), portal.geometry()));
             }
         }
-        PortalPick.Aim result = PortalPick.aim(player, travel.arms(), this::level, barriers);
+        PortalPick.Aim result = PortalPick.aim(player, travel.arms(), this::level, barriers, fluid);
         if (result.target() != null) {
             var source = result.target().portal().sourceGeometry();
             for (var portal : session.portals().values()) {
@@ -89,16 +91,33 @@ public final class ClientPortalInteraction {
         return arm.resident() ? travel.residents().level(arm.levelHandle()) : Minecraft.getInstance().level;
     }
 
+    public boolean pickItem(ClientViewSession session) {
+        if (!aim.captured()) {
+            return false;
+        }
+        if (aim.target() != null && !travel.pending() && session.active() && session.has(ClientViewExtensions.PORTAL_PICK)) {
+            stop();
+            sender.accept(new TravelMessage.PortalPickItem(aim.target().request(), Minecraft.getInstance().hasControlDown()));
+        }
+        return true;
+    }
+
     boolean use(ClientViewSession session) {
         if (!aim.captured()) {
             return false;
         }
         stop();
-        if (aim.target() != null && !travel.pending() && session.active()) {
-            sender.accept(aim.target().request());
+        var game = Minecraft.getInstance();
+        var fluid = PortalPick.useFluid(game.player);
+        var use = fluid == ClipContext.Fluid.NONE ? aim : trace(game, session, fluid);
+        if (use.target() != null && !travel.pending() && session.active()) {
+            sender.accept(use.target().request());
             PortalSwing.swing(false);
         }
-        return aim.outcome() != ViewPick.Outcome.EMPTY;
+        // A bucket can cast its own ray even when Minecraft's crosshair hit is a miss.
+        // Keep it from using a hidden local block behind an empty opening.
+        return use.captured() && (use.outcome() != ViewPick.Outcome.EMPTY
+            || PortalPick.usesItemRay(game.player.getMainHandItem()) || PortalPick.usesItemRay(game.player.getOffhandItem()));
     }
 
     public boolean attack(boolean initial, boolean down) {
@@ -128,15 +147,20 @@ public final class ClientPortalInteraction {
                 game.player.resetAttackStrengthTicker();
             } else {
                 held = request;
+                preview.reset();
                 hitTicks = 0;
             }
         } else if (!initial) {
             send(TravelMessage.Input.HOLD);
-            if (stage >= 0 && aim.target().hit() instanceof BlockHitResult hit) {
-                var arm = aim.target().portal();
-                var world = level(arm);
-                if (world != null) {
-                    effects(arm, hit.getBlockPos(), world.getBlockState(hit.getBlockPos()), hit.getDirection(), hitTicks++ % 4 == 0);
+        }
+        if (held != null && aim.target().hit() instanceof BlockHitResult hit && !game.player.isCreative()) {
+            var arm = aim.target().portal();
+            var world = level(arm);
+            if (world != null) {
+                var state = world.getBlockState(hit.getBlockPos());
+                preview.advance(state.getDestroyProgress(game.player, world, hit.getBlockPos()));
+                if (preview.acknowledged() && !initial) {
+                    effects(arm, hit.getBlockPos(), state, hit.getDirection(), hitTicks++ % 4 == 0);
                 }
             }
         }
@@ -179,8 +203,10 @@ public final class ClientPortalInteraction {
 
     void progress(TravelMessage.BreakProgress progress) {
         if (progress.action() == action && held != null) {
-            stage = progress.stage();
-            if (stage < 0) {
+            if (progress.stage() >= 0) {
+                preview.confirm(progress.stage());
+            } else {
+                preview.reset();
                 held = null;
                 var player = Minecraft.getInstance().player;
                 retryAt = player == null ? 0 : player.tickCount + 5;
@@ -193,13 +219,13 @@ public final class ClientPortalInteraction {
             send(TravelMessage.Input.CANCEL);
             held = null;
         }
-        stage = -1;
+        preview.reset();
     }
 
     void clear() {
         aim = PortalPick.Aim.LOCAL;
         held = null;
-        stage = -1;
+        preview.reset();
         retryAt = 0;
     }
 
@@ -212,6 +238,6 @@ public final class ClientPortalInteraction {
             return null;
         }
         ClientLevel world = level(pick.portal());
-        return world == null ? null : new Highlight(world, hit.getBlockPos(), stage);
+        return world == null ? null : new Highlight(world, hit.getBlockPos(), preview.stage());
     }
 }

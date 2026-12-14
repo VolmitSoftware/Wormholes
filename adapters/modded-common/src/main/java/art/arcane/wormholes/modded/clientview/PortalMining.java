@@ -1,8 +1,7 @@
 package art.arcane.wormholes.modded.clientview;
 
-import java.util.function.Function;
-
 import art.arcane.optics.interaction.HeldAction;
+import art.arcane.wormholes.modded.clientview.PortalPick.Target;
 import art.arcane.wormholes.network.client.TravelMessage;
 import art.arcane.wormholes.render.client.session.ClientViewTravel;
 import net.minecraft.core.BlockPos;
@@ -16,14 +15,11 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 
+import java.util.function.Function;
+
 /** Per-player remote input. The server owns the clock and re-picks at most once per mining tick. */
 final class PortalMining {
-    record Target(ServerLevel level, PortalPick pick) {}
-
     private final HeldAction<TravelMessage.PortalUse> held = new HeldAction<>();
-    private long startTick = Long.MIN_VALUE;
-    private long advanced = Long.MIN_VALUE;
-    private boolean fresh;
     private ServerLevel world;
     private BlockPos pos;
     private BlockState state;
@@ -41,18 +37,13 @@ final class PortalMining {
                     return;
                 }
                 cancel(travel);
-                held.start(action.action(), action.target(), tick);
-                if (startTick == tick) {
-                    cancel(travel);
-                    return;
+                if (!held.start(action.action(), action.target(), tick)) {
+                    clear(travel);
                 }
-                startTick = tick;
-                fresh = true;
             }
             case HOLD -> {
-                if (held.hold(action.action(), action.sequence(), action.target(), tick)) {
-                    fresh = true;
-                } else if (held.target() == null && world != null) {
+                held.hold(action.action(), action.sequence(), action.target(), tick);
+                if (held.target() == null && world != null) {
                     clear(travel);
                 }
             }
@@ -66,37 +57,39 @@ final class PortalMining {
 
     void tick(ClientViewTravel<?> travel, ServerPlayer player, long tick, MinecraftClientViewService.InteractionHook hook,
               Function<TravelMessage.PortalUse, Target> resolve) {
-        if (held.target() == null || advanced == tick) {
+        var step = held.step(tick, 5);
+        if (step == HeldAction.Step.IDLE) {
             return;
         }
-        if (held.expired(tick, 5) || player.containerMenu != player.inventoryMenu) {
-            cancel(travel);
+        if (step == HeldAction.Step.EXPIRED || player.containerMenu != player.inventoryMenu) {
+            clear(travel);
             return;
         }
-        advanced = tick;
         Target target = resolve.apply(held.target());
         if (target == null) {
             cancel(travel);
             return;
         }
-        PortalInteractionContext.run(player, target.level(), target.pick(), () -> advance(travel, player, target, hook));
+        if (step == HeldAction.Step.ADVANCE) {
+            target.run(player, () -> advance(travel, player, target, hook));
+        }
     }
 
     private void advance(ClientViewTravel<?> travel, ServerPlayer player, Target target, MinecraftClientViewService.InteractionHook hook) {
-        if (world == null && hook.interact(player, InteractionHand.MAIN_HAND, target.pick.hit(), true) != InteractionResult.PASS) {
+        if (world == null && hook.interact(player, InteractionHand.MAIN_HAND, target.pick().hit(), true) != InteractionResult.PASS) {
             cancel(travel);
             return;
         }
-        if (target.pick.hit() instanceof EntityHitResult entity) {
+        if (target.pick().hit() instanceof EntityHitResult entity) {
             cancel(travel);
             if (entity.getEntity().isAttackable() && entity.getEntity() != player && entity.getEntity().isAlive()) {
                 player.attack(entity.getEntity());
             }
             return;
         }
-        BlockHitResult hit = (BlockHitResult) target.pick.hit();
+        BlockHitResult hit = (BlockHitResult) target.pick().hit();
         BlockPos block = hit.getBlockPos();
-        ServerLevel level = target.level;
+        ServerLevel level = target.level();
         BlockState current = level.getBlockState(block);
         ItemStack stack = player.getMainHandItem();
         GameType gameType = player.gameMode.getGameModeForPlayer();
@@ -108,11 +101,6 @@ final class PortalMining {
             cancel(travel);
             return;
         }
-        // Input gaps pause progress. A burst of queued holds can never buy extra ticks.
-        if (!fresh) {
-            return;
-        }
-        fresh = false;
         if (world == null) {
             breaker = player.getId();
             world = level;

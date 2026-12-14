@@ -254,6 +254,7 @@ enabled = "디버그 로그를 활성화했습니다."
 disabled = "디버그 로그를 비활성화했습니다."
 
 [command.help]
+skin = "보조 손에 블록을 들고 /wh skin 명령어를 사용하세요. /wh skin clear"
 version = "설치된 플러그인 버전을 표시합니다"
 debug = "Wormholes 진단 도구"
 debug_dump = "진단 보고서를 생성하고 필요하면 업로드합니다"
@@ -301,6 +302,10 @@ pocket = "포켓 차원을 확인하고 다시 만듭니다"
 no_permission = "&8[&6Wormholes&8] &c권한이 없습니다."
 no_permission_use = "&8[&6Wormholes&8] &c이 명령어를 사용할 권한이 없습니다."
 only_players = "&8[&6Wormholes&8] &c아이템은 플레이어만 받을 수 있습니다."
+
+[command.skin]
+offhand = "&e보조 손에 블록을 들고 /wh skin 명령어를 사용하세요."
+target = "&e근처의 포털을 바라보세요."
 
 [command.wand]
 granted_wand = "&8[&6Wormholes&8] &a포털 완드를 지급했습니다."
@@ -551,8 +556,7 @@ aperture_shape = ["&b&l입구 모양&r", "&7프레임 안쪽 입구의 윤곽.",
 "aperture_shape.current" = "&8[&6Wormholes&8] &f{portal}&7 입구 모양: &f{shape}&7 (열린 칸 {cells}개)"
 "aperture_shape.set" = "&8[&6Wormholes&8] &f{portal}&a 입구 모양을 &f{shape}&a(으)로 설정했습니다 (열린 칸 {cells}개)."
 surface_skin = ["&b&l표면 스킨&r", "&7렌더링된 블록 또는 유체 패널로 포털 입구를 덮습니다.", "", "&7스킨: &f{skin}", "", "&8왼쪽: 스킨 제거.", "&8오른쪽: 스킨 옵션 열기."]
-"surface_skin.placard" = ["&6&l표면 스킨&r", "&7블록이나 양동이를 들고 포털을 오른쪽 클릭하여 스킨을 적용합니다.", "", "&7스킨: &f{skin}"]
-"surface_skin.glass" = ["&b&l유리 스킨&r", "&7입구를 덮는 투명한 유리창.", "", "&8클릭하여 유리를 적용합니다."]
+"surface_skin.placard" = ["&6&l표면 스킨&r", "&7보조 손에 블록을 들고 /wh skin 명령어를 사용하세요.", "", "&7스킨: &f{skin}"]
 "surface_skin.clear" = ["&c&l스킨 제거&r", "&7스킨을 제거하고 투영을 복원합니다.", "", "&8클릭하여 스킨을 제거합니다."]
 gateway_destination = ["&6&l페어링 & 목적지&r", "&7다른 서버와 페어링하거나 게이트웨이를 선택합니다.", "&7현재 연결: {destination}", "", "&8클릭하여 페어링 화면을 엽니다."]
 rtp_destination = ["&6&l무작위 목적지&r", "&7목적지를 다시 뽑을 위치와 시점을 설정합니다.", "&7순환: &b{rotation}", "", "&8클릭하여 무작위 순간이동 설정을 엽니다."]

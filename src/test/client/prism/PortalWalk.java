@@ -262,7 +262,7 @@ public final class PortalWalk implements ClientModInitializer {
         if (ready < 110 && !block.is(Blocks.NOTE_BLOCK)) {
             return;
         }
-        if (INTERACTION && ready == 110 && interactionTicks < 202) {
+        if (INTERACTION && ready == 110 && interactionTicks < 288) {
             // Under load multiple client ticks can share one server tick. Wait for authoritative
             // progress before sampling the last crack stage and for the break before releasing.
             if (interactionTicks == 103 && !stoneBroken) {
@@ -294,7 +294,8 @@ public final class PortalWalk implements ClientModInitializer {
                     }
                     KeyMapping.click(game.options.keyUse.getDefaultKey());
                 }
-                case 178 -> KeyMapping.click(game.options.keyUse.getDefaultKey());
+                case 200 -> KeyMapping.click(game.options.keyPickItem.getDefaultKey());
+                case 178, 220, 241, 264 -> KeyMapping.click(game.options.keyUse.getDefaultKey());
                 case 134 -> capture(game, "closed");
                 case 150 -> {
                     if (menuTicks < 40 || !block.is(Blocks.STONE) || game.player.getOffhandItem().isEmpty()) {

@@ -23,6 +23,9 @@ public final class WormholesMessages {
     public static final TextKey DEBUG_DUMP_UPLOAD = text("command.help.debug_dump_upload", "Upload the report to mclo.gs");
     public static final TextKey HELP_LANGUAGE = text("command.help.language", "Choose your language or the server default");
     public static final TextKey COMMAND_ROOT_DESCRIPTION = text("command.help.root", "Wormholes command root");
+    public static final TextKey COMMAND_SKIN_DESCRIPTION = text("command.help.skin", "Apply the offhand block to the portal in sight, or clear its skin");
+    public static final TextKey COMMAND_SKIN_OFFHAND = text("command.skin.offhand", "&eHold a block in your offhand and run /wh skin.");
+    public static final TextKey COMMAND_SKIN_TARGET = text("command.skin.target", "&eLook at a nearby portal.");
     public static final TextKey COMMAND_WAND_DESCRIPTION = text("command.help.wand", "Give yourself the portal wand and a wormhole rune");
     public static final TextKey COMMAND_WAND_RUNE_DESCRIPTION = text("command.help.wand.rune", "Include a wormhole rune (rune=false gives only the wand)");
     public static final TextKey COMMAND_DOOR_DESCRIPTION = text("command.help.door", "Give a survival Dimensional Door item");
@@ -577,14 +580,9 @@ public final class WormholesMessages {
             "&8Right: open skin options.");
     public static final LinesKey PORTAL_MENU_SURFACE_SKIN_PLACARD = lines("portal.menu.surface_skin.placard",
             "&6&lSurface Skin&r",
-            "&7Right-click the portal with a block or bucket to apply a skin.",
+            "&7Hold a block in your offhand and run /wh skin.",
             "",
             "&7Skin: &f{skin}");
-    public static final LinesKey PORTAL_MENU_SURFACE_SKIN_GLASS = lines("portal.menu.surface_skin.glass",
-            "&b&lGlass Skin&r",
-            "&7A clear glass window over the aperture.",
-            "",
-            "&8Click to apply glass.");
     public static final LinesKey PORTAL_MENU_SURFACE_SKIN_CLEAR = lines("portal.menu.surface_skin.clear",
             "&c&lClear Skin&r",
             "&7Remove the skin and restore projections.",

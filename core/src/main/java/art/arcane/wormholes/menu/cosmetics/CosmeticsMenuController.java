@@ -68,14 +68,12 @@ public final class CosmeticsMenuController implements MenuController {
         Map.entry(WormholesMessages.PORTAL_MENU_STYLE_PLACARD, 0),
         Map.entry(WormholesMessages.PORTAL_MENU_STYLE_SWITCH, 1),
         Map.entry(WormholesMessages.PORTAL_MENU_SURFACE_SKIN_PLACARD, 0),
-        Map.entry(WormholesMessages.PORTAL_MENU_SURFACE_SKIN_GLASS, 1),
         Map.entry(WormholesMessages.PORTAL_MENU_SURFACE_SKIN_CLEAR, 1),
         Map.entry(WormholesMessages.PORTAL_MENU_BACK_SETTINGS, 0));
 
     private static final Set<MenuInteraction> PRESS = Set.of(MenuInteraction.PRIMARY);
     private static final Set<MenuInteraction> NUMBER = Set.of(MenuInteraction.INCREMENT, MenuInteraction.DECREMENT,
         MenuInteraction.BIG_INCREMENT, MenuInteraction.BIG_DECREMENT, MenuInteraction.SET_VALUE);
-    private static final String GLASS_SKIN = "minecraft:glass";
     private static final int GRID_WIDTH = 8;
     private static final int CHANNEL_STEP = 8;
     private static final int CHANNEL_BIG_STEP = 32;
@@ -174,15 +172,10 @@ public final class CosmeticsMenuController implements MenuController {
         MenuStrings strings = parts.strings();
         parts.elements().add(new LabelElement(common("surface-skin-placard", lines(strings, WormholesMessages.PORTAL_MENU_SURFACE_SKIN_PLACARD,
             args("skin", skinDisplay(strings, view))), MenuIcon.item(view.surfaceSkinItemId()), null, new MenuSlot(0, 0)).build()));
-        parts.elements().add(new ButtonElement(common("surface-skin-glass", lines(strings, WormholesMessages.PORTAL_MENU_SURFACE_SKIN_GLASS,
-            MessageArgs.empty()), MenuIcon.item(GLASS_SKIN, 1, GLASS_SKIN.equals(view.surfaceSkin())), null, new MenuSlot(-1, 1))
-            .interactions(PRESS).build()));
-        parts.bindings().guard("surface-skin-glass", parts.manage().and(MenuGuards.surfaceSkin(portals, view.id())))
-            .on("surface-skin-glass", MenuInteraction.PRIMARY, (ctx, action) -> setSkin(ctx, GLASS_SKIN));
         parts.elements().add(new ButtonElement(common("surface-skin-clear", lines(strings, WormholesMessages.PORTAL_MENU_SURFACE_SKIN_CLEAR,
             MessageArgs.empty()), MenuIcon.item("minecraft:barrier"), "delete", new MenuSlot(1, 1)).interactions(PRESS).build()));
         parts.bindings().guard("surface-skin-clear", parts.manage().and(this::clearAllowed))
-            .on("surface-skin-clear", MenuInteraction.PRIMARY, (ctx, action) -> hasSkin(require(ctx)) ? setSkin(ctx, "") : MenuResult.stay());
+            .on("surface-skin-clear", MenuInteraction.PRIMARY, (ctx, action) -> hasSkin(require(ctx)) ? clearSkin(ctx) : MenuResult.stay());
         back(parts, new MenuSlot(0, 2));
         return build(parts, CosmeticsRoutes.SKIN, MenuMessages.TITLE_SKIN, new ChestLayout(view.routerTitle(), 3, ChestPane.CYAN, null));
     }
@@ -389,9 +382,9 @@ public final class CosmeticsMenuController implements MenuController {
         return apply(context, new PortalEdit.AmbientColor(swatch.rgb()), WormholesMessages.PORTAL_NETWORK_LABEL_AMBIENT_COLOR, swatch.displayName());
     }
 
-    private MenuResult setSkin(MenuContext context, String skin) {
+    private MenuResult clearSkin(MenuContext context) {
         PortalMenuView view = require(context);
-        PortalEditOutcome outcome = portals.edit(context.viewer(), view.id(), new PortalEdit.SurfaceSkin(skin));
+        PortalEditOutcome outcome = portals.edit(context.viewer(), view.id(), new PortalEdit.SurfaceSkin(""));
         if (outcome instanceof PortalEditOutcome.Refused refused) {
             return MenuResult.stay(notice(context, view, refused.reason(), refused.arguments(), MenuFeedbackStyle.WARNING));
         }

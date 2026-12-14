@@ -133,16 +133,17 @@ public final class NativeMenuSettingsScenario {
     }
 
     private void skin() {
+        server.run((minecraftServer, player) -> portal(minecraftServer).setSurfaceSkin("minecraft:glass"));
         driver.click("surface-skin");
         awaitScreen(CosmeticsRoutes.SKIN);
         shots.capture(CosmeticsRoutes.SKIN);
         adminDenial = server.compute((minecraftServer, player) -> denyAdministrator(minecraftServer, player.getUUID()));
         long revision = revision();
-        driver.click("surface-skin-glass");
+        driver.click("surface-skin-clear");
         driver.input().waitFor(minecraft -> NativeMenuListener.current().map(screen -> !screen.feedbackLine().pending()).orElse(false), TIMEOUT_TICKS);
         check(driver.feedback().filter(DENIED::equals).isPresent(), "a manager without the surface skin node saw " + driver.feedback());
         check(revision() == revision, "the refused skin repainted the screen");
-        check(read(MinecraftPortal::getSurfaceSkin).isEmpty(), "the refused glass skin reached the portal");
+        check(read(MinecraftPortal::getSurfaceSkin).equals("minecraft:glass"), "the refused removal reached the portal");
         driver.back();
         awaitScreen(PortalRoutes.SETTINGS_MAIN);
     }

@@ -1,15 +1,21 @@
 package art.arcane.wormholes.modded.clientview;
 
 import art.arcane.optics.aperture.ApertureDescriptor;
-import art.arcane.optics.interaction.ViewPick;
 import art.arcane.optics.interaction.ViewPick.Opening;
 import art.arcane.optics.interaction.ViewPick.Segment;
+import art.arcane.optics.interaction.ViewPick;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.network.client.TravelMessage;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BucketItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -23,6 +29,29 @@ import java.util.List;
 import java.util.function.Function;
 
 public record PortalPick(TravelMessage.TravelBegin portal, Vec3d entry, HitResult hit) {
+    public record Target(ServerLevel level, PortalPick pick) {
+        void run(ServerPlayer player, Runnable action) {
+            PortalInteractionContext.run(player, level, pick, action);
+        }
+    }
+
+    public static boolean usesItemRay(ItemStack stack) {
+        return stack.getItem() instanceof BucketItem || stack.is(Items.GLASS_BOTTLE);
+    }
+
+    public static ClipContext.Fluid useFluid(Player player) {
+        for (var hand : InteractionHand.values()) {
+            var item = player.getItemInHand(hand);
+            if (item.is(Items.BUCKET) || item.is(Items.GLASS_BOTTLE)) {
+                return ClipContext.Fluid.SOURCE_ONLY;
+            }
+            if (item.getItem() instanceof BucketItem) {
+                break;
+            }
+        }
+        return ClipContext.Fluid.NONE;
+    }
+
     public boolean crosses(ApertureDescriptor surface) {
         return surface.crossingFraction(portal.sourceToDestination().point(entry), vector(hit.getLocation())) < 1;
     }
@@ -35,7 +64,7 @@ public record PortalPick(TravelMessage.TravelBegin portal, Vec3d entry, HitResul
 
     public static PortalPick trace(Player player, Iterable<TravelMessage.TravelBegin> portals,
                                    Function<TravelMessage.TravelBegin, Level> destination) {
-        return aim(player, portals, destination, List.of()).target();
+        return aim(player, portals, destination, List.of(), ClipContext.Fluid.NONE).target();
     }
 
     public record Aim(ViewPick.Outcome outcome, PortalPick target) {
@@ -48,7 +77,7 @@ public record PortalPick(TravelMessage.TravelBegin portal, Vec3d entry, HitResul
 
     public static Aim aim(Player player, Iterable<TravelMessage.TravelBegin> portals,
                           Function<TravelMessage.TravelBegin, Level> destination,
-                          List<Opening<TravelMessage.TravelBegin>> barriers) {
+                          List<Opening<TravelMessage.TravelBegin>> barriers, ClipContext.Fluid fluid) {
         List<Opening<TravelMessage.TravelBegin>> openings = new ArrayList<>(barriers);
         String dimension = player.level().dimension().identifier().toString();
         for (var portal : portals) {
@@ -68,7 +97,7 @@ public record PortalPick(TravelMessage.TravelBegin portal, Vec3d entry, HitResul
                     || !world.hasChunksAt(BlockPos.containing(point(start)), BlockPos.containing(point(end)))) {
                     return Segment.unavailable();
                 }
-                HitResult hit = pick(world, player, point(start), point(end), limits.entity());
+                HitResult hit = pick(world, player, point(start), point(end), limits.entity(), fluid);
                 if (route != null && hit instanceof BlockHitResult && point(start).distanceTo(hit.getLocation()) > limits.block()) {
                     hit = null;
                 }
@@ -78,8 +107,8 @@ public record PortalPick(TravelMessage.TravelBegin portal, Vec3d entry, HitResul
             ? new PortalPick(result.opening().route(), result.entry(), result.hit()) : null);
     }
 
-    private static HitResult pick(Level level, Player player, Vec3 from, Vec3 to, double entityReach) {
-        BlockHitResult block = level.clip(new ClipContext(from, to, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+    private static HitResult pick(Level level, Player player, Vec3 from, Vec3 to, double entityReach, ClipContext.Fluid fluid) {
+        BlockHitResult block = level.clip(new ClipContext(from, to, ClipContext.Block.OUTLINE, fluid, player));
         HitResult nearest = block.getType() == HitResult.Type.MISS ? null : block;
         if (entityReach <= 0.0D) {
             return nearest;
@@ -100,7 +129,7 @@ public record PortalPick(TravelMessage.TravelBegin portal, Vec3d entry, HitResul
         return new Vec3d(point.x, point.y, point.z);
     }
 
-    private static Vec3 point(Vec3d point) {
+    static Vec3 point(Vec3d point) {
         return new Vec3(point.x(), point.y(), point.z());
     }
 }

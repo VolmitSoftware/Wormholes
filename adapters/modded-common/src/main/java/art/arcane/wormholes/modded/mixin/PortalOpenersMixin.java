@@ -1,9 +1,8 @@
 package art.arcane.wormholes.modded.mixin;
 
-import java.util.ArrayList;
 import java.util.List;
 
-import art.arcane.wormholes.modded.clientview.PortalInteractionContext;
+import art.arcane.wormholes.modded.WormholesModRuntime;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -21,17 +20,7 @@ public abstract class PortalOpenersMixin {
         if (!(level instanceof ServerLevel world)) {
             return local;
         }
-        List<ContainerUser> result = local;
-        for (var player : world.getServer().getPlayerList().getPlayers()) {
-            if (player.containerMenu != player.inventoryMenu && !player.isSpectator()
-                && PortalInteractionContext.menuInRange(player, world, pos)
-                && ((ContainerOpenersCounter) (Object) this).isOwnContainer(player) && !local.contains(player)) {
-                if (result == local) {
-                    result = new ArrayList<>(local);
-                }
-                result.add(player);
-            }
-        }
-        return result;
+        var runtime = WormholesModRuntime.forServer(world.getServer());
+        return runtime == null ? local : runtime.clientViews().openers(local, world, pos, (ContainerOpenersCounter) (Object) this);
     }
 }

@@ -15,6 +15,7 @@ import art.arcane.wormholes.door.DimensionalDoorManager;
 import art.arcane.wormholes.door.DoorForm;
 import art.arcane.wormholes.localization.WormholesLocalization;
 import art.arcane.wormholes.localization.WormholesMessages;
+import art.arcane.wormholes.portal.LocalPortal;
 import art.arcane.wormholes.service.StatsSnapshotWriter;
 import art.arcane.wormholes.service.WormholesAudience;
 import net.kyori.adventure.text.Component;
@@ -73,6 +74,41 @@ public class CommandWormholes {
     @Director(name = "language", sync = true, descriptionKey = "command.help.language", description = "Choose your language or the server default")
     public void language(@Param(name = "sender", contextual = true) CommandSender sender) {
         plugin.language(sender, new String[0]);
+    }
+
+    @Director(name = "skin", sync = true, descriptionKey = "command.help.skin", description = "Apply the offhand block to the portal in sight, or clear its skin")
+    public void skin(@Param(name = "sender", contextual = true) CommandSender sender,
+                     @Param(name = "clear", description = "Restore the projection", defaultValue = "false") boolean clear) {
+        if (!sender.hasPermission("wormholes.admin")) {
+            send(sender, WormholesMessages.COMMAND_NO_PERMISSION);
+            return;
+        }
+        if (!(sender instanceof Player player)) {
+            send(sender, WormholesMessages.COMMAND_SKIN_TARGET);
+            return;
+        }
+        String skin = "";
+        if (!clear) {
+            ItemStack held = player.getInventory().getItemInOffHand();
+            if (held.getType().isAir() || !held.getType().isBlock()
+                || Wormholes.blockManager.isPortalTool(held)) {
+                send(player, WormholesMessages.COMMAND_SKIN_OFFHAND);
+                return;
+            }
+            try {
+                skin = held.getType().createBlockData().getAsString();
+            } catch (IllegalArgumentException unsupportedBlock) {
+                send(player, WormholesMessages.COMMAND_SKIN_OFFHAND);
+                return;
+            }
+        }
+        for (var portal : Wormholes.portalManager.getLocalPortals()) {
+            if (portal instanceof LocalPortal local && local.isLookingAt(player)) {
+                local.applySurfaceSkinFromInteraction(player, skin);
+                return;
+            }
+        }
+        send(player, WormholesMessages.COMMAND_SKIN_TARGET);
     }
 
     @Director(name = "wand", sync = true, descriptionKey = "command.help.wand", description = "Give yourself the portal wand and a wormhole rune")

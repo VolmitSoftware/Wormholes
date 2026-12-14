@@ -24,7 +24,7 @@ final class RemoteViewOptionsTest {
     void disabledRemoteViewWithholdsTheResidentCapabilities() {
         assertEquals(0L, RemoteViewOptions.DEFAULT.withheldCaps());
         assertEquals(ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL
-            | ClientViewExtensions.PORTAL_USE | ClientViewExtensions.PORTAL_ACTION | ClientViewExtensions.PORTAL_EFFECTS,
+            | ClientViewExtensions.PORTAL_USE | ClientViewExtensions.PORTAL_ACTION | ClientViewExtensions.PORTAL_EFFECTS | ClientViewExtensions.PORTAL_PICK,
             new RemoteViewOptions(false, 2, 8, 192 * 1024).withheldCaps());
     }
 
@@ -32,7 +32,7 @@ final class RemoteViewOptionsTest {
     void travelPrerequisitesAreDeclaredByTheExtension() {
         long mesh = ViewStreamCapability.MESH_RENDER.mask();
         assertEquals(ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL
-            | ClientViewExtensions.PORTAL_USE | ClientViewExtensions.PORTAL_ACTION | ClientViewExtensions.PORTAL_EFFECTS, TravelExtension.INSTANCE.capabilities());
+            | ClientViewExtensions.PORTAL_USE | ClientViewExtensions.PORTAL_ACTION | ClientViewExtensions.PORTAL_EFFECTS | ClientViewExtensions.PORTAL_PICK, TravelExtension.INSTANCE.capabilities());
         assertEquals(ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.ROOT_SOURCE | mesh, TravelExtension.INSTANCE.requires(ClientViewExtensions.SEAMLESS_TRAVEL));
         long travel = ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.ROOT_SOURCE | mesh | ClientViewExtensions.SEAMLESS_TRAVEL;
         assertEquals(travel, TravelExtension.INSTANCE.requires(ClientViewExtensions.PORTAL_USE));

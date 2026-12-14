@@ -21,6 +21,7 @@ public final class ClientViewTravel<P> implements ViewStreamHooks<P> {
     private final ViewStreamSession<P, ?> session;
     private final ArrayDeque<TravelMessage.RemoteViewAck> acks = new ArrayDeque<>();
     private final ArrayDeque<TravelMessage.PortalAction> actions = new ArrayDeque<>();
+    private final AtomicReference<TravelMessage.PortalPickItem> pick = new AtomicReference<>();
     private final AtomicReference<TravelMessage.PortalUse> use = new AtomicReference<>();
     private final ArrayDeque<TravelMessage.TravelCross> crosses = new ArrayDeque<>();
     private final ArrayDeque<TravelMessage.RemoteLevelReopen> reopens = new ArrayDeque<>();
@@ -94,6 +95,10 @@ public final class ClientViewTravel<P> implements ViewStreamHooks<P> {
         }
     }
 
+    public TravelMessage.PortalPickItem takePick() {
+        return pick.getAndSet(null);
+    }
+
     public TravelMessage.PortalUse takeUse() {
         return use.getAndSet(null);
     }
@@ -112,6 +117,8 @@ public final class ClientViewTravel<P> implements ViewStreamHooks<P> {
     public boolean onExtension(P peer, Object payload) {
         return switch (payload) {
             case TravelMessage.PortalAction action -> actionsSelected() && queue(action);
+            case TravelMessage.PortalPickItem request -> seamlessSelected() && (session.caps() & ClientViewExtensions.PORTAL_PICK) != 0L
+                && pick.compareAndSet(null, request);
             case TravelMessage.PortalUse request -> seamlessSelected() && (session.caps() & ClientViewExtensions.PORTAL_USE) != 0L
                 && use.compareAndSet(null, request);
             case TravelMessage.TravelCross cross -> seamlessSelected() && queue(cross);
@@ -127,6 +134,7 @@ public final class ClientViewTravel<P> implements ViewStreamHooks<P> {
 
     @Override
     public void onReset(P peer) {
+        pick.set(null);
         use.set(null);
         synchronized (actions) {
             actions.clear();
@@ -135,6 +143,7 @@ public final class ClientViewTravel<P> implements ViewStreamHooks<P> {
 
     @Override
     public void onClose(P peer) {
+        pick.set(null);
         use.set(null);
         synchronized (actions) {
             actions.clear();

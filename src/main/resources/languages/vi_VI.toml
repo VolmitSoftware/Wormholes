@@ -254,6 +254,7 @@ enabled = "Đã bật nhật ký gỡ lỗi."
 disabled = "Đã tắt nhật ký gỡ lỗi."
 
 [command.help]
+skin = "Cầm khối ở tay phụ rồi dùng /wh skin. /wh skin clear"
 version = "Hiển thị phiên bản plugin đã cài đặt"
 debug = "Công cụ chẩn đoán Wormholes"
 debug_dump = "Tạo báo cáo chẩn đoán và tải lên nếu muốn"
@@ -301,6 +302,10 @@ pocket = "Xem và định hình lại các chiều không gian túi"
 no_permission = "&8[&6Wormholes&8] &cBạn không có quyền."
 no_permission_use = "&8[&6Wormholes&8] &cBạn không có quyền sử dụng lệnh đó."
 only_players = "&8[&6Wormholes&8] &cChỉ người chơi mới có thể nhận vật phẩm."
+
+[command.skin]
+offhand = "&eCầm khối ở tay phụ rồi dùng /wh skin."
+target = "&eNhìn vào một cổng ở gần."
 
 [command.wand]
 granted_wand = "&8[&6Wormholes&8] &aĐã trao gậy cổng dịch chuyển."
@@ -551,8 +556,7 @@ aperture_shape = ["&b&lHình dạng lỗ mở&r", "&7Đường viền của lỗ
 "aperture_shape.current" = "&8[&6Wormholes&8] &f{portal}&7: hình dạng lỗ mở &f{shape}&7 ({cells} ô mở)"
 "aperture_shape.set" = "&8[&6Wormholes&8] &f{portal}&a: đã đặt hình dạng lỗ mở thành &f{shape}&a ({cells} ô mở)."
 surface_skin = ["&b&lLớp phủ bề mặt&r", "&7Phủ khung cổng bằng một tấm khối hoặc chất lỏng được kết xuất.", "", "&7Lớp phủ: &f{skin}", "", "&8Trái: xóa lớp phủ.", "&8Phải: mở tùy chọn lớp phủ."]
-"surface_skin.placard" = ["&6&lLớp phủ bề mặt&r", "&7Nhấp phải vào cổng khi cầm khối hoặc xô để áp dụng lớp phủ.", "", "&7Lớp phủ: &f{skin}"]
-"surface_skin.glass" = ["&b&lLớp phủ kính&r", "&7Một cửa sổ kính trong suốt trên khung cổng.", "", "&8Nhấp để áp dụng kính."]
+"surface_skin.placard" = ["&6&lLớp phủ bề mặt&r", "&7Cầm khối ở tay phụ rồi dùng /wh skin.", "", "&7Lớp phủ: &f{skin}"]
 "surface_skin.clear" = ["&c&lXóa lớp phủ&r", "&7Xóa lớp phủ và khôi phục hình chiếu.", "", "&8Nhấp để xóa lớp phủ."]
 gateway_destination = ["&6&lGhép cặp & Điểm đến&r", "&7Ghép với máy chủ khác hoặc chọn cổng liên máy chủ.", "&7Đang liên kết: {destination}", "", "&8Nhấp để mở trung tâm ghép cặp."]
 rtp_destination = ["&6&lĐiểm đến ngẫu nhiên&r", "&7Đặt vị trí và thời điểm cổng chọn lại điểm đến.", "&7Xoay vòng: &b{rotation}", "", "&8Nhấp để mở cài đặt dịch chuyển ngẫu nhiên."]

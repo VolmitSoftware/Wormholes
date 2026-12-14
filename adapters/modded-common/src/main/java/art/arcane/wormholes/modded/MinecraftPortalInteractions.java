@@ -1,10 +1,13 @@
 package art.arcane.wormholes.modded;
 
-import art.arcane.wormholes.menu.portal.PortalRoutes;
 import art.arcane.optics.math.Vec3d;
+import art.arcane.wormholes.localization.WormholesMessages;
+import art.arcane.wormholes.menu.portal.PortalRoutes;
+import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -38,16 +41,30 @@ final class MinecraftPortalInteractions {
                 && portal.getBuiltGeometry().containsOrAdjoinsBlock(position.getX(), position.getY(), position.getZ())
                 && runtime.portals().canManage(player, portal)) {
                 if (hand == InteractionHand.MAIN_HAND) {
-                    if (!portal.getSurfaceSkin().isEmpty() && runtime.access().permission(player, "wormholes.admin")) {
-                        runtime.portalMenuHost().applySurfaceSkin(player, portal, "");
-                    } else {
-                        runtime.menus().open(player.getUUID(), PortalRoutes.home(portal.getId()));
-                    }
+                    runtime.menus().open(player.getUUID(), PortalRoutes.home(portal.getId()));
                 }
                 return true;
             }
         }
         return false;
+    }
+
+    static int skin(WormholesModRuntime runtime, ServerPlayer player, boolean clear) {
+        String skin = "";
+        if (!clear) {
+            var held = player.getOffhandItem();
+            if (held.isEmpty() || !(held.getItem() instanceof BlockItem block) || MinecraftPortalTools.isPortalTool(held)) {
+                MinecraftMenuText.notice(player, MinecraftMenuText.text(player, WormholesMessages.COMMAND_SKIN_OFFHAND, java.util.Map.of()));
+                return 0;
+            }
+            skin = BlockStateParser.serialize(block.getBlock().defaultBlockState());
+        }
+        MinecraftPortal portal = lookingAt(runtime, player);
+        if (portal == null) {
+            MinecraftMenuText.notice(player, MinecraftMenuText.text(player, WormholesMessages.COMMAND_SKIN_TARGET, java.util.Map.of()));
+            return 0;
+        }
+        return runtime.portalMenuHost().applySurfaceSkin(player, portal, skin) ? 1 : 0;
     }
 
     private static MinecraftPortal lookingAt(WormholesModRuntime runtime, ServerPlayer player) {

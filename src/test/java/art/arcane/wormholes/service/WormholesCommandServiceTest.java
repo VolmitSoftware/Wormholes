@@ -35,6 +35,19 @@ import static org.mockito.Mockito.when;
 
 class WormholesCommandServiceTest {
     @Test
+    void skinAndClearBothResolveToThePlayerCommand() {
+        List<String> messages = new ArrayList<>();
+        CommandSender console = commandSender(messages, Set.of("wormholes.admin"));
+        WormholesCommandService service = new WormholesCommandService(null);
+        assertEquals(List.of("clear"), service.tabComplete(console, "wh", new String[]{"skin", "cl"}));
+        for (String[] args : List.of(new String[]{"skin"}, new String[]{"skin", "clear"})) {
+            messages.clear();
+            assertTrue(service.executeCommand(console, "wh", args));
+            assertTrue(messages.stream().anyMatch(message -> message.contains("Look at a nearby portal")), messages::toString);
+        }
+    }
+
+    @Test
     void unknownCommandsUseOneBrandedMessageForRootAndNestedAliases() {
         List<String> messages = new ArrayList<>();
         CommandSender sender = commandSender(messages, Set.of("wormholes.admin"));

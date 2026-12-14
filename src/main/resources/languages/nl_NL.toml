@@ -254,6 +254,7 @@ enabled = "Debuglogboek ingeschakeld."
 disabled = "Debuglogboek uitgeschakeld."
 
 [command.help]
+skin = "Houd een blok in je andere hand en gebruik /wh skin. /wh skin clear"
 version = "Toon de geïnstalleerde pluginversie"
 debug = "Diagnosehulpmiddelen voor Wormholes"
 debug_dump = "Maak een diagnostisch rapport en upload het desgewenst"
@@ -301,6 +302,10 @@ pocket = "Pocketdimensies bekijken en opnieuw vormgeven"
 no_permission = "&8[&6Wormholes&8] &cJe hebt geen toestemming."
 no_permission_use = "&8[&6Wormholes&8] &cJe hebt geen toestemming om dat commando te gebruiken."
 only_players = "&8[&6Wormholes&8] &cAlleen spelers kunnen voorwerpen ontvangen."
+
+[command.skin]
+offhand = "&eHoud een blok in je andere hand en gebruik /wh skin."
+target = "&eKijk naar een portaal in de buurt."
 
 [command.wand]
 granted_wand = "&8[&6Wormholes&8] &aPortaalstaf gegeven."
@@ -551,8 +556,7 @@ aperture_shape = ["&b&lOpeningsvorm&r", "&7De omtrek van de opening binnen het f
 "aperture_shape.current" = "&8[&6Wormholes&8] &f{portal}&7: openingsvorm &f{shape}&7 ({cells} open cellen)"
 "aperture_shape.set" = "&8[&6Wormholes&8] &f{portal}&a: openingsvorm ingesteld op &f{shape}&a ({cells} open cellen)."
 surface_skin = ["&b&lOppervlakteskin&r", "&7Bedek de portaalopening met een gerenderd blok- of vloeistofpaneel.", "", "&7Skin: &f{skin}", "", "&8Linksklik: skin wissen.", "&8Rechtsklik: skinopties openen."]
-"surface_skin.placard" = ["&6&lOppervlakteskin&r", "&7Klik met rechts op het portaal met een blok of emmer om een skin toe te passen.", "", "&7Skin: &f{skin}"]
-"surface_skin.glass" = ["&b&lGlazen skin&r", "&7Een helder glazen venster over de opening.", "", "&8Klik om glas toe te passen."]
+"surface_skin.placard" = ["&6&lOppervlakteskin&r", "&7Houd een blok in je andere hand en gebruik /wh skin.", "", "&7Skin: &f{skin}"]
 "surface_skin.clear" = ["&c&lSkin wissen&r", "&7Verwijder de skin en herstel de projecties.", "", "&8Klik om de skin te verwijderen."]
 gateway_destination = ["&6&lKoppeling & bestemming&r", "&7Koppel een andere server of kies een gateway.", "&7Huidige koppeling: {destination}", "", "&8Klik om het koppelingsscherm te openen."]
 rtp_destination = ["&6&lWillekeurige bestemming&r", "&7Stel in waar en wanneer dit portaal een nieuwe bestemming kiest.", "&7Rotatie: &b{rotation}", "", "&8Klik om de instellingen voor willekeurige teleportatie te openen."]

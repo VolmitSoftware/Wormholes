@@ -1,5 +1,8 @@
 package art.arcane.wormholes.modded.clientview;
 
+import net.minecraft.world.entity.ContainerUser;
+import net.minecraft.world.level.block.entity.ContainerOpenersCounter;
+import net.minecraft.core.BlockPos;
 import art.arcane.optics.fidelity.AcousticsBridge;
 import art.arcane.optics.gravity.GravityRuntime;
 import art.arcane.wormholes.modded.gravity.PortalGravity;
@@ -73,7 +76,7 @@ public final class MinecraftClientViewService implements AutoCloseable {
         ViewStreamCapability.VIEW_STATS, ViewStreamCapability.CLIENT_MIRROR, ViewStreamCapability.CLIENT_RECURSION, ViewStreamCapability.MESH_RENDER, ViewStreamCapability.LOCAL_MESH, ViewStreamCapability.MESH_REUSE,
         ViewStreamCapability.MESH_EMPTY)
         | ClientViewExtensions.FX_EMITTERS | ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL | ClientViewExtensions.PORTAL_USE
-        | ClientViewExtensions.PORTAL_ACTION | ClientViewExtensions.PORTAL_EFFECTS
+        | ClientViewExtensions.PORTAL_ACTION | ClientViewExtensions.PORTAL_EFFECTS | ClientViewExtensions.PORTAL_PICK
         | ClientViewExtensions.ROOT_SOURCE | ClientViewExtensions.LOCAL_DESTINATION;
     private static final Logger LOGGER = LoggerFactory.getLogger("Wormholes");
     private static final long HANDLE_PURGE_INTERVAL_TICKS = 20L;
@@ -313,8 +316,12 @@ public final class MinecraftClientViewService implements AutoCloseable {
         return seamlessTravel.interactionSound(player, level, sound);
     }
 
-    boolean menuInRange(ServerPlayer player, ServerLevel level, net.minecraft.core.BlockPos pos) {
-        return seamlessTravel.menuInRange(player, level, pos);
+    public List<ContainerUser> openers(List<ContainerUser> local, ServerLevel level, BlockPos pos, ContainerOpenersCounter counter) {
+        return seamlessTravel.menus.openers(local, level, pos, counter);
+    }
+
+    boolean menuInRange(ServerPlayer player, ServerLevel level, BlockPos pos) {
+        return seamlessTravel.menus.inRange(player, level, pos);
     }
 
     public boolean deferTravel(UUID traveler, UUID source) {

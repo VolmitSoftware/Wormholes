@@ -199,11 +199,7 @@ const PATHS = [
       { id: 'ambient-wool-light-gray', action: click(27) },
       { id: 'settings-from-ambient-back', action: click(40) },
       { id: 'surface-skins', action: click(26, RIGHT) },
-      { id: 'surface-skin-glass', action: click(12) },
-      { id: 'surface-skin-clear', action: click(14) },
-      { id: 'surface-skin-glass-again', action: click(12) },
       { id: 'settings-from-surface-back', action: click(22) },
-      { id: 'settings-surface-cleared', action: click(26) },
       { id: 'settings-blackout-off', action: click(18) }
     ]
   },

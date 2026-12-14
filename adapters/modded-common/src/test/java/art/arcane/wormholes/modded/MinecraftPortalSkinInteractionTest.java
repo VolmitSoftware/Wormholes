@@ -29,7 +29,7 @@ public class MinecraftPortalSkinInteractionTest extends MinecraftTestBase {
     private static final UUID PORTAL = UUID.fromString("c1b2c3d4-0000-4000-8000-0000000000aa");
 
     @Test
-    public void adminSkinRemovalConsumesTheFrameGestureBeforeOpeningMenus() {
+    public void frameGestureOpensTheMenuWithoutChangingTheSkin() {
         WormholesModRuntime runtime = mock(WormholesModRuntime.class, RETURNS_DEEP_STUBS);
         ServerPlayer player = mock(ServerPlayer.class);
         ServerLevel level = mock(ServerLevel.class);
@@ -44,16 +44,13 @@ public class MinecraftPortalSkinInteractionTest extends MinecraftTestBase {
         when(portal.getBuiltGeometry().containsOrAdjoinsBlock(0, 0, 0)).thenReturn(true);
         when(portal.getSurfaceSkin()).thenReturn("minecraft:stone");
         when(runtime.access().permission(player, "wormholes.admin")).thenReturn(true);
-        assertTrue(MinecraftPortalInteractions.frame(runtime, player, InteractionHand.MAIN_HAND, BlockPos.ZERO));
-        verify(runtime.portalMenuHost()).applySurfaceSkin(player, portal, "");
-        verify(runtime.menus(), never()).open(any(), any());
         assertTrue(MinecraftPortalInteractions.frame(runtime, player, InteractionHand.OFF_HAND, BlockPos.ZERO));
-        verify(runtime.portalMenuHost()).applySurfaceSkin(player, portal, "");
-        when(portal.getSurfaceSkin()).thenReturn("");
+        verify(runtime.menus(), never()).open(any(), any());
         when(player.getUUID()).thenReturn(PLAYER);
         when(portal.getId()).thenReturn(PORTAL);
         assertTrue(MinecraftPortalInteractions.frame(runtime, player, InteractionHand.MAIN_HAND, BlockPos.ZERO));
         verify(runtime.menus()).open(PLAYER, PortalRoutes.home(PORTAL));
+        verify(runtime.portalMenuHost(), never()).applySurfaceSkin(any(), any(), any());
     }
 
     @Test

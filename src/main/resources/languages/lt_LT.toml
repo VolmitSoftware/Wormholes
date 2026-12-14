@@ -254,6 +254,7 @@ enabled = "Derinimo žurnalas įjungtas."
 disabled = "Derinimo žurnalas išjungtas."
 
 [command.help]
+skin = "Laikykite bloką kitoje rankoje ir naudokite /wh skin. /wh skin clear"
 version = "Rodyti įdiegto papildinio versiją"
 debug = "Wormholes diagnostikos įrankiai"
 debug_dump = "Sukurti diagnostikos ataskaitą ir pasirinktinai ją įkelti"
@@ -301,6 +302,10 @@ pocket = "Peržiūrėti ir perstatyti kišenines dimensijas"
 no_permission = "&8[&6Wormholes&8] &cJūs neturite leidimo."
 no_permission_use = "&8[&6Wormholes&8] &cNeturite leidimo naudoti šią komandą."
 only_players = "&8[&6Wormholes&8] &cTik žaidėjai gali gauti daiktus."
+
+[command.skin]
+offhand = "&eLaikykite bloką kitoje rankoje ir naudokite /wh skin."
+target = "&ePažiūrėkite į netoliese esantį portalą."
 
 [command.wand]
 granted_wand = "&8[&6Wormholes&8] &aPortalo lazdelė įteikta."
@@ -516,8 +521,7 @@ aperture_shape = ["&b&lAngos forma&r", "&7Angos kontūras rėmo viduje.", "", "&
 "aperture_shape.current" = "&8[&6Wormholes&8] &f{portal}&7: angos forma &f{shape}&7 (atvirų langelių: {cells})"
 "aperture_shape.set" = "&8[&6Wormholes&8] &f{portal}&a: angos forma nustatyta į &f{shape}&a (atvirų langelių: {cells})."
 surface_skin = ["&b&lPaviršiaus apdanga&r", "&7Uždenkite portalo angą atvaizduota bloko arba skysčio plokštuma.", "", "&7Apdanga: &f{skin}", "", "&8Kairys: pašalinti apdangą.", "&8Dešinys: atverti apdangos parinktis."]
-"surface_skin.placard" = ["&6&lPaviršiaus apdanga&r", "&7Spustelėkite portalą dešiniuoju pelės mygtuku laikydami bloką arba kibirą, kad pritaikytumėte apdangą.", "", "&7Apdanga: &f{skin}"]
-"surface_skin.glass" = ["&b&lStiklo apdanga&r", "&7Skaidrus stiklo langas virš angos.", "", "&8Spustelėkite, kad pritaikytumėte stiklą."]
+"surface_skin.placard" = ["&6&lPaviršiaus apdanga&r", "&7Laikykite bloką kitoje rankoje ir naudokite /wh skin.", "", "&7Apdanga: &f{skin}"]
 "surface_skin.clear" = ["&c&lPašalinti apdangą&r", "&7Pašalina apdangą ir atkuria projekcijas.", "", "&8Spustelėkite, kad pašalintumėte apdangą."]
 gateway_destination = ["&6&lSusiejimas & Tikslas&r", "&7Susiekite kitą serverį arba pasirinkite tinklo vartus.", "&7Dabartinė jungtis: {destination}", "", "&8Spustelėkite, kad atvertumėte susiejimo langą."]
 rtp_destination = ["&6&lAtsitiktinis tikslas&r", "&7Nustatykite, kur ir kada portalas parenka naują tikslą.", "&7Keitimas: &b{rotation}", "", "&8Spustelėkite, kad atvertumėte atsitiktinio teleportavimo nuostatas."]

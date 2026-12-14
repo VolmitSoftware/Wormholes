@@ -35,7 +35,6 @@ final class ProtectionProbeInteractionTest {
             WandSelectionManager.class.getMethod("on", PlayerInteractEvent.class),
             EffectManager.class.getMethod("on", PlayerInteractEvent.class),
             EffectManager.class.getMethod("onPortalMenuGesture", PlayerInteractEvent.class),
-            PortalSkinListener.class.getMethod("on", PlayerInteractEvent.class),
             DimensionalDoorManager.class.getMethod("onPairKitUse", PlayerInteractEvent.class),
             DialGestures.class.getMethod("on", PlayerInteractEvent.class));
 

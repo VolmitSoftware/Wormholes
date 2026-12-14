@@ -56,15 +56,22 @@ final class MinecraftPortalSurfaceGameTest {
         float yaw = player.getYRot();
         float pitch = player.getXRot();
         ItemStack held = player.getMainHandItem().copy();
+        ItemStack offhand = player.getOffhandItem().copy();
         BlockState physical = helper.getLevel().getBlockState(cell);
         try (MinecraftPortalSurfaces surfaces = new MinecraftPortalSurfaces(runtime, new MinecraftPortalSurfaces.Context(player, claims, staged))) {
             player.setPos(cell.getX() + 0.5, cell.getY() - 0.5, cell.getZ() - 2);
             player.setYRot(0);
             player.setXRot(0);
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.GLASS, 5));
-            helper.assertTrue(runtime.useItem(player, InteractionHand.MAIN_HAND) && portal.getSurfaceSkin().equals("minecraft:glass"),
-                "Held block gesture did not apply skin");
-            helper.assertTrue(player.getMainHandItem().getCount() == 5, "Skin gesture consumed held block");
+            player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+            runtime.useItem(player, InteractionHand.MAIN_HAND);
+            helper.assertTrue(portal.getSurfaceSkin().isEmpty(), "Right-click applied a skin");
+            helper.assertTrue(MinecraftPortalInteractions.skin(runtime, player, false) == 0, "Accepted a main hand block");
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STONE));
+            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.GLASS, 5));
+            helper.assertTrue(MinecraftPortalInteractions.skin(runtime, player, false) == 1 && portal.getSurfaceSkin().equals("minecraft:glass"),
+                "Offhand glass was not applied");
+            helper.assertTrue(player.getOffhandItem().getCount() == 5, "Skin command consumed the offhand block");
             portal.setAmbientStyle(AmbientParticleStyle.OUTLINE);
             clear(channel);
             surfaces.update(List.of(portal), access, 5);
@@ -160,6 +167,7 @@ final class MinecraftPortalSurfaceGameTest {
             player.setYRot(yaw);
             player.setXRot(pitch);
             player.setItemInHand(InteractionHand.MAIN_HAND, held);
+            player.setItemInHand(InteractionHand.OFF_HAND, offhand);
             runtime.portals().remove(player, portal.getId());
         }
     }

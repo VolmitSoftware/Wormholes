@@ -154,6 +154,10 @@ public final class WormholesCommandService implements CommandExecutor, TabComple
             return true;
         }
 
+        // Director requires named optional arguments. Keep the same syntax as the modded command.
+        if (args.length == 2 && "skin".equalsIgnoreCase(args[0]) && "clear".equalsIgnoreCase(args[1])) {
+            args = new String[]{"skin", "clear=true"};
+        }
         DirectorExecutionResult result = runDirector(sender, label, args);
         if (result.isSuccess()) {
             playSuccessChime(sender);
@@ -208,6 +212,10 @@ public final class WormholesCommandService implements CommandExecutor, TabComple
         }
         if (!hasAdminCommandAccess(sender)) {
             return publicTabCompletions(sender, args);
+        }
+        if (args != null && args.length == 2 && "skin".equalsIgnoreCase(args[0])) {
+            return sender.hasPermission("wormholes.admin") && "clear".startsWith(args[1].toLowerCase(Locale.ROOT))
+                ? List.of("clear") : List.of();
         }
         List<String> completions = runDirectorTab(sender, alias, args);
         if (args != null && args.length == 2 && "server".equalsIgnoreCase(args[0])) {

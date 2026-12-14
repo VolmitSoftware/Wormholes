@@ -33,6 +33,7 @@ public sealed interface TravelMessage {
     int PORTAL_ACTION = 60;
     int BREAK_PROGRESS = 61;
     int BLOCK_BROKEN = 62;
+    int PORTAL_PICK = 63;
     int FIRST_ID = 41;
     int LAST_ID = 63;
 
@@ -171,6 +172,17 @@ public sealed interface TravelMessage {
         @Override
         public int id() {
             return PORTAL_USE;
+        }
+    }
+
+    record PortalPickItem(PortalUse target, boolean includeData) implements TravelMessage {
+        public PortalPickItem {
+            Objects.requireNonNull(target);
+        }
+
+        @Override
+        public int id() {
+            return PORTAL_PICK;
         }
     }
 

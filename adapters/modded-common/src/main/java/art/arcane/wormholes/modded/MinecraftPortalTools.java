@@ -74,6 +74,10 @@ public final class MinecraftPortalTools implements AutoCloseable {
             .then(Commands.literal("transfer").then(Commands.argument("portal", UuidArgument.uuid())
                 .then(Commands.argument("owner", UuidArgument.uuid()).executes(context -> transfer(
                     context.getSource().getPlayerOrException(), UuidArgument.getUuid(context, "portal"), UuidArgument.getUuid(context, "owner")) ? 1 : 0))))
+            .then(Commands.literal("skin").requires(source -> runtime.access().permission(source, "wormholes.admin"))
+                .executes(context -> MinecraftPortalInteractions.skin(runtime, context.getSource().getPlayerOrException(), false))
+                .then(Commands.literal("clear").executes(context ->
+                    MinecraftPortalInteractions.skin(runtime, context.getSource().getPlayerOrException(), true))))
             .then(Commands.literal("wand").requires(source -> runtime.access().permission(source, "wormholes.admin.items"))
                 .executes(context -> giveWand(context.getSource(), true))
                 .then(Commands.argument("rune", BoolArgumentType.bool()).executes(context ->

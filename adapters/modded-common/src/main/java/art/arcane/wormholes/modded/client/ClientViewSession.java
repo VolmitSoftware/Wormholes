@@ -95,7 +95,8 @@ public final class ClientViewSession {
             ViewStreamCapability.CONTENT_REACH)
             | ClientViewExtensions.FX_EMITTERS
             | ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL | ClientViewExtensions.PORTAL_USE
-            | ClientViewExtensions.PORTAL_ACTION | ClientViewExtensions.PORTAL_EFFECTS | ClientViewExtensions.ROOT_SOURCE
+            | ClientViewExtensions.PORTAL_ACTION | ClientViewExtensions.PORTAL_EFFECTS | ClientViewExtensions.PORTAL_PICK
+            | ClientViewExtensions.ROOT_SOURCE
             | ClientViewExtensions.LOCAL_DESTINATION | ClientViewExtensions.ARRIVAL_PREPARATION;
         if (uncompressedLink.getAsBoolean()) {
             capabilities |= ViewStreamCapability.LINK_UNCOMPRESSED.mask();

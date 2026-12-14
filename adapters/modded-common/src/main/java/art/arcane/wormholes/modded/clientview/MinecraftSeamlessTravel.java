@@ -1,31 +1,29 @@
 package art.arcane.wormholes.modded.clientview;
 
-import art.arcane.optics.fidelity.AcousticsBridge;
-import art.arcane.optics.fidelity.AcousticsProfile;
-import art.arcane.wormholes.modded.MinecraftAcoustics;
-import net.minecraft.world.level.block.ChestBlock;
-import net.minecraft.world.level.block.state.properties.ChestType;
 import art.arcane.optics.aperture.ApertureCells;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.aperture.SizeRatio;
-import art.arcane.wormholes.modded.MinecraftScaleAccess;
+import art.arcane.optics.crossing.GravityFrame;
 import art.arcane.optics.crossing.PlaneCrossing;
 import art.arcane.optics.crossing.Pose;
-import art.arcane.optics.crossing.GravityFrame;
-import art.arcane.optics.gravity.MinecraftGravity;
-import art.arcane.wormholes.modded.gravity.MinecraftGravityTransit;
-import art.arcane.wormholes.transit.TransitOrientation;
+import art.arcane.optics.fidelity.AcousticsBridge;
+import art.arcane.optics.fidelity.AcousticsProfile;
 import art.arcane.optics.frame.Frame;
 import art.arcane.optics.frame.OpticTransform;
 import art.arcane.optics.frame.Similarity;
+import art.arcane.optics.gravity.MinecraftGravity;
+import art.arcane.optics.interaction.InteractionContext;
 import art.arcane.optics.math.Box;
 import art.arcane.optics.math.Face;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.shape.ShapeDescriptor;
+import art.arcane.wormholes.modded.MinecraftAcoustics;
 import art.arcane.wormholes.modded.MinecraftPortal;
 import art.arcane.wormholes.modded.MinecraftPortalRegistry;
 import art.arcane.wormholes.modded.MinecraftPortalTools;
+import art.arcane.wormholes.modded.MinecraftScaleAccess;
 import art.arcane.wormholes.modded.WormholesModRuntime;
+import art.arcane.wormholes.modded.gravity.MinecraftGravityTransit;
 import art.arcane.wormholes.modded.mixin.SeamlessListenerAccess;
 import art.arcane.wormholes.modded.seamless.MinecraftSeamlessMove;
 import art.arcane.wormholes.modded.seamless.RemoteRoute;
@@ -40,18 +38,21 @@ import art.arcane.wormholes.portal.PortalType;
 import art.arcane.wormholes.portal.vanilla.EndPortalContact;
 import art.arcane.wormholes.render.client.session.ClientViewTravel;
 import art.arcane.wormholes.render.client.session.SeamlessCrossCheck;
+import art.arcane.wormholes.transit.TransitOrientation;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.InteractionResult;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.inventory.AbstractContainerMenu;
-import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.network.protocol.game.ServerboundPickItemFromBlockPacket;
+import net.minecraft.network.protocol.game.ServerboundPickItemFromEntityPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.PositionMoveRotation;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -80,6 +81,7 @@ final class MinecraftSeamlessTravel {
 
     private final WormholesModRuntime runtime;
     private final MinecraftClientViewPortalAccess portals;
+    final PortalMenus menus = new PortalMenus();
     private final Map<UUID, Traveler> travelers = new HashMap<>();
     private final List<UUID> interested = new ArrayList<>();
     private long generation;
@@ -103,15 +105,13 @@ final class MinecraftSeamlessTravel {
         }
         arm(travel, player);
         Traveler current = travelers.get(playerId);
-        if (current.menu != null) {
-            if (player.containerMenu != current.menu.container()) {
-                current.menu = null;
-            } else if (resolve(travel.player(), player, current, current.menu.target()) == null) {
-                current.menu = null;
-                player.closeContainer();
-            }
+        var menu = menus.target(player);
+        if (menu != null && resolve(travel.player(), player, current, menu) == null) {
+            menus.forget(playerId);
+            player.closeContainer();
+            menu = null;
         }
-        if (current.menu == null && current.useTick < runtime.server().getTickCount()) {
+        if (menu == null && current.useTick < runtime.server().getTickCount()) {
             current.feedback = null;
         }
         current.mining.tick(travel, player, runtime.server().getTickCount(), hook,
@@ -119,10 +119,8 @@ final class MinecraftSeamlessTravel {
     }
 
     void settle(ClientViewTravel<MinecraftClientViewPeer> travel, ServerPlayer player) {
-        TravelMessage.TravelCross request = travel.takeSeamlessCross();
-        while (request != null) {
-            cross(travel, player, request);
-            request = travel.takeSeamlessCross();
+        for (TravelMessage.TravelCross cross; (cross = travel.takeSeamlessCross()) != null;) {
+            cross(travel, player, cross);
         }
         Traveler traveler = travelers.get(player.getUUID());
         long tick = runtime.server().getTickCount();
@@ -134,76 +132,75 @@ final class MinecraftSeamlessTravel {
                 }
             }
         }
-        TravelMessage.PortalUse use = travel.takeUse();
-        if (use != null && traveler != null && traveler.useTick != tick && player.containerMenu == player.inventoryMenu) {
-            traveler.useTick = tick;
-            traveler.mining.cancel(travel);
-            PortalMining.Target target = resolve(travel.player(), player, traveler, use);
-            if (target != null) {
-                var previous = player.containerMenu;
-                traveler.feedback = new Feedback(target.level(), target.pick().portal(), target.pick().hit().getLocation());
-                PortalInteractionContext.run(player, target.level(), target.pick(), () -> interact(player, target.level(), target.pick()));
-                if (player.containerMenu != previous && player.containerMenu != player.inventoryMenu && !use.entity()) {
-                    traveler.menu = new RemoteMenu(player.containerMenu, target.level(), use);
-                }
-            }
+        var pick = travel.takePick();
+        var use = travel.takeUse();
+        var request = pick == null ? use : pick.target();
+        if (request == null || traveler == null || traveler.useTick == tick || player.containerMenu != player.inventoryMenu) {
+            return;
+        }
+        traveler.useTick = tick;
+        traveler.mining.cancel(travel);
+        var fluid = pick == null ? PortalPick.useFluid(player) : ClipContext.Fluid.NONE;
+        var target = resolve(travel.player(), player, traveler, request, fluid);
+        if (target == null) {
+            return;
+        }
+        if (pick != null) {
+            target.run(player, () -> pickItem(player, target.pick(), pick.includeData()));
+            return;
+        }
+        target.run(player, () -> {
+            traveler.feedback = PortalInteractionContext.current(player).view();
+            interact(player, target.level(), target.pick());
+        });
+        if (player.containerMenu != player.inventoryMenu && !request.entity()) {
+            menus.open(player, target.level(), request);
         }
     }
 
-    private record Feedback(ServerLevel world, TravelMessage.TravelBegin route, Vec3 hit) {}
+    // Keep vanilla's survival slot selection and creative item data permissions.
+    private static void pickItem(ServerPlayer player, PortalPick pick, boolean includeData) {
+        if (pick.hit() instanceof BlockHitResult block) {
+            player.connection.handlePickItemFromBlock(new ServerboundPickItemFromBlockPacket(block.getBlockPos(), includeData));
+        } else if (pick.hit() instanceof EntityHitResult entity) {
+            player.connection.handlePickItemFromEntity(new ServerboundPickItemFromEntityPacket(entity.getEntity().getId(), includeData));
+        }
+    }
 
     /** Relocate the sound of the click or its container once, preserving the block's own sound and pitch. */
     boolean interactionSound(ServerPlayer player, ServerLevel level, AcousticsBridge.Playback sound) {
         Traveler traveler = travelers.get(player.getUUID());
-        Feedback feedback = traveler == null ? null : traveler.feedback;
+        var feedback = traveler == null ? null : traveler.feedback;
         if (feedback == null || feedback.world() != level || traveler.flight != null
             || sound.soundClass() == AcousticsProfile.SoundClass.AMBIENT
-            || feedback.hit().distanceToSqr(sound.x(), sound.y(), sound.z()) > 3.0D) {
+            || feedback.target().hit().getLocation().distanceToSqr(sound.x(), sound.y(), sound.z()) > 3.0D) {
             return false;
         }
-        Arm arm = traveler.arms.get(feedback.route().sourcePortal());
-        if (arm == null || arm.begin() != feedback.route()) {
+        Arm arm = traveler.arms.get(feedback.target().portal().sourcePortal());
+        if (arm == null || arm.begin() != feedback.target().portal()) {
             return false;
         }
-        var at = arm.begin().sourceToDestination().inverse().point(new Vec3d(sound.x(), sound.y(), sound.z()));
+        var at = feedback.toSource(new Vec3d(sound.x(), sound.y(), sound.z()));
         MinecraftAcoustics.play(player, new AcousticsBridge.Playback(sound.soundKey(), sound.soundClass(),
             at.x(), at.y(), at.z(), sound.volume(), sound.pitch()));
         return true;
     }
 
-    boolean menuInRange(ServerPlayer player, ServerLevel level, BlockPos pos) {
-        Traveler traveler = travelers.get(player.getUUID());
-        RemoteMenu menu = traveler == null ? null : traveler.menu;
-        return menu != null && player.containerMenu == menu.container() && menu.level() == level
-            && menu.includes(pos);
-    }
-
-    private record RemoteMenu(AbstractContainerMenu container, ServerLevel level, TravelMessage.PortalUse target) {
-        boolean includes(BlockPos pos) {
-            BlockPos clicked = BlockPos.of(target.target());
-            if (clicked.equals(pos)) {
-                return true;
-            }
-            if (clicked.distManhattan(pos) != 1 || !level.hasChunkAt(clicked)) {
-                return false;
-            }
-            var state = level.getBlockState(clicked);
-            return state.getBlock() instanceof ChestBlock
-                && state.getValue(ChestBlock.TYPE) != ChestType.SINGLE
-                && clicked.relative(ChestBlock.getConnectedDirection(state)).equals(pos);
-        }
-    }
-
-    private PortalMining.Target resolve(MinecraftClientViewPeer peer, ServerPlayer player, Traveler traveler,
+    private PortalPick.Target resolve(MinecraftClientViewPeer peer, ServerPlayer player, Traveler traveler,
                                         TravelMessage.PortalUse request) {
+        return resolve(peer, player, traveler, request, ClipContext.Fluid.NONE);
+    }
+
+    private PortalPick.Target resolve(MinecraftClientViewPeer peer, ServerPlayer player, Traveler traveler,
+                                      TravelMessage.PortalUse request, ClipContext.Fluid fluid) {
         if (traveler.flight != null || !player.connection.hasClientLoaded()
             || player.isSpectator() || !player.isAlive() || player.isUsingItem() || player.isChangingDimension()
             || ((SeamlessListenerAccess) player.connection).wormholesAwaitingPosition() != null
             || MinecraftPortalTools.isWand(player.getMainHandItem())) {
             return null;
         }
-        PortalPick pick = PortalPick.trace(player, traveler.arms.values().stream().map(Arm::begin).toList(),
-            begin -> traveler.arms.get(begin.sourcePortal()).world());
+        PortalPick pick = PortalPick.aim(player, traveler.arms.values().stream().map(Arm::begin).toList(),
+            begin -> traveler.arms.get(begin.sourcePortal()).world(), List.of(), fluid).target();
         if (pick == null || !request.equals(pick.request())) {
             return null;
         }
@@ -223,13 +220,13 @@ final class MinecraftSeamlessTravel {
         }
         BlockPos pos = pick.hit() instanceof BlockHitResult block ? block.getBlockPos() : ((EntityHitResult) pick.hit()).getEntity().blockPosition();
         if (!world.isInWorldBounds(pos) || !world.getWorldBorder().isWithinBounds(pos) || !world.mayInteract(player, pos)
-            || !interactionColumn(route, player, pos, traveler.menu != null && traveler.menu.target().equals(request))) {
+            || !interactionColumn(route, player, pos, request.equals(menus.target(player)))) {
             return null;
         }
         if (pick.hit() instanceof EntityHitResult target && route.resident() && !route.paired().contains(target.getEntity().getId())) {
             return null;
         }
-        return new PortalMining.Target(world, pick);
+        return new PortalPick.Target(world, pick);
     }
 
     private RemoteRoute interactionRoute(MinecraftClientViewPeer peer, ServerPlayer player, Arm arm) {
@@ -262,6 +259,9 @@ final class MinecraftSeamlessTravel {
                 }
             } else {
                 result = player.gameMode.useItemOn(player, world, stack, hand, (BlockHitResult) pick.hit());
+                if (result == InteractionResult.PASS && PortalPick.usesItemRay(stack)) {
+                    result = player.gameMode.useItem(player, world, stack, hand);
+                }
             }
             if (result.consumesAction() || result == InteractionResult.FAIL) {
                 return;
@@ -399,6 +399,7 @@ final class MinecraftSeamlessTravel {
     }
 
     void forget(UUID player) {
+        menus.forget(player);
         Traveler previous = travelers.remove(player);
         if (previous != null) {
             previous.mining.discard();
@@ -511,6 +512,7 @@ final class MinecraftSeamlessTravel {
     void clear() {
         travelers.values().forEach(traveler -> traveler.mining.discard());
         travelers.clear();
+        menus.clear();
     }
 
     static TravelMessage.TravelPose pose(TravelMessage.TravelPose arrival, TravelMessage.TravelCross cross, PlaneCrossing crossing,
@@ -944,8 +946,7 @@ final class MinecraftSeamlessTravel {
         private final SideMemory sides = new SideMemory();
         private Flight flight;
         private Arm landed;
-        private RemoteMenu menu;
-        private Feedback feedback;
+        private InteractionContext<ServerLevel, PortalPick> feedback;
         private final PortalMining mining = new PortalMining();
         private long useTick = Long.MIN_VALUE;
         private long crossingTick = Long.MIN_VALUE;

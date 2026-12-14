@@ -38,7 +38,7 @@ public final class TravelExtension implements ViewStreamExtension<TravelMessage>
     @Override
     public boolean serverbound(int id) {
         return switch (id) {
-            case TravelMessage.PORTAL_ACTION, TravelMessage.PORTAL_USE, TravelMessage.TRAVEL_CROSS, TravelMessage.REMOTE_VIEW_ACK, TravelMessage.REMOTE_LEVEL_REOPEN -> true;
+            case TravelMessage.PORTAL_PICK, TravelMessage.PORTAL_ACTION, TravelMessage.PORTAL_USE, TravelMessage.TRAVEL_CROSS, TravelMessage.REMOTE_VIEW_ACK, TravelMessage.REMOTE_LEVEL_REOPEN -> true;
             default -> false;
         };
     }
@@ -64,6 +64,7 @@ public final class TravelExtension implements ViewStreamExtension<TravelMessage>
             case TravelMessage.TRAVEL_CANCEL -> "TRAVEL_CANCEL";
             case TravelMessage.TRAVEL_CROSS -> "TRAVEL_CROSS";
             case TravelMessage.PORTAL_USE -> "PORTAL_USE";
+            case TravelMessage.PORTAL_PICK -> "PORTAL_PICK";
             case TravelMessage.PORTAL_ACTION -> "PORTAL_ACTION";
             case TravelMessage.BREAK_PROGRESS -> "BREAK_PROGRESS";
             case TravelMessage.BLOCK_BROKEN -> "BLOCK_BROKEN";
@@ -87,7 +88,7 @@ public final class TravelExtension implements ViewStreamExtension<TravelMessage>
     @Override
     public long capabilities() {
         return ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL | ClientViewExtensions.PORTAL_USE
-            | ClientViewExtensions.PORTAL_ACTION | ClientViewExtensions.PORTAL_EFFECTS;
+            | ClientViewExtensions.PORTAL_ACTION | ClientViewExtensions.PORTAL_EFFECTS | ClientViewExtensions.PORTAL_PICK;
     }
 
     @Override
@@ -100,7 +101,7 @@ public final class TravelExtension implements ViewStreamExtension<TravelMessage>
         if (capability == ClientViewExtensions.PORTAL_EFFECTS) {
             return ClientViewExtensions.PORTAL_ACTION | requires(ClientViewExtensions.PORTAL_ACTION);
         }
-        if (capability == ClientViewExtensions.PORTAL_ACTION) {
+        if (capability == ClientViewExtensions.PORTAL_ACTION || capability == ClientViewExtensions.PORTAL_PICK) {
             return ClientViewExtensions.PORTAL_USE | requires(ClientViewExtensions.PORTAL_USE);
         }
         if (capability == ClientViewExtensions.PORTAL_USE) {
@@ -136,6 +137,10 @@ public final class TravelExtension implements ViewStreamExtension<TravelMessage>
                     out.u8(door.open() ? 1 : 0);
                 }
                 out.u8(begin.returnTraversable() ? 1 : 0);
+            }
+            case TravelMessage.PortalPickItem pick -> {
+                encode(pick.target(), out);
+                out.u8(pick.includeData() ? 1 : 0);
             }
             case TravelMessage.PortalAction action -> {
                 encode(action.target(), out);
@@ -226,6 +231,8 @@ public final class TravelExtension implements ViewStreamExtension<TravelMessage>
             return switch (id) {
                 case TravelMessage.TRAVEL_BEGIN, TravelMessage.TRAVEL_CANCEL, TravelMessage.TRAVEL_CROSS, TravelMessage.TRAVEL_ACCEPT
                     -> decodeTravel(id, uuid(in), in.i64(), in);
+                case TravelMessage.PORTAL_PICK -> new TravelMessage.PortalPickItem(
+                    (TravelMessage.PortalUse) decode(TravelMessage.PORTAL_USE, in), bool(in));
                 case TravelMessage.PORTAL_ACTION -> {
                     var target = (TravelMessage.PortalUse) decode(TravelMessage.PORTAL_USE, in);
                     long action = in.i64();

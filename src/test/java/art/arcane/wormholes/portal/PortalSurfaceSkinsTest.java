@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 
@@ -59,16 +58,5 @@ public final class PortalSurfaceSkinsTest
 		assertTrue(PortalSurfaceSkins.isTransparentSkin("minecraft:oak_leaves[persistent=true]", id -> id.equals("oak_leaves")));
 		assertFalse(PortalSurfaceSkins.isTransparentSkin("minecraft:stone", id -> false));
 		assertFalse(PortalSurfaceSkins.isTransparentSkin("minecraft:not_a_real_block", id -> false));
-	}
-
-	@Test
-	public void skinForHeldItemMapsBuckets()
-	{
-		assertEquals(Optional.of("minecraft:water"), PortalSurfaceSkins.skinForHeldItem("WATER_BUCKET"));
-		assertEquals(Optional.of("minecraft:lava"), PortalSurfaceSkins.skinForHeldItem("LAVA_BUCKET"));
-		assertEquals(Optional.of("minecraft:water"), PortalSurfaceSkins.skinForHeldItem(" water_bucket "));
-		assertEquals(Optional.empty(), PortalSurfaceSkins.skinForHeldItem("GLASS"));
-		assertEquals(Optional.empty(), PortalSurfaceSkins.skinForHeldItem("BUCKET"));
-		assertEquals(Optional.empty(), PortalSurfaceSkins.skinForHeldItem(null));
 	}
 }

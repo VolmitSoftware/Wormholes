@@ -254,6 +254,7 @@ enabled = "Debug-Protokollierung aktiviert."
 disabled = "Debug-Protokollierung deaktiviert."
 
 [command.help]
+skin = "Halte einen Block in der Nebenhand und nutze /wh skin. /wh skin clear"
 version = "Installierte Plugin-Version anzeigen"
 debug = "Wormholes-Diagnosewerkzeuge"
 debug_dump = "Einen Diagnosebericht erstellen und optional hochladen"
@@ -301,6 +302,10 @@ pocket = "Taschendimensionen ansehen und umbauen"
 no_permission = "&8[&6Wormholes&8] &cDu hast keine Berechtigung."
 no_permission_use = "&8[&6Wormholes&8] &cDu hast keine Berechtigung, diesen Befehl zu verwenden."
 only_players = "&8[&6Wormholes&8] &cNur Spieler können Gegenstände erhalten."
+
+[command.skin]
+offhand = "&eHalte einen Block in der Nebenhand und nutze /wh skin."
+target = "&eSieh ein Portal in der Nähe an."
 
 [command.wand]
 granted_wand = "&8[&6Wormholes&8] &aPortalstab vergeben."
@@ -551,8 +556,7 @@ aperture_shape = ["&b&lÖffnungsform&r", "&7Der Umriss der Öffnung innerhalb de
 "aperture_shape.current" = "&8[&6Wormholes&8] &f{portal}&7: Öffnungsform &f{shape}&7 ({cells} offene Zellen)"
 "aperture_shape.set" = "&8[&6Wormholes&8] &f{portal}&a: Öffnungsform auf &f{shape}&a gesetzt ({cells} offene Zellen)."
 surface_skin = ["&b&lOberflächen-Skin&r", "&7Bedecke die Portalöffnung mit einer gerenderten Block- oder Flüssigkeitsfläche.", "", "&7Skin: &f{skin}", "", "&8Links: Skin entfernen.", "&8Rechts: Skin-Optionen öffnen."]
-"surface_skin.placard" = ["&6&lOberflächen-Skin&r", "&7Klicke mit einem Block oder Eimer mit rechts auf das Portal, um einen Skin anzuwenden.", "", "&7Skin: &f{skin}"]
-"surface_skin.glass" = ["&b&lGlas-Skin&r", "&7Ein klares Glasfenster über der Öffnung.", "", "&8Zum Anwenden von Glas klicken."]
+"surface_skin.placard" = ["&6&lOberflächen-Skin&r", "&7Halte einen Block in der Nebenhand und nutze /wh skin.", "", "&7Skin: &f{skin}"]
 "surface_skin.clear" = ["&c&lSkin entfernen&r", "&7Entfernt den Skin und stellt Projektionen wieder her.", "", "&8Zum Entfernen des Skins klicken."]
 gateway_destination = ["&6&lKopplung & Ziel&r", "&7Kopple einen anderen Server oder wähle ein Gateway.", "&7Aktuell verknüpft: {destination}", "", "&8Klicken, um die Kopplungsübersicht zu öffnen."]
 rtp_destination = ["&6&lZufallsziel&r", "&7Lege fest, wo und wann dieses Portal ein neues Ziel wählt.", "&7Rotation: &b{rotation}", "", "&8Klicken, um die Einstellungen der Zufallsteleportation zu öffnen."]

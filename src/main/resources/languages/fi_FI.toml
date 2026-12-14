@@ -254,6 +254,7 @@ enabled = "Vianmääritysloki käytössä."
 disabled = "Vianmääritysloki poistettu käytöstä."
 
 [command.help]
+skin = "Pidä palikkaa toisessa kädessäsi ja käytä komentoa /wh skin. /wh skin clear"
 version = "Näytä asennetun lisäosan versio"
 debug = "Wormholesin diagnostiikkatyökalut"
 debug_dump = "Luo diagnostiikkaraportti ja lähetä se halutessasi"
@@ -301,6 +302,10 @@ pocket = "Tarkastele ja muokkaa tasku-ulottuvuuksia"
 no_permission = "&8[&6Wormholes&8] &cSinulla ei ole lupaa."
 no_permission_use = "&8[&6Wormholes&8] &cSinulla ei ole lupaa käyttää sitä komentoa."
 only_players = "&8[&6Wormholes&8] &cVain pelaajat voivat vastaanottaa esineitä."
+
+[command.skin]
+offhand = "&ePidä palikkaa toisessa kädessäsi ja käytä komentoa /wh skin."
+target = "&eKatso lähellä olevaa portaalia."
 
 [command.wand]
 granted_wand = "&8[&6Wormholes&8] &aPortaalisauva annettu."
@@ -516,8 +521,7 @@ aperture_shape = ["&b&lAukon muoto&r", "&7Kehyksen sisällä olevan aukon ääri
 "aperture_shape.current" = "&8[&6Wormholes&8] &f{portal}&7: aukon muoto &f{shape}&7 ({cells} avointa solua)"
 "aperture_shape.set" = "&8[&6Wormholes&8] &f{portal}&a: aukon muodoksi asetettiin &f{shape}&a ({cells} avointa solua)."
 surface_skin = ["&b&lPinnan ulkoasu&r", "&7Peitä portaalin aukko renderöidyllä kuutio- tai nestepaneelilla.", "", "&7Ulkoasu: &f{skin}", "", "&8Vasen napsautus: poista ulkoasu.", "&8Oikea napsautus: avaa ulkoasun asetukset."]
-"surface_skin.placard" = ["&6&lPinnan ulkoasu&r", "&7Napsauta portaalia oikealla kuutio tai ämpäri kädessä ottaaksesi ulkoasun käyttöön.", "", "&7Ulkoasu: &f{skin}"]
-"surface_skin.glass" = ["&b&lLasiulkoasu&r", "&7Kirkas lasi-ikkuna aukon päällä.", "", "&8Napsauta ottaaksesi lasin käyttöön."]
+"surface_skin.placard" = ["&6&lPinnan ulkoasu&r", "&7Pidä palikkaa toisessa kädessäsi ja käytä komentoa /wh skin.", "", "&7Ulkoasu: &f{skin}"]
 "surface_skin.clear" = ["&c&lPoista ulkoasu&r", "&7Poistaa ulkoasun ja palauttaa projektiot.", "", "&8Napsauta poistaaksesi ulkoasun."]
 gateway_destination = ["&6&lParitus & kohde&r", "&7Parita toinen palvelin tai valitse yhdyskäytävä.", "&7Nykyinen linkki: {destination}", "", "&8Avaa paritusnäkymä napsauttamalla."]
 rtp_destination = ["&6&lSatunnainen kohde&r", "&7Määritä, missä ja milloin portaali valitsee uuden kohteen.", "&7Vaihtotapa: &b{rotation}", "", "&8Avaa satunnaisteleportin asetukset napsauttamalla."]

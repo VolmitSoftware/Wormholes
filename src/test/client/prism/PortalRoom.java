@@ -35,6 +35,8 @@ public final class PortalRoom implements ModInitializer {
     private static final BlockPos NOTE = EXIT.offset(1, 1, 2);
     private static final DustParticleOptions DUST = new DustParticleOptions(0xff00ff, 2.5f);
     private ServerPlayer player;
+    private MinecraftPortal sourcePortal;
+    private boolean checkedSkin;
     private boolean mining;
     private boolean denied;
     private int menuTicks;
@@ -44,6 +46,8 @@ public final class PortalRoom implements ModInitializer {
     private boolean pickedUp;
     private boolean putDown;
     private boolean placed;
+    private boolean filled;
+    private int craftingTicks;
     private ArmorStand stand;
     private net.minecraft.world.item.ItemStack pickaxe;
     private static final BlockPos WALL = SOURCE.offset(1, 1, -1);
@@ -62,6 +66,13 @@ public final class PortalRoom implements ModInitializer {
         if (INTERACTION) {
             net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.BEFORE.register((world, actor, pos, state, blockEntity) -> {
                 if (world.dimension() == Level.NETHER && NOTE.equals(pos) && !denied) {
+                    if (actor.level() != world || Math.abs(actor.getX() - 1125.5) > 0.01
+                        || Math.abs(actor.getEyePosition().x - 1125.5) > 0.01 || actor.blockPosition().getX() != 1125
+                        || actor.position().x != actor.getX() || actor.getBoundingBox().getCenter().x != actor.getX()
+                        || actor.chunkPosition().x() != 70 || actor.getBlockX() != 1125) {
+                        throw new AssertionError("Inconsistent remote player " + actor.position());
+                    }
+                    System.out.println("PRISM_CONTEXT actor=" + actor.position() + " eye=" + actor.getEyePosition());
                     denied = true;
                     System.out.println("PRISM_DENIED actorWorld=" + actor.level().dimension());
                     return false;
@@ -105,6 +116,7 @@ public final class PortalRoom implements ModInitializer {
             if (player == null) {
                 WormholesModRuntime runtime = WormholesModRuntime.forServer(server);
                 MinecraftPortal source = build(runtime, current, server.overworld(), SOURCE);
+                sourcePortal = source;
                 MinecraftPortal exit = build(runtime, current, nether, EXIT);
                 if (!runtime.portals().link(current, source.getId(), exit.getId())
                     || !runtime.portals().link(current, exit.getId(), source.getId())) {
@@ -115,7 +127,8 @@ public final class PortalRoom implements ModInitializer {
             denied = false;
             menuTicks = closing = 0;
             tookItem = returnedItem = pickedUp = putDown = false;
-            placed = false;
+            placed = filled = false;
+            craftingTicks = 0;
             stand = null;
             nether.setBlockAndUpdate(NOTE, Blocks.NOTE_BLOCK.defaultBlockState());
             nether.setBlockAndUpdate(EXIT.offset(0, 0, 3), Blocks.CAMPFIRE.defaultBlockState());
@@ -147,6 +160,26 @@ public final class PortalRoom implements ModInitializer {
                 }
             }
             player.teleportTo(server.overworld(), 101.5, 80, 98.7, Set.of(), 0, 0, false);
+        }
+        if (INTERACTION && !checkedSkin) {
+            checkedSkin = true;
+            var commands = server.getCommands();
+            var source = player.createCommandSourceStack();
+            player.setItemInHand(InteractionHand.MAIN_HAND, Items.STONE.getDefaultInstance());
+            var runtime = WormholesModRuntime.forServer(server);
+            runtime.useItem(player, InteractionHand.MAIN_HAND);
+            commands.performPrefixedCommand(source, "wh skin");
+            if (!sourcePortal.getSurfaceSkin().isEmpty()) throw new AssertionError("Main hand assigned a skin");
+            player.setItemInHand(InteractionHand.OFF_HAND, new net.minecraft.world.item.ItemStack(Items.GLASS, 3));
+            commands.performPrefixedCommand(source, "wh skin");
+            if (!sourcePortal.getSurfaceSkin().equals("minecraft:glass") || player.getOffhandItem().getCount() != 3) {
+                throw new AssertionError("Skin command ignored or consumed offhand");
+            }
+            player.setItemInHand(InteractionHand.MAIN_HAND, net.minecraft.world.item.ItemStack.EMPTY);
+            player.setItemInHand(InteractionHand.OFF_HAND, net.minecraft.world.item.ItemStack.EMPTY);
+            commands.performPrefixedCommand(source, "wh skin clear");
+            if (!sourcePortal.getSurfaceSkin().isEmpty()) throw new AssertionError("Skin remained after clear");
+            System.out.println("PRISM_SKIN offhand glass, empty rejected, cleared");
         }
         nether.sendParticles(DUST, 1126.5, 81.7, 103.5, 4, 0.13, 0.15, 0.13, 0.01);
         var block = nether.getBlockState(NOTE);
@@ -205,9 +238,36 @@ public final class PortalRoom implements ModInitializer {
         } else if (stand != null && stand.getItemBySlot(EquipmentSlot.HEAD).is(Items.IRON_HELMET)
             && player.getMainHandItem().isEmpty() && player.level() == server.overworld()) {
             System.out.println("PRISM_ENTITY equipped once");
-            player.setItemInHand(InteractionHand.MAIN_HAND, pickaxe);
+            nether.setBlockAndUpdate(NOTE, Blocks.EMERALD_BLOCK.defaultBlockState());
+            player.getInventory().setItem(2, Items.EMERALD_BLOCK.getDefaultInstance());
             stand.discard();
             stand = null;
+        } else if (placed && block.is(Blocks.EMERALD_BLOCK) && player.getMainHandItem().is(Items.EMERALD_BLOCK)) {
+            if (player.getInventory().getSelectedSlot() != 2 || player.getX() != 101.5 || player.level() != server.overworld()) {
+                throw new AssertionError("Wrong slot or leaked portal context");
+            }
+            System.out.println("PRISM_PICK survival selected slot 2 actor=" + player.position());
+            player.setItemInHand(InteractionHand.MAIN_HAND, Items.BUCKET.getDefaultInstance());
+            nether.setBlockAndUpdate(NOTE, Blocks.STONE.defaultBlockState());
+            nether.setBlock(NOTE.north(), Blocks.LAVA.defaultBlockState(),
+                net.minecraft.world.level.block.Block.UPDATE_CLIENTS | net.minecraft.world.level.block.Block.UPDATE_SKIP_ON_PLACE);
+        } else if (placed && !filled && block.is(Blocks.STONE) && player.getMainHandItem().is(Items.LAVA_BUCKET)
+            && nether.getBlockState(NOTE.north()).isAir()) {
+            filled = true;
+            System.out.println("PRISM_FILL picked up lava in front of stone");
+        } else if (filled && block.is(Blocks.STONE) && player.getMainHandItem().is(Items.BUCKET)
+            && nether.getBlockState(NOTE.north()).is(Blocks.LAVA)) {
+            System.out.println("PRISM_EMPTY placed lava against stone");
+            nether.setBlockAndUpdate(NOTE.north(), Blocks.AIR.defaultBlockState());
+            nether.setBlockAndUpdate(NOTE, Blocks.CRAFTING_TABLE.defaultBlockState());
+            player.setItemInHand(InteractionHand.MAIN_HAND, pickaxe);
+        } else if (filled && block.is(Blocks.CRAFTING_TABLE)) {
+            if (player.containerMenu instanceof net.minecraft.world.inventory.CraftingMenu) {
+                if (++craftingTicks == 20) player.closeContainer();
+            } else if (craftingTicks == 20) {
+                System.out.println("PRISM_CRAFTING table open for 20 ticks");
+                nether.setBlockAndUpdate(NOTE, Blocks.AIR.defaultBlockState());
+            }
         }
     }
 

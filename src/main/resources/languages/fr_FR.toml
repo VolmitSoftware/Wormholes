@@ -254,6 +254,7 @@ enabled = "Journalisation de débogage activée."
 disabled = "Journalisation de débogage désactivée."
 
 [command.help]
+skin = "Tiens un bloc dans ta main secondaire et utilise /wh skin. /wh skin clear"
 version = "Afficher la version du plugin installé"
 debug = "Outils de diagnostic de Wormholes"
 debug_dump = "Créer un rapport de diagnostic et le publier si souhaité"
@@ -301,6 +302,10 @@ pocket = "Inspecter et remodeler les dimensions de poche"
 no_permission = "&8[&6Wormholes&8] &cVous n'avez pas la permission."
 no_permission_use = "&8[&6Wormholes&8] &cVous n'avez pas l'autorisation d'utiliser cette commande."
 only_players = "&8[&6Wormholes&8] &cSeuls les joueurs peuvent recevoir des objets."
+
+[command.skin]
+offhand = "&eTiens un bloc dans ta main secondaire et utilise /wh skin."
+target = "&eRegarde un portail à proximité."
 
 [command.wand]
 granted_wand = "&8[&6Wormholes&8] &aBaguette de portail reçue."
@@ -551,8 +556,7 @@ aperture_shape = ["&b&lForme de l'ouverture&r", "&7Le contour de l'ouverture à 
 "aperture_shape.current" = "&8[&6Wormholes&8] &f{portal}&7 : forme de l'ouverture &f{shape}&7 ({cells} cellules ouvertes)"
 "aperture_shape.set" = "&8[&6Wormholes&8] &f{portal}&a : forme de l'ouverture définie sur &f{shape}&a ({cells} cellules ouvertes)."
 surface_skin = ["&b&lHabillage de surface&r", "&7Recouvre l'ouverture du portail d'un panneau de bloc ou de fluide rendu.", "", "&7Habillage : &f{skin}", "", "&8Gauche : retirer l'habillage.", "&8Droit : ouvrir les options d'habillage."]
-"surface_skin.placard" = ["&6&lHabillage de surface&r", "&7Clic droit sur le portail avec un bloc ou un seau pour appliquer un habillage.", "", "&7Habillage : &f{skin}"]
-"surface_skin.glass" = ["&b&lHabillage en verre&r", "&7Une fenêtre en verre transparent sur l'ouverture.", "", "&8Cliquez pour appliquer du verre."]
+"surface_skin.placard" = ["&6&lHabillage de surface&r", "&7Tiens un bloc dans ta main secondaire et utilise /wh skin.", "", "&7Habillage : &f{skin}"]
 "surface_skin.clear" = ["&c&lRetirer l'habillage&r", "&7Retire l'habillage et restaure les projections.", "", "&8Cliquez pour retirer l'habillage."]
 gateway_destination = ["&6&lAssociation & Destination&r", "&7Associez un autre serveur ou choisissez une passerelle.", "&7Lien actuel : {destination}", "", "&8Cliquez pour ouvrir le centre d'association."]
 rtp_destination = ["&6&lDestination aléatoire&r", "&7Configurez où et quand ce portail choisit une nouvelle destination.", "&7Rotation : &b{rotation}", "", "&8Cliquez pour ouvrir les paramètres de téléportation aléatoire."]

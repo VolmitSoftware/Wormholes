@@ -509,7 +509,7 @@ final class TravelExtensionCodecTest {
                 assertThrows(ViewStreamProtocolException.class, () -> decode(c2s, false), "C2S " + id);
             }
         }
-        assertThrows(ViewStreamProtocolException.class, () -> TRAVEL.decode(63, null));
+        assertThrows(ViewStreamProtocolException.class, () -> TRAVEL.decode(50, null));
     }
 
     @Test
@@ -528,7 +528,12 @@ final class TravelExtensionCodecTest {
     @Test
     void portalUseIsOnlyAcceptedByTheModdedServerCodec() throws ViewStreamProtocolException {
         for (boolean entity : List.of(false, true)) {
-            ViewStreamMessage message = TRAVEL.wrap(new TravelMessage.PortalUse(TOKEN, 3, entity, 42));
+            var target = new TravelMessage.PortalUse(TOKEN, 3, entity, 42);
+            var pick = TRAVEL.wrap(new TravelMessage.PortalPickItem(target, true));
+            assertEquals(pick, decode(encode(pick), false));
+            assertThrows(ViewStreamProtocolException.class, () -> decode(encode(pick), true));
+            assertThrows(ViewStreamProtocolException.class, () -> ClientViewExtensions.CODEC.decodeC2S(encode(pick)));
+            ViewStreamMessage message = TRAVEL.wrap(target);
             byte[] frame = encode(message);
             assertEquals(message, decode(frame, false));
             assertThrows(ViewStreamProtocolException.class, () -> decode(frame, true));
@@ -569,12 +574,12 @@ final class TravelExtensionCodecTest {
                 clientbound.add(id);
             }
         }
-        assertEquals(List.of(47, 55, 56, 59, 60), serverbound);
+        assertEquals(List.of(47, 55, 56, 59, 60, 63), serverbound);
         assertEquals(List.of(41, 46, 51, 52, 53, 54, 57, 58, 61, 62), clientbound);
         assertEquals(41, TRAVEL.firstId());
         assertEquals(63, TRAVEL.lastId());
         assertEquals(ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL | ClientViewExtensions.PORTAL_USE
-            | ClientViewExtensions.PORTAL_ACTION | ClientViewExtensions.PORTAL_EFFECTS, TRAVEL.capabilities());
+            | ClientViewExtensions.PORTAL_ACTION | ClientViewExtensions.PORTAL_EFFECTS | ClientViewExtensions.PORTAL_PICK, TRAVEL.capabilities());
     }
 
     private static boolean identified(TravelMessage message) {

@@ -254,6 +254,7 @@ enabled = "偵錯記錄已啟用。"
 disabled = "偵錯記錄已停用。"
 
 [command.help]
+skin = "副手拿著方塊，執行 /wh skin。 /wh skin clear"
 version = "顯示已安裝的外掛版本"
 debug = "Wormholes 診斷工具"
 debug_dump = "建立診斷報告並選擇是否上傳"
@@ -301,6 +302,10 @@ pocket = "檢視與重塑口袋維度"
 no_permission = "&8[&6Wormholes&8] &c你沒有權限。"
 no_permission_use = "&8[&6Wormholes&8] &c你沒有權限使用該指令。"
 only_players = "&8[&6Wormholes&8] &c只有玩家可以接收物品。"
+
+[command.skin]
+offhand = "&e副手拿著方塊，執行 /wh skin。"
+target = "&e請看向附近的傳送門。"
 
 [command.wand]
 granted_wand = "&8[&6Wormholes&8] &a已給予傳送門法杖。"
@@ -551,8 +556,7 @@ aperture_shape = ["&b&l開口形狀&r", "&7框架內開口的輪廓。", "", "&7
 "aperture_shape.current" = "&8[&6Wormholes&8] &f{portal}&7 的開口形狀：&f{shape}&7（{cells} 個開放格）"
 "aperture_shape.set" = "&8[&6Wormholes&8] &f{portal}&a 的開口形狀已設為 &f{shape}&a（{cells} 個開放格）。"
 surface_skin = ["&b&l表面外觀&r", "&7以渲染的方塊或流體面板覆蓋傳送門開口。", "", "&7外觀：&f{skin}", "", "&8左鍵：清除外觀。", "&8右鍵：開啟外觀選項。"]
-"surface_skin.placard" = ["&6&l表面外觀&r", "&7手持方塊或桶右鍵點擊傳送門以套用外觀。", "", "&7外觀：&f{skin}"]
-"surface_skin.glass" = ["&b&l玻璃外觀&r", "&7覆蓋開口的透明玻璃窗。", "", "&8點擊以套用玻璃。"]
+"surface_skin.placard" = ["&6&l表面外觀&r", "&7副手拿著方塊，執行 /wh skin。", "", "&7外觀：&f{skin}"]
 "surface_skin.clear" = ["&c&l清除外觀&r", "&7移除外觀並恢復投影。", "", "&8點擊以移除外觀。"]
 gateway_destination = ["&6&l配對與目的地&r", "&7與其他伺服器配對，或選擇一個閘道。", "&7目前連結：{destination}", "", "&8點擊開啟配對中心。"]
 rtp_destination = ["&6&l隨機目的地&r", "&7設定此傳送門重選目的地的位置和時機。", "&7輪換：&b{rotation}", "", "&8點擊開啟隨機傳送設定。"]

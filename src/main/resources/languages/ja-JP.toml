@@ -254,6 +254,7 @@ enabled = "デバッグログを有効にしました。"
 disabled = "デバッグログを無効にしました。"
 
 [command.help]
+skin = "オフハンドにブロックを持ち、/wh skin を実行します。 /wh skin clear"
 version = "インストールされているプラグインのバージョンを表示します"
 debug = "Wormholes診断ツール"
 debug_dump = "診断レポートを作成し、必要に応じてアップロードします"
@@ -301,6 +302,10 @@ pocket = "ポケット次元を確認して作り直します"
 no_permission = "&8[&6Wormholes&8] &c権限がありません。"
 no_permission_use = "&8[&6Wormholes&8] &cこのコマンドを使用する権限がありません。"
 only_players = "&8[&6Wormholes&8] &cアイテムを受け取れるのはプレイヤーだけです。"
+
+[command.skin]
+offhand = "&eオフハンドにブロックを持ち、/wh skin を実行します。"
+target = "&e近くのポータルに視線を合わせてください。"
 
 [command.wand]
 granted_wand = "&8[&6Wormholes&8] &aポータルワンドを渡しました。"
@@ -551,8 +556,7 @@ aperture_shape = ["&b&l開口部の形状&r", "&7フレーム内の開口部の�
 "aperture_shape.current" = "&8[&6Wormholes&8] &f{portal}&7 の開口部の形状: &f{shape}&7 (開いているセル {cells} 個)"
 "aperture_shape.set" = "&8[&6Wormholes&8] &f{portal}&a の開口部の形状を &f{shape}&a に設定しました (開いているセル {cells} 個)。"
 surface_skin = ["&b&l表面スキン&r", "&7レンダリングされたブロックまたは液体のパネルでポータルの開口部を覆います。", "", "&7スキン: &f{skin}", "", "&8左: スキンを削除。", "&8右: スキンオプションを開く。"]
-"surface_skin.placard" = ["&6&l表面スキン&r", "&7ブロックまたはバケツを持ってポータルを右クリックしてスキンを適用します。", "", "&7スキン: &f{skin}"]
-"surface_skin.glass" = ["&b&lガラススキン&r", "&7開口部を覆う透明なガラスの窓。", "", "&8クリックしてガラスを適用します。"]
+"surface_skin.placard" = ["&6&l表面スキン&r", "&7オフハンドにブロックを持ち、/wh skin を実行します。", "", "&7スキン: &f{skin}"]
 "surface_skin.clear" = ["&c&lスキンを削除&r", "&7スキンを削除し、投影を復元します。", "", "&8クリックしてスキンを削除します。"]
 gateway_destination = ["&6&lペアリング & 目的地&r", "&7別のサーバーとペアリングするか、ゲートウェイを選びます。", "&7現在のリンク先: {destination}", "", "&8クリックしてペアリング画面を開きます。"]
 rtp_destination = ["&6&lランダム目的地&r", "&7目的地を選び直す場所とタイミングを設定します。", "&7ローテーション: &b{rotation}", "", "&8クリックしてランダムテレポート設定を開きます。"]

@@ -254,6 +254,7 @@ enabled = "Hata ayıklama günlükleri etkinleştirildi."
 disabled = "Hata ayıklama günlükleri devre dışı bırakıldı."
 
 [command.help]
+skin = "İkinci elinde bir blok tut ve /wh skin komutunu kullan. /wh skin clear"
 version = "Yüklü eklenti sürümünü göster"
 debug = "Wormholes tanı araçları"
 debug_dump = "Tanılama raporu oluştur ve isteğe bağlı olarak yükle"
@@ -301,6 +302,10 @@ pocket = "Cep boyutlarını incele ve yeniden şekillendir"
 no_permission = "&8[&6Wormholes&8] &cİzniniz yok."
 no_permission_use = "&8[&6Wormholes&8] &cBu komutu kullanma izniniz yok."
 only_players = "&8[&6Wormholes&8] &cYalnızca oyuncular eşya alabilir."
+
+[command.skin]
+offhand = "&eİkinci elinde bir blok tut ve /wh skin komutunu kullan."
+target = "&eYakındaki bir portala bak."
 
 [command.wand]
 granted_wand = "&8[&6Wormholes&8] &aPortal asası verildi."
@@ -551,8 +556,7 @@ aperture_shape = ["&b&lAçıklık Şekli&r", "&7Çerçevenin içindeki açıklı
 "aperture_shape.current" = "&8[&6Wormholes&8] &f{portal}&7 açıklık şekli: &f{shape}&7 ({cells} açık hücre)"
 "aperture_shape.set" = "&8[&6Wormholes&8] &f{portal}&a açıklık şekli &f{shape}&a olarak ayarlandı ({cells} açık hücre)."
 surface_skin = ["&b&lYüzey Görünümü&r", "&7Portal açıklığını işlenmiş bir blok veya sıvı paneliyle kapatın.", "", "&7Görünüm: &f{skin}", "", "&8Sol: görünümü kaldır.", "&8Sağ: görünüm seçeneklerini aç."]
-"surface_skin.placard" = ["&6&lYüzey Görünümü&r", "&7Bir görünüm uygulamak için portala blok veya kova ile sağ tıklayın.", "", "&7Görünüm: &f{skin}"]
-"surface_skin.glass" = ["&b&lCam Görünümü&r", "&7Açıklığın üzerinde şeffaf bir cam pencere.", "", "&8Cam uygulamak için tıklayın."]
+"surface_skin.placard" = ["&6&lYüzey Görünümü&r", "&7İkinci elinde bir blok tut ve /wh skin komutunu kullan.", "", "&7Görünüm: &f{skin}"]
 "surface_skin.clear" = ["&c&lGörünümü Kaldır&r", "&7Görünümü kaldırır ve projeksiyonları geri yükler.", "", "&8Görünümü kaldırmak için tıklayın."]
 gateway_destination = ["&6&lEşleştirme & Hedef&r", "&7Başka bir sunucuyla eşleştirin veya bir geçit seçin.", "&7Mevcut bağlantı: {destination}", "", "&8Eşleştirme merkezini açmak için tıklayın."]
 rtp_destination = ["&6&lRastgele Hedef&r", "&7Portalın hedefi nerede ve ne zaman yeniden seçeceğini ayarlayın.", "&7Rotasyon: &b{rotation}", "", "&8Rastgele ışınlanma ayarlarını açmak için tıklayın."]

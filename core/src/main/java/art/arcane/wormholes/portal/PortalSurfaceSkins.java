@@ -1,7 +1,6 @@
 package art.arcane.wormholes.portal;
 
 import java.util.Locale;
-import java.util.Optional;
 import java.util.function.Predicate;
 
 
@@ -57,22 +56,6 @@ public final class PortalSurfaceSkins
 		}
 
 		return nonOccludingBlock.test(id);
-	}
-
-	public static Optional<String> skinForHeldItem(String materialName)
-	{
-		if(materialName == null)
-		{
-			return Optional.empty();
-		}
-
-		String key = materialName.trim().toUpperCase(Locale.ROOT);
-		return switch(key)
-		{
-			case "WATER_BUCKET" -> Optional.of("minecraft:water");
-			case "LAVA_BUCKET" -> Optional.of("minecraft:lava");
-			default -> Optional.empty();
-		};
 	}
 
 	private static String baseId(String normalized)

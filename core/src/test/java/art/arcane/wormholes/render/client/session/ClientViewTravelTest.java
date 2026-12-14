@@ -182,6 +182,24 @@ final class ClientViewTravelTest {
     }
 
     @Test
+    void pickItemRequiresNegotiationAndExpiresOnReset() throws ViewStreamProtocolException {
+        var pick = new TravelMessage.PortalPickItem(new TravelMessage.PortalUse(PLAYER, 2L, false, 14L), false);
+        long caps = SEAMLESS | ClientViewExtensions.PORTAL_USE;
+        var old = open();
+        negotiate(old, caps);
+        assertFalse(ClientViewTravel.of(old).onExtension("observer", pick));
+        var current = open();
+        negotiate(current, caps | ClientViewExtensions.PORTAL_PICK);
+        var travel = ClientViewTravel.of(current);
+        assertTrue(travel.onExtension("observer", pick));
+        assertFalse(travel.onExtension("observer", pick));
+        assertEquals(pick, travel.takePick());
+        assertTrue(travel.onExtension("observer", pick));
+        travel.onReset("observer");
+        assertNull(travel.takePick());
+    }
+
+    @Test
     void closingTheSessionDropsQueuedTravel() throws ViewStreamProtocolException {
         ViewStreamSession<String, String> session = open();
         ClientViewTravel<String> travel = ClientViewTravel.of(session);

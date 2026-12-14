@@ -184,7 +184,6 @@ public final class WormholesLifecycle {
             plugin.getServer().getPluginManager().registerEvents(Wormholes.effectManager, plugin);
             plugin.getServer().getPluginManager().registerEvents(Wormholes.constructionManager, plugin);
             plugin.getServer().getPluginManager().registerEvents(Wormholes.wandSelectionManager, plugin);
-            plugin.getServer().getPluginManager().registerEvents(new PortalSkinListener(), plugin);
             plugin.getServer().getPluginManager().registerEvents(Wormholes.portalManager, plugin);
             plugin.getServer().getPluginManager().registerEvents(Wormholes.traversableManager, plugin);
             plugin.getServer().getPluginManager().registerEvents(Wormholes.projectionManager, plugin);

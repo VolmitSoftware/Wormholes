@@ -31,10 +31,6 @@ import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.item.BlockItem;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -60,34 +56,6 @@ final class MinecraftPortalSurfaces implements AutoCloseable {
     MinecraftPortalSurfaces(WormholesModRuntime runtime, Context context) {
         this.runtime = runtime;
         this.context = context;
-    }
-
-    static boolean interact(WormholesModRuntime runtime, ServerPlayer player, InteractionHand hand) {
-        ItemStack item = player.getItemInHand(hand);
-        boolean clearing = item.isEmpty() && player.isShiftKeyDown();
-        if (hand != InteractionHand.MAIN_HAND || !clearing && (item.isEmpty() || MinecraftPortalTools.isWand(item))) {
-            return false;
-        }
-        String skin = clearing ? "" : item.is(Items.WATER_BUCKET) ? "minecraft:water" : item.is(Items.LAVA_BUCKET) ? "minecraft:lava"
-            : item.getItem() instanceof BlockItem block ? BlockStateParser.serialize(block.getBlock().defaultBlockState()) : null;
-        if (skin == null) {
-            return false;
-        }
-        Vec3 eye = player.getEyePosition();
-        Vec3 look = player.getLookAngle();
-        for (MinecraftPortal portal : runtime.portals().snapshot()) {
-            Vec3d center = portal.getGeometry().getApertureCenter();
-            if (clearing && portal.getSurfaceSkin().isEmpty() || runtime.portals().resolveLevel(portal) != player.level()
-                || player.position().distanceToSqr(center.x(), center.y(), center.z()) >= 64) {
-                continue;
-            }
-            for (double distance = 0; distance < 16; distance += 0.25) {
-                if (portal.getGeometry().contains(new Vec3d(eye.x + look.x * distance, eye.y + look.y * distance, eye.z + look.z * distance))) {
-                    return runtime.portalMenuHost().applySurfaceSkin(player, portal, skin);
-                }
-            }
-        }
-        return false;
     }
 
     void update(List<MinecraftPortal> portals, MinecraftProjectorPortalAccess access, long tick) {

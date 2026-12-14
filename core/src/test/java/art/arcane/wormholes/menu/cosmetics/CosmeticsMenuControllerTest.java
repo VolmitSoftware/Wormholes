@@ -387,7 +387,6 @@ final class CosmeticsMenuControllerTest {
         assertEquals("Surface Skin", build.screen().title());
         Map<String, String> expected = new LinkedHashMap<>();
         expected.put("surface-skin-placard", "Label 0,0 minecraft:glass - {}");
-        expected.put("surface-skin-glass", "Button -1,1 minecraft:glass - {}");
         expected.put("surface-skin-clear", "Button 1,1 minecraft:barrier delete {}");
         expected.put("back-to-settings", "Button 0,2 minecraft:arrow - {} hidden");
         assertEquals(expected, layout(build.screen()));
@@ -396,34 +395,17 @@ final class CosmeticsMenuControllerTest {
     }
 
     @Test
-    void surfaceSkinChoicesNeedTheAdministratorPermission() {
+    void onlyAnAdministratorCanClearAnExistingSkin() {
+        portals.view = FakePortalHosts.base().surfaceSkin("minecraft:glass").build();
         service.open(VIEWER, CosmeticsRoutes.skin(PORTAL));
-
-        chest("surface-skin-glass", MenuInteraction.PRIMARY);
+        chest("surface-skin-clear", MenuInteraction.PRIMARY);
         assertTrue(portals.edits.isEmpty());
         assertEquals(DENIED, host.chest.lastNotice());
         assertEquals(NoticeChannel.HUD, host.chest.notices.get(0).chestChannel());
         assertEquals(CosmeticsRoutes.SKIN, host.chest.screen().screenId());
-        assertFalse("close".equals(host.chest.lastEvent()));
-
-        chest("surface-skin-clear", MenuInteraction.PRIMARY);
-        assertTrue(portals.edits.isEmpty());
-        assertEquals(1, host.chest.notices.size());
-
-        portals.skinEditors.add(VIEWER);
-        chest("surface-skin-glass", MenuInteraction.PRIMARY);
-        assertEquals(List.of("SurfaceSkin[skin=minecraft:glass]"), portals.edits);
-        assertEquals("§aAlpha: §rSurface Skin minecraft:glass", host.chest.lastNotice());
-        assertEquals(MenuIcon.item("minecraft:glass", 1, true), element(host.chest.screen(), "surface-skin-glass").icon());
-
-        portals.skinEditors.clear();
-        chest("surface-skin-clear", MenuInteraction.PRIMARY);
-        assertEquals(1, portals.edits.size());
-        assertEquals(DENIED, host.chest.lastNotice());
-
         portals.skinEditors.add(VIEWER);
         chest("surface-skin-clear", MenuInteraction.PRIMARY);
-        assertEquals(List.of("SurfaceSkin[skin=minecraft:glass]", "SurfaceSkin[skin=]"), portals.edits);
+        assertEquals(List.of("SurfaceSkin[skin=]"), portals.edits);
         assertEquals("§aAlpha: §rSurface Skin None", host.chest.lastNotice());
     }
 

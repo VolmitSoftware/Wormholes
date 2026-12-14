@@ -254,6 +254,7 @@ enabled = "调试日志已启用。"
 disabled = "调试日志已禁用。"
 
 [command.help]
+skin = "副手拿着方块，执行 /wh skin。 /wh skin clear"
 version = "显示已安装的插件版本"
 debug = "Wormholes 诊断工具"
 debug_dump = "创建诊断报告并选择是否上传"
@@ -301,6 +302,10 @@ pocket = "查看和重塑口袋维度"
 no_permission = "&8[&6Wormholes&8] &c你没有权限。"
 no_permission_use = "&8[&6Wormholes&8] &c你没有权限使用该命令。"
 only_players = "&8[&6Wormholes&8] &c只有玩家可以接收物品。"
+
+[command.skin]
+offhand = "&e副手拿着方块，执行 /wh skin。"
+target = "&e请看向附近的传送门。"
 
 [command.wand]
 granted_wand = "&8[&6Wormholes&8] &a已给予传送门法杖。"
@@ -551,8 +556,7 @@ aperture_shape = ["&b&l开口形状&r", "&7框架内开口的轮廓。", "", "&7
 "aperture_shape.current" = "&8[&6Wormholes&8] &f{portal}&7 的开口形状：&f{shape}&7（{cells} 个开放格）"
 "aperture_shape.set" = "&8[&6Wormholes&8] &f{portal}&a 的开口形状已设为 &f{shape}&a（{cells} 个开放格）。"
 surface_skin = ["&b&l表面皮肤&r", "&7用渲染的方块或流体面板覆盖传送门开口。", "", "&7皮肤：&f{skin}", "", "&8左键：清除皮肤。", "&8右键：打开皮肤选项。"]
-"surface_skin.placard" = ["&6&l表面皮肤&r", "&7手持方块或桶右键点击传送门以应用皮肤。", "", "&7皮肤：&f{skin}"]
-"surface_skin.glass" = ["&b&l玻璃皮肤&r", "&7覆盖开口的透明玻璃窗。", "", "&8点击以应用玻璃。"]
+"surface_skin.placard" = ["&6&l表面皮肤&r", "&7副手拿着方块，执行 /wh skin。", "", "&7皮肤：&f{skin}"]
 "surface_skin.clear" = ["&c&l清除皮肤&r", "&7移除皮肤并恢复投影。", "", "&8点击以移除皮肤。"]
 gateway_destination = ["&6&l配对与目的地&r", "&7与其他服务器配对，或选择一个网关。", "&7当前链接：{destination}", "", "&8点击打开配对中心。"]
 rtp_destination = ["&6&l随机目的地&r", "&7配置此传送门重选目的地的位置和时机。", "&7轮换：&b{rotation}", "", "&8点击打开随机传送设置。"]

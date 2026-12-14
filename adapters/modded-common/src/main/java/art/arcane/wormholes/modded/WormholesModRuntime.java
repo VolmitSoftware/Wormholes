@@ -340,7 +340,7 @@ public final class WormholesModRuntime {
         requireServerThread();
         boolean handled = construction.useBlock(player, hand, hit) || MinecraftPortalInteractions.wand(this, player, hand)
             || MinecraftPortalInteractions.frame(this, player, hand, hit.getBlockPos()) || tools.useBlock(player, hand, hit)
-            || doors.useBlock(player, hand, hit) || nexus.useBlock(player, hand, hit) || MinecraftPortalSurfaces.interact(this, player, hand);
+            || doors.useBlock(player, hand, hit) || nexus.useBlock(player, hand, hit);
         if (handled) {
             tools.suppressSwing(player);
         }
@@ -349,8 +349,7 @@ public final class WormholesModRuntime {
 
     public boolean useItem(ServerPlayer player, InteractionHand hand) {
         requireServerThread();
-        boolean handled = MinecraftPortalInteractions.wand(this, player, hand) || doors.useItem(player, hand)
-            || MinecraftPortalSurfaces.interact(this, player, hand);
+        boolean handled = MinecraftPortalInteractions.wand(this, player, hand) || doors.useItem(player, hand);
         if (handled) {
             tools.suppressSwing(player);
         }
