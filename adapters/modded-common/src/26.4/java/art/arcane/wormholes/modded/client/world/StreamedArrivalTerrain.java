@@ -85,17 +85,18 @@ final class StreamedArrivalTerrain {
     }
 
     // Use the extractor's dirty flags so changes received after the first build reach the arrival mesh too.
-    private static void rebuild(ClientLevel level, ViewArea area, SectionUpdateTracker updates) {
+    static void rebuild(ClientLevel level, ViewArea area, SectionUpdateTracker updates) {
         RenderRegionCache regions = new RenderRegionCache();
-        for (SectionRenderDispatcher.RenderSection section : area.getSections()) {
+        // In 26.4 the storage iterator stops one slot early. Its own forEach visits the entire backing array.
+        area.getSections().forEach(section -> {
             long node = section.getSectionNode();
             var state = updates.getDirtyState(node);
             if (state == null || !state.isDirty() && section.getSectionMesh() != CompiledSectionMesh.UNCOMPILED
                 || section.hasCompileTaskScheduled() || !updates.hasAllNeighbors(level, node)) {
-                continue;
+                return;
             }
             section.compileAsync(regions.createRegion(level, node));
             state.setNotDirty();
-        }
+        });
     }
 }

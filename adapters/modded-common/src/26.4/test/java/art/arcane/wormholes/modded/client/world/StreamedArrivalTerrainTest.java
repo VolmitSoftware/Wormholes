@@ -3,6 +3,7 @@ package art.arcane.wormholes.modded.client.world;
 import art.arcane.wormholes.modded.MinecraftTestBase;
 import art.arcane.wormholes.modded.mixin.client.ArrivalExtractorAccess;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.RotatingSectionStorage;
 import net.minecraft.client.SectionUpdateTracker;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
@@ -55,6 +56,19 @@ public class StreamedArrivalTerrainTest extends MinecraftTestBase {
         when(section.getSectionMesh()).thenReturn(CompiledSectionMesh.UNCOMPILED);
         when(updates.getDirtyState(center.asLong())).thenReturn(state);
         when(game.level.hasChunk(center.x(), center.z())).thenReturn(true);
+    }
+
+    @Test
+    public void lastSlotOfTheRotatingViewIsPreparedBeforeCrossing() {
+        var storage = new RotatingSectionStorage<RenderSection>(0, 5, 5, (index, node) -> section);
+        when(game.levelRenderer.viewArea().getSections()).thenReturn(storage);
+        when(updates.hasAllNeighbors(game.level, center.asLong())).thenReturn(true);
+        try (var regions = mockConstruction(RenderRegionCache.class)) {
+            StreamedArrivalTerrain.rebuild(game.level, game.levelRenderer.viewArea(), updates);
+            verify(regions.constructed().getFirst()).createRegion(game.level, center.asLong());
+            verify(section).compileAsync(any());
+            verify(state).setNotDirty();
+        }
     }
 
     @Test
