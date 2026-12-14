@@ -37,6 +37,23 @@ public final class ProjectionBlockSectionBatchTest {
     }
 
     @Test
+    public void denseSectionsSortEveryCoordinateEvenWithSharedHighStateBits() {
+        for (int distinctBits : new int[] {0, 1, 4, 8, 12, 16}) {
+            var blocks = new WrapperPlayServerMultiBlockChange.EncodedBlock[4096];
+            int mask = (1 << distinctBits) - 1;
+            for (int i = 0; i < blocks.length; i++) {
+                int position = (i * 31) & 4095;
+                int id = 0x30000 | (i * 1031 & mask);
+                blocks[i] = new WrapperPlayServerMultiBlockChange.EncodedBlock(id,
+                    -32 + (position >>> 8), -16 + (position & 15), 48 + (position >>> 4 & 15));
+            }
+            long[] expected = encodedValues(blocks);
+            Arrays.sort(expected);
+            assertArrayEquals(expected, encodedValues(ProjectionClaimArbiter.orderDenseSectionBlocks(blocks)));
+        }
+    }
+
+    @Test
     public void sparseSectionPreservesOriginalArrayAndOrder() {
         WrapperPlayServerMultiBlockChange.EncodedBlock[] blocks = encodedBlocks(
             ProjectionClaimArbiter.DENSE_SECTION_SORT_THRESHOLD - 1);

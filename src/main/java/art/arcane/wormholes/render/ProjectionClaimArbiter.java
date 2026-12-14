@@ -737,6 +737,7 @@ public final class ProjectionClaimArbiter {
                 ProjectionWorldView localView = null;
                 boolean localViewResolved = false;
                 boolean restoringBlocks = false;
+                int barrierId = BlockClaim.UNRESOLVED_GLOBAL_ID;
                 LongOpenHashSet discardedLightingChunks = observerClaims.discardedLightingChunks;
                 discardedLightingChunks.clear();
                 Long2ByteOpenHashMap chunkSentMemo = observerClaims.chunkSentMemo;
@@ -839,7 +840,16 @@ public final class ProjectionClaimArbiter {
                             observerClaims.sentChunks.put(chunkKey, sentChunk);
                         }
                         sentChunk.keys.add(key);
-                        int globalId = winnerData == claimData ? claimGlobalId(winner, claimData) : resolveGlobalId(winnerData);
+                        int globalId;
+                        if (winnerData == claimData) {
+                            globalId = claimGlobalId(winner, claimData);
+                        } else {
+                            // Every substituted cell in this batch uses the same barrier state.
+                            if (barrierId == BlockClaim.UNRESOLVED_GLOBAL_ID) {
+                                barrierId = resolveGlobalId(winnerData);
+                            }
+                            globalId = barrierId;
+                        }
                         int outgoingId = batch.add(key, winnerData, globalId);
                         observerClaims.blockRepair.claim(key, outgoingId);
                     }
@@ -1283,9 +1293,11 @@ public final class ProjectionClaimArbiter {
         if (blocks.length < DENSE_SECTION_SORT_THRESHOLD) {
             return blocks;
         }
+        // High bits shared by every state cannot affect sort order.
+        long first = blocks[0].toLong();
         long encodedMask = 0L;
         for (WrapperPlayServerMultiBlockChange.EncodedBlock block : blocks) {
-            encodedMask |= block.toLong();
+            encodedMask |= block.toLong() ^ first;
         }
         if (encodedMask == 0L) {
             return blocks;
