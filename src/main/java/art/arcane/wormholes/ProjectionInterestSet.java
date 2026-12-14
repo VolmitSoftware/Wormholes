@@ -2,6 +2,7 @@ package art.arcane.wormholes;
 
 import org.bukkit.entity.Entity;
 import org.bukkit.World;
+import org.bukkit.Location;
 import org.bukkit.block.data.BlockData;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -88,6 +89,12 @@ final class ProjectionInterestSet {
         Map<UUID, PortalProjector> portalProjectors = projectors.get(portalId);
         PortalProjector projector = portalProjectors == null ? null : portalProjectors.get(observerId);
         return projector != null && projector.hasPendingScan();
+    }
+
+    boolean stationaryProjection(UUID portalId, UUID observerId, Location eye) {
+        var portalProjectors = projectors.get(portalId);
+        var projector = portalProjectors == null ? null : portalProjectors.get(observerId);
+        return projector != null && projector.hasStationaryProjection(eye);
     }
 
     boolean destinationChangePending(UUID portalId, UUID observerId) {

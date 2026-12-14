@@ -277,6 +277,7 @@ final class ProjectionBudgetLedger {
         private final long startedNanos;
         private final long deadlineNanos;
         private UUID firstViewPortal;
+        private UUID stationaryPortal;
         private final long spareNanos;
         private boolean renderedBlocks;
         private boolean closed;
@@ -311,6 +312,18 @@ final class ProjectionBudgetLedger {
                 && execution.firstViewPeak > 0L && execution.firstViewPeak <= spareNanos / 2L);
         }
 
+        // A completed projection can be orders of magnitude cheaper to maintain
+        // than to open. Time it independently, retaining the original estimate
+        // for a moving eye, a pending scan or a different portal.
+        boolean admitsStationaryPortal(UUID portal) {
+            stationaryPortal = portal;
+            if (portal.equals(cost.stationaryPortal) && cost.stationaryPeak > 0L) {
+                return !execution.startedBlocks || deadlineNanos == Long.MAX_VALUE || cost.stationaryPeak <= spareNanos;
+            }
+            return admitsBlocks || (portal.equals(execution.stationaryPortal)
+                && execution.stationaryPeak > 0L && execution.stationaryPeak <= spareNanos / 2L);
+        }
+
         long deadlineNanos() {
             return deadlineNanos;
         }
@@ -337,18 +350,37 @@ final class ProjectionBudgetLedger {
                     execution.firstViewPeak = Math.max(execution.firstViewPeak, elapsedNanos);
                 }
                 cost.lastBlock = blockSequence.incrementAndGet();
-                long decayedPeak = cost.peakNanos - cost.peakNanos / OBSERVER_COST_DECAY_DIVISOR;
-                cost.peakNanos = Math.max(elapsedNanos, decayedPeak);
+                if (stationaryPortal != null) {
+                    if (!stationaryPortal.equals(execution.stationaryPortal)) {
+                        execution.stationaryPortal = stationaryPortal;
+                        execution.stationaryPeak = 0L;
+                    }
+                    execution.stationaryPeak = Math.max(execution.stationaryPeak, elapsedNanos);
+                    long previous = stationaryPortal.equals(cost.stationaryPortal) ? cost.stationaryPeak : 0L;
+                    cost.stationaryPeak = peak(previous, elapsedNanos);
+                    cost.stationaryPortal = stationaryPortal;
+                } else {
+                    cost.peakNanos = peak(cost.peakNanos, elapsedNanos);
+                    cost.stationaryPortal = null;
+                }
             }
         }
     }
 
+    private static long peak(long previous, long measured) {
+        return Math.max(measured, previous - previous / OBSERVER_COST_DECAY_DIVISOR);
+    }
+
     private static final class ObserverCost {
+        private volatile UUID stationaryPortal;
+        private volatile long stationaryPeak;
         private volatile long peakNanos;
         private volatile long lastBlock;
     }
 
     private static final class ExecutionBudget {
+        private UUID stationaryPortal;
+        private long stationaryPeak;
         private UUID firstViewPortal;
         private long firstViewPeak;
         private long spentNanos;

@@ -191,8 +191,12 @@ final class ProjectionInterestFrame {
                 blockCandidates.add(gazeCandidate(projector.getPortal(), eye, new GazeState(pendingScan, false, true)));
             }
         }
-        boolean admitted = blockCandidates.size() == 1 && !blockCandidates.getFirst().retiring()
-            ? observerBudget.admitsSinglePortal(blockCandidates.getFirst().id()) : observerBudget.admitsBlocks();
+        boolean admitted = observerBudget.admitsBlocks();
+        if (blockCandidates.size() == 1 && !blockCandidates.getFirst().retiring()) {
+            UUID portalId = blockCandidates.getFirst().id();
+            admitted = interestSet.stationaryProjection(portalId, observerId, eye)
+                ? observerBudget.admitsStationaryPortal(portalId) : observerBudget.admitsSinglePortal(portalId);
+        }
         int desiredBlocks = admitted
             ? Math.min(Settings.PROJECTION_MAX_PORTALS_PER_OBSERVER_TICK, blockCandidates.size())
             : 0;

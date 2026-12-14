@@ -99,6 +99,62 @@ final class ProjectionFrameBudgetTest {
     }
 
     @Test
+    void openingCostDoesNotThrottleStationaryEditsOrForgetMovingCosts() {
+        UUID portal = UUID.randomUUID();
+        UUID first = seed(80_000_000L);
+        UUID second = seed(80_000_000L);
+        var frame = ledger.beginFrame(30_000);
+        stationary(frame, first, portal, 4_000_000L);
+        try (var other = frame.beginObserver(second)) {
+            assertFalse(other.admitsStationaryPortal(UUID.randomUUID()));
+        }
+        stationary(frame, second, portal, 24_000_000L);
+        try (var repeated = frame.beginObserver(first)) {
+            assertFalse(repeated.admitsStationaryPortal(portal));
+        }
+
+        var next = ledger.beginFrame(30_000);
+        stationary(next, first, portal, 8_000_000L);
+        try (var knownSlow = next.beginObserver(second)) {
+            assertFalse(knownSlow.admitsStationaryPortal(portal));
+        }
+        try (var moving = next.beginObserver(first)) {
+            assertFalse(moving.admitsSinglePortal(portal));
+        }
+    }
+
+    @Test
+    void stationaryEstimateCannotCrossFramesOrReplaceAnOpeningEstimate() {
+        UUID portal = UUID.randomUUID();
+        UUID id = seed(50_000_000L);
+        var frame = ledger.beginFrame(30_000);
+        stationary(frame, id, portal, 500_000L);
+        try (var opening = frame.beginObserver(UUID.randomUUID())) {
+            assertFalse(opening.admitsSinglePortal(portal));
+        }
+        var next = ledger.beginFrame(30_000);
+        render(next, UUID.randomUUID(), 1_000_000L);
+        try (var unknown = next.beginObserver(UUID.randomUUID())) {
+            assertFalse(unknown.admitsStationaryPortal(portal));
+        }
+        stationary(next, id, portal, 500_000L);
+        render(ledger.beginFrame(30_000), id, 20_000_000L);
+        var moved = ledger.beginFrame(30_000);
+        render(moved, UUID.randomUUID(), 1_000_000L);
+        try (var stale = moved.beginObserver(id)) {
+            assertFalse(stale.admitsStationaryPortal(portal));
+        }
+    }
+
+    private void stationary(ProjectionBudgetLedger.FrameBudget frame, UUID id, UUID portal, long elapsed) {
+        try (var observer = frame.beginObserver(id)) {
+            assertTrue(observer.admitsStationaryPortal(portal));
+            observer.recordBlockWork();
+            now.addAndGet(elapsed);
+        }
+    }
+
+    @Test
     void firstOversizedObserverStillMakesProgress() {
         UUID expensive = seed(50_000_000L);
         UUID cheap = seed(1_000_000L);

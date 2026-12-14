@@ -245,6 +245,14 @@ public final class PortalProjector {
         return pendingProjection != null;
     }
 
+    /** Cost hint only. The full pass still validates the views, world revisions and visibility. */
+    public boolean hasStationaryProjection(Location eye) {
+        return hasCameraSnapshot && firstProjectionDone && !closed && !reuseInvalidated
+            && pendingProjection == null && initialFullSendPassesRemaining == 0 && !dissolve.isActive()
+            && lastEyeX == eye.getX() && lastEyeY == eye.getY() && lastEyeZ == eye.getZ()
+            && cellScan.hasProjection() && !cellScan.hasUnresolvedOcclusion();
+    }
+
     public boolean destinationChangePending() {
         return schedule.destinationChangePending();
     }
