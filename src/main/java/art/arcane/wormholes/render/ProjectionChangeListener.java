@@ -1,5 +1,12 @@
 package art.arcane.wormholes.render;
 
+import art.arcane.volmlib.util.scheduling.FoliaScheduler;
+import art.arcane.wormholes.Wormholes;
+import java.util.UUID;
+import org.bukkit.Location;
+import org.bukkit.command.ConsoleCommandSender;
+import org.bukkit.event.player.PlayerCommandPreprocessEvent;
+import org.bukkit.event.server.ServerCommandEvent;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.BlockFace;
@@ -52,6 +59,31 @@ public final class ProjectionChangeListener implements Listener {
     private void mark(BlockState state) {
         if (state != null) {
             mark(state.getBlock());
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void on(PlayerCommandPreprocessEvent event) {
+        if (ProjectionEdit.matches(event.getMessage()) && event.getPlayer().isOp()) {
+            commandEdit(event.getMessage(), event.getPlayer().getLocation());
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void on(ServerCommandEvent event) {
+        if (ProjectionEdit.matches(event.getCommand()) && event.getSender() instanceof ConsoleCommandSender) {
+            var worlds = event.getSender().getServer().getWorlds();
+            if (!worlds.isEmpty()) {
+                commandEdit(event.getCommand(), worlds.getFirst().getSpawnLocation());
+            }
+        }
+    }
+
+    private void commandEdit(String command, Location origin) {
+        ProjectionEdit edit = ProjectionEdit.parse(command, origin);
+        if (edit != null) {
+            UUID world = origin.getWorld().getUID();
+            FoliaScheduler.runGlobal(Wormholes.instance, () -> edit.invalidate(tracker, world), 1L);
         }
     }
 
