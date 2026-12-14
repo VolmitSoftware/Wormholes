@@ -56,6 +56,7 @@ import art.arcane.optics.claim.BlockClaim;
 import art.arcane.optics.claim.ClaimSet;
 import art.arcane.optics.light.LightOverlay;
 import art.arcane.optics.math.CellKeys;
+import art.arcane.optics.view.ChunkCellSet;
 import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.Hash;
 
@@ -743,7 +744,9 @@ public final class ProjectionClaimArbiter {
                         }
                         if (winner != null) {
                             observerClaims.pendingSendKeys.add(key);
-                            observerClaims.pendingLightingKeys.add(key);
+                            if (winner.requiresLightOverlay(sourceLightingEnabled(observerClaims))) {
+                                observerClaims.pendingLightingKeys.add(key);
+                            }
                         }
                         continue;
                     }
@@ -799,7 +802,7 @@ public final class ProjectionClaimArbiter {
                         }
                         SentChunk sentChunk = observerClaims.sentChunks.get(chunkKey);
                         if (sentChunk == null) {
-                            sentChunk = new SentChunk(chunkRevision);
+                            sentChunk = new SentChunk(chunkKey, chunkRevision);
                             observerClaims.sentChunks.put(chunkKey, sentChunk);
                         }
                         sentChunk.keys.add(key);
@@ -985,7 +988,9 @@ public final class ProjectionClaimArbiter {
             }
             state.restoreWrites.clear();
             state.lighting.discard();
-            state.pendingLightingKeys.addAll(state.claimSet.getWinningClaims().keySet());
+            if (sourceLightingEnabled(state) || state.claimSet.hasFullBrightClaims()) {
+                state.pendingLightingKeys.addAll(state.claimSet.getWinningClaims().keySet());
+            }
             state.biomeWrites.clear();
             if (state.biomes != null && state.biomes.isEmpty()) {
                 state.biomes = null;
@@ -1037,17 +1042,18 @@ public final class ProjectionClaimArbiter {
                 continue;
             }
             iterator.remove();
-            LongIterator keys = sentChunk.keys.iterator();
-            while (keys.hasNext()) {
-                long key = keys.nextLong();
+            sentChunk.keys.forEach(key -> {
                 state.restoreWrites.remove(key);
                 state.blockRepair.takeReceipt(key);
                 state.sentBlocks.remove(key);
-                if (state.claimSet.getWinningClaim(key) != null) {
+                var winner = state.claimSet.getWinningClaim(key);
+                if (winner != null) {
                     state.pendingSendKeys.add(key);
-                    state.pendingLightingKeys.add(key);
+                    if (winner.requiresLightOverlay(sourceLightingEnabled(state))) {
+                        state.pendingLightingKeys.add(key);
+                    }
                 }
-            }
+            });
             if (!state.externalFidelityChunks.containsKey(chunkKey)) {
                 replayChunkFidelity(state, chunkX, chunkZ, ProjectionBlockUpdateRepair.ALL_FIDELITY | ProjectionBlockUpdateRepair.REPLACED);
             }
@@ -1106,13 +1112,6 @@ public final class ProjectionClaimArbiter {
         }
         if ((channels & ProjectionBlockUpdateRepair.LIGHT) != 0) {
             state.lighting.invalidateChunk(chunkX, chunkZ);
-            LongIterator iterator = state.claimSet.getWinningClaims().keySet().iterator();
-            while (iterator.hasNext()) {
-                long key = iterator.nextLong();
-                if ((CellKeys.unpackX(key) >> 4) == chunkX && (CellKeys.unpackZ(key) >> 4) == chunkZ) {
-                    state.pendingLightingKeys.add(key);
-                }
-            }
         }
     }
 
@@ -1576,11 +1575,11 @@ public final class ProjectionClaimArbiter {
     }
 
     private static final class SentChunk {
-        private final LongOpenHashSet keys;
+        private final ChunkCellSet keys;
         private final long revision;
 
-        private SentChunk(long revision) {
-            this.keys = new LongOpenHashSet(64);
+        private SentChunk(long chunkKey, long revision) {
+            this.keys = new ChunkCellSet(chunkKey);
             this.revision = revision;
         }
     }
