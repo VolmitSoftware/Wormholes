@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client.render;
 
+import art.arcane.optics.frame.OpticTransform;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import net.minecraft.core.SectionPos;
 import org.junit.Test;
@@ -160,6 +161,54 @@ public class PortalCutGeometryTest {
         assertEquals(2, sections.size());
         assertTrue(sections.contains(SectionPos.asLong(1, 0, 0)));
         assertTrue(sections.contains(SectionPos.asLong(1, 1, 0)));
+    }
+
+    @Test
+    public void fractionalMeshOffsetsCanMoveACutAcrossASectionBoundary() {
+        for (int boundary : new int[] {-32, -16, 0, 16, 32}) {
+            for (double fraction : new double[] {-.5, -.375, -.125, .125, .375, .5}) {
+                var transform = OpticTransform.of(OpticTransform.IDENTITY.permutation(), fraction, 0, 0);
+                for (int side : new int[] {-1, 1}) {
+                    double x = boundary + fraction * .5;
+                    PortalCut cut = new PortalCut(side, 0, 0, -side * x, x - .01, 1, 1, x + .01, 3, 3);
+                    double shift = fraction - transform.cellAligned().translationX();
+                    int cell = (int) Math.floor(x - shift + side * PortalCut.OFFSET);
+                    assertTrue(cut.inCells(transform).crosses(cell, 2, 2, 1, 1, 1));
+                    assertEquals(LongArrayList.of(SectionPos.asLong(cell >> 4, 0, 0)), cut.sections(transform));
+                }
+            }
+        }
+    }
+
+    @Test
+    public void boundedCapScansRetainEveryCellIncludingExactEdgesAndOutsideSections() {
+        Random random = new Random(177);
+        for (int i = 0; i < 512; i++) {
+            int bx = (random.nextInt(5) - 2) * 16;
+            int by = (random.nextInt(5) - 2) * 16;
+            int bz = (random.nextInt(5) - 2) * 16;
+            double cx = bx + random.nextInt(24) - 4;
+            double cy = by + random.nextInt(24) - 4;
+            double cz = bz + random.nextInt(24) - 4;
+            double extent = i % 3 == 0 ? 1 : random.nextDouble() * 11;
+            double a = random.nextDouble() - .5;
+            double b = random.nextDouble() - .5;
+            double c = random.nextDouble() - .5;
+            var cut = new PortalCut(a, b, c, -(a * cx + b * cy + c * cz),
+                cx - extent, cy - extent, cz - extent, cx + extent, cy + extent, cz + extent);
+            var range = cut.range(bx, by, bz);
+            for (int y = 0; y < 16; y++) {
+                for (int z = 0; z < 16; z++) {
+                    for (int x = 0; x < 16; x++) {
+                        if (cut.crosses(bx + x, by + y, bz + z, 1, 1, 1)) {
+                            assertTrue(range.minX() <= x && range.maxX() >= x);
+                            assertTrue(range.minY() <= y && range.maxY() >= y);
+                            assertTrue(range.minZ() <= z && range.maxZ() >= z);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private static void assertClosedOnPlane(double[] polygon, int count, double nx, double ny, double nz, double w,

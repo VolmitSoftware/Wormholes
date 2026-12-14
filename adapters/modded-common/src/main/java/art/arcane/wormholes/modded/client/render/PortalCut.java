@@ -46,6 +46,9 @@ record PortalCut(double nx, double ny, double nz, double w, double minX, double 
         double dx = transform.translationX() - cells.translationX();
         double dy = transform.translationY() - cells.translationY();
         double dz = transform.translationZ() - cells.translationZ();
+        if (dx == 0 && dy == 0 && dz == 0) {
+            return this;
+        }
         return new PortalCut(nx, ny, nz, w + nx * dx + ny * dy + nz * dz, minX - dx, minY - dy, minZ - dz, maxX - dx, maxY - dy, maxZ - dz);
     }
 
@@ -57,14 +60,31 @@ record PortalCut(double nx, double ny, double nz, double w, double minX, double 
         return capsAnyCell(section, world);
     }
 
+    /** Inclusive section-local limits. A cell ending exactly at the lower bound still touches the aperture. */
+    CellRange range(int x, int y, int z) {
+        return new CellRange(first(minX, x), first(minY, y), first(minZ, z),
+            last(maxX, x), last(maxY, y), last(maxZ, z));
+    }
+
+    private static int first(double min, int base) {
+        return Math.max(0, (int) Math.ceil(min) - base - 1);
+    }
+
+    private static int last(double max, int base) {
+        return Math.min(15, (int) Math.floor(max) - base);
+    }
+
+    record CellRange(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {}
+
     private boolean capsAnyCell(long section, BlockGetter world) {
         int baseX = SectionPos.x(section) << 4;
         int baseY = SectionPos.y(section) << 4;
         int baseZ = SectionPos.z(section) << 4;
         BlockPos.MutableBlockPos position = new BlockPos.MutableBlockPos();
-        for (int y = 0; y < 16; y++) {
-            for (int z = 0; z < 16; z++) {
-                for (int x = 0; x < 16; x++) {
+        CellRange range = range(baseX, baseY, baseZ);
+        for (int y = range.minY(); y <= range.maxY(); y++) {
+            for (int z = range.minZ(); z <= range.maxZ(); z++) {
+                for (int x = range.minX(); x <= range.maxX(); x++) {
                     if (crosses(baseX + x, baseY + y, baseZ + z, 1.0D, 1.0D, 1.0D) && !world.getBlockState(position.set(baseX + x, baseY + y, baseZ + z)).isAir()) {
                         return true;
                     }
@@ -76,6 +96,11 @@ record PortalCut(double nx, double ny, double nz, double w, double minX, double 
 
     boolean crossesSection(long section) {
         return crosses(SectionPos.x(section) << 4, SectionPos.y(section) << 4, SectionPos.z(section) << 4, 16.0D, 16.0D, 16.0D);
+    }
+
+    /** Choose snapshot sections in the same cell space used by capsAny and the mesh compiler. */
+    LongArrayList sections(OpticTransform transform) {
+        return inCells(transform).sections();
     }
 
     /** Every section the cap can reach. */

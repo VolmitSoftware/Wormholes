@@ -2789,7 +2789,7 @@ public final class ClientPortalRenderer {
         PortalCut cut = portalCut(portal);
         if (!Objects.equals(cut, portal.cut)) {
             portal.cut = cut;
-            portal.cutSections = cut == null ? new LongArrayList() : cut.sections();
+            portal.cutSections = cut == null ? new LongArrayList() : cut.sections(portal.scene.environment().transform());
         }
         for (Iterator<Long2ObjectMap.Entry<Cap>> iterator = portal.caps.long2ObjectEntrySet().iterator(); iterator.hasNext();) {
             Long2ObjectMap.Entry<Cap> entry = iterator.next();
@@ -2881,7 +2881,7 @@ public final class ClientPortalRenderer {
         PortalSectionMesh mesh = completion.mesh();
         portal.capBuilding.remove(completion.key());
         if (!portal.active || portal.generation != completion.generation() || !completion.cut().equals(portal.cut)
-            || portal.sections.get(completion.key()) == null) {
+            || portal.sections.get(completion.key()) != completion.basis()) {
             if (mesh != null) {
                 mesh.close();
             }

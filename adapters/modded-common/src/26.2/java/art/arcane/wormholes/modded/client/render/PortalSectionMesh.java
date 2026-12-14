@@ -163,9 +163,10 @@ final class PortalSectionMesh implements AutoCloseable {
         int baseZ = SectionPos.z(sectionKey) << 4;
         BlockModelLighter.enableCaching();
         try (PortalShaderScope scope = PortalShaderScope.vertices(); PortalTerrainLighting lighting = new PortalTerrainLighting(materials.lighting())) {
-            for (int y = 0; y < 16; y++) {
-                for (int z = 0; z < 16; z++) {
-                    for (int x = 0; x < 16; x++) {
+            PortalCut.CellRange range = cells.range(baseX, baseY, baseZ);
+            for (int y = range.minY(); y <= range.maxY(); y++) {
+                for (int z = range.minZ(); z <= range.maxZ(); z++) {
+                    for (int x = range.minX(); x <= range.maxX(); x++) {
                         if (!cells.crosses(baseX + x, baseY + y, baseZ + z, 1.0D, 1.0D, 1.0D)) {
                             continue;
                         }
