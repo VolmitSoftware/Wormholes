@@ -3,7 +3,15 @@
 project(':optics') {
     afterEvaluate {
         TaskProvider<Sync> legacySources = tasks.register('legacyJavaSources', Sync) {
-            from('src/main/java')
+            from('src/main/java') {
+                // Minecraft 1.20.1 bundles fastutil 8.5.9. Its private ensureCapacity
+                // cannot be called by Optics. Let these maps and sets grow on insertion.
+                filesMatching('art/arcane/optics/claim/ClaimSet.java') {
+                    filter { String line ->
+                        line ==~ /\s*[\w.]+\.ensureCapacity\(.*\);/ ? null : line
+                    }
+                }
+            }
             into(layout.buildDirectory.dir('legacy-java'))
             filter { String line -> line.replaceAll(/(case [\w.<>]+) _ ->/, '$1 ignored ->') }
         }
