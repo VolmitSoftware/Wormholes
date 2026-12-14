@@ -1,0 +1,23 @@
+// The optional Metal mod and the probe belong only to this process.
+gradle.projectsEvaluated {
+    def project = gradle.rootProject
+    if (project.projectDir.name != 'fabric') return
+    def metal = project.files(project.property('metalJar'))
+    def output = project.file(project.property('metalScratch'))
+    def main = project.sourceSets.main
+    def compileProbe = project.tasks.register('compilePortalMetalSources', JavaCompile) {
+        dependsOn project.tasks.named('classes')
+        source project.file('../../src/test/client/headless/metal/PortalMetalSources.java')
+        classpath = main.output + metal + main.compileClasspath
+        destinationDirectory.set(new File(output, 'classes'))
+        options.compilerArgs.add('-proc:none')
+    }
+    project.tasks.register('portalMetalSources', JavaExec) {
+        dependsOn compileProbe
+        classpath = project.files(compileProbe.flatMap { it.destinationDirectory }) + main.output + metal + main.runtimeClasspath
+        mainClass.set('art.arcane.wormholes.modded.client.render.metal.PortalMetalSources')
+        workingDir output
+        jvmArgs '--enable-native-access=ALL-UNNAMED', '-Dmcopt.shade=true'
+        args output.absolutePath
+    }
+}
