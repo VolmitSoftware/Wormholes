@@ -248,6 +248,7 @@ tasks.named('test').configure {
 TaskProvider<Test> clientTest = tasks.register('clientTest', Test) {
     group = 'verification'
     description = 'Runs client unit tests with the client-side FML test launcher.'
+    systemProperty('wormholes.clientTestRoot', layout.buildDirectory.dir('client-junit').get().asFile.absolutePath)
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.clientTestLauncher.output + sourceSets.test.runtimeClasspath.filter { File dependency ->
         !dependency.name.startsWith('junit-fml-')
