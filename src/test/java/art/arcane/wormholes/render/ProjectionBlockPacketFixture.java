@@ -72,7 +72,7 @@ final class ProjectionBlockPacketFixture implements AutoCloseable {
 
     PacketSendEvent unload(int x, int z) {
         ByteBuf buffer = buffer();
-        buffer.writeLong(ProjectionClientChunkTracker.chunkKey(x, z));
+        buffer.writeLong(Integer.toUnsignedLong(x) | ((long) z << 32));
         return event(PacketType.Play.Server.UNLOAD_CHUNK, buffer);
     }
 

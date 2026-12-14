@@ -46,6 +46,7 @@ import com.github.retrooper.packetevents.util.Vector3i;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerBlockEntityData;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerBlockChange;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerChunkBiomes;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 
@@ -429,12 +430,49 @@ final class ProjectionFidelityReplayTest {
         }
     }
 
+    @Test
+    void asymmetricChunkUpdatesReachTheSameOpticsCoordinatesAsTheBlockClaims() {
+        var tracker = new ProjectionClientChunkTracker();
+        var repair = new ProjectionBlockUpdateRepair(ignored -> false, () -> {});
+        tracker.watchBlockUpdates(OBSERVER, repair);
+        repair.trackBiomes(true);
+        repair.trackLight(true);
+        try (var packets = new ProjectionBlockPacketFixture(OBSERVER)) {
+            packets.send(tracker, packets.fullChunk(-3, 5, 8));
+            packets.send(tracker, packets.event(biomePacket(5, -3, 9)));
+            var mask = new BitSet();
+            mask.set(1);
+            var light = new LightData(true, mask, mask, new BitSet(), new BitSet(), 1, 1,
+                new byte[][] {new byte[2048]}, new byte[][] {new byte[2048]});
+            packets.send(tracker, packets.event(new WrapperPlayServerUpdateLight(7, -8, light)));
+
+            var chunks = new Long2IntOpenHashMap();
+            var biomes = new Long2ObjectOpenHashMap<int[][]>();
+            var lights = new Long2ObjectOpenHashMap<LightOverlay.ChunkLight>();
+            repair.drainFidelity(chunks, new LongOpenHashSet(), biomes, lights);
+            assertEquals(3, chunks.size());
+            assertEquals(ProjectionBlockUpdateRepair.ALL_FIDELITY | ProjectionBlockUpdateRepair.REPLACED,
+                chunks.get(CellKeys.chunkKey(-3, 5)));
+            assertEquals(8, biomes.get(CellKeys.chunkKey(-3, 5))[0][0]);
+            assertEquals(ProjectionBlockUpdateRepair.BIOMES | ProjectionBlockUpdateRepair.BASELINE_CHANGED,
+                chunks.get(CellKeys.chunkKey(5, -3)));
+            assertEquals(9, biomes.get(CellKeys.chunkKey(5, -3))[0][0]);
+            assertEquals(ProjectionBlockUpdateRepair.LIGHT, chunks.get(CellKeys.chunkKey(7, -8)));
+            assertTrue(lights.containsKey(CellKeys.chunkKey(7, -8)));
+            assertFalse(lights.containsKey(CellKeys.chunkKey(-8, 7)));
+        }
+    }
+
     private static WrapperPlayServerChunkBiomes biomePacket(int id) {
+        return biomePacket(0, 0, id);
+    }
+
+    private static WrapperPlayServerChunkBiomes biomePacket(int x, int z, int id) {
         DataPalette palette = DataPalette.createForBiome();
         for (int index = 0; index < 64; index++) {
             palette.set(index & 3, (index >> 4) & 3, (index >> 2) & 3, id);
         }
-        return new WrapperPlayServerChunkBiomes(Map.of(new Vector2i(0, 0),
+        return new WrapperPlayServerChunkBiomes(Map.of(new Vector2i(x, z),
             WrapperPlayServerChunkBiomes.ChunkBiomeData.createWithRepeatingPalette(palette, 1)));
     }
 

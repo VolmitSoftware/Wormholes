@@ -97,7 +97,7 @@ public final class ProjectionClientChunkTracker extends PacketListenerAbstract i
             } finally {
                 ByteBufHelper.readerIndex(event.getByteBuf(), readerIndex);
             }
-            long key = chunkKey(chunkX, chunkZ);
+            long key = CellKeys.chunkKey(chunkX, chunkZ);
             int[][] baseline = biomes;
             LightOverlay.ChunkLight localLight = light;
             afterWrite(event, playerId, success -> {
@@ -117,6 +117,8 @@ public final class ProjectionClientChunkTracker extends PacketListenerAbstract i
             int chunkZ;
             try {
                 if (event.getServerVersion().toClientVersion().isNewerThanOrEquals(ClientVersion.V_1_20_2)) {
+                    // Only the wire format puts X in the low word. Use Optics
+                    // keys for all internal visibility and fidelity events.
                     long packed = ByteBufHelper.readLong(event.getByteBuf());
                     chunkX = (int) packed;
                     chunkZ = (int) (packed >> 32);
@@ -127,7 +129,7 @@ public final class ProjectionClientChunkTracker extends PacketListenerAbstract i
             } finally {
                 ByteBufHelper.readerIndex(event.getByteBuf(), readerIndex);
             }
-            long key = chunkKey(chunkX, chunkZ);
+            long key = CellKeys.chunkKey(chunkX, chunkZ);
             afterWrite(event, playerId, success -> {
                 if (success) {
                     markUnsent(playerId, key);
@@ -169,7 +171,7 @@ public final class ProjectionClientChunkTracker extends PacketListenerAbstract i
             return WormholesPlatform.isChunkSent(observer, chunkX, chunkZ);
         }
         PlayerChunks chunks = sentChunks.get(observer.getUniqueId());
-        return chunks != null && chunks.sent.contains(chunkKey(chunkX, chunkZ));
+        return chunks != null && chunks.sent.contains(CellKeys.chunkKey(chunkX, chunkZ));
     }
 
     @Override
@@ -220,10 +222,6 @@ public final class ProjectionClientChunkTracker extends PacketListenerAbstract i
         blockRepairs.remove(observerId, repair);
     }
 
-    static long chunkKey(int chunkX, int chunkZ) {
-        return ((long) chunkX & 0xFFFFFFFFL) | (((long) chunkZ & 0xFFFFFFFFL) << 32);
-    }
-
     void markSent(UUID playerId, long chunkKey) {
         PlayerChunks chunks = sentChunks.computeIfAbsent(playerId, ignored -> newPlayerChunks());
         chunks.sent.add(chunkKey);
@@ -241,7 +239,7 @@ public final class ProjectionClientChunkTracker extends PacketListenerAbstract i
 
     boolean isTracked(UUID playerId, int chunkX, int chunkZ) {
         PlayerChunks chunks = sentChunks.get(playerId);
-        return chunks != null && chunks.sent.contains(chunkKey(chunkX, chunkZ));
+        return chunks != null && chunks.sent.contains(CellKeys.chunkKey(chunkX, chunkZ));
     }
 
     long revision(UUID playerId) {
@@ -254,7 +252,7 @@ public final class ProjectionClientChunkTracker extends PacketListenerAbstract i
         if (chunks == null) {
             return Long.MIN_VALUE;
         }
-        Long revision = chunks.contentRevisions.get(Long.valueOf(chunkKey(chunkX, chunkZ)));
+        Long revision = chunks.contentRevisions.get(Long.valueOf(CellKeys.chunkKey(chunkX, chunkZ)));
         return revision == null ? Long.MIN_VALUE : revision.longValue();
     }
 
@@ -337,7 +335,7 @@ public final class ProjectionClientChunkTracker extends PacketListenerAbstract i
                 });
             } else if (event.getPacketType() == PacketType.Play.Server.UPDATE_LIGHT) {
                 WrapperPlayServerUpdateLight update = new WrapperPlayServerUpdateLight(event);
-                long key = chunkKey(update.getX(), update.getZ());
+                long key = CellKeys.chunkKey(update.getX(), update.getZ());
                 LightOverlay.ChunkLight baseline = localLight(update.getX(), update.getZ(), update.getLightData());
                 afterWrite(event, playerId, success -> {
                     if ((!own && success || own && !success && !managed) && blockRepairs.get(playerId) == repair) {
@@ -351,7 +349,7 @@ public final class ProjectionClientChunkTracker extends PacketListenerAbstract i
                 int[][][] columns = new int[count][][];
                 for (int index = 0; index < count; index++) {
                     Vector2i position = Vector2i.read(packet);
-                    keys[index] = chunkKey(position.getX(), position.getZ());
+                    keys[index] = CellKeys.chunkKey(position.getX(), position.getZ());
                     int length = ByteBufHelper.readVarInt(event.getByteBuf());
                     int end = ByteBufHelper.readerIndex(event.getByteBuf()) + length;
                     List<int[]> sections = new ArrayList<int[]>();
