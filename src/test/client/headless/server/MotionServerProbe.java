@@ -14,7 +14,11 @@ import art.arcane.wormholes.network.client.PortalGrabExtension.Action;
 import art.arcane.wormholes.network.client.PortalGrabExtension;
 import art.arcane.wormholes.network.client.TravelExtension;
 import art.arcane.wormholes.network.client.TravelMessage;
+import art.arcane.wormholes.nexus.FrameIo;
 import art.arcane.wormholes.portal.PortalType;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelOutboundHandlerAdapter;
+import io.netty.channel.ChannelPromise;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -30,6 +34,7 @@ import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.inventory.ContainerInput;
@@ -37,6 +42,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.phys.BlockHitResult;
@@ -54,7 +60,12 @@ public final class MotionServerProbe implements ModInitializer {
         | ClientViewExtensions.SEAMLESS_TRAVEL | ClientViewExtensions.ROOT_SOURCE | ClientViewExtensions.PORTAL_USE
         | ClientViewExtensions.PORTAL_ACTION;
     private static final BlockPos TARGET = new BlockPos(12, 111, -2);
+    private static final int CYCLES = 60;
+    private static final int CYCLE_TICKS = 8;
+    private static final int CROSSING_TICK = CYCLES * CYCLE_TICKS + 70;
     private boolean restarted;
+    private boolean crossDimension;
+    private boolean dimensionReset;
     private int tick;
     private boolean done;
     private WormholesModRuntime runtime;
@@ -62,12 +73,19 @@ public final class MotionServerProbe implements ModInitializer {
     private Peer editor;
     private Peer observer;
     private PortalPose released;
+    private final FrameIo io = FrameIo.none().withOffset(5, 0, 0).withAction(FrameIo.RedstoneAction.CLOSE);
+    private BlockPos oldInput;
+    private BlockPos newInput;
 
     @Override
     public void onInitialize() {
         if (Files.isRegularFile(ENABLE)) {
             ServerTickEvents.END_SERVER_TICK.register(this::run);
         }
+    }
+
+    private ServerLevel destination() {
+        return crossDimension ? runtime.server().getLevel(Level.NETHER) : runtime.server().overworld();
     }
 
     private void permissions() {
@@ -80,6 +98,13 @@ public final class MotionServerProbe implements ModInitializer {
         try {
             if (tick == 10) {
                 runtime = WormholesModRuntime.forServer(server);
+                crossDimension = Files.isRegularFile(Path.of("motion-probe.nether"));
+                if (crossDimension) {
+                    require(destination() != null && destination() != server.overworld(), "separate Nether level ready");
+                    for (BlockPos cell : BlockPos.betweenClosed(9, 107, -5, 15, 115, 5)) {
+                        destination().removeBlock(cell.immutable(), false);
+                    }
+                }
                 if (Files.exists(PLACEMENT)) {
                     List<String> saved = Files.readAllLines(PLACEMENT);
                     source = runtime.portals().get(UUID.fromString(saved.getFirst()));
@@ -91,8 +116,8 @@ public final class MotionServerProbe implements ModInitializer {
                     editor.player().setGameMode(GameType.CREATIVE);
                     editor.player().setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
                     editor.player().setShiftKeyDown(false);
-                    server.overworld().setBlockAndUpdate(TARGET, Blocks.STONE.defaultBlockState());
-                    server.overworld().removeBlock(TARGET.south(), false);
+                    destination().setBlockAndUpdate(TARGET, Blocks.STONE.defaultBlockState());
+                    destination().removeBlock(TARGET.south(), false);
                     aim(1.8);
                     editor.drain();
                     return;
@@ -101,8 +126,10 @@ public final class MotionServerProbe implements ModInitializer {
                 permissions();
                 editor = new Peer("GripEditor");
                 observer = new Peer("GripObserver");
-                source = wall(0);
-                var other = wall(12);
+                source = wall(server.overworld(), 0);
+                runtime.nexus().wire(editor.player(), source, io);
+                oldInput = MinecraftNexus.control(source, io).north();
+                var other = wall(destination(), 12);
                 require(runtime.portals().link(editor.player(), source.getId(), other.getId()), "link");
                 require(runtime.portals().link(editor.player(), other.getId(), source.getId()), "back link");
             }
@@ -167,6 +194,24 @@ public final class MotionServerProbe implements ModInitializer {
                 }
                 case 82 -> {
                     require(!editor.held && released.equals(source.pose()), "losing the wand restores last release");
+                    newInput = MinecraftNexus.control(source, io).south();
+                    require(newInput.getZ() > oldInput.getZ() + 2, "redstone input moved with portal");
+                    server.overworld().setBlockAndUpdate(oldInput, Blocks.REDSTONE_BLOCK.defaultBlockState());
+                }
+                case 87 -> {
+                    require(source.isOutgoingTraversalsEnabled() && source.isIncomingTraversalsEnabled(), "old redstone input ignored");
+                    server.overworld().setBlockAndUpdate(newInput, Blocks.REDSTONE_BLOCK.defaultBlockState());
+                }
+                case 92 -> {
+                    require(!source.isOutgoingTraversalsEnabled() && !source.isIncomingTraversalsEnabled(), "first real redstone pulse closes moved portal");
+                    server.overworld().removeBlock(newInput, false);
+                    runtime.nexus().wire(editor.player(), source, io.withAction(FrameIo.RedstoneAction.OPEN));
+                }
+                case 96 -> server.overworld().setBlockAndUpdate(newInput, Blocks.REDSTONE_BLOCK.defaultBlockState());
+                case 102 -> {
+                    require(source.isOutgoingTraversalsEnabled() && source.isIncomingTraversalsEnabled(), "second real pulse reopens moved portal");
+                    server.overworld().removeBlock(oldInput, false);
+                    server.overworld().removeBlock(newInput, false);
                     runtime.portals().flushWrites().join();
                     Files.write(PLACEMENT, List.of(source.getId().toString(), released.toString()));
                     finish("PASS live");
@@ -190,11 +235,32 @@ public final class MotionServerProbe implements ModInitializer {
 
     private void interact() throws Exception {
         ServerPlayer player = editor.player();
-        var level = runtime.server().overworld();
+        var level = destination();
         var front = TARGET.south();
-        switch (tick) {
+        int cycleTicks = CYCLES * CYCLE_TICKS;
+        if (tick < 36) return;
+        if (tick < 36 + cycleTicks) {
+            int round = (tick - 36) / CYCLE_TICKS;
+            switch ((tick - 36) % CYCLE_TICKS) {
+                case 0 -> {
+                    require(editor.arm != null && level.getBlockState(front).isAir() && level.getBlockState(TARGET).is(Blocks.STONE),
+                        "clean aim before cycle " + round);
+                    player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.OAK_PLANKS));
+                    editor.request(editor.target(TARGET));
+                }
+                case 4 -> {
+                    require(level.getBlockState(front).is(Blocks.OAK_PLANKS), "placed cycle " + round);
+                    player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                    editor.request(new TravelMessage.PortalAction(editor.target(front), 1 + round, 0, TravelMessage.Input.START));
+                }
+            }
+            return;
+        }
+        switch (tick - cycleTicks) {
             case 36 -> {
                 require(editor.accepted && editor.arm != null, "reloaded link is armed");
+                require(level.getBlockState(front).isAir() && level.getBlockState(TARGET).is(Blocks.STONE),
+                    "all stationary mining cycles completed");
                 player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.OAK_PLANKS));
                 editor.request(editor.target(TARGET.above()));
             }
@@ -211,7 +277,7 @@ public final class MotionServerProbe implements ModInitializer {
             case 43 -> {
                 require(level.getBlockState(front).is(Blocks.OAK_PLANKS), "remote block placed");
                 player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-                editor.request(new TravelMessage.PortalAction(editor.target(front), 1, 0, TravelMessage.Input.START));
+                editor.request(new TravelMessage.PortalAction(editor.target(front), 1 + CYCLES, 0, TravelMessage.Input.START));
             }
             case 49 -> {
                 require(level.getBlockState(front).isAir() && level.getBlockState(TARGET).is(Blocks.STONE),
@@ -245,19 +311,20 @@ public final class MotionServerProbe implements ModInitializer {
                 player.setPos(point.x(), point.y() - player.getEyeHeight(), point.z());
             }
             case 88 -> {
-                require(Math.abs(player.getX() - 12.5) < 1, "crossing reaches linked exit");
+                require(player.level() == destination() && Math.abs(player.getX() - 12.5) < 1, "crossing reaches linked exit");
+                require(dimensionReset == crossDimension, "dimension reset matches the crossing");
                 editor.connection.acknowledgePosition();
                 finish("PASS restart");
             }
         }
     }
 
-    private MinecraftPortal wall(int center) {
+    private MinecraftPortal wall(ServerLevel level, int center) {
         List<BlockPos> cells = new ArrayList<>();
         for (int x = center - 1; x <= center + 1; x++) {
             for (int y = 110; y < 113; y++) cells.add(new BlockPos(x, y, 0));
         }
-        return runtime.portals().create(editor.player().getUUID(), runtime.server().overworld(), cells, PortalType.PORTAL, new Vec3(0, 0, 1));
+        return runtime.portals().create(editor.player().getUUID(), level, cells, PortalType.PORTAL, new Vec3(0, 0, 1));
     }
 
     private void require(boolean ok, String label) {
@@ -280,6 +347,20 @@ public final class MotionServerProbe implements ModInitializer {
 
         Peer(String name) {
             connection = MinecraftGameTestPlayer.connect(runtime, runtime.server().overworld(), name);
+            // EmbeddedChannel considers every thread its event loop. Serialize the
+            // asynchronous view stream with vanilla packets and the tick's drain.
+            MinecraftServer server = runtime.server();
+            connection.channel().pipeline().addLast(new ChannelOutboundHandlerAdapter() {
+                @Override
+                public void write(ChannelHandlerContext context, Object message, ChannelPromise promise) {
+                    server.execute(() -> context.write(message, promise));
+                }
+
+                @Override
+                public void flush(ChannelHandlerContext context) {
+                    server.execute(context::flush);
+                }
+            });
             player().snapTo(0.5, 110, 4.5, 180, 0);
             player().connection.resetPosition();
             player().connection.teleport(0.5, 110, 4.5, 180, 0);
@@ -327,7 +408,14 @@ public final class MotionServerProbe implements ModInitializer {
                     case ViewStreamMessage.PortalAffine sample -> samples.put(sample.portalKey(), sample);
                     case ViewStreamMessage.Portal portal -> samples.remove(portal.portalKey());
                     case ViewStreamMessage.PortalDrop drop -> samples.remove(drop.portalKey());
-                    case ViewStreamMessage.SessionReset reset -> throw new AssertionError(reset);
+                    case ViewStreamMessage.SessionReset reset -> {
+                        require(crossDimension && restarted && tick > CROSSING_TICK && !dimensionReset
+                            && reset.reason() == ViewStreamMessage.ResetReason.DIMENSION && player().level() == destination(),
+                            "single dimension reset after crossing");
+                        dimensionReset = true;
+                        samples.clear();
+                        arm = null;
+                    }
                     default -> { }
                 }
                 if ((frame.flags() & ViewStreamLimits.FLAG_LAST) != 0 && accepted) {

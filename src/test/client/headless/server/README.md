@@ -19,14 +19,23 @@ From the Wormholes checkout, build the production mod and test mod together.
 2. From `adapters/fabric/build/26.4`, copy the Wormholes jar in `libs/` and
    `motionProbe/motion-probe.jar` to the instance's `mods/` directory.
    Create an empty `motion-probe.enabled` file in the instance root.
+   Run this procedure twice with separate fresh worlds. Leave the exit in
+   the Overworld for the first run. For the second, create an empty
+   `motion-probe.nether` file alongside the marker before starting the
+   server and keep it through restart. This clears a small area around
+   the exit in the disposable Nether.
 3. Start the instance through Multiplexor. Require `MOTION_RESULT PASS live`.
    Check the log for both players seeing the same edited pose, exclusive
    ownership, cancellation, release, reacquisition and loss of the wand.
+   A redstone block at the old position must have no effect. Two pulses
+   at the new position must close and reopen the portal.
 4. Check that no players remain, send `stop` to the console and wait for
    shutdown. Keep the same instance, including `motion-probe.saved`, and
    start it again. Require `MOTION_RESULT PASS restart`. This checks the
-   persisted pose, wrong-target rejection, placement, mining without moving
-   the camera, chest inventory transfers and crossing.
+   persisted pose, 60 stationary placement and mining cycles, wrong-target
+   rejection, chest inventory transfers and crossing. The view stream must
+   reset exactly once for the Nether crossing and stay active for the
+   same-world crossing. Allow at least 568 server ticks after startup.
 5. Treat any `MOTION_RESULT FAIL` or missing result as a failure. After
    shutdown, remove the disposable instance and its world.
 
