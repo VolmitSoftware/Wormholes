@@ -18,6 +18,19 @@ import art.arcane.optics.math.CellKeys;
 
 final class DissolveScheduleTest {
     @Test
+    void missedScanSlotsDoNotExtendOpeningOrRetirement() {
+        var schedule = new DissolveSchedule();
+        schedule.beginAdmit(10, 8);
+        assertEquals(0.125, schedule.admittedFraction(10));
+        assertEquals(0.125, schedule.admittedFraction(10));
+        assertEquals(1.0, schedule.admittedFraction(94));
+        assertFalse(schedule.isActive());
+        schedule.beginRetire(100, 8);
+        assertTrue(schedule.retireComplete(108));
+        assertEquals(0.0, schedule.admittedFraction(110));
+    }
+
+    @Test
     void admissionRampsNearToFarOverTheConfiguredTicks() {
         DissolveSchedule schedule = new DissolveSchedule();
         assertEquals(1.0D, schedule.admittedFraction(0L), 1.0E-9D, "idle admits everything");

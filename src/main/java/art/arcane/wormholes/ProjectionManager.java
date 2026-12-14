@@ -294,7 +294,7 @@ public class ProjectionManager implements Listener {
         List<ILocalPortal> active = collectActiveProjectors();
         PortalCandidateSnapshot activeSnapshot = PortalCandidateSnapshot.captureProjection(active);
         interestSet.retainPortals(active);
-        long frameTick = tickCount;
+        long frameTick = scheduler.tick();
         if (!skinWork && active.isEmpty() && interestSet.isEmpty() && closeQueue.isEmpty() && claimArbiter.isIdle()
             && !clientView.attending()) {
             interestSet.pruneGrace(frameTick);

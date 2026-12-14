@@ -111,7 +111,6 @@ public final class PortalProjector {
     private final ResampleReasons resampleReasons = new ResampleReasons();
     private final LongOpenHashSet displacedClaimKeys = new LongOpenHashSet(16);
     private final LongOpenHashSet restoredClaimKeys = new LongOpenHashSet(16);
-    private long blockPasses;
 
     private volatile World claimWorld;
     private volatile UUID claimWorldId;
@@ -176,6 +175,9 @@ public final class PortalProjector {
         this.viewProvider = viewProvider;
         this.activeGuard = activeGuard;
         this.scheduler = Objects.requireNonNull(scheduler, "scheduler");
+        // The opening belongs to the viewer's interest interval. A delayed first
+        // scan should show the depth already reached when it finally completes.
+        dissolve.beginAdmit(scheduler.tick(), FidelitySettings.dissolveTicks);
         this.entityRenderer = new ProjectedEntityRenderer(localEntityOcclusion, scheduler, portal.getId());
         this.destination = new ProjectorDestination(portal, viewProvider);
         this.sampleMemo = BukkitProjectorBlocks.memo();
@@ -252,15 +254,18 @@ public final class PortalProjector {
     }
 
     public void beginRetire(long frameTick, int dissolveTicks) {
-        dissolve.beginRetire(blockPasses, dissolveTicks);
+        dissolve.beginRetire(frameTick, dissolveTicks);
     }
 
     public void cancelRetire() {
-        dissolve.cancelRetire();
+        if (dissolve.isRetiring()) {
+            dissolve.cancelRetire();
+            invalidateProjectionReuse();
+        }
     }
 
     public boolean retireComplete(long frameTick) {
-        return dissolve.retireComplete(blockPasses);
+        return dissolve.retireComplete(frameTick);
     }
 
     public void invalidateProjectionReuse() {
@@ -430,8 +435,7 @@ public final class PortalProjector {
 
         long scanGeneration = invalidationGeneration.get();
         schedule.beginBlockPass(scheduler.tick());
-        blockPasses++;
-        if (dissolve.retireComplete(blockPasses)) {
+        if (dissolve.retireComplete(scheduler.tick())) {
             close();
             return;
         }
@@ -599,10 +603,7 @@ public final class PortalProjector {
         FidelityPortalExtension fidelity = frame.fidelity();
         boolean forceFullSend = frame.forceFullSend();
         long destinationRevision = frame.destinationRevision();
-        if (!firstProjectionDone && !dissolve.isRetiring()) {
-            dissolve.beginAdmit(blockPasses, FidelitySettings.dissolveTicks);
-        }
-        double admitted = dissolve.admittedFraction(blockPasses);
+        double admitted = dissolve.admittedFraction(scheduler.tick());
         if (admitted < 1.0D) {
             cellScan.invalidateOcclusionContinuation();
             Frame portalFrame = portal.getFrame();

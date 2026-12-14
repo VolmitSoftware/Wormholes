@@ -10,7 +10,7 @@ import art.arcane.optics.claim.BlockClaim;
 
 /**
  * Per (portal, observer) admission ramp. A new view is admitted near-to-far over {@code dissolveTicks}
- * passes; a retiring view is released far-to-near over the same span. Interest returning during a
+ * server ticks. A retiring view is released far-to-near over the same span. Interest returning during a
  * retire cancels it so the view never thrashes across the interest grace window.
  */
 public final class DissolveSchedule {
