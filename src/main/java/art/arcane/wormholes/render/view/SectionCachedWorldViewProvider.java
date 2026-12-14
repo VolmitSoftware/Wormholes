@@ -73,6 +73,9 @@ final class SectionCachedWorldViewProvider implements ProjectionWorldViewProvide
             change.run();
         }
         cache.tick(tick);
+        if (tick % 100 == 0) {
+            views.values().forEach(SectionCachedWorldView::releaseIdleClaims);
+        }
     }
 
     @Override

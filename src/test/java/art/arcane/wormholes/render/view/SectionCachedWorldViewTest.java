@@ -30,6 +30,21 @@ class SectionCachedWorldViewTest {
     private static final SectionCache.Limits LIMITS = new SectionCache.Limits(true, 1L << 30, 16, 600);
 
     @Test
+    void sharedValuesStayOnTheOwnerThreadAndExpireAfterIdle() throws InterruptedException {
+        Fixture fixture = new Fixture(LIMITS);
+        var first = fixture.view.sharedClaims();
+        org.junit.jupiter.api.Assertions.assertNotNull(first);
+        var other = new AtomicReference<Object>(first);
+        Thread.startVirtualThread(() -> other.set(fixture.view.sharedClaims())).join();
+        assertNull(other.get());
+        fixture.view.releaseIdleClaims();
+        assertSame(first, fixture.view.sharedClaims());
+        fixture.view.releaseIdleClaims();
+        fixture.view.releaseIdleClaims();
+        org.junit.jupiter.api.Assertions.assertNotSame(first, fixture.view.sharedClaims());
+    }
+
+    @Test
     void cachedSectionsServeWithoutTouchingTheLiveWorld() {
         Fixture fixture = new Fixture(LIMITS);
         fixture.source.fill = fixture.stone;

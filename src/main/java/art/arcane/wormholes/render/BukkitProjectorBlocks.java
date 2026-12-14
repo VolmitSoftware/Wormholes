@@ -5,6 +5,7 @@ import art.arcane.wormholes.Settings;
 import art.arcane.optics.fidelity.BlockEntityMaterials;
 import art.arcane.wormholes.render.view.OccludedMarker;
 import art.arcane.wormholes.render.view.ProjectionWorldView;
+import art.arcane.wormholes.render.view.SectionCachedWorldView;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.block.data.BlockData;
@@ -70,7 +71,8 @@ public final class BukkitProjectorBlocks implements BlockStates<BlockData, Mater
         return new CellScan<>(new CellScan.Context<>(portal, portal.getStructure(), sampler, memo, blackout,
             () -> new CellScan.ScanSettings(Settings.PROJECTION_RECURSIVE_PORTAL_DEPTH,
                 Settings.PROJECTION_OCCLUSION_REVEAL_MARGIN_DEGREES, Settings.PROJECTION_APERTURE_PADDING_BLOCKS, Settings.DEBUG,
-                Settings.PROJECTION_HOLD_INVISIBLE_CLAIMS, Settings.PROJECTION_MAX_HELD_CELLS_PER_PORTAL, Settings.PROJECTION_FINISH_IN_SLOT)));
+                Settings.PROJECTION_HOLD_INVISIBLE_CLAIMS, Settings.PROJECTION_MAX_HELD_CELLS_PER_PORTAL, Settings.PROJECTION_FINISH_IN_SLOT)),
+            view -> view instanceof SectionCachedWorldView cached ? cached.sharedClaims() : null);
     }
 
     @Override

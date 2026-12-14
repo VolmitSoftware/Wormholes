@@ -1,6 +1,7 @@
 package art.arcane.wormholes.render.view;
 
 import art.arcane.optics.stream.BiomeVisual;
+import art.arcane.optics.claim.SharedClaims;
 
 import art.arcane.optics.math.CellKeys;
 import art.arcane.optics.fidelity.BlockEntitySample;
@@ -22,6 +23,8 @@ public final class SectionCachedWorldView implements ProjectionWorldView {
     private final SectionCache<BlockData, Material>.WorldSections sections;
     private final ChunkRequests chunkRequests;
     private final Thread owner;
+    private SharedClaims<BlockData, ProjectionWorldView> claims;
+    private boolean claimsUsed;
     private final int minHeight;
     private final int maxHeight;
     private final LongOpenHashSet wantedSections;
@@ -37,6 +40,24 @@ public final class SectionCachedWorldView implements ProjectionWorldView {
         this.minHeight = world.getMinHeight();
         this.maxHeight = world.getMaxHeight();
         this.wantedSections = new LongOpenHashSet(16);
+    }
+
+    public SharedClaims<BlockData, ProjectionWorldView> sharedClaims() {
+        if (!cached()) {
+            return null;
+        }
+        if (claims == null) {
+            claims = new SharedClaims<>(this);
+        }
+        claimsUsed = true;
+        return claims;
+    }
+
+    void releaseIdleClaims() {
+        if (!claimsUsed) {
+            claims = null;
+        }
+        claimsUsed = false;
     }
 
     public ProjectionWorldView live() {
