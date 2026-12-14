@@ -907,6 +907,10 @@ public final class ProjectionClaimArbiter {
             return;
         }
         if (state.claimSet.getWinningClaim(key) != null) {
+            // The previous projection can be identical to the new winner, but the
+            // client may have already received local terrain between the two.
+            state.sentBlocks.remove(key);
+            state.pendingSendKeys.add(key);
             return;
         }
         long revision = chunkVisibility.chunkRevision(observer, CellKeys.unpackX(key) >> 4, CellKeys.unpackZ(key) >> 4);
@@ -1027,8 +1031,9 @@ public final class ProjectionClaimArbiter {
             LongIterator restoring = state.restoreWrites.keySet().iterator();
             while (restoring.hasNext()) {
                 long key = restoring.nextLong();
-                if (state.claimSet.getWinningClaim(key) == null) {
-                    state.sentBlocks.remove(key);
+                state.sentBlocks.remove(key);
+                if (state.claimSet.getWinningClaim(key) != null) {
+                    state.pendingSendKeys.add(key);
                 }
             }
             state.restoreWrites.clear();

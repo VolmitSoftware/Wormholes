@@ -244,20 +244,49 @@ final class ProjectionFidelityReplayTest {
     }
 
     @Test
+    void reclaimingTheSameBlockAfterRestoreConfirmationResendsTheProjection() {
+        for (boolean failedFirstWrite : List.of(false, true)) {
+            try (ProjectionBlockPacketFixture packets = new ProjectionBlockPacketFixture(OBSERVER)) {
+                FidelityFixture fixture = new FidelityFixture();
+                packets.send(fixture.tracker, packets.chunk(0, 0));
+                List<BlockData> sent = new ArrayList<>();
+                List<PacketSendEvent> writes = fixture.observeBlocks(packets, sent);
+                BlockData local = mock(BlockData.class);
+                when(local.getMaterial()).thenReturn(Material.DIRT);
+                when(fixture.view.sampleBlockData(anyInt(), anyInt(), anyInt())).thenReturn(local);
+
+                fixture.claim();
+                packets.finish(writes.getLast());
+                fixture.retry();
+                fixture.arbiter.release(fixture.observer, OWNER, fixture.world, false);
+                if (failedFirstWrite) {
+                    packets.fail(writes.getLast());
+                    fixture.retry();
+                }
+                assertEquals(local, sent.getLast());
+                packets.finish(writes.getLast());
+
+                // The restore is confirmed, but its callback runs after the next frame picks a winner.
+                fixture.arbiter.beginFrame(fixture.observer, fixture.world, false);
+                fixture.retry();
+                fixture.claim();
+                assertEquals(1, fixture.arbiter.flushFrame(fixture.observer).getBlockChanges());
+                assertEquals(fixture.data, sent.getLast());
+                packets.finish(writes.getLast());
+                int count = sent.size();
+                fixture.retry();
+                assertEquals(count, sent.size());
+            }
+        }
+    }
+
+    @Test
     void failedBlockRestorationRetainsObserverAndRetriesCurrentTerrainUntilAcknowledged() {
         try (ProjectionBlockPacketFixture packets = new ProjectionBlockPacketFixture(OBSERVER)) {
             FidelityFixture fixture = new FidelityFixture();
             packets.send(fixture.tracker, packets.chunk(0, 0));
-            List<PacketSendEvent> writes = new ArrayList<PacketSendEvent>();
-            List<BlockData> sent = new ArrayList<BlockData>();
-            doAnswer(invocation -> {
-                BlockData data = invocation.getArgument(1, BlockData.class);
-                sent.add(data);
-                PacketSendEvent event = packets.event(new WrapperPlayServerBlockChange(new Vector3i(2, 2, 2), 5));
-                fixture.tracker.onPacketSend(event);
-                writes.add(event);
-                return null;
-            }).when(fixture.observer).sendBlockChange(any(Location.class), any(BlockData.class));
+            List<BlockData> sent = new ArrayList<>();
+            List<PacketSendEvent> writes = fixture.observeBlocks(packets, sent);
             fixture.claim();
             packets.finish(writes.getLast());
             fixture.retry();
@@ -585,6 +614,19 @@ final class ProjectionFidelityReplayTest {
             layer.update(desired, (x, y, z) -> null);
             arbiter.trackBlockEntities(observer, OWNER, world, layer, claims);
             return claims;
+        }
+
+        private List<PacketSendEvent> observeBlocks(ProjectionBlockPacketFixture packets, List<BlockData> sent) {
+            List<PacketSendEvent> writes = new ArrayList<PacketSendEvent>();
+            doAnswer(invocation -> {
+                BlockData data = invocation.getArgument(1, BlockData.class);
+                sent.add(data);
+                PacketSendEvent event = packets.event(new WrapperPlayServerBlockChange(new Vector3i(2, 2, 2), 5));
+                tracker.onPacketSend(event);
+                writes.add(event);
+                return null;
+            }).when(observer).sendBlockChange(any(Location.class), any(BlockData.class));
+            return writes;
         }
 
         private int flush() {
