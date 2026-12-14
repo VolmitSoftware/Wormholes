@@ -17,6 +17,9 @@ import art.arcane.wormholes.network.client.PortalGrabExtension.Gesture;
 import art.arcane.wormholes.portal.Portal;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.players.PlayerList;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ClipContext;
@@ -29,6 +32,7 @@ import org.junit.Test;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import static org.junit.Assert.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -178,48 +182,203 @@ public class MinecraftPortalGrabTest extends MinecraftTestBase {
         assertFalse(access.view(portal).containsPrimitive(512.5, 80, -256));
     }
 
+    private static final class Wand {
+        final WormholesModRuntime runtime = mock(WormholesModRuntime.class);
+        final MinecraftPortalRegistry registry = mock(MinecraftPortalRegistry.class);
+        final MinecraftAccessService access = mock(MinecraftAccessService.class);
+        final ServerLevel level = mock(ServerLevel.class);
+        final WorldBorder border = mock(WorldBorder.class);
+        final PlayerList players = mock(PlayerList.class);
+        final MinecraftPortal portal = wall();
+        final ServerPlayer owner = player(level);
+        final PortalGrab handler = new PortalGrab(runtime);
+
+        Wand() {
+            var server = mock(MinecraftServer.class);
+            when(runtime.server()).thenReturn(server);
+            when(server.getPlayerList()).thenReturn(players);
+            when(players.getPlayer(owner.getUUID())).thenReturn(owner);
+            when(runtime.portals()).thenReturn(registry);
+            when(runtime.access()).thenReturn(access);
+            when(registry.resolveLevel(portal)).thenReturn(level);
+            when(registry.snapshot()).thenReturn(List.of(portal));
+            when(registry.get(portal.getId())).thenReturn(portal);
+            when(registry.canManage(any(), eq(portal))).thenReturn(true);
+            when(level.getWorldBorder()).thenReturn(border);
+            when(border.isWithinBounds(any(BlockPos.class))).thenReturn(true);
+            when(level.clip(any(ClipContext.class))).thenReturn(BlockHitResult.miss(Vec3.ZERO, Direction.NORTH, BlockPos.ZERO));
+            when(access.permission(any(ServerPlayer.class), anyString())).thenReturn(true);
+            when(access.canPlace(any())).thenReturn(true);
+        }
+
+        void send(Action action) {
+            handler.input(owner, new Gesture(action, 0));
+        }
+
+        void preview() {
+            send(Action.GRAB);
+            assertTrue(handler.holding(owner));
+            handler.input(owner, new Gesture(Action.DISTANCE, 2));
+            handler.tick();
+            assertTrue(portal.hasPose());
+        }
+
+        void assertRolledBack() {
+            assertFalse(handler.holding(owner));
+            assertFalse(portal.hasPose());
+            assertSame(portal.basePose(), portal.pose());
+            assertSame(portal.pose(), portal.previousPose());
+            verify(registry, never()).save(any());
+        }
+    }
+
     @Test
     public void onlyOneManagerCanHoldThePortalAndClaimDenialCancelsThePreview() {
-        var runtime = mock(WormholesModRuntime.class);
-        var registry = mock(MinecraftPortalRegistry.class);
-        var access = mock(MinecraftAccessService.class);
-        var level = mock(ServerLevel.class);
-        var border = mock(WorldBorder.class);
-        var portal = wall();
-        when(runtime.portals()).thenReturn(registry);
-        when(runtime.access()).thenReturn(access);
-        when(registry.resolveLevel(portal)).thenReturn(level);
-        when(registry.snapshot()).thenReturn(List.of(portal));
-        when(registry.get(portal.getId())).thenReturn(portal);
-        when(level.getWorldBorder()).thenReturn(border);
-        when(border.isWithinBounds(any(BlockPos.class))).thenReturn(true);
-        when(level.clip(any(ClipContext.class))).thenReturn(BlockHitResult.miss(Vec3.ZERO, Direction.NORTH, BlockPos.ZERO));
-        when(access.permission(any(ServerPlayer.class), anyString())).thenReturn(true);
-        ServerPlayer first = player(level);
-        ServerPlayer second = player(level);
-        Gesture grab = new Gesture(Action.GRAB, 0);
-        PortalGrab handler = new PortalGrab(runtime);
+        var wand = new Wand();
+        var second = player(wand.level);
         try (var replies = mockStatic(PortalGrabChannel.class)) {
-            handler.input(first, grab);
-            assertFalse(handler.holding(first));
-            when(registry.canManage(any(), eq(portal))).thenReturn(true);
-            handler.input(first, grab);
-            handler.input(second, grab);
-            assertTrue(handler.holding(first));
-            assertFalse(handler.holding(second));
-            handler.input(first, new Gesture(Action.DISTANCE, 1));
-            handler.input(first, new Gesture(Action.RELEASE, 0));
-            assertFalse(handler.holding(first));
-            assertFalse(portal.hasPose());
-            verify(registry, never()).save(any());
-            when(access.canPlace(any())).thenReturn(true);
-            handler.input(second, grab);
-            handler.input(second, new Gesture(Action.ROLL, 2));
-            handler.input(second, new Gesture(Action.RELEASE, 0));
-            assertTrue(portal.hasPose());
-            verify(registry).save(portal);
-            replies.verify(() -> PortalGrabChannel.held(first, true));
+            when(wand.registry.canManage(wand.owner, wand.portal)).thenReturn(false);
+            wand.send(Action.GRAB);
+            assertFalse(wand.handler.holding(wand.owner));
+            when(wand.registry.canManage(wand.owner, wand.portal)).thenReturn(true);
+            wand.preview();
+            wand.handler.input(second, new Gesture(Action.GRAB, 0));
+            assertFalse(wand.handler.holding(second));
+            when(wand.access.canPlace(any())).thenReturn(false);
+            wand.send(Action.RELEASE);
+            wand.assertRolledBack();
+            when(wand.access.canPlace(any())).thenReturn(true);
+            wand.handler.input(second, new Gesture(Action.GRAB, 0));
+            wand.handler.input(second, new Gesture(Action.ROLL, 2));
+            wand.handler.input(second, new Gesture(Action.RELEASE, 0));
+            assertTrue(wand.portal.hasPose());
+            verify(wand.registry).save(wand.portal);
+            replies.verify(() -> PortalGrabChannel.held(wand.owner, true));
             replies.verify(() -> PortalGrabChannel.held(second, true));
+        }
+    }
+
+    @Test
+    public void authorityAndLifecycleChangesRollbackBeforeTheNextPreview() {
+        List<Consumer<Wand>> invalidations = List.of(
+            w -> when(w.registry.canManage(w.owner, w.portal)).thenReturn(false),
+            w -> when(w.access.permission(w.owner, w.portal.getType().permission())).thenReturn(false),
+            w -> when(w.registry.get(w.portal.getId())).thenReturn(MinecraftPortal.read(w.portal.write())),
+            w -> when(w.owner.isAlive()).thenReturn(false),
+            w -> when(w.owner.hasDisconnected()).thenReturn(true),
+            w -> when(w.owner.isSpectator()).thenReturn(true),
+            w -> when(w.owner.getMainHandItem()).thenReturn(ItemStack.EMPTY),
+            w -> when(w.owner.level()).thenReturn(mock(ServerLevel.class)),
+            w -> when(w.players.getPlayer(w.owner.getUUID())).thenReturn(null)
+        );
+        try (var replies = mockStatic(PortalGrabChannel.class)) {
+            for (var invalidate : invalidations) {
+                var wand = new Wand();
+                wand.preview();
+                invalidate.accept(wand);
+                wand.handler.tick();
+                wand.send(Action.RELEASE);
+                wand.assertRolledBack();
+            }
+        }
+    }
+
+    @Test
+    public void aReconnectedPlayerCannotInheritTheOldSessionOrBeCancelledByLateInput() {
+        var wand = new Wand();
+        var replacement = player(wand.level);
+        UUID playerId = wand.owner.getUUID();
+        when(replacement.getUUID()).thenReturn(playerId);
+        try (var replies = mockStatic(PortalGrabChannel.class)) {
+            wand.preview();
+            when(wand.players.getPlayer(wand.owner.getUUID())).thenReturn(replacement);
+            assertFalse(wand.handler.holding(replacement));
+            wand.handler.tick();
+            wand.assertRolledBack();
+            wand.handler.input(replacement, new Gesture(Action.GRAB, 0));
+            wand.send(Action.CANCEL);
+            wand.handler.finish(wand.owner, false);
+            assertTrue(wand.handler.holding(replacement));
+            wand.handler.input(replacement, new Gesture(Action.YAW, 2));
+            wand.handler.input(replacement, new Gesture(Action.RELEASE, 0));
+            verify(wand.registry).save(wand.portal);
+        }
+    }
+
+    @Test
+    public void cancelledPreviewIgnoresLateWheelAndReleaseAndAllowsASecondManager() {
+        var wand = new Wand();
+        try (var replies = mockStatic(PortalGrabChannel.class)) {
+            wand.preview();
+            wand.send(Action.GRAB);
+            wand.send(Action.CANCEL);
+            wand.handler.input(wand.owner, new Gesture(Action.ROLL, 1));
+            wand.send(Action.RELEASE);
+            wand.assertRolledBack();
+            var next = player(wand.level);
+            wand.handler.input(next, new Gesture(Action.GRAB, 0));
+            wand.handler.input(next, new Gesture(Action.SIZE, 8));
+            wand.handler.input(next, new Gesture(Action.RELEASE, 0));
+            wand.handler.input(next, new Gesture(Action.RELEASE, 0));
+            assertEquals(8, wand.portal.pose().width(), 1e-9);
+            verify(wand.registry).save(wand.portal);
+        }
+    }
+
+    @Test
+    public void shutdownRestoresLastReleaseAndNeverWritesThePreview() {
+        var wand = new Wand();
+        try (var replies = mockStatic(PortalGrabChannel.class)) {
+            wand.preview();
+            wand.send(Action.RELEASE);
+            var committed = wand.portal.pose();
+            wand.preview();
+            assertNotEquals(committed, wand.portal.pose());
+            wand.handler.close();
+            wand.handler.close();
+            assertFalse(wand.handler.holding(wand.owner));
+            assertSame(committed, wand.portal.pose());
+            assertSame(committed, wand.portal.previousPose());
+            assertEquals(committed, MinecraftPortal.read(wand.portal.write()).pose());
+            verify(wand.registry).save(wand.portal);
+        }
+    }
+
+    @Test
+    public void releaseRechecksBorderAndBuildHeightAcrossTheEntireRotatedOpening() {
+        try (var replies = mockStatic(PortalGrabChannel.class)) {
+            for (boolean border : List.of(true, false)) {
+                var wand = new Wand();
+                wand.preview();
+                wand.handler.input(wand.owner, new Gesture(Action.ROLL, 8));
+                wand.handler.tick();
+                var cells = PortalFootprint.cells(wand.portal.pose());
+                BlockPos denied = cells.getLast();
+                if (border) {
+                    when(wand.border.isWithinBounds(denied)).thenReturn(false);
+                } else {
+                    when(wand.level.isOutsideBuildHeight(denied.getY())).thenReturn(true);
+                }
+                wand.send(Action.RELEASE);
+                wand.assertRolledBack();
+            }
+        }
+    }
+
+    @Test
+    public void serverRayCannotGrabThroughABlockOrAnUnauthorizedNearerPortal() {
+        var wand = new Wand();
+        var near = wall();
+        near.setPose(new PortalPose(new Vec3d(2, 67, 3), Quaternion.IDENTITY, 4, 6));
+        when(wand.registry.resolveLevel(near)).thenReturn(wand.level);
+        when(wand.registry.snapshot()).thenReturn(List.of(wand.portal, near));
+        try (var replies = mockStatic(PortalGrabChannel.class)) {
+            assertSame(near, PortalGrab.pick(wand.runtime, wand.owner).portal());
+            wand.send(Action.GRAB);
+            assertFalse(wand.handler.holding(wand.owner));
+            when(wand.level.clip(any(ClipContext.class))).thenReturn(new BlockHitResult(
+                new Vec3(2, 67, 4), Direction.SOUTH, new BlockPos(2, 67, 4), false));
+            assertNull(PortalGrab.pick(wand.runtime, wand.owner));
         }
     }
 

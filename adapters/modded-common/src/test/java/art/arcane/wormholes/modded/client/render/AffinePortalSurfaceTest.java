@@ -13,11 +13,13 @@ import art.arcane.optics.shape.ShapeMesh;
 import art.arcane.optics.shape.Shapes;
 import art.arcane.optics.stream.ViewStreamMessage;
 import art.arcane.optics.transform.Affine;
+import art.arcane.optics.transform.Quaternion;
 import art.arcane.wormholes.modded.MinecraftTestBase;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.List;
+import org.joml.Intersectiond;
 import org.joml.Matrix4d;
 import org.joml.Vector3d;
 import org.junit.Test;
@@ -62,6 +64,46 @@ public class AffinePortalSurfaceTest extends MinecraftTestBase {
                 assertTrue(ring.localShape().contains(1, .8));
             }
         }
+    }
+
+    @Test
+    public void tiltedConcaveMeshAndRayPickingAgreeAcrossRotationsAndMaskedCells() {
+        var shape = ShapeDescriptor.of(Shapes.polygon(-1, -1, 1, -1, 1, 0, .5, 0, .5, 1, -1, 1), FitMode.STRETCH);
+        var moved = new PortalPose(new Vec3d(-31, 67, 14), Quaternion.axisAngle(new Vec3d(1, 2, -3), .63), 7.8, 1.3);
+        AffinePortalSurface previous = null;
+        for (Face face : List.of(Face.U, Face.D, Face.W)) {
+            for (int turns = 0; turns < 4; turns++) {
+                var geometry = new ApertureDescriptor(3, 5, 11, face.ordinal(), true, turns, false, 4, 3,
+                    new long[] {0xFFFL ^ (1L << (5 + turns % 2))}, shape, 0, 0, 1, 16, 0, 0, 0, 0, 0, 0, 0, 0.0, 0, 1, List.of());
+                var surface = new AffinePortalSurface(sample(3, moved.affine(), shape), previous, geometry);
+                assertFalse(surface.sameShape(previous));
+                previous = surface;
+                var mask = PortalPose.Mask.of(geometry);
+                ShapeMesh mesh = surface.localShape().mesh(8, surface.localGeometry().apertureMask());
+                // Offset from grid edges and diagonals to avoid testing raster tie-breaking.
+                for (double x = .13; x < 4; x += .25) {
+                    for (double y = .18; y < 3; y += .25) {
+                        var vertex = surface.localAperture().point(x, y);
+                        var point = surface.meshToSource().transformPosition(new Vector3d(vertex.x(), vertex.y(), vertex.z()));
+                        Vec3d eye = new Vec3d(point.x, point.y, point.z).add(moved.normal());
+                        var hit = moved.pick(eye, moved.normal().negate(), 2, mask);
+                        assertEquals(face + " turn " + turns + " at " + x + ", " + y, hit != null, covers(mesh, x, y));
+                    }
+                }
+            }
+        }
+    }
+
+    private static boolean covers(ShapeMesh mesh, double x, double y) {
+        float[] p = mesh.positions();
+        int[] indices = mesh.indices();
+        for (int i = 0; i < indices.length; i += 3) {
+            int a = 2 * indices[i], b = 2 * indices[i + 1], c = 2 * indices[i + 2];
+            if (Intersectiond.testPointTriangle(x, y, p[a], p[a + 1], p[b], p[b + 1], p[c], p[c + 1])) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Test

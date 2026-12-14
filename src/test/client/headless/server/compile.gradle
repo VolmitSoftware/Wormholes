@@ -1,0 +1,26 @@
+// Test-only archive. Never add the probe or the embedded players to the distributed mod.
+gradle.projectsEvaluated {
+    def project = gradle.rootProject
+    if (project.projectDir.name != 'fabric') return
+    def sources = project.sourceSets
+    def folder = project.file('../../src/test/client/headless/server')
+    def compileProbe = project.tasks.register('compileMotionProbe', JavaCompile) {
+        dependsOn project.tasks.named('gameTestClasses')
+        source folder
+        include 'MotionServerProbe.java'
+        classpath = sources.gameTest.output + sources.gameTest.compileClasspath
+        destinationDirectory.set(project.layout.buildDirectory.dir('classes/motionProbe'))
+        options.compilerArgs.add('-proc:none')
+    }
+    project.tasks.register('motionProbeJar', Jar) {
+        dependsOn compileProbe
+        includeEmptyDirs = false
+        from(compileProbe.flatMap { it.destinationDirectory })
+        from(sources.gameTest.output.classesDirs) {
+            include '**/MinecraftGameTestPlayer*.class', '**/MinecraftGameTestAccess.class'
+        }
+        from(folder) { include 'fabric.mod.json' }
+        destinationDirectory.set(project.layout.buildDirectory.dir('motionProbe'))
+        archiveFileName.set('motion-probe.jar')
+    }
+}

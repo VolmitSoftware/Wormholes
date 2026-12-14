@@ -31,18 +31,22 @@ final class PortalGrab {
     }
 
     boolean holding(ServerPlayer player) {
-        return held.containsKey(player.getUUID());
+        Held active = held.get(player.getUUID());
+        return active != null && active.owner == player;
     }
 
     void input(ServerPlayer player, Gesture gesture) {
         Action action = gesture.action();
         Held active = held.get(player.getUUID());
+        if (active != null && active.owner != player) {
+            return;
+        }
         if (active == null) {
             if (action == Action.GRAB && player.isShiftKeyDown() && usable(player)) {
                 Target target = pick(runtime, player);
                 if (target != null && editable(player, target.portal())
                     && held.values().stream().noneMatch(other -> other.portal == target.portal())) {
-                    held.put(player.getUUID(), new Held(target.portal(), new Grip(target.portal().pose(), target.hit())));
+                    held.put(player.getUUID(), new Held(player, target.portal(), new Grip(target.portal().pose(), target.hit())));
                 }
             }
             PortalGrabChannel.held(player, holding(player));
@@ -64,7 +68,7 @@ final class PortalGrab {
         }
         for (UUID id : List.copyOf(held.keySet())) {
             ServerPlayer player = runtime.server().getPlayerList().getPlayer(id);
-            if (player == null) {
+            if (player != held.get(id).owner) {
                 held.remove(id).portal.placement().cancel();
                 runtime.portals().placementChanged();
             } else if (!follow(player, held.get(id), false)) {
@@ -113,10 +117,10 @@ final class PortalGrab {
     }
 
     void finish(ServerPlayer player, boolean commit) {
-        Held active = held.remove(player.getUUID());
-        if (active == null) {
+        if (!holding(player)) {
             return;
         }
+        Held active = held.remove(player.getUUID());
         try {
             if (!commit) {
                 active.portal.placement().cancel();
@@ -133,7 +137,7 @@ final class PortalGrab {
         for (var entry : held.entrySet()) {
             entry.getValue().portal.placement().cancel();
             ServerPlayer player = runtime.server().getPlayerList().getPlayer(entry.getKey());
-            if (player != null) {
+            if (player == entry.getValue().owner) {
                 PortalGrabChannel.held(player, false);
             }
         }
@@ -164,7 +168,7 @@ final class PortalGrab {
     }
 
     record Target(MinecraftPortal portal, PortalPose.Hit hit) {}
-    private record Held(MinecraftPortal portal, Grip grip) {}
+    private record Held(ServerPlayer owner, MinecraftPortal portal, Grip grip) {}
 
     /** Keep the clicked point under the crosshair even when the user rotates or resizes the aperture. */
     static final class Grip {

@@ -51,6 +51,27 @@ public class PortalViewsTest extends MinecraftTestBase {
     private static final Vec3d EYE = new Vec3d(1.0D, 65.0D, 4.0D);
 
     @Test
+    public void movingTheArrivalOpeningReleasesOnlyItsMatchingReturnView() throws Exception {
+        try (CrossingMirrors mirrors = new CrossingMirrors()) {
+            mirrors.cross();
+            mirrors.frame(List.of(), List.of());
+            PortalViews views = mirrors.travel.scene.views;
+            PortalView returning = views.current().getFirst();
+            assertEquals(PortalView.Kind.RETURN, returning.kind());
+            ClientViewSession session = mock(ClientViewSession.class);
+            when(mirrors.travel.scene.client.session()).thenReturn(session);
+            int key = mirrors.reverseRoot.portalKey();
+            when(session.affine(key)).thenReturn(mock(ViewStreamMessage.PortalAffine.class));
+            mirrors.frame(List.of(), List.of(mirrors.reverseRoot));
+            assertSame("a different source world cannot retire this view", returning, views.current().getFirst());
+            when(session.matchesSource(key, mirrors.travel.destination)).thenReturn(true);
+            mirrors.frame(List.of(), List.of(mirrors.reverseRoot));
+            assertTrue(views.current().isEmpty());
+            assertNull(views.follow(mirrors.travel.destination));
+        }
+    }
+
+    @Test
     public void canonicalMirrorTraversalResolvesLateInverseBranchesWithoutLosingTheirRoutes() throws Exception {
         try (CrossingMirrors mirrors = new CrossingMirrors()) {
             PortalViews views = mirrors.travel.scene.views;

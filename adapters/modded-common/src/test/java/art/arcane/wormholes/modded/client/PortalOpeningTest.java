@@ -46,6 +46,36 @@ public class PortalOpeningTest {
     }
 
     @Test
+    public void everyRevealStepPreservesTheHoleAndExcludedFrameCells() {
+        PlaneShape plane = PlaneShape.fit(Shapes.ring(1, .45), FitMode.STRETCH, 4, 4);
+        // Mask the two rightmost cells across the middle of the ring.
+        long[] mask = {0xF77F};
+        for (OpenAnimation mode : new OpenAnimation[] {OpenAnimation.TEAR, OpenAnimation.SINGULARITY,
+                OpenAnimation.IRIS, OpenAnimation.ROTATE}) {
+            PortalOpening opening = new PortalOpening(mode, 0);
+            assertTrue(mode.key(), opening.frame(0).mesh(plane, 8, mask).isEmpty());
+            for (int step = 0; step < 36; step++) {
+                long midpoint = (2L * step + 1) * PortalOpening.DURATION_NANOS / 72;
+                var frame = opening.frame(midpoint);
+                assertEquals(step + 1, frame.step());
+                assertEquals(frame, opening.frame(midpoint + 1));
+                var mesh = frame.mesh(plane, 8, mask);
+                float[] positions = mesh.positions();
+                for (int i = 0; i < positions.length; i += 2) {
+                    float x = positions[i], y = positions[i + 1];
+                    assertTrue(x >= 0 && x <= 4 && y >= 0 && y <= 4);
+                    assertTrue("hole", Math.hypot(x - 2, y - 2) >= .8999);
+                    assertTrue("masked cells", x <= 3 || y <= 1 || y >= 3);
+                }
+                if (step == 35) {
+                    assertFalse(mode.key(), mesh.isEmpty());
+                }
+            }
+            assertSame(PortalOpening.Frame.OPEN, opening.frame(PortalOpening.DURATION_NANOS));
+        }
+    }
+
+    @Test
     public void revealPreservesRotatedLetterboxedHoles() {
         PlaneShape ring = PlaneShape.fit(Shapes.ring(.95, .4), FitMode.CONTAIN, 8, 3, PlaneTransform.rotation(90));
         PlaneShape clipped = new PortalOpening(OpenAnimation.IRIS, 0).frame(440_000_000L).clipped(ring);

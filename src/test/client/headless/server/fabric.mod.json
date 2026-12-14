@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "motion_probe",
+  "name": "Motion probe",
+  "version": "1.0.0",
+  "environment": "server",
+  "entrypoints": {
+    "main": [
+      "art.arcane.wormholes.modded.MotionServerProbe"
+    ]
+  },
+  "depends": {
+    "wormholes": "*",
+    "minecraft": "26.4"
+  }
+}

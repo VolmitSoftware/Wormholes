@@ -174,6 +174,10 @@ public class NativeMirrorHistoryTest extends MinecraftTestBase {
             scene.frame(0);
             assertEquals(2, scene.views.current().size());
             assertTrue(scene.views.current().stream().noneMatch(view -> view.surface().geometry().equals(scene.roots.getFirst().geometry())));
+            when(scene.session.affine(1)).thenReturn(null);
+            scene.frame(0);
+            assertEquals(3, scene.views.current().size());
+            assertEquals(1, scene.views.current().stream().filter(view -> scene.views.streamKey(view) == 1).count());
         }
     }
 

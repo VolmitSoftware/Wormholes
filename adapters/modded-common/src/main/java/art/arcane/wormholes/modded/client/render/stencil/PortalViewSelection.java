@@ -11,6 +11,7 @@ import org.joml.Matrix4d;
 import org.joml.Matrix4dc;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
+import org.joml.Vector4d;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -62,6 +63,25 @@ public final class PortalViewSelection {
         if (selected.size() > 1) {
             selected.sort(Comparator.comparingDouble(view -> view.surface().distance(camera.eye())));
         }
+    }
+
+    /** Affine meshes use local column/row coordinates at z=0. Test the most distant
+     * corner of each occupied rectangle against the exit plane in that space. */
+    public static boolean beyondExit(AperturePolygon aperture, Matrix4dc meshToSource, Camera camera) {
+        PortalSurface exit = camera.exit();
+        if (exit == null) {
+            return true;
+        }
+        Vec3d n = exit.servedNormal();
+        Vector4d plane = new Vector4d(n.x(), n.y(), n.z(), -n.dot(exit.planePoint())).mulTranspose(meshToSource);
+        for (AperturePolygon.Rectangle rectangle : aperture.coverageRectangles()) {
+            int x = plane.x >= 0 ? rectangle.maxColumn() : rectangle.minColumn();
+            int y = plane.y >= 0 ? rectangle.maxRow() : rectangle.minRow();
+            if (plane.x * x + plane.y * y + plane.w > CLIP_MARGIN) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static boolean visible(PortalSurface surface, Camera camera) {

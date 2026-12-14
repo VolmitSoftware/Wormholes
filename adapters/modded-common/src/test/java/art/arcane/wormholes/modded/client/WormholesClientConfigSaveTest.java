@@ -7,10 +7,29 @@ import org.junit.rules.TemporaryFolder;
 import java.nio.file.Path;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 
 public class WormholesClientConfigSaveTest {
     @Rule
     public TemporaryFolder directory = new TemporaryFolder();
+
+    @Test
+    public void everyRevealModePersistsIndependentlyOfTheCloseEffect() throws Exception {
+        Path configDirectory = directory.newFolder().toPath();
+        WormholesClientConfig config = WormholesClientConfig.load(configDirectory);
+        for (var mode : WormholesClientConfig.OpenAnimation.values()) {
+            for (boolean dissolve : new boolean[] {true, false}) {
+                config.portalOpenAnimation = mode.key();
+                config.portalDissolveOnClose = dissolve;
+                config.save(configDirectory);
+                var loaded = WormholesClientConfig.load(configDirectory);
+                assertEquals(mode, loaded.openAnimation());
+                assertEquals(dissolve, loaded.portalDissolveOnClose);
+            }
+        }
+        config.portalOpenAnimation = "unknown";
+        assertThrows(IllegalArgumentException.class, config::normalize);
+    }
 
     @Test
     public void savedSettingsLoadBackUnchanged() throws Exception {

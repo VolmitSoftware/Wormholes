@@ -46,7 +46,7 @@ public final class MinecraftNexus implements AutoCloseable {
     private final Map<UUID, State> states = new LinkedHashMap<>();
     private final Map<UUID, ReturnAddress> returns = new HashMap<>();
     private final Map<UUID, ArrayDeque<Long>> departures = new HashMap<>();
-    private final Map<UUID, Boolean> powered = new HashMap<>();
+    private final Map<UUID, BlockPos> powered = new HashMap<>();
     private final Random random = new Random();
     private NetworkRegistry networks;
     private int ticks;
@@ -341,9 +341,12 @@ public final class MinecraftNexus implements AutoCloseable {
         }
         BlockState block = level.getBlockState(position);
         boolean signal = level.hasNeighborSignal(position) || MinecraftNexusSignals.powered(block);
-        Boolean previous = powered.put(id, signal);
-        if (signal && !Boolean.TRUE.equals(previous)) {
-            BlockPos triggered = position.immutable();
+        if (!signal) {
+            powered.remove(id);
+            return;
+        }
+        BlockPos triggered = position.immutable();
+        if (!triggered.equals(powered.put(id, triggered))) {
             runtime.schedule(() -> {
                 if (runtime.portals().get(id) == portal && triggered.equals(control(portal, state(portal).io()))) {
                     redstone(portal, state(portal).io().action());

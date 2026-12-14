@@ -42,8 +42,10 @@ final class StreamedViewHost {
         return PortalStencilRenderer.instance().selectionCamera(camera).window();
     }
 
-    /** Whether {@code surface} can be seen from a root camera inside the current stencil layer. */
-    static boolean visible(PortalSurface surface, FrameCamera camera) {
-        return PortalViewSelection.visible(surface, PortalStencilRenderer.instance().selectionCamera(camera));
+    /** Whether the opening at its current placement passes the stencil layer visibility check. */
+    static boolean visible(ApertureDescriptor geometry, AffinePortalSurface affine, FrameCamera camera) {
+        PortalViewSelection.Camera selection = PortalStencilRenderer.instance().selectionCamera(camera);
+        return affine == null ? PortalViewSelection.visible(PortalSurface.of(geometry), selection)
+            : PortalViewSelection.beyondExit(affine.localAperture(), affine.meshToSource(), selection);
     }
 }

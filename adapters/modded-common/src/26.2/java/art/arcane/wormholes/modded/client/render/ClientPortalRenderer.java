@@ -1089,7 +1089,7 @@ public final class ClientPortalRenderer {
         if (toRoot.equals(new Matrix4d()) && PortalStencilRenderer.instance().nested()) {
             PortalViewSelection.Camera selection = PortalStencilRenderer.instance().selectionCamera(rootCamera);
             portal.updateAffine();
-            if (portal.affine == null && !PortalViewSelection.visible(portal.placed, selection)) {
+            if (!portal.visibleIn(selection)) {
                 return false;
             }
             PortalViewport enclosing = viewport(selection.window(), dimensions.width(), dimensions.height());
@@ -1978,7 +1978,7 @@ public final class ClientPortalRenderer {
             }
             portal.updateAffine();
             if (toRoot.equals(new Matrix4d()) && selection.camera().exit() != null
-                && portal.affine == null && !PortalViewSelection.visible(portal.placed, selection.camera())) {
+                && !portal.visibleIn(selection.camera())) {
                 continue;
             }
             RenderDimensions dimensions = new RenderDimensions(selection.width(), selection.height(), depth);
@@ -3091,6 +3091,11 @@ public final class ClientPortalRenderer {
             this.key = key;
             this.scene = scene;
             updateGeometry();
+        }
+
+        private boolean visibleIn(PortalViewSelection.Camera camera) {
+            return affine == null ? PortalViewSelection.visible(placed, camera)
+                : PortalViewSelection.beyondExit(affine.localAperture(), affine.meshToSource(), camera);
         }
 
         private AperturePolygon renderAperture() {

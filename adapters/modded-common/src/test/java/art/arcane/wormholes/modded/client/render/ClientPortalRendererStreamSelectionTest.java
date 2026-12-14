@@ -8,12 +8,15 @@ import art.arcane.optics.math.Face;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.shape.ShapeDescriptor;
 import art.arcane.optics.stream.EnvironmentState;
+import art.arcane.optics.stream.ViewStreamMessage;
+import art.arcane.optics.transform.Affine;
 import art.arcane.wormholes.modded.MinecraftTestBase;
 import art.arcane.wormholes.modded.client.render.iris.IrisMeshCamera;
 import art.arcane.wormholes.modded.client.render.stencil.PortalSurface;
 import art.arcane.wormholes.modded.client.render.stencil.PortalViewSelection;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.Level;
+import org.joml.Matrix4d;
 import org.joml.Matrix4f;
 import org.junit.Test;
 
@@ -24,11 +27,60 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 public class ClientPortalRendererStreamSelectionTest extends MinecraftTestBase {
+    @Test
+    public void movingChildIsCulledAgainstTheExitAndItsCurrentPlacement() throws ReflectiveOperationException {
+        try (Scene scene = new Scene()) {
+            scene.renderer.replaceScene(17, scene.portal(geometry(0, 0, 0, Face.S)));
+            PortalScene child = scene.portal(geometry(200, -4, 17, Face.S));
+            scene.renderer.replaceScene(18, child);
+            scene.streamed(18);
+            assertTrue(scene.selected(Set.of()).isEmpty());
+
+            // These subframes share one server revision. The original grid stays outside the frustum.
+            when(child.affine()).thenReturn(moved(Affine.translation(1, 1, -4)));
+            assertEquals(1, scene.selected(Set.of()).size());
+            when(child.affine()).thenReturn(moved(Affine.translation(1, 1, 2)));
+            assertTrue("between the eye and the exit", scene.selected(Set.of()).isEmpty());
+            when(child.affine()).thenReturn(moved(Affine.translation(1, 1, .5)));
+            assertTrue("coplanar with the exit", scene.selected(Set.of()).isEmpty());
+            when(child.affine()).thenReturn(moved(Affine.translation(1, 1, .5).compose(Affine.rotation(Vec3d.UNIT_Y, .7))));
+            assertEquals("part of the opening extends past the exit", 1, scene.selected(Set.of()).size());
+            when(child.affine()).thenReturn(moved(Affine.translation(1, 1, -4).compose(Affine.scale(-1, 1, 1))));
+            assertEquals("reflection along the tangent preserves the served side", 1, scene.selected(Set.of()).size());
+            when(child.affine()).thenReturn(moved(Affine.translation(1, 1, -4).compose(Affine.scale(1, 1, -1))));
+            assertTrue("reversed normal", scene.selected(Set.of()).isEmpty());
+            when(child.affine()).thenReturn(moved(Affine.translation(200, 1, -4)));
+            assertTrue("moved offscreen again", scene.selected(Set.of()).isEmpty());
+        }
+    }
+
+    private static ViewStreamMessage.PortalAffine moved(Affine pose) {
+        return new ViewStreamMessage.PortalAffine(18, 3, pose, Affine.IDENTITY, ShapeDescriptor.FULL);
+    }
+
+    @Test
+    public void maskedOutCornersCannotExtendTheMovingAperturePastItsExit() throws ReflectiveOperationException {
+        try (Scene scene = new Scene()) {
+            var camera = scene.selection.camera();
+            var geometry = new ApertureDescriptor(0, 0, 0, Face.S.ordinal(), true, 0, false, 2, 2,
+                new long[] {0b0111}, ShapeDescriptor.FULL, 0, 0, 0, 16, 4, 0, 0, 0, 0, 0, 0, 0, 17, 1, List.of());
+            var aperture = PortalSurface.of(geometry).aperture();
+            // At z = 3.5 - x - y, only the missing upper right cell crosses z = 0.5.
+            Matrix4d placement = new Matrix4d().translation(0, 0, 3.5).m02(-1).m12(-1);
+            assertFalse(PortalViewSelection.beyondExit(aperture, placement, camera));
+            assertFalse(PortalViewSelection.beyondExit(aperture, placement.m32(3.5 - 1e-6), camera));
+            assertTrue(PortalViewSelection.beyondExit(aperture, placement.m32(3.5 - 1e-4), camera));
+            // Reflect the grid, so that the occupied lower left corner crosses the exit.
+            assertTrue(PortalViewSelection.beyondExit(aperture, placement.m02(1).m12(1).m32(-.5), camera));
+        }
+    }
+
     @Test
     public void changingInvisibleCandidatesNeverChangeRealNestedDemand() throws ReflectiveOperationException {
         try (Scene scene = new Scene()) {

@@ -543,7 +543,7 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
     public boolean crossSeamless(ServerPlayer player, UUID sourceId, MinecraftPortal destination, PlaneCrossing crossing) {
         runtime.requireServerThread();
         MinecraftPortal source = portals.get(sourceId);
-        if (closed || source == null || !source.isOpen() || source.isMirrorMode() || source.getType() == PortalType.RTP
+        if (closed || source == null || source.hasPose() || !source.isOpen() || source.isMirrorMode() || source.getType() == PortalType.RTP
             || player.level() != resolveLevel(source) || player.getVehicle() != null || !player.getPassengers().isEmpty()
             || pending.containsKey(player.getUUID()) || runtime.doors().travelling(player.getUUID()) || runtime.network().handoffs().locked(player.getUUID())
             || runtime.network().entityTransfers().locked(player.getUUID()) || runtime.rtp().locked(player.getUUID())) {
@@ -553,7 +553,7 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
         if (!runtime.clientViews().seamlessCrossing(player) && arrival != null && arrival.blocks(sourceId, overlaps(source, player), System.currentTimeMillis())) {
             return false;
         }
-        if (destination == null || !destination.isOpen() || destination.isMirrorMode() || !admit(player, source, destination)) {
+        if (destination == null || destination.hasPose() || !destination.isOpen() || destination.isMirrorMode() || !admit(player, source, destination)) {
             return false;
         }
         ServerLevel targetLevel = resolveLevel(destination);
@@ -657,7 +657,9 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
 
     private boolean retainedCrossing(DeferredCrossing deferred, long now) {
         MinecraftPortal source = deferred.source();
-        return !source.hasPose() && now < deferred.expiresAt() && deferred.player().isAlive() && deferred.player().level() == deferred.level()
+        MinecraftPortal destination = portals.get(deferred.destination());
+        return !source.hasPose() && (destination == null || !destination.hasPose())
+            && now < deferred.expiresAt() && deferred.player().isAlive() && deferred.player().level() == deferred.level()
             && portals.get(source.getId()) == source && source.isOpen() && !source.isMirrorMode()
             && Objects.equals(source.getDestinationId(), deferred.destination())
             && Objects.equals(source.getDestinationServer(), deferred.destinationServer())

@@ -40,7 +40,8 @@ public final class MinecraftTransit {
         if (!bounce && !membrane) {
             return true;
         }
-        Vec3d normal = new Vec3d(crossing.frame().getNormal().x(), crossing.frame().getNormal().y(), crossing.frame().getNormal().z());
+        Vec3d normal = portal.hasPose() ? portal.pose().normal().multiply(crossing.frontSide() ? 1 : -1)
+            : crossing.frame().getNormal().toVector();
         Vec3d rejected = bounce
             ? ArrivalMomentum.reflect(crossing.velocity(), normal, runtime.configuration().settings().getMain().portalPushbackMultiplier)
             : normal.multiply(3.0D * runtime.configuration().settings().getMain().portalPushbackMultiplier

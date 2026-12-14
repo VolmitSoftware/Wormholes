@@ -18,7 +18,6 @@ import art.arcane.wormholes.modded.client.render.dh.DhPortalRendering;
 import art.arcane.wormholes.modded.client.render.iris.IrisShadedViews;
 import art.arcane.wormholes.modded.client.render.stencil.FrameCamera;
 import art.arcane.wormholes.modded.client.render.stencil.PortalLayerMath;
-import art.arcane.wormholes.modded.client.render.stencil.PortalSurface;
 import art.arcane.wormholes.modded.client.render.stencil.PortalViewSelection;
 import art.arcane.wormholes.portal.ApertureKind;
 import com.mojang.blaze3d.pipeline.RenderTarget;
@@ -788,7 +787,7 @@ public final class ClientPortalRenderer {
         }
         if (toRoot.equals(new Matrix4d()) && StreamedViewHost.nested()) {
             portal.updateAffine();
-            if (portal.affine == null && !StreamedViewHost.visible(PortalSurface.of(portal.geometry), rootFrame)) {
+            if (!StreamedViewHost.visible(portal.geometry, portal.affine, rootFrame)) {
                 return false;
             }
             PortalViewport enclosing = viewport(StreamedViewHost.window(rootFrame), dimensions.width(), dimensions.height());

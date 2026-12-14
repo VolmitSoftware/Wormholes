@@ -5,6 +5,7 @@ import art.arcane.optics.crossing.GravityFrame;
 import art.arcane.optics.crossing.ScaleRule;
 
 import art.arcane.wormholes.rules.RuleDocument;
+import art.arcane.wormholes.nexus.FrameIo;
 import art.arcane.wormholes.nexus.NetworkMember;
 import art.arcane.optics.plate.ChunkLease;
 import art.arcane.optics.plate.ChunkLeaseRegistry;
@@ -207,6 +208,241 @@ public class MinecraftPortalRegistryTest extends MinecraftTestBase {
             verify(fixture.entity()).teleport(argThat((TeleportTransition transition) ->
                 transition.position().distanceTo(new Vec3(30.2, 64.2, 3.9)) < 1e-8
                     && transition.deltaMovement().distanceTo(new Vec3(0, 0, 0.4)) < 1e-8));
+        }
+    }
+
+    @Test
+    public void diskReloadRestoresCommittedLocationLinksAndSparseTravelMaskWithoutSavingPreviews() throws Exception {
+        Fixture f = fixture();
+        UUID first, second;
+        PortalPose committed;
+        try (var registry = f.registry()) {
+            var source = create(registry, f.level(), 0);
+            var destination = create(registry, f.level(), 10);
+            first = source.getId();
+            second = destination.getId();
+            registry.link(f.actor(), first, second);
+            committed = new PortalPose(new Vec3d(-24.5, 80.5, 15.5), Quaternion.IDENTITY, 2, 6);
+            source.placement().preview(committed, 3);
+            source.placement().commit();
+            registry.save(source);
+            source.placement().preview(new PortalPose(new Vec3d(32, 90, 10), Quaternion.IDENTITY, 4, 12), 4);
+            registry.save(source);
+            registry.flushWrites().join();
+        }
+        try (var registry = new MinecraftPortalRegistry(f.runtime(), options())) {
+            registry.load();
+            var restored = registry.get(first);
+            assertEquals(second, restored.getDestinationId());
+            assertEquals(committed, restored.pose());
+            assertEquals(committed, restored.previousPose(4));
+            assertEquals(null, registry.at(f.level(), new BlockPos(0, 64, 0)));
+            assertEquals(restored, registry.at(f.level(), new BlockPos(-25, 78, 15)));
+            assertTrue(restored.containsPose(0.5, 0.1));
+            assertFalse(restored.containsPose(0.5, 0.5));
+            assertTrue(restored.containsPose(0.5, 0.9));
+        }
+    }
+
+    @Test
+    public void movingEitherEndpointDuringChunkPreparationCancelsTheFlightAndReturnsTheLease() {
+        for (boolean moveSource : List.of(true, false)) {
+            Fixture f = fixture();
+            try (var registry = f.registry()) {
+                var source = create(registry, f.level(), 0);
+                var destination = create(registry, f.level(), 10);
+                registry.link(f.actor(), source.getId(), destination.getId());
+                destination.setPose(new PortalPose(new Vec3d(75, 80, -35), Quaternion.IDENTITY, 1, 3));
+                when(f.level().noCollision(eq(f.entity()), any(AABB.class))).thenReturn(true);
+                registry.tick();
+                verify(f.lease()).ready();
+                var changed = moveSource ? source : destination;
+                changed.placement().preview(new PortalPose(new Vec3d(76, 79, -35), Quaternion.IDENTITY, 1, 3), 17);
+                f.ready().complete(true);
+                f.tasks().removeFirst().run();
+                verify(f.entity(), never()).teleport(any(TeleportTransition.class));
+                verify(f.lease()).close();
+                assertFalse(registry.travelling(f.entity().getUUID()));
+            }
+        }
+    }
+
+    @Test
+    public void blockedExitChecksTheMappedBodyAtTheNewDestinationBeforeTeleporting() {
+        Fixture f = fixture();
+        try (var registry = f.registry()) {
+            var source = create(registry, f.level(), 0);
+            var destination = create(registry, f.level(), 10);
+            registry.link(f.actor(), source.getId(), destination.getId());
+            destination.setPose(new PortalPose(new Vec3d(-32.5, 80.5, 32.5), source.pose().rotation(), 1, 3));
+            when(f.level().noCollision(eq(f.entity()), any(AABB.class))).thenReturn(false);
+            registry.tick();
+            verify(f.runtime().leases()).retain(eq(f.level()), any(), eq(-3), eq(2));
+            f.ready().complete(true);
+            f.tasks().removeFirst().run();
+            verify(f.level()).noCollision(eq(f.entity()), argThat((AABB bounds) -> bounds.contains(-32.9, 79.5, 32.2)));
+            verify(f.entity(), never()).teleport(any(TeleportTransition.class));
+            verify(f.lease()).close();
+            assertFalse(registry.travelling(f.entity().getUUID()));
+        }
+    }
+
+    @Test
+    public void movingFramesTransferOnlyThisTicksRelativeVelocity() {
+        Fixture f = fixture();
+        try (var registry = f.registry()) {
+            var source = create(registry, f.level(), 0);
+            var destination = create(registry, f.level(), 10);
+            registry.link(f.actor(), source.getId(), destination.getId());
+            when(f.level().getGameTime()).thenReturn(19L);
+            source.placement().preview(new PortalPose(new Vec3d(0.7, 65.5, 0.5), source.pose().rotation(), 1, 3), 19);
+            destination.placement().preview(new PortalPose(new Vec3d(10.5, 65.5, 0.8), destination.pose().rotation(), 1, 3), 19);
+            when(f.level().noCollision(eq(f.entity()), any(AABB.class))).thenReturn(true);
+            when(f.entity().teleport(any(TeleportTransition.class))).thenReturn(f.entity());
+            registry.tick();
+            when(f.level().getGameTime()).thenReturn(20L);
+            f.ready().complete(true);
+            f.tasks().removeFirst().run();
+            verify(f.entity()).teleport(argThat((TeleportTransition transition) ->
+                transition.position().distanceTo(new Vec3(9.9, 64.2, 0.5)) < 1e-8
+                    && transition.deltaMovement().distanceTo(new Vec3(-0.6, 0, 0.3)) < 1e-8));
+            verify(f.lease()).close();
+        }
+    }
+
+    @Test
+    public void deferredCardinalCrossingCannotReplayAfterDestinationMoves() {
+        Fixture f = fixture();
+        var player = traveler(f);
+        var views = f.runtime().clientViews();
+        try (var registry = f.registry()) {
+            var source = create(registry, f.level(), 0);
+            var destination = create(registry, f.level(), 10);
+            registry.link(f.actor(), source.getId(), destination.getId());
+            when(views.deferTravel(player.getUUID(), source.getId())).thenReturn(true);
+            registry.tick();
+            verify(f.lease(), never()).ready();
+            destination.setPose(new PortalPose(new Vec3d(32, 80, 0), Quaternion.IDENTITY, 1, 3));
+            when(player.position()).thenReturn(new Vec3(-12, 64.2, 0.2));
+            registry.tick();
+            verify(f.lease(), never()).ready();
+        }
+    }
+
+    @Test
+    public void lateClientPredictionIsRejectedButWalkingThroughTheMovedPlaneStillLoadsTheExit() {
+        for (boolean entry : List.of(true, false)) {
+            Fixture f = fixture();
+            var player = traveler(f);
+            try (var registry = f.registry()) {
+                var source = create(registry, f.level(), 0);
+                var destination = create(registry, f.level(), 10);
+                registry.link(f.actor(), source.getId(), destination.getId());
+                var stale = new PlaneCrossing(source.getFrame(), source.getOrigin(), new Vec3d(0.1, 64.2, 0.2),
+                    new Vec3d(-0.4, 0, 0), Vec3d.UNIT_X.negate(), true);
+                var moved = entry ? source : destination;
+                moved.setPose(new PortalPose(new Vec3d(20.5, 65.5, 0.5), moved.pose().rotation(), 1, 3));
+                when(f.level().noCollision(eq(player), any(AABB.class))).thenReturn(true);
+                assertFalse(registry.crossSeamless(player, source.getId(), destination, stale));
+                verify(f.lease(), never()).ready();
+                when(f.runtime().clientViews().deferTravel(player.getUUID(), source.getId())).thenReturn(true);
+                if (entry) {
+                    player.xo = 21;
+                    when(player.position()).thenReturn(new Vec3(20.1, 64.2, 0.2));
+                }
+                registry.tick();
+                verify(f.lease()).ready();
+                f.ready().complete(false);
+                f.tasks().removeFirst().run();
+                verify(f.lease()).close();
+                verify(player, never()).teleport(any(TeleportTransition.class));
+            }
+        }
+    }
+
+    @Test
+    public void sweepingAPortalAcrossAStationaryPlayerOrTheirVehicleCannotTakeThemAlong() {
+        for (boolean riding : List.of(false, true)) {
+            Fixture f = fixture();
+            var player = traveler(f);
+            try (var registry = f.registry()) {
+                var source = create(registry, f.level(), 0);
+                var destination = create(registry, f.level(), 10);
+                registry.link(f.actor(), source.getId(), destination.getId());
+                when(f.level().getGameTime()).thenReturn(5L);
+                source.placement().preview(new PortalPose(new Vec3d(-2, 65.5, 0.5), source.pose().rotation(), 1, 3), 5);
+                Entity root = riding ? f.entity() : player;
+                root.xo = 0.1;
+                when(root.getDeltaMovement()).thenReturn(Vec3.ZERO);
+                if (riding) {
+                    when(player.getRootVehicle()).thenReturn(root);
+                    when(root.getPassengers()).thenReturn(List.of(player));
+                    when(root.getSelfAndPassengers()).thenAnswer(ignored -> Stream.of(root, player));
+                }
+                registry.tick();
+                verify(f.lease(), never()).ready();
+                verify(f.runtime().rules(), never()).depart(any(), any(), any());
+            }
+        }
+    }
+
+    @Test
+    public void rotatedBounceAndBackFaceMembranePushAlongThePlacedNormal() {
+        for (boolean bounce : List.of(true, false)) {
+            Fixture f = fixture();
+            try (var registry = f.registry()) {
+                var source = create(registry, f.level(), 0);
+                var destination = create(registry, f.level(), 10);
+                registry.link(f.actor(), source.getId(), destination.getId());
+                source.setPose(new PortalPose(new Vec3d(0.5, 65.5, 0.5), Quaternion.IDENTITY, 1, 3));
+                source.setBounce(bounce);
+                source.setMembrane(!bounce);
+                f.entity().xo = 0.5;
+                f.entity().zo = 0.1;
+                when(f.entity().position()).thenReturn(new Vec3(0.5, 64.2, 0.9));
+                when(f.entity().getDeltaMovement()).thenReturn(new Vec3(0, 0, 0.4));
+                registry.tick();
+                verify(f.entity()).setDeltaMovement(argThat(velocity ->
+                    Math.abs(velocity.x) < 1e-9 && Math.abs(velocity.y) < 1e-9 && velocity.z < 0));
+                verify(f.lease(), never()).ready();
+            }
+        }
+    }
+
+    @Test
+    public void aPoweredControlCanTriggerAtItsNewPositionAndQueuedOldSignalsAreIgnored() {
+        Fixture f = fixture();
+        var nexus = new MinecraftNexus(f.runtime());
+        when(f.runtime().nexus()).thenReturn(nexus);
+        when(f.runtime().stores()).thenReturn(MinecraftStorePaths.dedicated(directory.getRoot().toPath()));
+        when(f.level().hasNeighborSignal(any())).thenReturn(true);
+        when(f.runtime().schedule(any(), eq(1L))).thenAnswer(invocation -> {
+            f.tasks().add(invocation.getArgument(0));
+            return true;
+        });
+        try (var registry = f.registry(); nexus) {
+            nexus.start();
+            var source = create(registry, f.level(), 0);
+            var io = FrameIo.none().withOffset(-2, 0, 3).withAction(FrameIo.RedstoneAction.CLOSE);
+            source.setNexusValue("frameIo", io.toMap());
+            registry.save(source);
+            var old = MinecraftNexus.control(source, io);
+            nexus.blockChanged(f.level(), old);
+            assertEquals(1, f.tasks().size());
+            source.setPose(new PortalPose(new Vec3d(48.5, 80, 0.5), Quaternion.IDENTITY, 1, 3));
+            registry.save(source);
+            f.tasks().removeFirst().run();
+            assertTrue(source.isOutgoingTraversalsEnabled());
+            nexus.blockChanged(f.level(), old);
+            assertTrue(f.tasks().isEmpty());
+            var current = MinecraftNexus.control(source, io);
+            nexus.blockChanged(f.level(), current);
+            assertEquals(1, f.tasks().size());
+            f.tasks().removeFirst().run();
+            assertFalse(source.isOutgoingTraversalsEnabled());
+            assertFalse(source.isIncomingTraversalsEnabled());
+            nexus.blockChanged(f.level(), current);
+            assertTrue(f.tasks().isEmpty());
         }
     }
 
