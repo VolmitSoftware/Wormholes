@@ -52,10 +52,11 @@ final class HorizontalProjectionFixture {
                 if (plugin.getServer().getName().contains("Folia")) {
                     throw new IllegalStateException("Horizontal fixture requires Paper's single region");
                 }
-                setup(plugin, player);
+                setup(plugin, player, args.length > 2 && args[2].equals("control"));
             }
             case "crowd" -> {
                 boolean spread = args.length > 2 && args[2].equals("spread");
+                boolean grid = args.length > 2 && args[2].equals("grid");
                 int staged = 0;
                 for (Player viewer : player.getWorld().getPlayers()) {
                     if (!viewer.getName().matches("WhCrowd[0-9]+")) continue;
@@ -64,7 +65,19 @@ final class HorizontalProjectionFixture {
                     double radius = spread ? (0.2 + (staged % 23) * 0.06) : 0;
                     double x = 6.5 + Math.cos(angle) * radius;
                     double z = 8.5 + Math.sin(angle) * radius;
-                    if (viewer.teleport(new Location(player.getWorld(), x, 124, z, 0, 90))) staged++;
+                    double y = 124;
+                    if (grid) {
+                        // Multiple creative viewing heights. Keep player hitboxes apart
+                        // so collision impulses do not dominate ordinary entity traffic.
+                        x = 6.5 + (staged % 8 - 3.5) * 0.7;
+                        z = 8.5 + (staged / 8 % 8 - 3.5) * 0.7;
+                        y += (staged / 64) * 2;
+                        if (args.length > 3 && args[3].equals("flying")) {
+                            viewer.setFlying(true);
+                            viewer.setVelocity(new Vector());
+                        }
+                    }
+                    if (viewer.teleport(new Location(player.getWorld(), x, y, z, 0, 90))) staged++;
                 }
                 player.sendMessage("HORIZONTAL crowd=" + staged);
             }
@@ -98,7 +111,7 @@ final class HorizontalProjectionFixture {
         }
     }
 
-    private static void setup(JavaPlugin plugin, Player owner) {
+    private static void setup(JavaPlugin plugin, Player owner, boolean control) {
         World world = owner.getWorld();
         world.setGameRule(GameRules.RANDOM_TICK_SPEED, 0);
         world.setGameRule(GameRules.ADVANCE_TIME, false);
@@ -132,11 +145,11 @@ final class HorizontalProjectionFixture {
                 throw new IllegalStateException("Fixture source failed to link");
             }
         }
-        source.setProjectionMode(ProjectionMode.ON);
+        source.setProjectionMode(control ? ProjectionMode.OFF : ProjectionMode.ON);
         target.setProjectionMode(ProjectionMode.OFF);
         source.save();
         target.save();
-        owner.sendMessage("HORIZONTAL ready cells=37 direction=Down depth=" + source.getNetworkViewDepth()
+        owner.sendMessage("HORIZONTAL ready projection=" + source.getProjectionMode() + " cells=37 direction=Down depth=" + source.getNetworkViewDepth()
             + " pad=" + source.getNetworkViewLateralPad() + " open=" + source.isOpen()
             + " linked=" + source.hasTunnel() + " source=" + source.getId() + " target=" + target.getId());
     }

@@ -1,95 +1,31 @@
-import { ClientViewPeer, loadHarnessModule } from './support/clientview-client.mjs'
-import { BRICK_CELLS, CHANNEL, brickCellId, brickPaletteIds, capabilitySet, decodeS2C } from './support/clientview-codec.mjs'
+import { availableParallelism } from 'node:os'
+import { dirname } from 'node:path'
+import { Worker } from 'node:worker_threads'
 
-// Run only on an isolated Paper 26.4 instance with the horizontal fixture installed.
-// These protocol peers acknowledge terrain but never create game windows or audio devices.
-function connect(server, index, mesh, onError) {
-  const protocol = loadHarnessModule('minecraft-protocol')
-  const data = loadHarnessModule('minecraft-data')('26.4')
-  const username = 'WhCrowd' + (Number(process.env.WORMHOLES_VIEWER_OFFSET ?? 0) + index)
-  const client = protocol.createClient({ host: server.host, port: server.port, username, auth: 'offline', version: '26.4' })
-  const viewer = { client, username, ready: false, staged: false, bytes: 0, packets: 0, updates: 0, markers: new Map() }
-  const peer = mesh && new ClientViewPeer({
-    caps: capabilitySet('PLATES', 'MESH_RENDER', 'DEST_LIGHT', 'CONFIG_PHASE'),
-    frameLogLimit: 0, send: payload => client.write('custom_payload', { channel: CHANNEL, data: payload })
+function driver(server, fail) {
+  const worker = new Worker(new URL('./support/crowd-worker.mjs', import.meta.url), {
+    workerData: { host: server.host, port: server.port },
+    env: { ...process.env, WORMHOLES_MINEFLAYER_HARNESS: process.env.WORMHOLES_MINEFLAYER_HARNESS ?? dirname(process.argv[1]) }
   })
-  viewer.peer = peer
-  // Remember one actual projected emerald per viewer. A subsequent air packet
-  // somewhere else cannot satisfy the removal assertion.
-  const record = state => {
-    if (state && !viewer.markers.has(state)) viewer.markers.set(state, performance.now())
+  let pending
+  function failed(error) {
+    fail(error)
+    pending?.reject(error)
   }
-  client.on('error', onError)
-  client.on('end', reason => onError(new Error(username + ' disconnected ' + reason)))
-  client.on('kick_disconnect', reason => onError(new Error(username + ' kicked ' + JSON.stringify(reason))))
-  client.on('state', state => {
-    if (peer && state === 'configuration') client.writeChannel('minecraft:register', [CHANNEL])
+  worker.on('message', ({ error, viewers }) => {
+    if (error) failed(new Error(error))
+    else pending.resolve(viewers)
   })
-  client.on('login', () => {
-    if (peer) client.writeChannel('minecraft:register', [CHANNEL])
-    client.write('settings', { locale: 'en_US', viewDistance: 3, chatFlags: 0, chatColors: true, skinParts: 0,
-      mainHand: 1, enableTextFiltering: false, enableServerListing: false, particleStatus: 'all' })
-  })
-  client.on('chunk_batch_finished', () => client.write('chunk_batch_received', { chunksPerTick: 8 }))
-  let confirm
-  client.on('position', ({ teleportId, x, y, z, yaw, pitch }) => {
-    clearTimeout(confirm)
-    confirm = setTimeout(() => {
-      if (client.ended) return
-      client.write('teleport_confirm', { teleportId, x, y, z, yRot: yaw, xRot: pitch })
-      if (!viewer.ready) client.write('player_loaded', {})
-      viewer.ready = true
-      viewer.staged = y === 124 && pitch === 90
-    }, 50)
-  })
-  client.on('packet', (packet, meta, buffer) => {
-    try {
-      if (!viewer.staged) return
-      if (mesh || !['block_change', 'multi_block_change'].includes(meta.name)) return
-      viewer.packets++
-      viewer.bytes += buffer.length
-      const blocks = packet.records ?? [packet.type << 12]
-      viewer.updates += blocks.length
-      for (const block of blocks) {
-        const state = data.blocksByStateId[block >>> 12]?.name
-        record(state)
-        if (state !== 'emerald_block' && !viewer.emerald) continue
-        const section = packet.chunkCoordinates
-        const x = section ? (section.x << 4) + (block >> 8 & 15) : packet.location.x
-        const z = section ? (section.z << 4) + (block >> 4 & 15) : packet.location.z
-        const y = section ? (section.y << 4) + (block & 15) : packet.location.y
-        if (state === 'emerald_block') viewer.emerald ??= { x, y, z }
-        const cell = viewer.emerald
-        if (cell.x === x && cell.y === y && cell.z === z && ['air', 'barrier'].includes(state)) record('removed')
-      }
-    } catch (error) { onError(error) }
-  })
-  if (peer) client.on('packet', (packet, meta) => {
-    if (meta.name !== 'custom_payload' || packet.channel !== CHANNEL) return
-    try {
-      peer.handle(packet.data, meta.state)
-      const message = decodeS2C(packet.data, peer.caps).message
-      if (message.type !== 'MESH_SECTION') return
-      const { portalKey, generation, sectionX, sectionY, sectionZ, revision } = message
-      peer.send({ type: 'MESH_ACK', portalKey, generation, sectionX, sectionY, sectionZ, revision })
-      if (!viewer.staged) return
-      viewer.packets++
-      viewer.bytes += packet.data.length
-      viewer.updates++
-      const ids = brickPaletteIds(message.brick)
-      const section = [portalKey, generation, sectionX, sectionY, sectionZ].join(',')
-      if (viewer.emerald?.section === section && brickCellId(message.brick, viewer.emerald.index) === 0) record('removed')
-      if (ids.length === 1) record(peer.palette.get(ids[0])?.replace(/^minecraft:/, ''))
-      if (ids.length > 1 || peer.palette.get(ids[0]) === 'minecraft:emerald_block') {
-        for (let index = 0; index < BRICK_CELLS; index++) {
-          const state = peer.palette.get(brickCellId(message.brick, index))
-          if (state === 'minecraft:emerald_block') viewer.emerald ??= { section, index }
-          if (state) record(state.replace(/^minecraft:/, ''))
-        }
-      }
-    } catch (error) { onError(error) }
-  })
-  return viewer
+  worker.on('error', failed)
+  worker.on('exit', code => failed(new Error('Crowd driver exited with code ' + code)))
+  return {
+    connect: (index, mesh) => worker.postMessage({ request: 'connect', index, mesh }),
+    sample: request => new Promise((resolve, reject) => {
+      pending = { resolve, reject }
+      worker.postMessage({ request })
+    }),
+    close: () => worker.postMessage({ request: 'close' })
+  }
 }
 
 export default {
@@ -104,17 +40,31 @@ export default {
     const single = process.env.WORMHOLES_COMMAND_EDITS === 'setblock'
     const settleMs = Number(process.env.WORMHOLES_SETTLE_MS ?? 3000)
     context.expect(Number.isFinite(settleMs) && settleMs >= 0, 'Valid settle interval')
-    const viewers = []
+    let viewers = []
+    const drivers = []
     const spread = process.env.WORMHOLES_SPREAD === 'true'
+    const layout = process.env.WORMHOLES_GRID === 'true' ? 'grid' : spread ? 'spread' : 'center'
+    const control = process.env.WORMHOLES_CONTROL === 'true'
+    const flying = layout === 'grid' && process.env.WORMHOLES_FLYING === 'true'
     const locatorBar = process.env.WORMHOLES_LOCATOR_BAR !== 'false'
-    const report = context.report.crowd = { count, mode, spread, locatorBar, commands: single ? 'setblock' : commands, settleMs, phases: [] }
+    const report = context.report.crowd = { count, mode, layout, flying, control, locatorBar, commands: single ? 'setblock' : commands, settleMs, phases: [] }
     let failure
     let closing = false
     const fail = error => { if (!closing) failure ??= error }
-    const wait = (predicate, label) => context.waitUntil(() => {
+    async function snapshot(request = 'sample') {
       if (failure) throw failure
-      return viewers.every(predicate)
-    }, { label, timeoutMs: 60000 })
+      viewers = (await Promise.all(drivers.map(d => d.sample(request)))).flat()
+      if (failure) throw failure
+    }
+    async function wait(predicate, label) {
+      const until = performance.now() + 60000
+      do {
+        await snapshot()
+        if (viewers.length === count && viewers.every(predicate)) return
+        await context.sleep(40)
+      } while (performance.now() < until)
+      throw new Error('Timed out waiting for ' + label)
+    }
     async function edit(block) {
       if (single) {
         await context.command('/minecraft:setblock 134 115 8 ' + block, /changed the block|block changed|set block/i)
@@ -134,7 +84,7 @@ export default {
           const group = viewers.filter(v => !!v.peer === (path === 'mesh'))
           const values = group.map(v => v.markers.get(phase.name) - start).sort((a, b) => a - b)
           phase[path] = { count: group.length, median: values[Math.floor(group.length / 2)], max: values.at(-1),
-            bytes: group.reduce((n, v) => n + v.client.socket.bytesRead - v.startBytes, 0) }
+            bytes: group.reduce((n, v) => n + v.wireBytes, 0) }
         }
       }
       console.error('delivery ms', phase.median, phase.max)
@@ -144,43 +94,62 @@ export default {
       const phase = { name, ready: viewers.filter(v => v.ready).length, staged: viewers.filter(v => v.staged).length,
         viewers: viewers.filter(v => v.updates > 0).length, packets: total('packets'), bytes: total('bytes'),
         // TCP payload received since staging includes normal gameplay and compression.
-        wireBytes: viewers.reduce((sum, v) => sum + (v.startBytes == null ? 0 : v.client.socket.bytesRead - v.startBytes), 0),
+        wireBytes: viewers.reduce((sum, v) => sum + v.wireBytes, 0),
         states: [...(viewers[0]?.markers.keys() ?? [])].slice(0, 20), session: viewers[0]?.peer?.state,
         violations: viewers.filter(v => v.peer?.violationCount).length,
         missing: viewers.filter(v => !v.updates).slice(0, 5).map(v => ({
-          name: v.username, state: v.peer?.state, received: v.peer?.s2c.byType.MESH_SECTION?.frames,
-          portals: v.peer?.portals.size, receivedTypes: Object.keys(v.peer?.s2c.byType ?? {})
+          name: v.username, state: v.peer?.state, received: v.peer?.received,
+          portals: v.peer?.portals, receivedTypes: v.peer?.types
         })) }
       report.phases.push(phase)
       console.error(JSON.stringify(phase))
       return phase
     }
     try {
-      await context.command('/whtest horizontal setup', /HORIZONTAL ready/, 60000)
+      await context.command('/whtest horizontal setup' + (control ? ' control' : ''),
+        control ? /HORIZONTAL ready projection=OFF/ : /HORIZONTAL ready/, 60000)
       // Large crowds can saturate a single protocol driver with player locator updates.
       // The optional isolation run suppresses only that vanilla traffic on the disposable fixture.
       await context.command('/gamerule minecraft:locator_bar ' + locatorBar, /locator_bar/i)
       await context.command('/setworldspawn -112 -60 0', /spawn point|spawn location/i)
       await context.command('/tp @s 0 124 0 0 -90', /Teleported/i)
+      // Each peer decodes every nearby player's traffic. Scale the number of
+      // event loops with the crowd, leaving CPU available to the test server.
+      report.drivers = Math.min(availableParallelism(), Math.ceil(count / 32))
+      for (let i = 0; i < report.drivers; i++) drivers.push(driver(context.server, fail))
       for (let i = 0; i < count; i++) {
         if (failure) throw failure
-        viewers.push(connect(context.server, i, mode === 'mesh' || (mode === 'mixed' && i % 2 === 1), fail))
+        drivers[(i + Math.floor(i / drivers.length)) % drivers.length].connect(i, mode === 'mesh' || (mode === 'mixed' && i % 2 === 1))
         await context.sleep(110)
       }
       await wait(v => v.ready, 'connection')
       await context.sleep(1200)
       await context.command('/whtest horizontal ticks reset', /ticksReset/)
-      for (const v of viewers) v.startBytes = v.client.socket.bytesRead
+      await snapshot('start')
       const stagedAt = performance.now()
-      await context.command('/whtest horizontal crowd' + (spread ? ' spread' : ''), new RegExp('HORIZONTAL crowd=' + count + '$'), 20000)
+      await context.command('/whtest horizontal crowd ' + layout + (flying ? ' flying' : ''), new RegExp('HORIZONTAL crowd=' + count + '$'), 20000)
       await wait(v => v.staged, 'viewers facing aperture')
+      if (control) {
+        await context.sleep(settleMs)
+        await snapshot()
+        report.ticks = await context.command('/whtest horizontal ticks', /HORIZONTAL ticks count=/)
+        context.expect(viewers.every(v => !v.peer || v.updates === 0), 'No mesh sections with projection disabled')
+        return
+      }
       await wait(v => v.updates > 0, 'initial projection')
       report.firstUpdateAllMs = performance.now() - stagedAt
+      for (const path of ['vanilla', 'mesh']) {
+        const group = viewers.filter(v => !!v.peer === (path === 'mesh'))
+        if (group.length) report[path] = { count: group.length,
+          firstUpdateAllMs: Math.max(...group.map(v => v.firstUpdate - stagedAt)) }
+      }
       console.error('initial all ms', report.firstUpdateAllMs)
       await context.sleep(settleMs)
+      await snapshot()
       sample('initial').ticks = await context.command('/whtest horizontal ticks', /HORIZONTAL ticks count=/)
       await context.command('/whtest horizontal ticks reset', /ticksReset/)
       for (const block of ['gold_block', 'diamond_block', 'emerald_block']) {
+        await snapshot()
         context.expect(viewers.every(v => !v.markers.has(block)), 'Marker absent before ' + block)
         const start = performance.now()
         await edit(block)
@@ -188,6 +157,7 @@ export default {
         latency(sample(block), start)
         await context.sleep(1000)
       }
+      await snapshot()
       context.expect(viewers.every(v => v.emerald && !v.markers.has('removed')), 'Each viewer has a live emerald cell')
       const removeAt = performance.now()
       await edit('air')
@@ -210,16 +180,17 @@ export default {
         report.example = diagnostics[0]
         console.error('projectors', report.projectors, 'incremental edits', report.patches)
       }
-      context.expect(!viewers.some(v => v.peer?.violationCount), 'No ClientView protocol violations', viewers[0].peer?.violations)
+      await snapshot()
+      context.expect(!viewers.some(v => v.peer?.violationCount), 'No ClientView protocol violations')
       context.expect(viewers.every(v => !v.peer || v.peer.state === 'CLIENT_VIEW'), 'All modded peers stayed in ClientView mode')
       if (failure) throw failure
     } finally {
       closing = true
+      report.traffic = viewers.filter(v => v.traffic).map(v => ({
+        path: v.peer ? 'mesh' : 'vanilla', username: v.username, types: v.traffic
+      }))
       sample('final')
-      for (const v of viewers) {
-        if (v.peer) v.peer.close()
-        v.client.end()
-      }
+      for (const d of drivers) d.close()
     }
   }
 }
