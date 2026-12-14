@@ -61,6 +61,8 @@ import it.unimi.dsi.fastutil.HashCommon;
 
 public final class ProjectionClaimArbiter {
     static final String BLOCK_MAPPING_FAILURE_REASON = "RENDER_CLAIM_BLOCK_MAPPING_FAILED";
+    private static final ProjectionCollisionStandIn<Material> COLLISION = new ProjectionCollisionStandIn<>(
+        ProjectionWorldView::isAir, material -> material.isBlock() && material.isSolid(), Material.BARRIER);
     static final int DENSE_SECTION_SORT_THRESHOLD = 128;
     // The same 131,072-slot maps handle 65,536 through 98,304 entries.
     private static final int MAX_BATCH_SLOTS = 1 << 17;
@@ -810,12 +812,17 @@ public final class ProjectionClaimArbiter {
                         BlockData sentData = observerClaims.sentBlocks.get(key);
                         BlockData claimData = winner.getData();
                         BlockData winnerData = claimData;
-                        if (ProjectionWorldView.isAir(claimData.getMaterial())) {
+                        Material projected = claimData.getMaterial();
+                        if (COLLISION.needsLocal(projected)) {
                             if (!localViewResolved) {
                                 localView = viewProvider.authoritativeView(localWorld);
                                 localViewResolved = true;
                             }
-                            winnerData = CollisionStandIn.RULE.outgoing(claimData, localView == null ? null : localView.sampleBlockData(x, y, z));
+                            // A full local BlockData is only needed for restoration. The
+                            // collision decision is identical for every state of a material.
+                            if (localView != null && COLLISION.outgoing(projected, localView.material(x, y, z)) == Material.BARRIER) {
+                                winnerData = CollisionStandIn.BARRIER;
+                            }
                         }
                         if (sentData != null && sentData.equals(winnerData)) {
                             continue;
@@ -1667,15 +1674,6 @@ public final class ProjectionClaimArbiter {
     }
 
     private static final class CollisionStandIn {
-        private static final ProjectionCollisionStandIn<BlockData> RULE = new ProjectionCollisionStandIn<BlockData>(
-            data -> ProjectionWorldView.isAir(data.getMaterial()), CollisionStandIn::collidable, Material.BARRIER.createBlockData());
-
-        private CollisionStandIn() {
-        }
-
-        private static boolean collidable(BlockData data) {
-            Material material = data.getMaterial();
-            return material != null && material.isBlock() && material.isSolid();
-        }
+        private static final BlockData BARRIER = Material.BARRIER.createBlockData();
     }
 }

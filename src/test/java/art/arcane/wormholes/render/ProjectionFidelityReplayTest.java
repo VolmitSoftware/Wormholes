@@ -9,6 +9,8 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
@@ -240,6 +242,34 @@ final class ProjectionFidelityReplayTest {
             packets.fail(failed);
             fixture.retry();
             assertEquals(3, fixture.lightPackets.size());
+        }
+    }
+
+    @Test
+    void projectedAirOnlyNeedsTheLocalMaterialUntilTheBlockIsRestored() {
+        try (ProjectionBlockPacketFixture packets = new ProjectionBlockPacketFixture(OBSERVER)) {
+            FidelityFixture fixture = new FidelityFixture();
+            packets.send(fixture.tracker, packets.chunk(0, 0));
+            List<BlockData> sent = new ArrayList<>();
+            List<PacketSendEvent> writes = fixture.observeBlocks(packets, sent);
+            when(fixture.data.getMaterial()).thenReturn(Material.CAVE_AIR);
+            BlockData local = mock(BlockData.class);
+            when(local.getMaterial()).thenReturn(Material.WATER);
+            when(fixture.view.material(2, 2, 2)).thenReturn(Material.WATER);
+            when(fixture.view.sampleBlockData(2, 2, 2)).thenReturn(local);
+
+            fixture.claim();
+            verify(fixture.view).material(2, 2, 2);
+            verify(fixture.view, never()).sampleBlockData(anyInt(), anyInt(), anyInt());
+            assertEquals(fixture.data, sent.getLast());
+            packets.finish(writes.getLast());
+
+            fixture.arbiter.release(fixture.observer, OWNER, fixture.world, false);
+            assertEquals(local, sent.getLast());
+            verify(fixture.view).sampleBlockData(2, 2, 2);
+            packets.finish(writes.getLast());
+            fixture.retry();
+            assertTrue(fixture.arbiter.isIdle());
         }
     }
 
