@@ -2,6 +2,8 @@ package art.arcane.wormholes.modded.client.render;
 
 import org.joml.Matrix4f;
 import org.joml.Matrix4d;
+import org.joml.Matrix4dc;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4fc;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
@@ -48,6 +50,12 @@ final class PortalProjection {
             .m10(y.x()).m11(y.y()).m12(y.z())
             .m20(z.x()).m21(z.y()).m22(z.z())
             .m30(origin.x()).m31(origin.y()).m32(origin.z());
+    }
+
+    /** Subtract in world precision before converting to the GPU matrix, just as terrain does. */
+    static Matrix4f apertureView(Matrix4fc rotation, Vec3 eye, Matrix4dc meshToSource) {
+        return new Matrix4f(meshToSource).setTranslation((float) (meshToSource.m30() - eye.x),
+            (float) (meshToSource.m31() - eye.y), (float) (meshToSource.m32() - eye.z)).mulLocal(rotation);
     }
 
     static Vector4f clipDistance(Matrix4fc projection, Matrix4fc viewRotation, Vector4fc cameraPlane) {

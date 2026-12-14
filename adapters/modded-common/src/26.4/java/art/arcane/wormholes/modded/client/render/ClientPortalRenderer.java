@@ -1957,7 +1957,7 @@ public final class ClientPortalRenderer {
             Matrix4f apertureProjection = parentRow == ProjectionTable.NO_PARENT ? new Matrix4f(frameProjection)
                 : new Matrix4f(mergedRows.get(parentRow).contentProjection);
             MergedProjection projection = new MergedProjection(row, parentRow, depth, portal.viewport, clippedProjection(portal),
-                new Matrix4f(camera.viewRotationMatrix), apertureProjection, mergedApertureView(portal),
+                new Matrix4f(camera.viewRotationMatrix), apertureProjection, apertureView(portal),
                 portal.contentToRoot.determinant3x3() < 0, portal.apertureMesh, shaped, shaped ? portal.apertureFeather : 0.0f,
                 portal.scene.coating(), portal.scene.geometry().mirror(), portal.environment, camera);
             ProjectionCullTable.planes(MergedProjection.cullMatrix(portal.viewport, camera, frameProjection, dimensions.width(), dimensions.height())
@@ -1995,17 +1995,6 @@ public final class ClientPortalRenderer {
         } finally {
             camera = rootCamera;
         }
-    }
-
-    /** The model view the aperture mesh composites with, as {@link #composite} writes it from the projection's camera. */
-    private static Matrix4f mergedApertureView(Portal portal) {
-        CameraRenderState view = portal.camera;
-        if (portal.affine == null) {
-            return new Matrix4f(view.viewRotationMatrix).translate((float) (portal.scene.geometry().originX() - view.pos.x),
-                (float) (portal.scene.geometry().originY() - view.pos.y), (float) (portal.scene.geometry().originZ() - view.pos.z));
-        }
-        return new Matrix4f(view.viewRotationMatrix).translate((float) -view.pos.x, (float) -view.pos.y, (float) -view.pos.z)
-            .mul(new Matrix4f(portal.affine.meshToSource()));
     }
 
     private boolean renderTree(Portal portal, Matrix4d toRoot, PortalViewport parentViewport, ApertureCoverage parentCoverage,
@@ -3250,16 +3239,14 @@ public final class ClientPortalRenderer {
             Optional.empty(), main.getDepthTextureView(), OptionalDouble.empty());
     }
 
-    private Matrix4f apertureView(Portal portal) {
+    private static Matrix4f apertureView(Portal portal) {
+        CameraRenderState view = portal.camera;
         if (portal.affine != null) {
-            return new Matrix4f(rootCamera.viewRotationMatrix).translate((float) -rootCamera.pos.x,
-                (float) -rootCamera.pos.y, (float) -rootCamera.pos.z).mul(new Matrix4f(portal.toRoot))
-                .mul(new Matrix4f(portal.affine.meshToSource()));
+            return PortalProjection.apertureView(view.viewRotationMatrix, view.pos, portal.affine.meshToSource());
         }
         ApertureDescriptor geometry = portal.scene.geometry();
-        return new Matrix4f(rootCamera.viewRotationMatrix).translate((float) -rootCamera.pos.x,
-            (float) -rootCamera.pos.y, (float) -rootCamera.pos.z).mul(new Matrix4f(portal.toRoot))
-            .translate(geometry.originX(), geometry.originY(), geometry.originZ());
+        return new Matrix4f(view.viewRotationMatrix).translate((float) (geometry.originX() - view.pos.x),
+            (float) (geometry.originY() - view.pos.y), (float) (geometry.originZ() - view.pos.z));
     }
 
     private static PortalTerrainMaterials shadedMaterials() {
@@ -4249,8 +4236,7 @@ public final class ClientPortalRenderer {
     }
 
     private Matrix4f affineApertureView(Portal portal) {
-        return new Matrix4f(camera.viewRotationMatrix).translate((float) -camera.pos.x, (float) -camera.pos.y, (float) -camera.pos.z)
-            .mul(new Matrix4f(portal.affine.meshToSource()));
+        return PortalProjection.apertureView(camera.viewRotationMatrix, camera.pos, portal.affine.meshToSource());
     }
 
     private GpuBufferSlice transform(int x, int y, int z) {

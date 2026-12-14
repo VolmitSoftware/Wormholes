@@ -2017,8 +2017,7 @@ public final class ClientPortalRenderer {
     }
 
     private Matrix4f affineApertureView(Portal portal) {
-        return new Matrix4f(camera.viewRotation()).translate((float) -camera.pos().x, (float) -camera.pos().y, (float) -camera.pos().z)
-            .mul(new Matrix4f(portal.affine.meshToSource()));
+        return PortalProjection.apertureView(camera.viewRotation(), camera.pos(), portal.affine.meshToSource());
     }
 
     private Matrix4f apertureTransform(ApertureDescriptor geometry) {

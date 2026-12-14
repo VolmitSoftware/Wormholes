@@ -1,6 +1,7 @@
 package art.arcane.wormholes.modded.client.render;
 
 import org.joml.Matrix4f;
+import net.minecraft.world.phys.Vec3;
 import art.arcane.optics.math.Vec3d;
 import org.joml.Matrix4d;
 import org.joml.Vector3d;
@@ -18,6 +19,30 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 public class PortalProjectionTest {
+    @Test
+    public void tiltedAndReflectedAperturesKeepSubBlockMotionAtTheWorldBorder() {
+        var rotation = new Matrix4f().rotateXYZ(.98f, -.71f, .61f);
+        for (int sign : new int[] {-1, 1}) {
+            double border = sign * 29_999_921.0;
+            Vec3 eye = new Vec3(border + .375, 79.8125, -border - .9375);
+            for (int step = 0; step <= 64; step++) {
+                Matrix4d mesh = new Matrix4d().translation(border + step / 64.0, 78.125, -border + .5)
+                    .rotateXYZ(1.561, .54, -.2).scale(sign * .25, .75, 1);
+                Matrix4f actual = PortalProjection.apertureView(rotation, eye, mesh);
+                Matrix4d reference = new Matrix4d(rotation).translate(-eye.x, -eye.y, -eye.z).mul(mesh);
+                for (int corner = 0; corner < 4; corner++) {
+                    int x = (corner & 1) * 8;
+                    int y = (corner & 2) * 4;
+                    Vector3d point = reference.transformPosition(new Vector3d(x, y, 0));
+                    Vector3f output = actual.transformPosition(new Vector3f(x, y, 0));
+                    assertEquals(point.x, output.x, 2e-6);
+                    assertEquals(point.y, output.y, 2e-6);
+                    assertEquals(point.z, output.z, 2e-6);
+                }
+            }
+        }
+    }
+
     @Test
     public void everySignedAxisBasisKeepsRotationReflectionAndInversePointMappingConsistent() {
         int rotations = 0;
