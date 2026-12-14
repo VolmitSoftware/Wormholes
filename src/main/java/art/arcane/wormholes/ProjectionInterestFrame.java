@@ -77,7 +77,6 @@ final class ProjectionInterestFrame {
         }
         try (ProjectionBudgetLedger.ObserverFrame observerBudget = frameBudget.beginObserver(observer.getUniqueId())) {
             List<PortalProjector> projected = new ArrayList<PortalProjector>();
-            claimArbiter.beginFrame(observer, observer.getWorld(), false);
             localEntityOcclusion.beginFrame(observer);
             try {
                 if (skinWork) {
@@ -115,6 +114,12 @@ final class ProjectionInterestFrame {
         World observerWorld = observer.getWorld();
         Location observerLocation = observer.getLocation();
         Location eye = observer.getEyeLocation();
+        // Existing overlays must batch pending repairs with releases even
+        // when ClientView takes ownership of the last vanilla projection.
+        boolean trackingBlocks = claimArbiter.tracksObserver(observerId);
+        if (trackingBlocks) {
+            claimArbiter.beginFrame(observer, observerWorld, false);
+        }
         claimArbiter.retryPending(observer, observerWorld);
         List<ILocalPortal> candidates = new ArrayList<ILocalPortal>();
         for (ILocalPortal portal : active.candidates(observerWorld, observerLocation)) {
@@ -176,6 +181,9 @@ final class ProjectionInterestFrame {
         interestSet.closeUnplanned(observerId, interestedIds, frameTick, FidelitySettings.dissolveTicks);
         interestSet.setRtpTargets(observerId, resolvedRtpTargets);
         List<PortalProjector> retiring = interestSet.retiringProjectors(observerId);
+        if (!trackingBlocks && (!interested.isEmpty() || !retiring.isEmpty())) {
+            claimArbiter.beginFrame(observer, observerWorld, false);
+        }
         List<GazeScheduler.Candidate<ILocalPortal>> blockCandidates =
             new ArrayList<GazeScheduler.Candidate<ILocalPortal>>(interested.size() + retiring.size());
         for (ILocalPortal portal : interested) {

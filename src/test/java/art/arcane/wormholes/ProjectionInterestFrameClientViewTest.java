@@ -86,7 +86,31 @@ final class ProjectionInterestFrameClientViewTest {
 
         verify(interestSet).closeUnplanned(eq(observerId), eq(Set.of()), eq(1L), anyInt());
         verify(interestSet, never()).obtain(portal, observer);
+        verify(claimArbiter, never()).beginFrame(any(), any(), anyBoolean());
         verify(claimArbiter).flushFrame(observer);
+    }
+
+    @Test
+    void aRemoteObserverWithNoPortalsDoesNotCreateBlockState() {
+        var empty = PortalCandidateSnapshot.captureProjection(List.of());
+        var remaining = new AtomicInteger();
+        frame(new Routing(false, false)).project(observer, empty, remaining, 2, true, true, 1L, false, empty,
+            ledger.beginFrame(30_000));
+        assertEquals(2, remaining.get());
+        verify(claimArbiter, never()).beginFrame(any(), any(), anyBoolean());
+    }
+
+    @Test
+    void switchingToClientViewFinishesPendingVanillaRepairsInTheSameFrame() {
+        when(claimArbiter.tracksObserver(observerId)).thenReturn(true);
+        frame(new Routing(false, true)).project(observer, active, new AtomicInteger(), 1, true, true, 1L, false, active,
+            ledger.beginFrame(30_000));
+
+        var order = org.mockito.Mockito.inOrder(claimArbiter, interestSet);
+        order.verify(claimArbiter).beginFrame(observer, observer.getWorld(), false);
+        order.verify(claimArbiter).retryPending(observer, observer.getWorld());
+        order.verify(interestSet).closeUnplanned(eq(observerId), eq(Set.of()), eq(1L), anyInt());
+        order.verify(claimArbiter).flushFrame(observer);
     }
 
     @Test
@@ -97,6 +121,7 @@ final class ProjectionInterestFrameClientViewTest {
 
         verify(interestSet).closeUnplanned(eq(observerId), eq(Set.of(portalId)), eq(1L), anyInt());
         verify(interestSet).obtain(portal, observer);
+        verify(claimArbiter).beginFrame(observer, observer.getWorld(), false);
     }
 
     private ProjectionInterestFrame frame(ClientViewRouting routing) {

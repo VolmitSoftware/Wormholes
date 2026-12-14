@@ -588,6 +588,10 @@ public final class ProjectionClaimArbiter {
         }
     }
 
+    public boolean tracksObserver(UUID observerId) {
+        return observers.containsKey(observerId);
+    }
+
     public boolean isIdle() {
         return observers.isEmpty();
     }
