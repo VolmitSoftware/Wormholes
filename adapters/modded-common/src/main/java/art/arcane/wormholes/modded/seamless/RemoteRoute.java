@@ -16,7 +16,7 @@ public final class RemoteRoute {
     private final UUID sourceId;
     private final UUID destinationId;
     private final ServerLevel level;
-    private final Vec3d anchor;
+    private Vec3d anchor;
     private final RouteStream stream;
     private final IntOpenHashSet paired = new IntOpenHashSet();
     private Long2ObjectOpenHashMap<ChunkLease> leases = new Long2ObjectOpenHashMap<>();
@@ -64,6 +64,13 @@ public final class RemoteRoute {
 
     public Vec3d anchor() {
         return anchor;
+    }
+
+    void anchor(Vec3d position) {
+        if (!anchor.equals(position)) {
+            anchor = Objects.requireNonNull(position);
+            viewersDirty();
+        }
     }
 
     public RouteStream stream() {

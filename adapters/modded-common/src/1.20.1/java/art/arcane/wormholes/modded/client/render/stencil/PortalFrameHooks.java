@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client.render.stencil;
 
+import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
 import art.arcane.wormholes.modded.mixin.client.PortalLevelRendererAccess;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -37,6 +38,10 @@ public final class PortalFrameHooks {
             partialTicks);
         PortalStencilRenderer stencil = PortalStencilRenderer.instance();
         if (!inLayer()) {
+            WormholesClient client = WormholesClient.instance();
+            if (client != null) {
+                client.session().beginRenderFrame();
+            }
             stencil.prepareFrame(renderer, frame);
             ClientPortalRenderer streamed = ClientPortalRenderer.instance();
             if (stencil.meshViews()) {

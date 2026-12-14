@@ -3,6 +3,7 @@ package art.arcane.wormholes.modded;
 import art.arcane.wormholes.PortalToolHolderPolicy;
 import art.arcane.optics.aperture.ApertureCells;
 import art.arcane.optics.math.Box;
+import art.arcane.optics.math.Vec3d;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
@@ -174,7 +175,10 @@ final class MinecraftPortalLookLabels implements AutoCloseable {
             if (!holdingPortalTool && !portal.isPublicLookLabel()) {
                 continue;
             }
-            if (isLookingAt(portal.getGeometry(), position, eye, look)) {
+            boolean looking = portal.hasPose()
+                ? portal.pose().pick(new Vec3d(eye.x, eye.y, eye.z), new Vec3d(look.x, look.y, look.z), LOOK_DISTANCE, portal::containsPose) != null
+                : isLookingAt(portal.getGeometry(), position, eye, look);
+            if (looking) {
                 onLooking(player, portal, holdingPortalTool);
             }
         }

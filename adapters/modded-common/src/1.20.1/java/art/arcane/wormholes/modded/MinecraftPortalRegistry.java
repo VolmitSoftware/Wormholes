@@ -13,6 +13,9 @@ import art.arcane.wormholes.localization.TransitMessages;
 import art.arcane.wormholes.localization.WormholesMessages;
 import art.arcane.optics.crossing.ScaleRule;
 import art.arcane.optics.frame.Similarity;
+import art.arcane.optics.frame.OpticTransform;
+import art.arcane.optics.portal.PortalPose;
+import art.arcane.optics.transform.Affine;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.api.traversal.TraversalKind;
 import art.arcane.wormholes.api.traversal.TraversalRefundReason;
@@ -128,6 +131,10 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
         return List.copyOf(portals.values());
     }
 
+    void placementChanged() {
+        revision++;
+    }
+
     public long revision() {
         runtime.requireServerThread();
         return revision;
@@ -142,7 +149,8 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
         runtime.requireServerThread();
         String worldKey = level.dimension().location().toString();
         for (MinecraftPortal portal : portals.values()) {
-            if (worldKey.equals(portal.getWorldKey()) && portal.getBuiltGeometry().containsBlock(position.getX(), position.getY(), position.getZ())) {
+            if (worldKey.equals(portal.getWorldKey()) && (portal.hasPose() ? PortalFootprint.contains(portal.pose(), position)
+                : portal.getBuiltGeometry().containsBlock(position.getX(), position.getY(), position.getZ()))) {
                 return portal;
             }
         }
@@ -370,8 +378,9 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
             if (level == null || !universal && !random && !resolving && !runtime.nexus().perTraveler(source) && !MinecraftGatewayPolicies.active(source) && (destination == null || !destination.isOpen())) {
                 continue;
             }
-            Box area = source.getGeometry().captureZone(radius);
-            AABB search = new AABB(area.getXa(), area.getYa(), area.getZa(), area.getXb(), area.getYb(), area.getZb());
+            boolean placed = source.hasPose() || destination != null && destination.hasPose();
+            AABB search = source.hasPose() ? PlacedPortalTravel.search(source, level.getGameTime(), radius)
+                : aabb(source.getGeometry().captureZone(radius));
             boolean contact = EndPortalContact.applies(source.getDimensionalKind(), source.getFrame().getNormal());
             for (Entity entity : captureEntities(source, level, search)) {
                 Entity root = entity.getRootVehicle();
@@ -390,7 +399,7 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
                     continue;
                 }
                 visited.add(root.getUUID());
-                if (!random && root instanceof ServerPlayer player && runtime.clientViews().deferTravel(player.getUUID(), source.getId())) {
+                if (!placed && !random && root instanceof ServerPlayer player && runtime.clientViews().deferTravel(player.getUUID(), source.getId())) {
                     deferredCrossings.putIfAbsent(root.getUUID(), new DeferredCrossing(player, source, level, source.getDestinationId(), source.getDestinationServer(), crossing, now + 2_500L));
                     continue;
                 }
@@ -469,9 +478,29 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
     }
 
     public static Passage passage(MinecraftPortal source, MinecraftPortal destination, PlaneCrossing crossing) {
+        return passage(source, destination, crossing, Long.MIN_VALUE, Long.MIN_VALUE);
+    }
+
+    private static Passage passage(MinecraftPortal source, MinecraftPortal destination, PlaneCrossing crossing, long fromTick, long toTick) {
         ScaleRule rule = source.getScaleRule();
         SizeRatio ratio = sizeRatio(source, destination, rule);
-        return new Passage(crossing.toward(destination.getFrame(), destination.getOrigin(), rule.travelScale(ratio)), rule, ratio);
+        double scale = rule.travelScale(ratio);
+        PlacedPortalTravel placed = source.hasPose() || destination.hasPose()
+            ? PlacedPortalTravel.capture(source, destination, scale, fromTick, toTick) : null;
+        return new Passage(crossing.toward(destination.getFrame(), destination.getOrigin(), scale), rule, ratio, placed);
+    }
+
+    public static Affine affineToward(MinecraftPortal source, MinecraftPortal destination) {
+        return affineToward(source, destination, source.pose(), destination == null ? null : destination.pose());
+    }
+
+    public static Affine affineToward(MinecraftPortal source, MinecraftPortal destination, PortalPose entry, PortalPose exit) {
+        if (source.isMirrorMode()) {
+            Affine placement = source.basePose().toward(entry, 1);
+            Affine reflection = Affine.of(OpticTransform.mirror(source.getFrame(), source.getOrigin(), source.getMirrorRotation()));
+            return placement.compose(reflection).compose(placement.inverse());
+        }
+        return entry.toward(exit, source.getScaleRule().travelScale(sizeRatio(entry, exit)));
     }
 
     public static Similarity towardDestination(MinecraftPortal source, MinecraftPortal destination, boolean front) {
@@ -488,12 +517,21 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
         if (rule.mode() == ScaleRule.Mode.OFF) {
             return SizeRatio.UNIT;
         }
+        if (source.hasPose() || destination.hasPose()) {
+            return sizeRatio(source.pose(), destination.pose());
+        }
         Box sourceArea = source.getGeometry().getArea();
         Box destinationArea = destination.getGeometry().getArea();
         if (sourceArea == null || destinationArea == null) {
             return SizeRatio.UNIT;
         }
         return SizeRatio.between(source.getFrame(), sourceArea, destination.getFrame(), destinationArea);
+    }
+
+    private static SizeRatio sizeRatio(PortalPose from, PortalPose to) {
+        double x = to.width() / from.width();
+        double y = to.height() / from.height();
+        return new SizeRatio(Math.min(x, y), Math.abs(x - y) <= SizeRatio.EXACT_TOLERANCE);
     }
 
     public boolean arrivalBlocks(ServerPlayer player, MinecraftPortal source) {
@@ -524,7 +562,7 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
         }
         PlaneCrossing clear = cleared(player, source, destination, targetLevel, crossing);
         Passage passage = passage(source, destination, clear);
-        Vec3d target = passage.toward().point(clear.point());
+        Vec3d target = passage.target(player, source, clear.point());
         if (!targetLevel.noCollision(player, arrivalBounds(player, source, passage, target)) || !MinecraftTransit.depart(runtime, source, player, clear)) {
             return false;
         }
@@ -535,6 +573,10 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
     }
 
     static PlaneCrossing cleared(Entity entity, MinecraftPortal source, MinecraftPortal destination, ServerLevel targetLevel, PlaneCrossing crossing) {
+        if (source.hasPose() || destination.hasPose()) {
+            // A free plane has no axis-aligned frame blocks from which to infer an exit lift.
+            return crossing;
+        }
         Passage passage = passage(source, destination, crossing);
         AABB bounds = arrivalBounds(entity, source, passage, passage.toward().point(crossing.point()));
         Vec3d landing = EndPortalContact.applies(destination.getDimensionalKind(), destination.getFrame().getNormal())
@@ -578,6 +620,13 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
 
     private PlaneCrossing planeCrossing(MinecraftPortal source, Entity root, Vec3d start, boolean random, long now) {
         Vec3d end = vector(root.position());
+        if (source.hasPose()) {
+            Vec3d eyeOffset = MinecraftGravity.frame(root).up().toVector().multiply(root.getEyeHeight());
+            boolean player = root instanceof ServerPlayer || !root.getPassengers().isEmpty()
+                && root.getSelfAndPassengers().anyMatch(ServerPlayer.class::isInstance);
+            return PlacedPortalTravel.crossing(source, root.level().getGameTime(), start, end, eyeOffset,
+                velocity(root, start), vector(root.getLookAngle()), player);
+        }
         ApertureDescriptor armed = !random && root instanceof ServerPlayer eyed ? runtime.clientViews().seamlessGeometry(eyed.getUUID(), source.getId()) : null;
         Vec3d lift = armed != null ? new Vec3d(0.0D, root.getEyeHeight(), 0.0D) : new Vec3d(0.0D, 0.0D, 0.0D);
         Vec3d detectStart = start.add(lift);
@@ -608,7 +657,7 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
 
     private boolean retainedCrossing(DeferredCrossing deferred, long now) {
         MinecraftPortal source = deferred.source();
-        return now < deferred.expiresAt() && deferred.player().isAlive() && deferred.player().level() == deferred.level()
+        return !source.hasPose() && now < deferred.expiresAt() && deferred.player().isAlive() && deferred.player().level() == deferred.level()
             && portals.get(source.getId()) == source && source.isOpen() && !source.isMirrorMode()
             && Objects.equals(source.getDestinationId(), deferred.destination())
             && Objects.equals(source.getDestinationServer(), deferred.destinationServer())
@@ -770,12 +819,12 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
                 return;
             }
         }
-        Passage passage = passage(source, destination, crossing);
-        Vec3d target = passage.toward().point(crossing.point());
+        Passage passage = passage(source, destination, crossing, entity.level().getGameTime(), targetLevel.getGameTime());
+        Vec3d target = passage.target(entity, source, crossing.point());
         ChunkLease lease = runtime.leases().retain(targetLevel,
             UUID.nameUUIDFromBytes(destination.getWorldKey().getBytes(StandardCharsets.UTF_8)),
             target.blockX() >> 4, target.blockZ() >> 4);
-        boolean predicted = entity instanceof ServerPlayer player && runtime.clientViews().crossing(player.getUUID());
+        boolean predicted = passage.placed() == null && entity instanceof ServerPlayer player && runtime.clientViews().crossing(player.getUUID());
         TravelMessage.TravelBegin attempted = predicted ? runtime.clientViews().preparation(entity.getUUID()).orElse(null) : null;
         Departure departure = new Departure(lease, entity.level(), entity.position(), System.currentTimeMillis() + 30_000L);
         pending.put(entity.getUUID(), departure);
@@ -804,7 +853,8 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
                 || entity.position().distanceToSqr(departure.point()) > 1.0D
                 || departure.expiresAt() <= System.currentTimeMillis() || !admit(entity, source, destination)
                 || !screenRules(entity, source) || flight.predicted() && !runtime.clientViews().crossing(entity.getUUID(), flight.attempted())
-                || flight.predicted() && !flight.targetLevel().noCollision(entity, arrivalBounds(flight))) {
+                || !flight.passage().matches(source, destination)
+                || (flight.predicted() || flight.passage().placed() != null) && !flight.targetLevel().noCollision(entity, arrivalBounds(flight))) {
                 return;
             }
             arrive(entity, destination, flight.crossing(), flight.targetLevel(), flight.passage(), source, flight.predicted());
@@ -881,8 +931,17 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
                         Passage passage, MinecraftPortal source, boolean predicted) {
         TransitConfig config = runtime.configuration().settings().getTransit();
         TravelMessage.ArrivalRules rules = arrivalRules(source);
-        MinecraftGravityTransit.Arrival arrival = MinecraftGravityTransit.arrive(MinecraftArrivalPose.departure(entity, crossing), MinecraftGravity.frame(entity),
-            new MinecraftGravityTransit.Passage(crossing, passage.toward(), destination.getFrame(), rules));
+        GravityFrame gravity = MinecraftGravity.frame(entity);
+        Pose departure = MinecraftArrivalPose.departure(entity, crossing);
+        MinecraftGravityTransit.Arrival arrival;
+        if (passage.placed() == null) {
+            arrival = MinecraftGravityTransit.arrive(departure, gravity,
+                new MinecraftGravityTransit.Passage(crossing, passage.toward(), destination.getFrame(), rules));
+        } else {
+            GravityFrame next = rules.rotateGravity() ? gravity.transformed(passage.toward().rigid().permutation()) : gravity;
+            Vec3d feet = passage.target(entity, source, crossing.point());
+            arrival = new MinecraftGravityTransit.Arrival(passage.placed().arrive(departure, crossing, feet, gravity, next, rules), next);
+        }
         Pose landed = arrival.pose();
         Vec3d target = landed.position();
         Vec3d velocity = landed.velocity();
@@ -939,7 +998,9 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
                     return;
                 }
             }
-            if (!reloadExpected) {
+            if (passage.placed() != null) {
+                rig.forEach(MinecraftTransitInterpolation::clear);
+            } else if (!reloadExpected) {
                 announceCrossing(rig, crossing, passage.toward(), velocity, rules.rotateGravity());
             }
             grow(rig, rules.scale(), passage.ratio(), departureScales);
@@ -1084,6 +1145,9 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
     }
 
     private static boolean overlaps(MinecraftPortal portal, Entity entity) {
+        if (portal.hasPose()) {
+            return entity.getBoundingBox().intersects(PortalFootprint.bounds(portal.pose()).inflate(0.01D));
+        }
         Box area = portal.getGeometry().getArea();
         return entity.getBoundingBox().intersects(area.getXa(), area.getYa(), area.getZa(), area.getXb(), area.getYb(), area.getZb());
     }
@@ -1127,7 +1191,35 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
                           Passage passage, Vec3d target, Departure departure, boolean predicted, TravelMessage.TravelBegin attempted) {
     }
 
-    public record Passage(Similarity toward, ScaleRule rule, SizeRatio ratio) {
+    public record Passage(Similarity toward, ScaleRule rule, SizeRatio ratio, PlacedPortalTravel placed) {
+        public Passage(Similarity toward, ScaleRule rule, SizeRatio ratio) {
+            this(toward, rule, ratio, null);
+        }
+
+        public Vec3d point(Vec3d position) {
+            return placed == null ? toward.point(position) : placed.toward().point(position);
+        }
+
+        public Vec3d vector(Vec3d velocity) {
+            return placed == null ? toward.vector(velocity) : placed.toward().vector(velocity);
+        }
+
+        private Vec3d target(Entity entity, MinecraftPortal source, Vec3d feet) {
+            if (placed == null) {
+                return toward.point(feet);
+            }
+            GravityFrame gravity = MinecraftGravity.frame(entity);
+            GravityFrame arrival = source.isGravityRotationEnabled() ? gravity.transformed(toward.rigid().permutation()) : gravity;
+            double current = TRAVELLER_SCALE.factor(entity);
+            double factor = rule.entityFactor(current, ratio) / current;
+            return placed.target(feet, gravity.up().toVector().multiply(entity.getEyeHeight()),
+                arrival.up().toVector().multiply(entity.getEyeHeight() * factor));
+        }
+
+        private boolean matches(MinecraftPortal source, MinecraftPortal destination) {
+            return placed == null ? !source.hasPose() && !destination.hasPose()
+                : placed.entry().end().equals(source.pose()) && placed.exit().end().equals(destination.pose());
+        }
     }
 
     static final class Arrival {

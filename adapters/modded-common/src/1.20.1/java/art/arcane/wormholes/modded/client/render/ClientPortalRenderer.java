@@ -1,6 +1,7 @@
 package art.arcane.wormholes.modded.client.render;
 
 import art.arcane.optics.aperture.ApertureDescriptor;
+import art.arcane.wormholes.modded.client.PortalOpening;
 import art.arcane.optics.aperture.AperturePolygon;
 import art.arcane.optics.frame.Frame;
 import art.arcane.optics.frame.Similarity;
@@ -531,13 +532,14 @@ public final class ClientPortalRenderer {
             layerMesh = fullscreenMesh();
         }
         for (Portal portal : portals.values()) {
+            portal.advanceOpening();
             portal.rendered = false;
             portal.rendering = false;
             portal.target = null;
         }
         for (Portal portal : portals.values()) {
-            if (sourceCurrent(portal.scene, minecraft.level) && !portal.scene.fullWorld() && portal.scene.geometry().parentPortalKey() == 0
-                && !StreamedViewHost.claims(portal.scene.geometry()) && renderTree(portal, new Matrix4d(), null, dimensions)) {
+            if (sourceCurrent(portal.scene, minecraft.level) && PortalScene.streamedRoot(portal.scene)
+                && renderTree(portal, new Matrix4d(), null, dimensions)) {
                 if (portalLayer == null) {
                     portalLayer = targets.layer(main.width, main.height);
                     portalLayer.setClearColor(0.0F, 0.0F, 0.0F, 0.0F);
@@ -853,7 +855,7 @@ public final class ClientPortalRenderer {
             return;
         }
         camera = portal.camera;
-        boolean shaped = portal.affine != null || portal.aperture.hasShape();
+        boolean shaped = portal.shaped();
         ShaderInstance shader = PortalShaders.get(shaped ? PortalShaders.COMPOSITE_SHAPE : PortalShaders.COMPOSITE);
         if (shader == null) {
             return;
@@ -1384,7 +1386,7 @@ public final class ClientPortalRenderer {
             int width = resolution.size(dimensions.width(), 0, true);
             int height = resolution.size(dimensions.height(), 0, true);
             if (width != dimensions.width() || height != dimensions.height()) {
-                portal.target = portal.scene.fullWorld() ? targets.shadedTravel(portal.key, width, height) : targets.shaded(width, height);
+                portal.target = portal.fullWorld() ? targets.shadedTravel(portal.key, width, height) : targets.shaded(width, height);
             }
             if (renderShadedPortal(portal, dimensions, clippedProjection)) {
                 camera = portal.camera;
@@ -1438,7 +1440,7 @@ public final class ClientPortalRenderer {
         ClientLevel destination = client == null || dimension.equals(frameLevel.dimension().location().toString()) ? null
             : client.seamlessTravel().residents().level(dimension);
         // The streamed shaders discard where the camera plane is positive; gl_ClipDistance keeps the positive side.
-        Vector4f clipPlane = portal.scene.fullWorld() ? null : PortalLayerMath.clipPlane(PortalLayerMath.viewPlane(
+        Vector4f clipPlane = portal.fullWorld() ? null : PortalLayerMath.clipPlane(PortalLayerMath.viewPlane(
             new Vector4d(cameraPlane(portal)).negate(), new Vec3d(0.0D, 0.0D, 0.0D), camera.viewRotation()), frameProjection);
         // The pack's sun, sky and lighting directions follow its model-view, so it is the camera turned into the
         // destination's world; the view's geometry is drawn in source space with the camera's own rotation.
@@ -1514,7 +1516,7 @@ public final class ClientPortalRenderer {
         }
         LongArrayList seeds = new LongArrayList();
         LongPredicate allowed;
-        if (portal.scene.fullWorld()) {
+        if (portal.fullWorld()) {
             seeds.add(cameraSection);
             allowed = section -> true;
         } else {
@@ -1612,7 +1614,7 @@ public final class ClientPortalRenderer {
         }
         PortalViewCamera eye = rootCamera.transformed(destinationToRoot, frameProjection);
         // The streamed shaders discard where the camera plane is positive; DH keeps the positive side of its plane.
-        Vector4f plane = portal.scene.fullWorld() ? null : PortalLayerMath.viewPlane(new Vector4d(cameraPlane(portal)).negate(),
+        Vector4f plane = portal.fullWorld() ? null : PortalLayerMath.viewPlane(new Vector4d(cameraPlane(portal)).negate(),
             new Vec3d(0.0D, 0.0D, 0.0D), camera.viewRotation());
         return DhPortalRendering.drawLods(level, portal.target, eye.pos(), eye.viewRotation(), frameProjection, plane,
             depthMerged ? streamedReach(portal) : 0.0F, translucent);
@@ -1688,7 +1690,7 @@ public final class ClientPortalRenderer {
         ViewResolution resolution = viewResolution();
         int width = resolution.size(dimensions.width(), dimensions.depth(), false);
         int height = resolution.size(dimensions.height(), dimensions.depth(), false);
-        portal.target = portal.scene.fullWorld() ? targets.travel(portal.key, width, height)
+        portal.target = portal.fullWorld() ? targets.travel(portal.key, width, height)
             : targets.scratch(dimensions.depth(), width, height);
         restoreRetainedMeshes(portal);
         if (!portal.apertureReady) {
@@ -1768,14 +1770,14 @@ public final class ClientPortalRenderer {
     }
 
     private Matrix4f clippedProjection(Portal portal) {
-        if (portal.scene.fullWorld()) {
+        if (portal.fullWorld()) {
             return new Matrix4f(frameProjection);
         }
         return PortalProjection.clip(frameProjection, camera.viewRotation(), cameraPlane(portal), false);
     }
 
     private Vector4f cameraPlane(Portal portal) {
-        if (portal.scene.fullWorld()) {
+        if (portal.fullWorld()) {
             return new Vector4f(0.0f);
         }
         AperturePolygon.Plane plane = portal.contentPlane();
@@ -1974,10 +1976,10 @@ public final class ClientPortalRenderer {
             int subdivisions = PortalApertureMesh.subdivisions(requestedShapeSubdivisions(), local.apertureWidth(), local.apertureHeight());
             portal.apertureSubdivisions = subdivisions;
             portal.apertureFeather = edgeFeather();
-            portal.apertureShape = portal.affine.localShape().mesh(subdivisions, local.apertureMask());
+            portal.apertureShape = portal.opening.mesh(portal.affine.localShape(), subdivisions, local.apertureMask());
             return PortalApertureMesh.shaped(portal.apertureShape, portal.affine.localAperture(), local);
         }
-        if (!portal.aperture.hasShape()) {
+        if (!portal.shaped()) {
             return PortalApertureMesh.quads(portal.aperture, portal.geometry);
         }
         int requested = requestedShapeSubdivisions();
@@ -1988,7 +1990,8 @@ public final class ClientPortalRenderer {
         }
         portal.apertureSubdivisions = subdivisions;
         portal.apertureFeather = edgeFeather();
-        portal.apertureShape = portal.aperture.planeShape().mesh(subdivisions, PortalApertureMesh.renderMask(portal.geometry, portal.aperture.planeShape()));
+        portal.apertureShape = portal.opening.mesh(portal.aperture.planeShape(), subdivisions,
+            portal.aperture.hasShape() ? PortalApertureMesh.renderMask(portal.geometry, portal.aperture.planeShape()) : portal.geometry.apertureMask());
         return PortalApertureMesh.shaped(portal.apertureShape, portal.aperture, portal.geometry);
     }
 
@@ -2384,9 +2387,26 @@ public final class ClientPortalRenderer {
         private PortalEnvironmentRenderer environment;
         private PortalGpuMesh apertureMesh;
         private boolean apertureReady;
+        private PortalOpening.Frame opening = PortalOpening.Frame.OPEN;
         private ShapeMesh apertureShape;
         private int apertureSubdivisions;
         private float apertureFeather;
+
+        private boolean fullWorld() {
+            return affine == null && scene.fullWorld();
+        }
+
+        private boolean shaped() {
+            return opening.active() || affine != null || aperture.hasShape();
+        }
+
+        private void advanceOpening() {
+            PortalOpening.Frame frame = java.util.Objects.requireNonNullElse(scene.openingFrame(), PortalOpening.Frame.OPEN);
+            if (!opening.equals(frame)) {
+                closeAperture(this);
+                opening = frame;
+            }
+        }
 
         private Portal(int key, PortalScene scene) {
             this.key = key;
@@ -2424,12 +2444,12 @@ public final class ClientPortalRenderer {
 
         private void updateAffine() {
             ViewStreamMessage.PortalAffine sample = scene.affine();
-            if (sample == null && affine == null || affine != null && sample == affine.sample()) {
+            if (sample == null && affine == null || affine != null && affine.current(sample, geometry)) {
                 return;
             }
             parentClip = null;
             AffinePortalSurface previous = affine;
-            affine = sample == null ? null : new AffinePortalSurface(sample, previous);
+            affine = sample == null ? null : new AffinePortalSurface(sample, previous, geometry);
             if (affine == null || !affine.sameShape(previous)) {
                 closeAperture(this);
             }

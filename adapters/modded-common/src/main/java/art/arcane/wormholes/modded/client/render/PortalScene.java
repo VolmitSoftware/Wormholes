@@ -1,6 +1,8 @@
 package art.arcane.wormholes.modded.client.render;
 
 import art.arcane.optics.aperture.ApertureDescriptor;
+import art.arcane.wormholes.modded.client.PortalOpening;
+import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
 import art.arcane.optics.aperture.ApertureCoating;
 import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.stream.EnvironmentState;
@@ -24,6 +26,10 @@ import java.util.function.ObjLongConsumer;
 public interface PortalScene {
     ApertureDescriptor geometry();
 
+    default PortalOpening.Frame openingFrame() {
+        return PortalOpening.Frame.OPEN;
+    }
+
     default ViewStreamMessage.PortalAffine affine() {
         return null;
     }
@@ -42,6 +48,12 @@ public interface PortalScene {
 
     default boolean sourceExpired() {
         return false;
+    }
+
+    /** A rigid native claim at the original coordinates cannot draw a moved surface. */
+    static boolean streamedRoot(PortalScene scene) {
+        return scene.geometry().parentPortalKey() == 0 && (scene.affine() != null
+            || !scene.fullWorld() && !PortalStencilRenderer.instance().claims(scene.geometry()));
     }
 
     default boolean fullWorld() {

@@ -3,6 +3,8 @@ package art.arcane.wormholes.modded.client;
 import art.arcane.wormholes.modded.MinecraftTestBase;
 import art.arcane.wormholes.config.VisualQualityProfile;
 import art.arcane.optics.math.Vec3d;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.stream.ViewStreamMessage;
 import art.arcane.optics.stream.ViewStreamLimits;
 import art.arcane.optics.stream.ViewStreamProtocolException;
@@ -32,6 +34,32 @@ public class ClientViewSceneTest extends MinecraftTestBase {
         if (overlay != null) {
             ProjectionOverlay.deactivate(overlay);
         }
+    }
+
+    @Test
+    public void particlesFireOncePerRegistrationAndDissolveOnlyOnExplicitDrop() throws Exception {
+        ClientViewHarness harness = new ClientViewHarness();
+        harness.config.portalOpenAnimation = "particles";
+        int key = ClientViewHarness.PORTAL_KEY;
+        for (int revision = 1; revision <= 2; revision++) {
+            harness.receive(new ViewStreamMessage.Portal(key, revision, ClientViewHarness.geometry(),
+                ApertureCoating.NONE, ViewStyle.NONE), ViewStreamLimits.FLAG_LAST);
+            harness.tick(ClientViewHarness.EYE_X, ClientViewHarness.EYE_Y, ClientViewHarness.EYE_Z);
+            assertEquals(128, harness.scene.particles.size());
+        }
+        harness.scene.particles.clear();
+        harness.receive(new ViewStreamMessage.PortalDrop(key), ViewStreamLimits.FLAG_LAST);
+        harness.tick(ClientViewHarness.EYE_X, ClientViewHarness.EYE_Y, ClientViewHarness.EYE_Z);
+        assertEquals(128, harness.scene.particles.size());
+        assertTrue(harness.scene.particles.stream().allMatch("minecraft:reverse_portal x1"::equals));
+        assertTrue(harness.session.portals().isEmpty());
+        harness.scene.particles.clear();
+        harness.config.portalOpenAnimation = "off";
+        harness.config.portalDissolveOnClose = false;
+        harness.stream();
+        harness.receive(new ViewStreamMessage.PortalDrop(key), ViewStreamLimits.FLAG_LAST);
+        harness.tick(ClientViewHarness.EYE_X, ClientViewHarness.EYE_Y, ClientViewHarness.EYE_Z);
+        assertTrue(harness.scene.particles.isEmpty());
     }
 
     @Test

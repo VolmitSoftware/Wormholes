@@ -1,6 +1,7 @@
 package art.arcane.wormholes.modded.client.render.stencil;
 
 import art.arcane.optics.aperture.ApertureDescriptor;
+import art.arcane.wormholes.modded.client.PortalOpening;
 import art.arcane.optics.aperture.AperturePolygon;
 import art.arcane.optics.aperture.ApertureCoating;
 import art.arcane.optics.render.ViewStyle;
@@ -30,6 +31,7 @@ public final class PortalView implements AutoCloseable {
     private PortalSurface exit;
     private PortalGpuMesh mesh;
     private int meshSubdivisions;
+    private PortalOpening.Frame opening = PortalOpening.Frame.OPEN;
     private long failedUntil;
     private boolean smallOpening;
     private ApertureCoating coating = ApertureCoating.NONE;
@@ -129,8 +131,19 @@ public final class PortalView implements AutoCloseable {
         return smallOpening;
     }
 
+    void opening(PortalOpening.Frame frame) {
+        if (!opening.equals(frame)) {
+            closeMesh();
+            opening = frame;
+        }
+    }
+
+    PortalOpening.Frame opening() {
+        return opening;
+    }
+
     public boolean shaped() {
-        return surface.aperture().hasShape();
+        return opening.active() || surface.aperture().hasShape();
     }
 
     public boolean failing(long now) {
@@ -144,7 +157,7 @@ public final class PortalView implements AutoCloseable {
     public PortalGpuMesh mesh(int requestedSubdivisions) {
         ApertureDescriptor geometry = surface.geometry();
         AperturePolygon aperture = surface.aperture();
-        if (!aperture.hasShape()) {
+        if (!shaped()) {
             if (mesh == null) {
                 mesh = PortalApertureMesh.quads(aperture, geometry);
             }
@@ -155,7 +168,8 @@ public final class PortalView implements AutoCloseable {
             return mesh;
         }
         closeMesh();
-        ShapeMesh shape = aperture.planeShape().mesh(subdivisions, PortalApertureMesh.renderMask(geometry, aperture.planeShape()));
+        ShapeMesh shape = opening.mesh(aperture.planeShape(), subdivisions,
+            aperture.hasShape() ? PortalApertureMesh.renderMask(geometry, aperture.planeShape()) : geometry.apertureMask());
         mesh = PortalApertureMesh.shaped(shape, aperture, geometry);
         meshSubdivisions = subdivisions;
         return mesh;

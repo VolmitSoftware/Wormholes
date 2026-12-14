@@ -1,6 +1,7 @@
 package art.arcane.wormholes.modded.client.render;
 
 import art.arcane.optics.aperture.ApertureDescriptor;
+import art.arcane.wormholes.modded.client.PortalOpening;
 import art.arcane.optics.stream.EnvironmentState;
 import art.arcane.optics.stream.ViewStreamMessage;
 import it.unimi.dsi.fastutil.longs.LongIterable;
@@ -12,6 +13,10 @@ import java.util.function.ObjLongConsumer;
 public interface PortalScene {
     ApertureDescriptor geometry();
 
+    default PortalOpening.Frame openingFrame() {
+        return PortalOpening.Frame.OPEN;
+    }
+
     default ViewStreamMessage.PortalAffine affine() {
         return null;
     }
@@ -22,6 +27,12 @@ public interface PortalScene {
 
     default boolean sourceExpired() {
         return false;
+    }
+
+    /** A rigid native claim at the original coordinates cannot draw a moved surface. */
+    static boolean streamedRoot(PortalScene scene) {
+        return scene.geometry().parentPortalKey() == 0 && (scene.affine() != null
+            || !scene.fullWorld() && !StreamedViewHost.claims(scene.geometry()));
     }
 
     default boolean fullWorld() {

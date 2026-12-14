@@ -27,7 +27,7 @@ final class MinecraftPortalCandidates {
     static MinecraftPortalCandidates capture(Collection<MinecraftPortal> portals, double padding) {
         Map<ResourceKey<Level>, Long2ObjectOpenHashMap<List<MinecraftPortal>>> indexed = new HashMap<>();
         for (MinecraftPortal portal : portals) {
-            Box area = portal.getGeometry().getArea();
+            Box area = portal.placedArea();
             ResourceLocation dimension = ResourceLocation.tryParse(portal.getWorldKey());
             if (area == null || dimension == null) {
                 continue;

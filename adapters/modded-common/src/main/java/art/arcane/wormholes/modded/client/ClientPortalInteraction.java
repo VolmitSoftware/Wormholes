@@ -69,17 +69,19 @@ public final class ClientPortalInteraction {
         for (ClientPortal portal : session.portals().values()) {
             if (!portal.nested() && session.matchesSource(portal.portalKey(), game.level)
                 && !travel.hasSurface(portal.geometry())) {
-                barriers.add(ViewPick.Opening.readOnly(new UUID(0, portal.portalKey()), portal.geometryRevision(), portal.geometry()));
+                barriers.add(ViewPick.Opening.<TravelMessage.TravelBegin>readOnly(new UUID(0, portal.portalKey()),
+                    portal.geometryRevision(), portal.geometry()).withAffine(session.affine(portal.portalKey())));
             }
         }
-        PortalPick.Aim result = PortalPick.aim(player, travel.arms(), this::level, barriers, fluid);
+        PortalPick.Aim result = PortalPick.aim(player, travel.interactionArms(), this::level, barriers, fluid,
+            arm -> session.affine(arm.sourceGeometry()));
         if (result.target() != null) {
             var source = result.target().portal().sourceGeometry();
             for (var portal : session.portals().values()) {
                 if (portal.nested()) {
                     var parent = session.portal(portal.geometry().parentPortalKey());
                     if (parent != null && SeamlessCrossCheck.sameSurface(source, parent.geometry())
-                        && result.target().crosses(portal.geometry())) {
+                        && result.target().crosses(portal.geometry(), session.affine(portal.portalKey()))) {
                         return new PortalPick.Aim(ViewPick.Outcome.READ_ONLY, null);
                     }
                 }
@@ -181,7 +183,10 @@ public final class ClientPortalInteraction {
             return;
         }
         if (audible) {
-            var point = arm.sourceToDestination().inverse().point(new Vec3d(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5));
+            var sample = WormholesClient.instance().session().affine(arm.sourceGeometry());
+            var center = new Vec3d(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
+            var point = sample == null ? arm.sourceToDestination().inverse().point(center)
+                : sample.sourceToDestination().inverse().point(center);
             PortalBlockEffects.sound(game.level, destination, point, state, face == null);
         }
         Consumer<ClientLevel> particles = world -> {

@@ -25,14 +25,14 @@ public record PortalInteractionContext(InteractionContext<ServerLevel, PortalPic
     }
 
     static void run(ServerPlayer player, ServerLevel world, PortalPick pick, Runnable action) {
-        var view = InteractionContext.map(world, pick, pick.portal().sourceToDestination(),
+        var view = InteractionContext.map(world, pick, pick.transform(),
             PortalPick.vector(player.position()), PortalPick.vector(player.getEyePosition()),
             new Angles.Look(player.getYRot(), player.getXRot()), pick.entry(),
             new ViewPick.Reach(player.blockInteractionRange(), player.entityInteractionRange()));
         Vec3 position = PortalPick.point(view.position());
         BlockPos block = BlockPos.containing(position);
         AABB box = player.getBoundingBox();
-        Box mapped = view.transform().box(new Box(box.minX, box.maxX, box.minY, box.maxY, box.minZ, box.maxZ));
+        Box mapped = view.affine().box(new Box(box.minX, box.maxX, box.minY, box.maxY, box.minZ, box.maxZ));
         var context = new PortalInteractionContext(view, position, PortalPick.point(view.eye()), block,
             new ChunkPos(block.getX() >> 4, block.getZ() >> 4), new AABB(PortalPick.point(mapped.min()), PortalPick.point(mapped.max())));
         try {

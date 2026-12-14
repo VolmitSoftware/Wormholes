@@ -3,6 +3,9 @@ package art.arcane.wormholes.modded.client;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.portal.AmbientSparkCadence;
 import art.arcane.optics.aperture.ApertureCells;
+import art.arcane.optics.aperture.AperturePolygon;
+import art.arcane.optics.portal.PortalPose;
+import art.arcane.optics.stream.ViewStreamMessage;
 import art.arcane.wormholes.portal.effects.PortalAnimation;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.wormholes.render.client.session.ClientViewEmitters;
@@ -90,6 +93,47 @@ public final class ClientFxRunner {
                 }
                 fire(emitter, portal, entry.getIntKey());
             }
+        }
+    }
+
+    /** Scatter particles over the actual opening. Nothing from the destination survives a drop. */
+    void apertureParticles(ClientPortal portal, ViewStreamMessage.PortalAffine affine, boolean closing) {
+        if (!particlesActive || portal.nested()) {
+            return;
+        }
+        ApertureDescriptor geometry = portal.geometry();
+        AperturePolygon aperture = affine == null ? AperturePolygon.from(geometry) : null;
+        var mask = affine != null && geometry.shape().equals(affine.shape()) ? PortalPose.Mask.of(geometry) : null;
+        var shape = affine == null || mask != null ? null : affine.shape().shape();
+        var bounds = shape == null ? null : shape.bounds();
+        int count = (int) Math.min(128L, 24L * geometry.apertureWidth() * geometry.apertureHeight());
+        for (int i = 0; i < count; i++) {
+            // A low-discrepancy sequence covers the plane evenly without a visible grid.
+            double u = (i + .5) / count;
+            double v = ((i + .5) * .6180339887498949) % 1;
+            Vec3d point;
+            if (affine == null) {
+                double column = u * geometry.apertureWidth();
+                double row = v * geometry.apertureHeight();
+                if (!aperture.contains(column, row)) {
+                    continue;
+                }
+                point = aperture.point(column, row);
+            } else if (mask != null) {
+                if (!mask.contains(u, v)) {
+                    continue;
+                }
+                point = affine.apertureToSource().point(new Vec3d(2 * u - 1, 2 * v - 1, 0));
+            } else {
+                double x = bounds.minU() + u * bounds.width();
+                double y = bounds.minV() + v * bounds.height();
+                if (!shape.contains(x, y)) {
+                    continue;
+                }
+                point = affine.apertureToSource().point(new Vec3d(x, y, 0));
+            }
+            world.particle(closing ? "minecraft:reverse_portal" : "minecraft:portal",
+                point.x(), point.y(), point.z(), 0, closing ? .045 : .32, 1);
         }
     }
 

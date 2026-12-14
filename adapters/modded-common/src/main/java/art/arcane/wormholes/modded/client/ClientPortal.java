@@ -16,6 +16,7 @@ public final class ClientPortal {
     private final int portalKey;
     private final LongArrayList pendingEnters;
     private final IntOpenHashSet touchedBricks;
+    private PortalOpening opening;
     private ApertureDescriptor geometry;
     private int geometryRevision;
     private ApertureCoating coating = ApertureCoating.NONE;
@@ -34,6 +35,34 @@ public final class ClientPortal {
         this.hysteresis = hysteresis;
         this.pendingEnters = new LongArrayList();
         this.touchedBricks = new IntOpenHashSet();
+    }
+
+    void open(WormholesClientConfig.OpenAnimation mode) {
+        if (!nested() && mode != WormholesClientConfig.OpenAnimation.OFF
+            && (mode == WormholesClientConfig.OpenAnimation.PARTICLES
+                || (long) geometry.apertureWidth() * geometry.apertureHeight() <= PortalOpening.MAX_GRID_CELLS)) {
+            opening = new PortalOpening(mode, System.nanoTime());
+        }
+    }
+
+    public PortalOpening.Frame openingFrame() {
+        if (opening == null || opening.mode() == WormholesClientConfig.OpenAnimation.PARTICLES) {
+            return PortalOpening.Frame.OPEN;
+        }
+        PortalOpening.Frame frame = opening.frame(System.nanoTime());
+        if (!frame.active()) {
+            opening = null;
+        }
+        return frame;
+    }
+
+    boolean takeOpeningParticles(long nowNanos) {
+        if (opening == null || opening.mode() != WormholesClientConfig.OpenAnimation.PARTICLES) {
+            return false;
+        }
+        boolean fresh = nowNanos - opening.startedNanos() < PortalOpening.DURATION_NANOS;
+        opening = null;
+        return fresh;
     }
 
     public int portalKey() {

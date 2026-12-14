@@ -120,6 +120,11 @@ public final class RemoteRoutes implements AutoCloseable {
      * is the one vanilla centres the player's view on after the crossing.
      */
     public static Vec3d arrival(MinecraftPortal source, MinecraftPortal destination, Vec3d feet) {
+        if (source.hasPose() || destination.hasPose()) {
+            var plane = source.pose();
+            Vec3d nearest = plane.point(Math.clamp(plane.u(feet), 0, 1), Math.clamp(plane.v(feet), 0, 1));
+            return MinecraftPortalRegistry.affineToward(source, destination).point(nearest);
+        }
         Box area = source.getGeometry().getArea();
         Face normal = source.getFrame().getNormal();
         Vec3d nearest = area == null ? feet : new Vec3d(normal.x() == 0 ? Math.clamp(feet.x(), area.getXa(), area.getXb()) : feet.x(),
@@ -152,12 +157,16 @@ public final class RemoteRoutes implements AutoCloseable {
         return sendable ? HandOverColumn.REFRESH : HandOverColumn.HOLD_STALE;
     }
 
+    private static Vec3d anchor(MinecraftPortal portal) {
+        return portal.hasPose() ? portal.pose().center() : portal.getOrigin();
+    }
+
     public static TravelMessage.RemoteLevelOpen openReturn(ServerLevel origin, MinecraftPortal back, int handle, int radius) {
         TravelMessage.TravelWorld world = travelWorld(origin).orElse(null);
         if (world == null) {
             return null;
         }
-        Vec3d anchor = back.getOrigin();
+        Vec3d anchor = anchor(back);
         RouteWindow window = window(anchor, radius);
         return new TravelMessage.RemoteLevelOpen(handle, world, MinecraftPortalEnvironment.capture(origin, anchor, OpticTransform.IDENTITY,
             origin.isFlat()), window.radius(), new TravelMessage.TravelCoordinate(window.centerX(), window.centerZ()));
@@ -201,6 +210,7 @@ public final class RemoteRoutes implements AutoCloseable {
                 open(state, player, candidate, window, retained, tick, candidate.level() == player.level() && window.within(player.getChunkTrackingView()));
                 continue;
             }
+            route.anchor(anchor(candidate.destination()));
             if (!route.window().matches(centerX, centerZ, radius) || !route.stream().retained().sameShape(retained)) {
                 boolean moved = route.window().centerX() != centerX || route.window().centerZ() != centerZ;
                 route.stream().window(new RouteWindow(centerX, centerZ, radius), retained, tick);
@@ -552,7 +562,9 @@ public final class RemoteRoutes implements AutoCloseable {
     static Candidate straddled(Box stretched, List<Candidate> ranked) {
         for (int index = 0; index < ranked.size(); index++) {
             Candidate candidate = ranked.get(index);
-            if (!candidate.source().getDimensionalKind().isManagedEndPortal() && StraddleTracker.qualifies(stretched, candidate.source().getGeometry())) {
+            // The block-grid straddle tracker must never carve collision at a moved aperture's template.
+            if (!candidate.source().hasPose() && !candidate.destination().hasPose()
+                && !candidate.source().getDimensionalKind().isManagedEndPortal() && StraddleTracker.qualifies(stretched, candidate.source().getGeometry())) {
                 return candidate;
             }
         }
@@ -610,7 +622,7 @@ public final class RemoteRoutes implements AutoCloseable {
         if (handle > TravelMessage.MAX_LEVEL_HANDLE) {
             return;
         }
-        RemoteRoute route = new RemoteRoute(candidate.key(player.getUUID()), candidate.level(), candidate.destination().getOrigin(), window, handle);
+        RemoteRoute route = new RemoteRoute(candidate.key(player.getUUID()), candidate.level(), anchor(candidate.destination()), window, handle);
         route.viewer(new RemoteViewerConnection(player, route, state.sends));
         route.stream().window(window, retained, tick);
         state.routes.add(route);
@@ -900,7 +912,7 @@ public final class RemoteRoutes implements AutoCloseable {
         TravelMessage.RemoteLevelOpen open = back.open();
         RouteWindow window = new RouteWindow(open.center().x(), open.center().z(), open.viewRadius());
         RemoteRoute returned = adopt(player, new RemoteRoute.Key(player.getUUID(), back.source().getId(), back.destination().getId()),
-            handOver.origin(), back.destination().getOrigin(), window, open.levelHandle());
+            handOver.origin(), anchor(back.destination()), window, open.levelHandle());
         if (returned == null) {
             return null;
         }

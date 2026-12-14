@@ -11,13 +11,40 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 
+import art.arcane.optics.shape.ShapeDescriptor;
 import art.arcane.optics.stream.EnvironmentState;
+import art.arcane.optics.transform.Affine;
 import art.arcane.optics.stream.ViewStreamMessage;
 import art.arcane.wormholes.network.client.ClientViewFixtures;
 import art.arcane.wormholes.network.client.FxMessage;
 
 class ClientViewSceneFxTest {
     private static final UUID PORTAL = UUID.nameUUIDFromBytes("rtp".getBytes());
+
+    @Test
+    void affineSamplesOnlyResendOnPoseTravelShapeOrRecipientChangesAndFullRefresh() {
+        var scene = new Scene(List.of());
+        var fx = new ClientViewSceneFx<>(scene);
+        String observer = "observer";
+        assertNull(fx.affine(observer, PORTAL, 2, 1, false));
+        assertEquals(0, fx.states());
+        scene.aperture = Affine.translation(1, 2, 3);
+        assertEquals(2, fx.affine(observer, PORTAL, 2, 2, false).sampleRevision());
+        scene.aperture = Affine.translation(1, 2, 3);
+        assertNull(fx.affine(observer, PORTAL, 2, 3, false), "a new revision alone does not move the view");
+        scene.aperture = Affine.translation(1.25, 2, 3);
+        assertEquals(scene.aperture, fx.affine(observer, PORTAL, 2, 4, false).apertureToSource());
+        scene.toward = Affine.translation(22, 0, 0);
+        assertEquals(scene.toward, fx.affine(observer, PORTAL, 2, 5, false).sourceToDestination());
+        scene.shape = ShapeDescriptor.parse("circle");
+        assertEquals(scene.shape, fx.affine(observer, PORTAL, 2, 6, false).shape());
+        assertNull(fx.affine(observer, PORTAL, 2, 7, false));
+        assertEquals(8, fx.affine(observer, PORTAL, 2, 8, true).sampleRevision());
+        assertNull(fx.affine(observer, PORTAL, 2, 9, false));
+        assertNotNull(fx.affine(new String(observer), PORTAL, 2, 10, false), "a new session has its own baseline");
+        assertNotNull(fx.affine(observer, new UUID(1, 2), 2, 10, false));
+        assertEquals(3, fx.affine(observer, PORTAL, 3, 10, false).portalKey());
+    }
 
     @Test
     void emitterSetsTravelOnlyWhenTheyChange() {
@@ -92,6 +119,14 @@ class ClientViewSceneFxTest {
         private final List<FxMessage.FxEmitter> emitters;
         private ClientViewSceneFx.Sample sample;
         private EnvironmentState environment;
+        private Affine aperture;
+        private Affine toward = Affine.IDENTITY;
+        private ShapeDescriptor shape = ShapeDescriptor.FULL;
+
+        @Override
+        public ViewStreamMessage.PortalAffine affine(String observer, UUID portal, int key, long tick) {
+            return aperture == null ? null : new ViewStreamMessage.PortalAffine(key, tick, aperture, toward, shape);
+        }
 
         private Scene(List<FxMessage.FxEmitter> emitters) {
             this.emitters = emitters;

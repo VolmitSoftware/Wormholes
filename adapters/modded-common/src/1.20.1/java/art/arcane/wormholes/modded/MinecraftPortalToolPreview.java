@@ -6,6 +6,8 @@ import art.arcane.wormholes.portal.ToolPreviewGeometry.Geometry;
 import art.arcane.wormholes.portal.ToolPreviewGeometry.PreviewPoint;
 
 import art.arcane.optics.math.Axis;
+import art.arcane.optics.math.Vec3d;
+import art.arcane.optics.transform.Affine;
 import net.minecraft.core.particles.DustColorTransitionOptions;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleOptions;
@@ -44,11 +46,14 @@ final class MinecraftPortalToolPreview {
             if (geometry.isEmpty()) {
                 continue;
             }
-            double distanceSquared = geometry.distanceSquared(viewer.getX(), viewer.getY(), viewer.getZ());
+            double distanceSquared = portal.hasPose()
+                ? portal.pose().center().subtract(new Vec3d(viewer.getX(), viewer.getY(), viewer.getZ())).lengthSquared()
+                : geometry.distanceSquared(viewer.getX(), viewer.getY(), viewer.getZ());
             if (distanceSquared > ToolPreviewGeometry.PREVIEW_RANGE * ToolPreviewGeometry.PREVIEW_RANGE) {
                 continue;
             }
-            targets.add(new RenderTarget(portal.getId(), geometry, distanceSquared));
+            Affine placement = portal.hasPose() ? portal.pose().affine().compose(portal.basePose().affine().inverse()) : null;
+            targets.add(new RenderTarget(portal.getId(), geometry, distanceSquared, placement));
         }
         if (targets.isEmpty()) {
             return;
@@ -107,7 +112,7 @@ final class MinecraftPortalToolPreview {
             int index = (start + (int) (((long) i * points.size()) / count)) % points.size();
             PreviewPoint point = points.get(index);
             double offset = ToolPreviewGeometry.viewerSideOffset(viewerX, viewerY, viewerZ, normalAxis, point.x(), point.y(), point.z());
-            particle(viewer, OUTLINE_DUST,
+            particle(viewer, target, OUTLINE_DUST,
                 point.x() + (normalAxis == Axis.X ? offset : 0.0D),
                 point.y() + (normalAxis == Axis.Y ? offset : 0.0D),
                 point.z() + (normalAxis == Axis.Z ? offset : 0.0D));
@@ -136,7 +141,7 @@ final class MinecraftPortalToolPreview {
             double y = cell.y() + (normalAxis == Axis.Y ? 0.5D : normalAxis == Axis.X ? first : second);
             double z = cell.z() + (normalAxis == Axis.Z ? 0.5D : second);
             double offset = ToolPreviewGeometry.viewerSideOffset(viewerX, viewerY, viewerZ, normalAxis, x, y, z);
-            particle(viewer, ((frame + i) & 1L) == 0L ? FILL_BLACK_TO_GOLD : FILL_GOLD_TO_BLACK,
+            particle(viewer, target, ((frame + i) & 1L) == 0L ? FILL_BLACK_TO_GOLD : FILL_GOLD_TO_BLACK,
                 x + (normalAxis == Axis.X ? offset : 0.0D),
                 y + (normalAxis == Axis.Y ? offset : 0.0D),
                 z + (normalAxis == Axis.Z ? offset : 0.0D));
@@ -146,14 +151,20 @@ final class MinecraftPortalToolPreview {
 
     // The preview is the wand's only view of the portal shape, so it overrides the client's Particles option.
     // PREVIEW_RANGE already bounds it, which is the cut-off the override skips on the client.
-    private static void particle(ServerPlayer viewer, ParticleOptions particle, double x, double y, double z) {
+    private static void particle(ServerPlayer viewer, RenderTarget target, ParticleOptions particle, double x, double y, double z) {
+        if (target.placement() != null) {
+            Vec3d point = target.placement().point(new Vec3d(x, y, z));
+            x = point.x();
+            y = point.y();
+            z = point.z();
+        }
         viewer.connection.send(new ClientboundLevelParticlesPacket(particle, true, x, y, z, 0.0F, 0.0F, 0.0F, 0.0F, 1));
     }
 
     private record CachedGeometry(long revision, Axis normalAxis, Geometry geometry) {
     }
 
-    private record RenderTarget(UUID portalId, Geometry geometry, double distanceSquared) {
+    private record RenderTarget(UUID portalId, Geometry geometry, double distanceSquared, Affine placement) {
     }
 
 }

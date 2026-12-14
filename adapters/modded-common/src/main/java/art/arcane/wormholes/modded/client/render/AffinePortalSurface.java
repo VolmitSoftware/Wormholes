@@ -19,8 +19,10 @@ import org.joml.Vector4d;
 
 final class AffinePortalSurface {
     private static final int EDGE = 8;
+    private static final Bounds2 UNIT = new Bounds2(-1, -1, 1, 1);
 
     private final ViewStreamMessage.PortalAffine sample;
+    private final ApertureDescriptor template;
     private final ApertureDescriptor localGeometry;
     private final AperturePolygon localAperture;
     private final PlaneShape localShape;
@@ -29,25 +31,45 @@ final class AffinePortalSurface {
     private final AABB bounds;
 
     AffinePortalSurface(ViewStreamMessage.PortalAffine sample, AffinePortalSurface previous) {
+        this(sample, previous, null);
+    }
+
+    AffinePortalSurface(ViewStreamMessage.PortalAffine sample, AffinePortalSurface previous, ApertureDescriptor geometry) {
         this.sample = sample;
-        Bounds2 local = sample.shape().shape().bounds();
+        // A moving block portal keeps its original cell mask, fit and frame orientation. Standalone
+        // Optics shapes supply their own local coordinate bounds instead of a matching grid.
+        template = geometry != null && geometry.shape().equals(sample.shape()) ? geometry : null;
+        Bounds2 local = template == null ? sample.shape().shape().bounds() : UNIT;
         if (local.isEmpty() || !(local.width() > 0.0D) || !(local.height() > 0.0D)) {
             throw new IllegalArgumentException("Affine portal aperture needs finite non-empty bounds");
         }
-        if (previous != null && sample.shape().equals(previous.sample.shape())) {
+        if (previous != null && template == previous.template && sample.shape().equals(previous.sample.shape())) {
             localGeometry = previous.localGeometry;
             localAperture = previous.localAperture;
             localShape = previous.localShape;
         } else {
-            Shape normalized = sample.shape().shape().transformed(PlaneTransform.mapping(local,
-                new Bounds2(-1.0D, -1.0D, 1.0D, 1.0D)));
-            localShape = PlaneShape.fit(normalized, FitMode.STRETCH, EDGE, EDGE);
-            localGeometry = new ApertureDescriptor(0, 0, 0, Face.S.ordinal(), true, 0, false, EDGE, EDGE,
-                new long[] {-1L}, ShapeDescriptor.FULL, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, -0.5D, 0, 0, List.of());
+            long[] mask;
+            if (template == null) {
+                Shape normalized = sample.shape().shape().transformed(PlaneTransform.mapping(local, UNIT));
+                localShape = PlaneShape.fit(normalized, FitMode.STRETCH, EDGE, EDGE);
+                mask = new long[] {-1L};
+            } else {
+                localShape = template.planeShape();
+                mask = template.shape().isFull() ? template.apertureMask() : PortalApertureMesh.renderMask(template, localShape);
+            }
+            localGeometry = new ApertureDescriptor(0, 0, 0, Face.S.ordinal(), true, 0, false, localShape.columns(), localShape.rows(),
+                mask, ShapeDescriptor.FULL, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, -0.5D, 0, 0, List.of());
             localAperture = AperturePolygon.from(localGeometry);
         }
-        meshToSource = PortalProjection.matrix(sample.apertureToSource()).translate(local.minU(), local.minV(), 0.0D)
-            .scale(local.width() / EDGE, local.height() / EDGE, 1.0D);
+        meshToSource = PortalProjection.matrix(sample.apertureToSource());
+        if (template != null) {
+            // Invert the coordinate conversion used by PortalPose.Mask.of.
+            PlaneTransform orientation = template.frameOrientation().inverse();
+            meshToSource.mul(new Matrix4d().m00(orientation.a()).m10(orientation.b())
+                .m01(orientation.c()).m11(orientation.d()));
+        }
+        meshToSource.translate(local.minU(), local.minV(), 0.0D)
+            .scale(local.width() / localShape.columns(), local.height() / localShape.rows(), 1.0D);
         plane = plane(sample.apertureToSource());
         double minX = Double.POSITIVE_INFINITY;
         double minY = Double.POSITIVE_INFINITY;
@@ -97,7 +119,12 @@ final class AffinePortalSurface {
     }
 
     boolean sameShape(AffinePortalSurface other) {
-        return other != null && sample.shape().equals(other.sample.shape());
+        return other != null && localShape == other.localShape;
+    }
+
+    boolean current(ViewStreamMessage.PortalAffine next, ApertureDescriptor geometry) {
+        // Interpolated poses can share a revision, but the frame's sample is immutable.
+        return next == sample && (template == geometry || template == null && !geometry.shape().equals(sample.shape()));
     }
 
     static AperturePolygon.Plane plane(Affine apertureToSource) {

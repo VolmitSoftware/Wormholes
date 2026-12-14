@@ -1,7 +1,10 @@
 package art.arcane.wormholes.modded.client.render;
 
 import art.arcane.optics.render.ViewStyle;
+import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.aperture.AperturePolygon;
+import art.arcane.optics.math.Face;
+import art.arcane.optics.portal.PortalPose;
 import art.arcane.optics.math.Axis;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.shape.FitMode;
@@ -14,6 +17,7 @@ import art.arcane.wormholes.modded.MinecraftTestBase;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.List;
 import org.joml.Matrix4d;
 import org.joml.Vector3d;
 import org.junit.Test;
@@ -30,6 +34,48 @@ import static org.mockito.Mockito.when;
 
 public class AffinePortalSurfaceTest extends MinecraftTestBase {
     private static final ShapeDescriptor RING = ShapeDescriptor.of(Shapes.ring(1.0D, 0.4D), FitMode.CONTAIN);
+
+    @Test
+    public void movingBlockAperturesUseTheSameNormalizedGridAsCrossingAndPicking() {
+        for (Face face : List.of(Face.N, Face.S, Face.U, Face.D, Face.E, Face.W)) {
+            for (int turns = 0; turns < 4; turns++) {
+                var geometry = new ApertureDescriptor(3, 5, 11, face.ordinal(), true, turns, false, 2, 3, new long[] {61L},
+                    ShapeDescriptor.FULL, 0, 0, 1, 16, 0, 0, 0, 0, 0, 0, 0, 0.0, 0, 1, List.of());
+                var pose = PortalPose.of(geometry);
+                var sample = sample(3, pose.affine(), geometry.shape());
+                var surface = new AffinePortalSurface(sample, null, geometry);
+                var template = AperturePolygon.from(geometry);
+                assertFalse(surface.localGeometry().apertureOpen(1, 0));
+                for (double u : new double[] {0, 2}) {
+                    for (double v : new double[] {0, 3}) {
+                        var transformed = surface.meshToSource().transformPosition(new Vector3d(u, v, 0));
+                        Vec3d expected = template.point(u, v);
+                        assertEquals(expected.x(), transformed.x, 1e-8);
+                        assertEquals(expected.y(), transformed.y, 1e-8);
+                        assertEquals(expected.z(), transformed.z, 1e-8);
+                        assertTrue(surface.bounds().contains(transformed.x, transformed.y, transformed.z));
+                    }
+                }
+                var ring = new AffinePortalSurface(sample(4, pose.affine(), RING), null, geometry.withShape(RING));
+                assertFalse(ring.localShape().contains(1, 1.5));
+                assertFalse(ring.localShape().contains(1, .1));
+                assertTrue(ring.localShape().contains(1, .8));
+            }
+        }
+    }
+
+    @Test
+    public void movingRootsRemainStreamedEvenWhenAFullWorldIsAvailable() {
+        PortalScene scene = mock(PortalScene.class);
+        var surface = new AffinePortalSurface(sample(3, Affine.IDENTITY, RING), null);
+        when(scene.geometry()).thenReturn(surface.localGeometry());
+        when(scene.fullWorld()).thenReturn(true);
+        assertFalse(PortalScene.streamedRoot(scene));
+        when(scene.affine()).thenReturn(surface.sample());
+        assertTrue(PortalScene.streamedRoot(scene));
+        when(scene.geometry()).thenReturn(surface.localGeometry().withParent(5));
+        assertFalse(PortalScene.streamedRoot(scene));
+    }
 
     @Test
     public void movingAndSpinningAperturesReuseTheirLocalShapeAndKeepTheHole() {
@@ -85,6 +131,13 @@ public class AffinePortalSurfaceTest extends MinecraftTestBase {
         verify(buffer).close();
         assertNull(clip.get(portal));
         assertSame(previous.localShape(), ((AffinePortalSurface) affine.get(portal)).localShape());
+        var interpolated = sample(2L, Affine.translation(1.5, 0, 0), RING);
+        when(scene.affine()).thenReturn(interpolated);
+        update.invoke(portal);
+        var between = (AffinePortalSurface) affine.get(portal);
+        assertSame(interpolated, between.sample());
+        assertSame(previous.localShape(), between.localShape());
+        assertEquals(1.5, between.meshToSource().transformPosition(new Vector3d(4, 4, 0)).x, 1e-9);
     }
 
     @Test

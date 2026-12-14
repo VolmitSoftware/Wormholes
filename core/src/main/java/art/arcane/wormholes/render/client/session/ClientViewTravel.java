@@ -1,5 +1,7 @@
 package art.arcane.wormholes.render.client.session;
 
+import art.arcane.wormholes.network.client.PortalGrabExtension.Action;
+import art.arcane.wormholes.network.client.PortalGrabExtension.Gesture;
 import java.util.ArrayDeque;
 import java.util.Objects;
 import java.util.UUID;
@@ -19,6 +21,7 @@ public final class ClientViewTravel<P> implements ViewStreamHooks<P> {
     private static final int MAX_PENDING_CROSSES = 16;
 
     private final ViewStreamSession<P, ?> session;
+    private final ArrayDeque<Gesture> gestures = new ArrayDeque<>();
     private final ArrayDeque<TravelMessage.RemoteViewAck> acks = new ArrayDeque<>();
     private final ArrayDeque<TravelMessage.PortalAction> actions = new ArrayDeque<>();
     private final AtomicReference<TravelMessage.PortalPickItem> pick = new AtomicReference<>();
@@ -83,6 +86,27 @@ public final class ClientViewTravel<P> implements ViewStreamHooks<P> {
         return seamlessSelected() && (session.caps() & ClientViewExtensions.PORTAL_ACTION) != 0L;
     }
 
+    public Gesture takeGesture() {
+        synchronized (gestures) {
+            return gestures.pollFirst();
+        }
+    }
+
+    private boolean queue(Gesture gesture) {
+        synchronized (gestures) {
+            if (!session.nativeRendererSelected() || (session.caps() & ClientViewExtensions.PORTAL_GRAB) == 0L || gesture.reply()) {
+                return false;
+            }
+            if (gestures.size() >= 16) {
+                if (gesture.action() != Action.CANCEL && gesture.action() != Action.RELEASE) {
+                    return false;
+                }
+                gestures.removeLast();
+            }
+            return gestures.offerLast(gesture);
+        }
+    }
+
     public TravelMessage.PortalAction takeAction() {
         synchronized (actions) {
             return actions.pollFirst();
@@ -116,6 +140,7 @@ public final class ClientViewTravel<P> implements ViewStreamHooks<P> {
     @Override
     public boolean onExtension(P peer, Object payload) {
         return switch (payload) {
+            case Gesture gesture -> queue(gesture);
             case TravelMessage.PortalAction action -> actionsSelected() && queue(action);
             case TravelMessage.PortalPickItem request -> seamlessSelected() && (session.caps() & ClientViewExtensions.PORTAL_PICK) != 0L
                 && pick.compareAndSet(null, request);
@@ -134,6 +159,9 @@ public final class ClientViewTravel<P> implements ViewStreamHooks<P> {
 
     @Override
     public void onReset(P peer) {
+        synchronized (gestures) {
+            gestures.clear();
+        }
         pick.set(null);
         use.set(null);
         synchronized (actions) {
@@ -143,6 +171,9 @@ public final class ClientViewTravel<P> implements ViewStreamHooks<P> {
 
     @Override
     public void onClose(P peer) {
+        synchronized (gestures) {
+            gestures.clear();
+        }
         pick.set(null);
         use.set(null);
         synchronized (actions) {

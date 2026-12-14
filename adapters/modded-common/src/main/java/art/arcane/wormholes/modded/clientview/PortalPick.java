@@ -1,5 +1,7 @@
 package art.arcane.wormholes.modded.clientview;
 
+import art.arcane.optics.transform.Affine;
+import art.arcane.optics.stream.ViewStreamMessage.PortalAffine;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.interaction.ViewPick.Opening;
 import art.arcane.optics.interaction.ViewPick.Segment;
@@ -30,7 +32,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 
-public record PortalPick(TravelMessage.TravelBegin portal, Vec3d entry, HitResult hit) {
+public record PortalPick(TravelMessage.TravelBegin portal, Vec3d entry, HitResult hit, Affine transform) {
+    public PortalPick(TravelMessage.TravelBegin portal, Vec3d entry, HitResult hit) {
+        this(portal, entry, hit, Affine.of(portal.sourceToDestination()));
+    }
+
     public record Target(RemoteRoute route, PortalPick pick) {
         ServerLevel level() {
             return route.level();
@@ -75,7 +81,12 @@ public record PortalPick(TravelMessage.TravelBegin portal, Vec3d entry, HitResul
     }
 
     public boolean crosses(ApertureDescriptor surface) {
-        return surface.crossingFraction(portal.sourceToDestination().point(entry), vector(hit.getLocation())) < 1;
+        return crosses(surface, null);
+    }
+
+    public boolean crosses(ApertureDescriptor surface, PortalAffine sample) {
+        return Opening.readOnly(portal.sourcePortal(), portal.generation(), surface).withAffine(sample)
+            .crossingFraction(transform.point(entry), vector(hit.getLocation())) < 1;
     }
 
     public TravelMessage.PortalUse request() {
@@ -100,12 +111,19 @@ public record PortalPick(TravelMessage.TravelBegin portal, Vec3d entry, HitResul
     public static Aim aim(Player player, Iterable<TravelMessage.TravelBegin> portals,
                           Function<TravelMessage.TravelBegin, Level> destination,
                           List<Opening<TravelMessage.TravelBegin>> barriers, ClipContext.Fluid fluid) {
+        return aim(player, portals, destination, barriers, fluid, ignored -> null);
+    }
+
+    public static Aim aim(Player player, Iterable<TravelMessage.TravelBegin> portals,
+                          Function<TravelMessage.TravelBegin, Level> destination,
+                          List<Opening<TravelMessage.TravelBegin>> barriers, ClipContext.Fluid fluid,
+                          Function<TravelMessage.TravelBegin, PortalAffine> samples) {
         List<Opening<TravelMessage.TravelBegin>> openings = new ArrayList<>(barriers);
         String dimension = player.level().dimension().identifier().toString();
         for (var portal : portals) {
             if (portal.sourceWorld().equals(dimension)) {
                 openings.add(new Opening<>(portal.sourcePortal(), portal.generation(), portal.sourceGeometry(),
-                    portal.sourceToDestination(), portal));
+                    portal.sourceToDestination(), portal).withAffine(samples.apply(portal)));
             }
         }
         if (openings.isEmpty()) {
@@ -125,8 +143,12 @@ public record PortalPick(TravelMessage.TravelBegin portal, Vec3d entry, HitResul
                 }
                 return new Segment<>(true, hit);
             });
-        return new Aim(result.outcome(), result.outcome() == ViewPick.Outcome.HIT
-            ? new PortalPick(result.opening().route(), result.entry(), result.hit()) : null);
+        if (result.outcome() != ViewPick.Outcome.HIT) {
+            return new Aim(result.outcome(), null);
+        }
+        var opening = result.opening();
+        Affine transform = opening.sourceToDestination() == null ? Affine.of(opening.transform()) : opening.sourceToDestination();
+        return new Aim(result.outcome(), new PortalPick(opening.route(), result.entry(), result.hit(), transform));
     }
 
     private static HitResult pick(Level level, Player player, Vec3 from, Vec3 to, double entityReach, ClipContext.Fluid fluid) {

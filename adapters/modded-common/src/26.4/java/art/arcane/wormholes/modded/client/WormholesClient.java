@@ -410,7 +410,7 @@ public final class WormholesClient {
         return listener != null && MinecraftConnections.uncompressed(listener.getConnection());
     }
 
-    private void send(ViewStreamMessage message) {
+    void send(ViewStreamMessage message) {
         outbound.send(message);
     }
 

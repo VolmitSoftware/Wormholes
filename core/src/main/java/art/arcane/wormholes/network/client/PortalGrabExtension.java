@@ -1,0 +1,66 @@
+package art.arcane.wormholes.network.client;
+
+import art.arcane.optics.stream.ViewStreamCapability;
+import art.arcane.optics.stream.ViewStreamExtension;
+import art.arcane.optics.stream.ViewStreamProtocolException;
+import art.arcane.optics.stream.ViewStreamReader;
+import art.arcane.optics.stream.ViewStreamWriter;
+
+/** The client sends gestures only. The server chooses the portal and computes its pose. */
+public enum PortalGrabExtension implements ViewStreamExtension<PortalGrabExtension.Gesture> {
+    INSTANCE;
+
+    private static final int INPUT = 71;
+    private static final int STATE = 72;
+
+    public enum Action { GRAB, RELEASE, CANCEL, DISTANCE, SIZE, YAW, PITCH, ROLL, HELD, IDLE }
+
+    public record Gesture(Action action, int steps) {
+        public Gesture {
+            boolean wheel = switch (action) {
+                case DISTANCE, SIZE, YAW, PITCH, ROLL -> true;
+                default -> false;
+            };
+            if (wheel != (steps != 0) || steps < -8 || steps > 8) {
+                throw new IllegalArgumentException("Invalid portal adjustment");
+            }
+        }
+
+        public boolean reply() {
+            return action == Action.HELD || action == Action.IDLE;
+        }
+    }
+
+    @Override public int firstId() { return INPUT; }
+    @Override public int lastId() { return STATE; }
+    @Override public boolean clientbound(int id) { return id == STATE; }
+    @Override public boolean serverbound(int id) { return id == INPUT; }
+    @Override public Class<Gesture> type() { return Gesture.class; }
+    @Override public String name(int id) { return id == INPUT ? "PORTAL_GRAB" : "PORTAL_GRAB_STATE"; }
+    @Override public int id(Gesture gesture) { return gesture.reply() ? STATE : INPUT; }
+    @Override public long capabilities() { return ClientViewExtensions.PORTAL_GRAB; }
+    @Override public long requires(long capability) { return ViewStreamCapability.AFFINE_PORTALS.mask(); }
+
+    @Override
+    public void encode(Gesture gesture, ViewStreamWriter out) {
+        out.u8(gesture.action().ordinal());
+        out.u8(gesture.steps() + 8);
+    }
+
+    @Override
+    public Gesture decode(int id, ViewStreamReader in) throws ViewStreamProtocolException {
+        int action = in.u8();
+        if (action >= Action.values().length) {
+            throw new ViewStreamProtocolException("Unknown portal gesture");
+        }
+        try {
+            Gesture gesture = new Gesture(Action.values()[action], in.u8() - 8);
+            if (id != id(gesture)) {
+                throw new ViewStreamProtocolException("Wrong portal gesture direction");
+            }
+            return gesture;
+        } catch (IllegalArgumentException invalid) {
+            throw new ViewStreamProtocolException("Invalid portal gesture", invalid);
+        }
+    }
+}

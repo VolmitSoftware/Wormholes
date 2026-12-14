@@ -166,6 +166,18 @@ public class NativeMirrorHistoryTest extends MinecraftTestBase {
     }
 
     @Test
+    public void movingMirrorsReleaseTheOriginalNativeOpening() {
+        try (NativeMirrorHistoryScene scene = new NativeMirrorHistoryScene()) {
+            scene.frame(0);
+            assertEquals(3, scene.views.current().size());
+            when(scene.session.affine(1)).thenReturn(mock(ViewStreamMessage.PortalAffine.class));
+            scene.frame(0);
+            assertEquals(2, scene.views.current().size());
+            assertTrue(scene.views.current().stream().noneMatch(view -> view.surface().geometry().equals(scene.roots.getFirst().geometry())));
+        }
+    }
+
+    @Test
     public void affineAnnouncementsRemainStreamedAndCannotAcquireNativeMirrorProof() {
         try (NativeMirrorHistoryScene scene = new NativeMirrorHistoryScene()) {
             when(scene.session.affine(4)).thenReturn(mock(ViewStreamMessage.PortalAffine.class));

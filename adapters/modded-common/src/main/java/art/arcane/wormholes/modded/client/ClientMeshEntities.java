@@ -635,7 +635,7 @@ public final class ClientMeshEntities {
             if (environment == null) {
                 return Affine.of(destination).inverse();
             }
-            ancestors.addFirst(destinationSpace(portal.geometry(), environment, session.affine(portal.portalKey())));
+            ancestors.addFirst(destinationSpace(portal.geometry(), environment, session.renderAffine(portal.portalKey())));
             portal = portal.geometry().parentPortalKey() == 0 ? null : session.portal(portal.geometry().parentPortalKey());
         }
         Affine space = Affine.IDENTITY;

@@ -2,6 +2,9 @@ package art.arcane.wormholes.modded.seamless;
 
 import art.arcane.optics.aperture.ApertureCells;
 import art.arcane.optics.frame.Frame;
+import art.arcane.optics.crossing.ScaleRule;
+import art.arcane.optics.portal.PortalPose;
+import art.arcane.optics.transform.Quaternion;
 import art.arcane.optics.math.Box;
 import art.arcane.optics.math.Face;
 import art.arcane.optics.math.Vec3d;
@@ -150,6 +153,24 @@ public class RemoteRoutesRankingTest extends MinecraftTestBase {
         assertTrue(window.within(ChunkTrackingView.of(new ChunkPos(8, 10), 8)));
         assertFalse(window.within(ChunkTrackingView.of(new ChunkPos(2, 10), 8)));
         assertFalse(window.within(ChunkTrackingView.EMPTY));
+    }
+
+    @Test
+    public void movingEitherEndpointMovesTheRouteWithoutOpeningTheTemplateFloor() {
+        var candidate = floor(mock(ServerLevel.class), DimensionalPortalKind.NONE);
+        Box standing = new Box(11.2D, 11.8D, 64.0D, 65.8D, 11.2D, 11.8D);
+        PortalPose entry = new PortalPose(new Vec3d(5, 64, 3), Quaternion.IDENTITY, 2, 3);
+        PortalPose exit = new PortalPose(new Vec3d(300, 80, -40), Quaternion.axisAngleDegrees(Vec3d.UNIT_Y, 90), 2, 3);
+        when(candidate.source().pose()).thenReturn(entry);
+        when(candidate.source().getScaleRule()).thenReturn(ScaleRule.OFF);
+        when(candidate.destination().pose()).thenReturn(exit);
+        when(candidate.destination().hasPose()).thenReturn(true);
+        assertNull(RemoteRoutes.straddled(standing, List.of(candidate)));
+        Vec3d nearest = RemoteRoutes.arrival(candidate.source(), candidate.destination(), new Vec3d(20, 64, 7));
+        assertEquals(0, nearest.distance(exit.point(0, 0.5)), 1e-9);
+        when(candidate.destination().hasPose()).thenReturn(false);
+        when(candidate.source().hasPose()).thenReturn(true);
+        assertNull(RemoteRoutes.straddled(standing, List.of(candidate)));
     }
 
     @Test

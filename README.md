@@ -18,6 +18,36 @@ Run `/wh skin clear` to restore the projection. Both commands require
 Right-clicking with a block no longer changes the skin. Sneak and right-click
 the frame with an empty main hand to open the portal menu.
 
+## Moving a portal
+
+Use a matching modded client and server with ClientView mesh rendering enabled.
+Hold the wand from `/wh wand`, aim at the opening of a player-built linked
+portal or mirror within 16 blocks, then sneak and right-click. You need
+permission to manage the portal and place it at the destination. Only one
+player can hold a given portal at a time.
+
+| While holding | Action |
+| --- | --- |
+| Look around or walk | Move the grabbed point with your crosshair |
+| Scroll | Change distance by half a block per step |
+| Shift + scroll | Resize proportionally |
+| Alt + scroll | Yaw |
+| Alt + Shift + scroll | Pitch |
+| Alt + Control + scroll | Roll |
+| Right-click | Release and save |
+| Left-click | Cancel and restore the previous placement |
+
+Rotation advances five degrees per step. Switching away from the wand,
+disconnecting or losing placement permission cancels the move. The original
+blocks stay in place. Configured Nexus redstone controls keep their block
+offset from the portal centre and move when you release it.
+
+In `config/wormholes-client.toml`, set `portal-open-animation` to `tear`
+(the default), `singularity`, `iris`, `rotate`, `particles` or `off`.
+Set `portal-dissolve-on-close = false` to disable the closing particles.
+These effects follow the start and end of the client's view stream, so
+walking out of range and back can replay them.
+
 ## Through-portal interactions
 
 With matching Fabric 26.4 builds on the client and server, aim through one
@@ -29,6 +59,7 @@ for supported views, validation and tests.
 
 These apply to players with the client mod. [ClientView](https://github.com/VolmitSoftware/docs/blob/master/wormholes/05-projection-modes-settings.md#clientview) describes world views and streamed views.
 
+- Moved portals use streamed rendering and server-side crossing. Their travel can show network latency. Client prediction and partial-body collision across the plane apply to stationary grid portals only.
 - Streamed views, which Paper, Purpur, and Folia servers use for every linked portal and other servers use for random teleport portals and cross-server gateways, are shaded with the Iris shader programs of the dimension you are in instead of the destination's, and get no shadow pass of their own.
 - With an Iris shader pack, a streamed view shares temporal history with your own view, so TAA or motion blur can smear inside it. World views, including same-dimension portals and mirrors, keep separate histories.
 - Remote mining shows hit particles and break debris. Other particles from another dimension may be missing.

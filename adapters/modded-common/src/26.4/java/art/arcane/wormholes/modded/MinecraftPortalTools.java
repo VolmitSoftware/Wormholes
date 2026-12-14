@@ -12,6 +12,7 @@ import art.arcane.optics.shape.Shapes;
 import art.arcane.volmlib.util.localization.MessageArgs;
 import art.arcane.volmlib.util.localization.TextKey;
 import art.arcane.wormholes.WandSelectionGeometry;
+import art.arcane.wormholes.network.client.PortalGrabExtension;
 import art.arcane.wormholes.portal.ApertureShapeChange;
 import art.arcane.wormholes.portal.PortalType;
 import art.arcane.wormholes.localization.TransitMessages;
@@ -60,11 +61,25 @@ public final class MinecraftPortalTools implements AutoCloseable {
     static final CompoundTag WAND_IDENTITY = wandIdentity();
 
     private final WormholesModRuntime runtime;
+    private final PortalGrab grab;
     private final Map<UUID, Selection> selections = new HashMap<>();
     private final Map<UUID, Long> blockInputs = new HashMap<>();
 
     public MinecraftPortalTools(WormholesModRuntime runtime) {
         this.runtime = runtime;
+        grab = new PortalGrab(runtime);
+    }
+
+    public boolean holding(ServerPlayer player) {
+        return grab.holding(player);
+    }
+
+    public void manipulate(ServerPlayer player, PortalGrabExtension.Gesture gesture) {
+        runtime.requireServerThread();
+        grab.input(player, gesture);
+        if (gesture.action() == PortalGrabExtension.Action.GRAB && holding(player)) {
+            clear(player);
+        }
     }
 
     public void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
@@ -152,6 +167,10 @@ public final class MinecraftPortalTools implements AutoCloseable {
     }
 
     public boolean attackAir(ServerPlayer player) {
+        if (holding(player)) {
+            grab.finish(player, false);
+            return true;
+        }
         Long until = blockInputs.remove(player.getUUID());
         if (until != null && player.level().getGameTime() <= until) {
             return true;
@@ -172,6 +191,10 @@ public final class MinecraftPortalTools implements AutoCloseable {
 
     public boolean attackBlock(ServerPlayer player, BlockPos position) {
         runtime.requireServerThread();
+        if (holding(player)) {
+            grab.finish(player, false);
+            return true;
+        }
         if (!isWand(player.getMainHandItem())) {
             return false;
         }
@@ -192,7 +215,7 @@ public final class MinecraftPortalTools implements AutoCloseable {
         if (hand != InteractionHand.MAIN_HAND || !isWand(player.getMainHandItem())) {
             return false;
         }
-        if (canUse(player)) {
+        if (!holding(player) && canUse(player)) {
             select(player, hit.getBlockPos(), false);
         }
         return true;
@@ -200,12 +223,14 @@ public final class MinecraftPortalTools implements AutoCloseable {
 
     public void playerDisconnected(ServerPlayer player) {
         runtime.requireServerThread();
+        grab.finish(player, false);
         clear(player);
         blockInputs.remove(player.getUUID());
     }
 
     public void tick() {
         runtime.requireServerThread();
+        grab.tick();
         Iterator<Map.Entry<UUID, Selection>> iterator = selections.entrySet().iterator();
         while (iterator.hasNext()) {
             Map.Entry<UUID, Selection> entry = iterator.next();
@@ -223,6 +248,7 @@ public final class MinecraftPortalTools implements AutoCloseable {
     @Override
     public void close() {
         runtime.requireServerThread();
+        grab.close();
         for (Map.Entry<UUID, Selection> entry : selections.entrySet()) {
             ServerPlayer player = runtime.server().getPlayerList().getPlayer(entry.getKey());
             if (player != null) {

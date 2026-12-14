@@ -11,6 +11,8 @@ import art.arcane.optics.plate.ChunkLeaseRegistry;
 import art.arcane.optics.crossing.PlaneCrossing;
 import art.arcane.optics.frame.OpticTransform;
 import art.arcane.optics.math.Vec3d;
+import art.arcane.optics.portal.PortalPose;
+import art.arcane.optics.transform.Quaternion;
 import art.arcane.wormholes.portal.PortalType;
 import art.arcane.wormholes.portal.rtp.MinecraftRtpRuntime;
 import art.arcane.wormholes.network.MinecraftPlayerHandoffs;
@@ -177,6 +179,34 @@ public class MinecraftPortalRegistryTest extends MinecraftTestBase {
                 eq(new Vec3d(-0.4D, 0.0D, 0.0D)), eq(GravityFrame.WORLD));
             order.verify(fixture.entity()).teleport(any(TeleportTransition.class));
             verify(fixture.lease()).close();
+        }
+    }
+
+    @Test
+    public void placedEntryAndExitDriveTheActualTeleportAndMomentum() throws Exception {
+        Fixture fixture = fixture();
+        try (MinecraftPortalRegistry registry = fixture.registry()) {
+            MinecraftPortal source = create(registry, fixture.level(), 0);
+            MinecraftPortal destination = create(registry, fixture.level(), 10);
+            registry.link(fixture.actor(), source.getId(), destination.getId());
+            source.setPose(new PortalPose(new Vec3d(5.5, 65.5, 0.5), source.basePose().rotation(), 1, 3));
+            Quaternion quarterTurn = Quaternion.axisAngleDegrees(Vec3d.UNIT_Y, 90);
+            destination.setPose(new PortalPose(new Vec3d(30.5, 65.5, 3.5),
+                quarterTurn.multiply(source.pose().rotation()), 1, 3));
+            when(fixture.level().noCollision(eq(fixture.entity()), any(AABB.class))).thenReturn(true);
+            registry.tick();
+            verify(fixture.lease(), never()).ready();
+
+            fixture.entity().xo = 6;
+            when(fixture.entity().position()).thenReturn(new Vec3(5.1, 64.2, 0.2));
+            when(fixture.entity().teleport(any(TeleportTransition.class))).thenReturn(fixture.entity());
+            registry.tick();
+            verify(fixture.lease()).ready();
+            fixture.ready().complete(true);
+            fixture.tasks().removeFirst().run();
+            verify(fixture.entity()).teleport(argThat((TeleportTransition transition) ->
+                transition.position().distanceTo(new Vec3(30.2, 64.2, 3.9)) < 1e-8
+                    && transition.deltaMovement().distanceTo(new Vec3(0, 0, 0.4)) < 1e-8));
         }
     }
 

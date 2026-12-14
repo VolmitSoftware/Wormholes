@@ -47,6 +47,10 @@ public class WormholesClientConfig {
     public boolean clientRecursion = true;
     @ConfigDescription("Show your own reflection in mirrors drawn by this client.")
     public boolean selfReflection = true;
+    @ConfigDescription("How portals open on this client. Choose tear, singularity, iris, rotate, particles or off.")
+    public String portalOpenAnimation = OpenAnimation.TEAR.key();
+    @ConfigDescription("Dissolve a closing portal into particles in its source world.")
+    public boolean portalDissolveOnClose = true;
     @ConfigDescription("Mesh subdivisions per block along the edge of shaped portals, 1 to 16. Higher values give a smoother edge. Very large shaped portals use fewer.")
     public int portalShapeSubdivisions = DEFAULT_PORTAL_SHAPE_SUBDIVISIONS;
     @ConfigDescription("Width in blocks of a band inside the edge of shaped portals tinted with the destination's fog color, 0 to 2. 0 disables the band.")
@@ -70,8 +74,9 @@ public class WormholesClientConfig {
         TomlCodec.writeCanonical(configDirectory.resolve(FILE_NAME).toFile(), this);
     }
 
-        public void normalize() {
+    public void normalize() {
         renderer = rendererMode().key();
+        portalOpenAnimation = openAnimation().key();
         streamedViewPath = streamedViewPathMode().key();
         residentLevelMemoryMb = Math.max(MIN_RESIDENT_LEVEL_MEMORY_MB, Math.min(MAX_RESIDENT_LEVEL_MEMORY_MB, residentLevelMemoryMb));
         if (!Double.isFinite(hysteresisBlocks) || hysteresisBlocks < 0.0D) {
@@ -115,6 +120,27 @@ public class WormholesClientConfig {
 
     public int maxFrameBytes() {
         return ViewStreamLimits.DEFAULT_MAX_FRAME_BYTES;
+    }
+
+    public OpenAnimation openAnimation() {
+        return OpenAnimation.parse(portalOpenAnimation);
+    }
+
+    public enum OpenAnimation {
+        TEAR, SINGULARITY, IRIS, ROTATE, PARTICLES, OFF;
+
+        public String key() {
+            return name().toLowerCase(java.util.Locale.ROOT);
+        }
+
+        public static OpenAnimation parse(String key) {
+            for (OpenAnimation mode : values()) {
+                if (mode.key().equals(key)) {
+                    return mode;
+                }
+            }
+            throw new IllegalArgumentException("portal-open-animation must be tear, singularity, iris, rotate, particles or off");
+        }
     }
 
     public enum Renderer {

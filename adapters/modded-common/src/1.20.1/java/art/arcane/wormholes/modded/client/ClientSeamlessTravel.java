@@ -153,7 +153,16 @@ public final class ClientSeamlessTravel {
         return arms.isEmpty() ? WormholesDebugStatus.Travel.IDLE : WormholesDebugStatus.Travel.ARMED;
     }
 
+    /** Prediction and straddling still operate on block-aligned geometry. */
     public Collection<TravelMessage.TravelBegin> arms() {
+        var client = WormholesClient.instance();
+        if (client != null && client.session().hasMovingSurfaces()) {
+            return arms.values().stream().filter(arm -> client.session().affine(arm.sourceGeometry()) == null).toList();
+        }
+        return interactionArms();
+    }
+
+    Collection<TravelMessage.TravelBegin> interactionArms() {
         return Collections.unmodifiableCollection(arms.values());
     }
 
@@ -179,7 +188,7 @@ public final class ClientSeamlessTravel {
             setupCamera(camera, partialTicks);
         }
         WormholesClient client = WormholesClient.instance();
-        view.update(camera, partialTicks, arms.values(), client == null ? null : client.portalViews().follow(Minecraft.getInstance().level));
+        view.update(camera, partialTicks, arms(), client == null ? null : client.portalViews().follow(Minecraft.getInstance().level));
         cameraRoll.apply(camera, System.currentTimeMillis());
     }
 
@@ -325,7 +334,7 @@ public final class ClientSeamlessTravel {
         Vec3d from = ClientTravelMotion.vector(previous);
         Vec3d to = ClientTravelMotion.vector(eye);
         Box traveller = null;
-        for (TravelMessage.TravelBegin arm : arms.values()) {
+        for (TravelMessage.TravelBegin arm : arms()) {
             ApertureDescriptor geometry = arm.sourceGeometry();
             if (!arm.sourceWorld().equals(dimension)) {
                 continue;
@@ -638,7 +647,7 @@ public final class ClientSeamlessTravel {
             new Vec3d(player.xo - player.getX(), player.yo - player.getY(), player.zo - player.getZ()));
         Vec3d eye = ClientTravelMotion.vector(player.getEyePosition());
         String dimension = minecraft.level.dimension().location().toString();
-        for (TravelMessage.TravelBegin arm : arms.values()) {
+        for (TravelMessage.TravelBegin arm : arms()) {
             ClientLevel target = arm.resident() ? residents.level(arm.levelHandle()) : minecraft.level;
             StraddleTracker.Straddle straddle = target == null || !arm.sourceWorld().equals(dimension) ? null : straddle(arm, target, stretched, eye);
             if (straddle != null) {
@@ -674,7 +683,7 @@ public final class ClientSeamlessTravel {
         double nearestDistance = Double.POSITIVE_INFINITY;
         String dimension = current.dimension().location().toString();
         Vec3 eye = player.getEyePosition();
-        for (TravelMessage.TravelBegin arm : arms.values()) {
+        for (TravelMessage.TravelBegin arm : arms()) {
             if (!arm.resident() || !arm.sourceWorld().equals(dimension)) {
                 continue;
             }

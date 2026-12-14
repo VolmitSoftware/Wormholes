@@ -1,5 +1,7 @@
 package art.arcane.wormholes.modded.client;
 
+import art.arcane.wormholes.render.client.session.SeamlessCrossCheck;
+import art.arcane.wormholes.network.client.PortalGrabExtension;
 import art.arcane.wormholes.modded.clientview.LocalPlateHandles;
 import art.arcane.optics.entity.EntitySnapshot;
 import art.arcane.optics.stream.ViewStreamCapability;
@@ -44,7 +46,8 @@ public final class ClientViewSession {
     private final Int2ObjectOpenHashMap<ApertureDescriptor> meshGeometry = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<EnvironmentState> environments = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<SideEnvironment> otherSides = new Int2ObjectOpenHashMap<>();
-    private final Int2ObjectOpenHashMap<ViewStreamMessage.PortalAffine> affinePortals = new Int2ObjectOpenHashMap<>();
+    final PortalGrabInput grab = new PortalGrabInput();
+    private final Int2ObjectOpenHashMap<PortalSamples> affinePortals = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<ViewStreamMessage.ContentReach> contentReaches = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<RootSource> rootSources = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<LocalDestination> localDestinations = new Int2ObjectOpenHashMap<>();
@@ -93,7 +96,7 @@ public final class ClientViewSession {
             ViewStreamCapability.CONFIG_PHASE, ViewStreamCapability.VIEW_STATS, ViewStreamCapability.MESH_RENDER,
             ViewStreamCapability.LOCAL_MESH, ViewStreamCapability.MESH_REUSE, ViewStreamCapability.AFFINE_PORTALS, ViewStreamCapability.MESH_EMPTY,
             ViewStreamCapability.CONTENT_REACH)
-            | ClientViewExtensions.FX_EMITTERS
+            | ClientViewExtensions.FX_EMITTERS | ClientViewExtensions.PORTAL_GRAB
             | ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL | ClientViewExtensions.PORTAL_USE
             | ClientViewExtensions.PORTAL_ACTION | ClientViewExtensions.PORTAL_EFFECTS | ClientViewExtensions.PORTAL_PICK
             | ClientViewExtensions.ROOT_SOURCE
@@ -300,6 +303,7 @@ public final class ClientViewSession {
         meshGeometry.clear();
         environments.clear();
         otherSides.clear();
+        grab.held(false);
         affinePortals.clear();
         contentReaches.clear();
         portals.clear();
@@ -463,7 +467,35 @@ public final class ClientViewSession {
     }
 
     public ViewStreamMessage.PortalAffine affine(int portalKey) {
-        return affinePortals.get(portalKey);
+        PortalSamples samples = affinePortals.get(portalKey);
+        return samples == null ? null : samples.latest();
+    }
+
+    private long frameTime;
+
+    public void beginRenderFrame() {
+        frameTime = System.nanoTime();
+    }
+
+    public ViewStreamMessage.PortalAffine renderAffine(int portalKey) {
+        PortalSamples samples = affinePortals.get(portalKey);
+        return samples == null ? null : samples.render(frameTime);
+    }
+
+    boolean hasMovingSurfaces() {
+        return !affinePortals.isEmpty();
+    }
+
+    ViewStreamMessage.PortalAffine affine(ApertureDescriptor surface) {
+        if (!affinePortals.isEmpty()) {
+            for (var entry : affinePortals.int2ObjectEntrySet()) {
+                var portal = portals.get(entry.getIntKey());
+                if (portal != null && !portal.nested() && SeamlessCrossCheck.sameSurface(surface, portal.geometry())) {
+                    return entry.getValue().latest();
+                }
+            }
+        }
+        return null;
     }
 
     /** Blocks past the aperture the current mesh generation holds real content for, or {@link Integer#MAX_VALUE} when unknown. */
@@ -521,6 +553,12 @@ public final class ClientViewSession {
 
     private void extension(ViewStreamMessage.Extension extension, Sink sink) throws ViewStreamProtocolException {
         switch (extension.payload()) {
+            case PortalGrabExtension.Gesture gesture -> {
+                if (!has(ClientViewExtensions.PORTAL_GRAB) || !gesture.reply()) {
+                    throw new ViewStreamProtocolException("Unexpected portal grab state");
+                }
+                grab.held(gesture.action() == PortalGrabExtension.Action.HELD);
+            }
             case RootSource source -> rootSource(source);
             case LocalDestination destination -> localDestination(destination);
             case TravelMessage ignored -> {
@@ -550,10 +588,7 @@ public final class ClientViewSession {
             ignoredSceneMessages++;
             return;
         }
-        ViewStreamMessage.PortalAffine previous = affinePortals.get(sample.portalKey());
-        if (previous == null || sample.sampleRevision() > previous.sampleRevision()) {
-            affinePortals.put(sample.portalKey(), sample);
-        }
+        affinePortals.computeIfAbsent(sample.portalKey(), (int key) -> new PortalSamples()).accept(sample, System.nanoTime());
     }
 
     private void contentReach(ViewStreamMessage.ContentReach reach) throws ViewStreamProtocolException {
@@ -577,10 +612,14 @@ public final class ClientViewSession {
         }
         if (portal == null) {
             portal = new ClientPortal(message.portalKey(), message.geometry(), message.geometryRevision(), config.hysteresisBlocks);
+            portal.open(config.openAnimation());
             portal.coating(message.coating());
             portal.style(message.style());
             portals.put(message.portalKey(), portal);
             return;
+        }
+        if (portal.geometryRevision() != message.geometryRevision()) {
+            affinePortals.remove(message.portalKey());
         }
         portal.geometry(message.geometry(), message.geometryRevision());
         portal.coating(message.coating());
@@ -591,6 +630,10 @@ public final class ClientViewSession {
     }
 
     private void drop(int portalKey, Sink sink) {
+        ClientPortal closing = portals.get(portalKey);
+        if (closing != null && !closing.nested() && config.portalDissolveOnClose) {
+            sink.closing(closing);
+        }
         rootSources.remove(portalKey);
         localDestinations.remove(portalKey);
         localRootSources.remove(portalKey);
@@ -871,6 +914,10 @@ public final class ClientViewSession {
         void brickMiss(ViewStreamMessage.BrickMiss.Plate plate);
 
         void refused(ViewStreamMessage.PlateRefused refused);
+
+        // The source dimension and affine placement are still available here.
+        default void closing(ClientPortal portal) {
+        }
 
         void dropped(ClientPortal portal);
 

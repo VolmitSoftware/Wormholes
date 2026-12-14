@@ -84,6 +84,12 @@ public final class MinecraftClientViewScene implements EntityScenes<MinecraftCli
     }
 
     @Override
+    public ViewStreamMessage.PortalAffine affine(MinecraftClientViewPeer peer, UUID portalId, int key, long tick) {
+        MinecraftPortal source = portals.portal(peer, portalId);
+        return PortalTransforms.sample(source, PortalTransforms.destination(peer, source), key, tick);
+    }
+
+    @Override
     public Object sceneKey(MinecraftClientViewPeer peer, UUID portalId) {
         RenderConfig render = runtime.configuration().settings().getRender();
         if (!render.entitySpoofing || render.maxSpoofedEntities <= 0) {
@@ -242,7 +248,7 @@ public final class MinecraftClientViewScene implements EntityScenes<MinecraftCli
             eye = new Vec3d(position.x, position.y, position.z);
         }
         EnvironmentState captured = environments.capture(new MinecraftEnvironmentCapture.Request(peer.id(), null, portalId, destination.world(),
-            destinationEye(destination.frame(), scale, eye), affine, tick));
+            destinationEye(peer, portalId, destination.frame(), scale, eye), affine, tick));
         return captured == null || scale == 1.0F ? captured : captured.withScale(scale);
     }
 
@@ -261,13 +267,19 @@ public final class MinecraftClientViewScene implements EntityScenes<MinecraftCli
         MinecraftClientViewPeer.NestedContext context = peer.nestedContext(parent);
         Vec3 playerEye = player.getEyePosition();
         Vec3d eye = context == null
-            ? destinationEye(mirror.frame(), portals.viewScale(peer, parent), new Vec3d(playerEye.x, playerEye.y, playerEye.z))
+            ? destinationEye(peer, parent, mirror.frame(), portals.viewScale(peer, parent), new Vec3d(playerEye.x, playerEye.y, playerEye.z))
             : context.destinationEye();
         OpticTransform affine = destination.frame().transform().normalized();
         float scale = portals.viewScale(peer, portalId);
         EnvironmentState captured = environments.capture(new MinecraftEnvironmentCapture.Request(peer.id(), parent, portalId, destination.world(),
-            destinationEye(destination.frame(), scale, eye), affine, tick));
+            destinationEye(peer, portalId, destination.frame(), scale, eye), affine, tick));
         return captured == null || scale == 1.0F ? captured : captured.withScale(scale);
+    }
+
+    private Vec3d destinationEye(MinecraftClientViewPeer peer, UUID id, ViewWindow window, float scale, Vec3d eye) {
+        var source = portals.portal(peer, id);
+        var sample = PortalTransforms.sample(source, PortalTransforms.destination(peer, source), 1, 0);
+        return sample == null ? destinationEye(window, scale, eye) : sample.sourceToDestination().point(eye);
     }
 
     static Vec3d destinationEye(ViewWindow window, float scale, Vec3d eye) {

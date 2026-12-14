@@ -64,7 +64,8 @@ public final class MinecraftClientViewService implements AutoCloseable {
         ViewStreamCapability.DEST_LIGHT, ViewStreamCapability.ENTITY_FRAMES, ViewStreamCapability.ENTITY_EVENTS, ViewStreamCapability.ATMOSPHERE,
         ViewStreamCapability.ZERO_COPY, ViewStreamCapability.CONFIG_PHASE, ViewStreamCapability.LINK_UNCOMPRESSED,
         ViewStreamCapability.VIEW_STATS, ViewStreamCapability.CLIENT_MIRROR, ViewStreamCapability.CLIENT_RECURSION, ViewStreamCapability.MESH_RENDER, ViewStreamCapability.LOCAL_MESH, ViewStreamCapability.MESH_REUSE,
-        ViewStreamCapability.MESH_EMPTY)
+        ViewStreamCapability.MESH_EMPTY, ViewStreamCapability.AFFINE_PORTALS)
+        | ClientViewExtensions.PORTAL_GRAB
         | ClientViewExtensions.FX_EMITTERS | ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL
         | ClientViewExtensions.ROOT_SOURCE | ClientViewExtensions.LOCAL_DESTINATION;
     private static final Logger LOGGER = LoggerFactory.getLogger("Wormholes");
@@ -152,6 +153,7 @@ public final class MinecraftClientViewService implements AutoCloseable {
                     seamlessTravel.forget(player.getUUID());
                 }
                 follow(session, player);
+                PortalGrabChannel.drain(runtime, player, travel);
                 session.player().meshDepth(ViewStreamCapability.MESH_RENDER.in(session.caps())
                     ? Math.clamp(MinecraftClientViewPortalAccess.requestedViewDistance(player), 2, 32) * 16 : 0);
                 session.tick(serverTick);

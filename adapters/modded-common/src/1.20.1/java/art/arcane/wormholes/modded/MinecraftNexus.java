@@ -343,7 +343,12 @@ public final class MinecraftNexus implements AutoCloseable {
         boolean signal = level.hasNeighborSignal(position) || MinecraftNexusSignals.powered(block);
         Boolean previous = powered.put(id, signal);
         if (signal && !Boolean.TRUE.equals(previous)) {
-            runtime.schedule(() -> redstone(portal, state(portal).io().action()), 1L);
+            BlockPos triggered = position.immutable();
+            runtime.schedule(() -> {
+                if (runtime.portals().get(id) == portal && triggered.equals(control(portal, state(portal).io()))) {
+                    redstone(portal, state(portal).io().action());
+                }
+            }, 1L);
         }
     }
 
@@ -380,7 +385,8 @@ public final class MinecraftNexus implements AutoCloseable {
                 continue;
             }
             PortalNetwork network = networks.memberOf(id);
-            Box area = portal.getGeometry().captureZone(runtime.configuration().settings().getRender().captureZoneRadius);
+            double radius = runtime.configuration().settings().getRender().captureZoneRadius;
+            Box area = portal.hasPose() ? PortalFootprint.area(portal.pose(), radius) : portal.getGeometry().captureZone(radius);
             if (network != null && network.visibleTo(player.getUUID(), administrator(player)) && area.containsPrimitive(x, y, z)) {
                 return portal;
             }
@@ -512,8 +518,9 @@ public final class MinecraftNexus implements AutoCloseable {
         return value instanceof Map<?, ?> ? PortalStateCodec.object(Map.of("value", value), "value") : null;
     }
 
-    private static BlockPos control(MinecraftPortal portal, FrameIo io) {
-        return BlockPos.containing(portal.getOrigin().x(), portal.getOrigin().y(), portal.getOrigin().z()).offset(io.offsetX(), io.offsetY(), io.offsetZ());
+    static BlockPos control(MinecraftPortal portal, FrameIo io) {
+        var center = portal.hasPose() ? portal.placedAnchor() : portal.getOrigin();
+        return BlockPos.containing(center.x(), center.y(), center.z()).offset(io.offsetX(), io.offsetY(), io.offsetZ());
     }
 
     private static UUID worldId(MinecraftPortal portal) {

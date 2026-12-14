@@ -29,6 +29,23 @@ public final class ClientViewSceneFx<P> implements ViewStreamScene<P> {
     }
 
     @Override
+    public ViewStreamMessage.PortalAffine affine(P observer, UUID portal, int key, long tick, boolean full) {
+        var sample = effects.affine(observer, portal, key, tick);
+        if (sample == null) {
+            return null;
+        }
+        prune(tick);
+        PortalState state = state(observer, portal, key, tick);
+        var last = state.affine;
+        if (!full && last != null && last.apertureToSource().equals(sample.apertureToSource())
+            && last.sourceToDestination().equals(sample.sourceToDestination()) && last.shape().equals(sample.shape())) {
+            return null;
+        }
+        state.affine = sample;
+        return sample;
+    }
+
+    @Override
     public long effectCapability() {
         return ClientViewExtensions.FX_EMITTERS;
     }
@@ -155,6 +172,10 @@ public final class ClientViewSceneFx<P> implements ViewStreamScene<P> {
     }
 
     public interface Effects<P> {
+        default ViewStreamMessage.PortalAffine affine(P observer, UUID portal, int key, long tick) {
+            return null;
+        }
+
         List<FxMessage.FxEmitter> emitters(P observer, UUID portal, long tick);
 
         Sample atmosphere(P observer, UUID portal, long tick);
@@ -190,6 +211,7 @@ public final class ClientViewSceneFx<P> implements ViewStreamScene<P> {
     private static final class PortalState {
         private final int portalKey;
         private List<FxMessage.FxEmitter> emitters;
+        private ViewStreamMessage.PortalAffine affine;
         private Sample atmosphere;
         private EnvironmentState environment;
         private long nextEnvironmentTick;

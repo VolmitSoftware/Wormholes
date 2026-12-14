@@ -17,6 +17,7 @@ public final class ClientViewExtensions {
     public static final long PORTAL_ACTION = FX_EMITTERS << 9;
     public static final long PORTAL_EFFECTS = FX_EMITTERS << 10;
     public static final long PORTAL_PICK = FX_EMITTERS << 11;
+    public static final long PORTAL_GRAB = FX_EMITTERS << 12;
     public static final List<ViewStreamExtension<?>> ALL = List.of(FxExtension.INSTANCE, RootSourceExtension.INSTANCE, ArrivalExtension.INSTANCE);
     public static final ViewStreamCodec CODEC = new ViewStreamCodec(ALL);
 

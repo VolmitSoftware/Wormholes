@@ -16,6 +16,10 @@ public class WormholesClientConfigSaveTest {
     public void savedSettingsLoadBackUnchanged() throws Exception {
         Path configDirectory = directory.newFolder().toPath();
         WormholesClientConfig edited = WormholesClientConfig.load(configDirectory);
+        assertEquals(WormholesClientConfig.OpenAnimation.TEAR, edited.openAnimation());
+        assertEquals(true, edited.portalDissolveOnClose);
+        edited.portalOpenAnimation = "iris";
+        edited.portalDissolveOnClose = false;
         edited.shadedViewScale = 0.75D;
         edited.nestedViewScale = 0.25D;
         edited.clientMirror = false;
@@ -24,6 +28,8 @@ public class WormholesClientConfigSaveTest {
         edited.save(configDirectory);
 
         WormholesClientConfig loaded = WormholesClientConfig.load(configDirectory);
+        assertEquals(WormholesClientConfig.OpenAnimation.IRIS, loaded.openAnimation());
+        assertEquals(false, loaded.portalDissolveOnClose);
         assertEquals(0.75D, loaded.shadedViewScale, 0.0D);
         assertEquals(0.25D, loaded.nestedViewScale, 0.0D);
         assertEquals(false, loaded.clientMirror);

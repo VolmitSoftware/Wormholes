@@ -92,7 +92,7 @@ public final class MinecraftRuleEvaluation implements RuleEvaluation {
 
     @Override
     public boolean redstonePowered(int dx, int dy, int dz) {
-        Vec3d center = options.portal().getGeometry().getArea().center();
+        Vec3d center = options.portal().hasPose() ? options.portal().placedAnchor() : options.portal().getGeometry().getArea().center();
         BlockPos position = BlockPos.containing(center.x() + dx, center.y() + dy, center.z() + dz);
         return options.level().hasNeighborSignal(position);
     }

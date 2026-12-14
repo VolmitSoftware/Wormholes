@@ -294,7 +294,7 @@ public class ClientMeshEntitiesTest extends MinecraftTestBase {
         assertEquals(child.point(root.point(eye)), ClientMeshEntities.cameraSpace(session, 2, grid).point(eye));
         assertEquals(child.vector(root.vector(new Vec3d(0, 1, 0))),
             ClientMeshEntities.cameraSpace(session, 2, grid).vector(new Vec3d(0, 1, 0)));
-        when(session.affine(1)).thenReturn(null);
+        when(session.renderAffine(1)).thenReturn(null);
         assertEquals(child.point(eye), ClientMeshEntities.cameraSpace(session, 2, grid).point(eye));
     }
 
@@ -702,7 +702,7 @@ public class ClientMeshEntitiesTest extends MinecraftTestBase {
             new long[] {15L}, ShapeDescriptor.FULL, 0, 0, 1, 16, 0, 0, 0, 0, 0, 0, 0, 0.0D, parent, key, List.of());
         when(session.portal(key)).thenReturn(new ClientPortal(key, geometry, 1, 0));
         when(session.environment(key)).thenReturn(environment);
-        when(session.affine(key)).thenReturn(sample == null ? null : new ViewStreamMessage.PortalAffine(key, 1, Affine.IDENTITY,
+        when(session.renderAffine(key)).thenReturn(sample == null ? null : new ViewStreamMessage.PortalAffine(key, 1, Affine.IDENTITY,
             sample, ShapeDescriptor.FULL));
     }
 

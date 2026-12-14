@@ -1,6 +1,7 @@
 package art.arcane.wormholes.modded.client.render.stencil;
 
 import art.arcane.optics.aperture.ApertureDescriptor;
+import art.arcane.wormholes.modded.client.PortalOpening;
 import art.arcane.optics.frame.Frame;
 import art.arcane.optics.frame.Similarity;
 import art.arcane.optics.math.Vec3d;
@@ -92,18 +93,34 @@ public final class PortalViews {
             ClientViewSession session = WormholesClient.instance().session();
             for (ClientPortal portal : portals) {
                 ApertureDescriptor geometry = portal.geometry();
-                if (portal.nested() || !geometry.mirror() || !session.matchesSource(portal.portalKey(), home)) {
+                if (portal.nested() || !geometry.mirror() || session.affine(portal.portalKey()) != null
+                    || !session.matchesSource(portal.portalKey(), home)) {
                     continue;
                 }
                 track(new MirrorKey(dimension, cameraGeometry(geometry)), PortalView.Kind.MIRROR, home, home, geometry,
                     Similarity.of(PortalSurface.mirrorTransform(geometry), 1.0D), recursion);
+                current.getLast().opening(portal.openingFrame());
             }
         }
         if (crossing != null && crossing.level() != home) {
             track(new CrossingKey(enteredKey(crossing.key(), arms)), PortalView.Kind.CROSSING, crossing.level(), home, crossing.surface().through(crossing.toward()),
                 crossing.toward().inverse(), depth(crossing.surface().geometry(), recursion));
         }
-        keepReturn(home, eye);
+        for (PortalView view : current) {
+            if (view.kind() == PortalView.Kind.ARM) {
+                PortalOpening.Frame opening = PortalOpening.Frame.OPEN;
+                for (ClientPortal portal : portals) {
+                    if (!portal.nested() && portal.openingFrame().active()
+                        && cameraGeometry(portal.geometry()).equals(cameraGeometry(view.surface().geometry()))
+                        && WormholesClient.instance().session().matchesSource(portal.portalKey(), home)) {
+                        opening = portal.openingFrame();
+                        break;
+                    }
+                }
+                view.opening(opening);
+            }
+        }
+        keepReturn(home, eye, portals);
         continueRearmed(previousArms);
         if (recursion && !portals.isEmpty() && !current.isEmpty()) {
             discoverChildren(home, arms, portals, mirrors);
@@ -549,6 +566,7 @@ public final class PortalViews {
             }
             PortalView replacement = new PortalView(view.kind(), new PortalView.Identity(view.key(), proven.get(entry.getKey())),
                 view.source(), view.destination(), view.surface(), view.toDestination(), view.recursion());
+            replacement.opening(view.opening());
             view.close();
             entry.setValue(replacement);
             replacements.put(entry.getKey(), replacement);
@@ -773,12 +791,12 @@ public final class PortalViews {
             && first.point(ZERO).distance(second.point(ZERO)) < 1.0E-6D;
     }
 
-    private void keepReturn(ClientLevel home, Vec3d eye) {
+    private void keepReturn(ClientLevel home, Vec3d eye, Collection<ClientPortal> portals) {
         if (returning == null) {
             return;
         }
         if (returning.source() != home || returning.surface().distance(eye) > RETURN_VIEW_BLOCKS
-            || ClientWorldLoader.residentRenderer(returning.destination()) == null) {
+            || ClientWorldLoader.residentRenderer(returning.destination()) == null || movedReturn(home, portals)) {
             closeReturn();
             invalidateHistory();
             return;
@@ -790,6 +808,20 @@ public final class PortalViews {
             return;
         }
         current.add(returning);
+    }
+
+    private boolean movedReturn(ClientLevel home, Collection<ClientPortal> portals) {
+        if (portals.isEmpty()) {
+            return false;
+        }
+        ClientViewSession session = WormholesClient.instance().session();
+        for (ClientPortal portal : portals) {
+            if (!portal.nested() && session.affine(portal.portalKey()) != null && session.matchesSource(portal.portalKey(), home)
+                && returning.surface().sameOpening(PortalSurface.of(portal.geometry()))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private PortalView armed(PortalView returning) {

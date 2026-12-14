@@ -255,6 +255,11 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
     }
 
     @Override
+    public Vec3d meshEye(MinecraftClientViewPeer peer, UUID portalId) {
+        return PortalTransforms.meshEye(portal(peer, portalId), meshEye(peer));
+    }
+
+    @Override
     public WorldChangeTracker meshChanges(MinecraftClientViewPeer observer) {
         return runtime.projections().changes();
     }
@@ -349,7 +354,9 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
         OpticTransform affine = destination.frame().transform().normalized();
         float scale = viewScale(peer, portalId);
         Similarity content = Similarity.between(portal.getFrame(), portal.getOrigin(), portal.getFrame(), portal.getOrigin(), scale);
-        Vec3d destinationEye = content.compose(Similarity.of(affine, 1.0D)).inverse().point(eye);
+        var sample = PortalTransforms.sample(portal, PortalTransforms.destination(peer, portal), 1, 0);
+        Vec3d destinationEye = sample != null ? sample.sourceToDestination().point(eye)
+            : content.compose(Similarity.of(affine, 1.0D)).inverse().point(eye);
         peer.nestedContext(context, new MinecraftClientViewPeer.NestedContext(portalId, eye, destinationEye, destination.world(), affine));
     }
 
@@ -388,7 +395,7 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
                 || portal.getType() != PortalType.RTP && !portals.hasDestination(portal)) {
                 continue;
             }
-            Box area = portal.getGeometry().getArea();
+            Box area = portal.hasPose() ? portal.placedArea() : portal.getGeometry().getArea();
             if (ClientRecursionPlanner.destinationReaches(parentGeometry, transform, area)) {
                 out.add(portal.getId());
             }
@@ -407,7 +414,8 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
                 || !child.isMirrorMode() && child.getType() != PortalType.RTP && !portals.hasDestination(child)) {
                 continue;
             }
-            if (ClientRecursionPlanner.destinationReaches(parentGeometry, context.transform(), child.getGeometry().getArea())) {
+            if (ClientRecursionPlanner.destinationReaches(parentGeometry, context.transform(),
+                child.hasPose() ? child.placedArea() : child.getGeometry().getArea())) {
                 out.add(child.getId());
             }
         }
@@ -457,6 +465,10 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
 
     private long revision(MinecraftClientViewPeer peer, ServerPlayer player, MinecraftPortal portal, boolean front) {
         long stamp = PassRevision.mix(portal.getGeometry().getRevision(), front ? 1L : 2L);
+        // Reset the stream once when switching between a template and a movable surface.
+        if (PortalTransforms.moved(portal, PortalTransforms.destination(peer, portal))) {
+            stamp = PassRevision.mix(stamp, 0x504F5345L);
+        }
         stamp = PassRevision.mix(stamp, portal.getApertureShape().hashCode());
         stamp = PassRevision.mix(stamp, peer.portals().routeIdentity(portal));
         if (peer.meshDepth() > 0) {
@@ -497,6 +509,9 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
         long targetIdentity = opaque(portal.getType() == PortalType.RTP ? runtime.rtp().plateIdentity(player, portal) : portals.routeIdentity(portal));
         if (peer.meshDepth() > 0) {
             targetIdentity = opaque(PassRevision.mix(targetIdentity, meshTargetRevision(peer, portal, front)));
+            if (PortalTransforms.moved(portal, PortalTransforms.destination(peer, portal))) {
+                targetIdentity = opaque(PassRevision.mix(targetIdentity, 0x504F5345L));
+            }
         }
         BlockClaim.LightingPolicy lighting = peer.meshDepth() > 0 || render.lightingFidelity
             ? BlockClaim.LightingPolicy.SOURCE : BlockClaim.LightingPolicy.LOCAL;
@@ -620,7 +635,7 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
             return null;
         }
         MinecraftProjectionWorldView destinationView = runtime.projections().view(destinationWorld);
-        Vec3d origin = destination.getOrigin();
+        Vec3d origin = destination.hasPose() ? destination.placedAnchor() : destination.getOrigin();
         Frame localFrame = portal.getFrame();
         Frame remoteFrame = portal.isMirrorMode() ? localFrame.flipNormal() : destination.getFrame();
         return new MinecraftViewPlates.Target(player, portal, destinationView, () -> destinationView, remoteFrame, origin.x(), origin.y(),
@@ -703,6 +718,10 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
     }
 
     static boolean front(double eyeX, double eyeY, double eyeZ, MinecraftPortal portal) {
+        if (portal.hasPose()) {
+            var pose = portal.pose();
+            return pose.signedDistance(new Vec3d(eyeX, eyeY, eyeZ)) >= 0;
+        }
         Vec3d origin = portal.getOrigin();
         Face normal = portal.getFrame().getNormal();
         return (eyeX - origin.x()) * normal.x() + (eyeY - origin.y()) * normal.y() + (eyeZ - origin.z()) * normal.z() >= 0.0D;

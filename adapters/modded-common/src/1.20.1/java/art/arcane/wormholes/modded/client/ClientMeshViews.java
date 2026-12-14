@@ -170,8 +170,14 @@ public final class ClientMeshViews {
         }
 
         @Override
+        public PortalOpening.Frame openingFrame() {
+            ClientPortal portal = session.portal(portalKey);
+            return portal == null ? PortalOpening.Frame.OPEN : portal.openingFrame();
+        }
+
+        @Override
         public ViewStreamMessage.PortalAffine affine() {
-            return session.affine(portalKey);
+            return session.renderAffine(portalKey);
         }
 
         @Override

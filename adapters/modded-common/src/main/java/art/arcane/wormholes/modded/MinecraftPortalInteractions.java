@@ -38,7 +38,7 @@ final class MinecraftPortalInteractions {
         }
         for (MinecraftPortal portal : runtime.portals().snapshot()) {
             if (runtime.portals().resolveLevel(portal) == player.level()
-                && portal.getBuiltGeometry().containsOrAdjoinsBlock(position.getX(), position.getY(), position.getZ())
+                && !portal.hasPose() && portal.getBuiltGeometry().containsOrAdjoinsBlock(position.getX(), position.getY(), position.getZ())
                 && runtime.portals().canManage(player, portal)) {
                 if (hand == InteractionHand.MAIN_HAND) {
                     runtime.menus().open(player.getUUID(), PortalRoutes.home(portal.getId()));
@@ -74,6 +74,17 @@ final class MinecraftPortalInteractions {
         double closest = obstacle.getType() == HitResult.Type.MISS ? 256.0 : eye.distanceToSqr(obstacle.getLocation()) + 0.0001;
         MinecraftPortal selected = null;
         for (MinecraftPortal portal : runtime.portals().snapshot()) {
+            if (portal.hasPose()) {
+                if (runtime.portals().resolveLevel(portal) == player.level()) {
+                    var hit = portal.pose().pick(new Vec3d(eye.x, eye.y, eye.z),
+                        new Vec3d(end.x - eye.x, end.y - eye.y, end.z - eye.z), Math.sqrt(closest), portal::containsPose);
+                    if (hit != null) {
+                        closest = hit.distance() * hit.distance();
+                        selected = portal;
+                    }
+                }
+                continue;
+            }
             Vec3d center = portal.getGeometry().getApertureCenter();
             if (runtime.portals().resolveLevel(portal) != player.level()
                 || player.position().distanceToSqr(center.x(), center.y(), center.z()) >= 64) {

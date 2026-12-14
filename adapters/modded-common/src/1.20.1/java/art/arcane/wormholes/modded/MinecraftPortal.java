@@ -1,9 +1,11 @@
 package art.arcane.wormholes.modded;
 
 import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.portal.PortalPose;
 import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.crossing.ScaleRule;
 import art.arcane.wormholes.network.PortalSettingsTarget;
+import art.arcane.optics.math.Box;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.portal.PortalArrivalMode;
 import art.arcane.wormholes.portal.AmbientParticleStyle;
@@ -78,6 +80,7 @@ public final class MinecraftPortal extends Portal implements PortalSettingsTarge
     private boolean open = true;
     private DestinationPolicy meshPolicy;
     private ShapedAperture shaped;
+    private final PortalPlacement placement;
 
     public MinecraftPortal(Definition definition) {
         super(definition.state().id(), definition.state().origin());
@@ -90,6 +93,8 @@ public final class MinecraftPortal extends Portal implements PortalSettingsTarge
         if (!definition.state().explicitFrame()) {
             applyFrame(Frame.derive(built.getArea(), getDirection()));
         }
+        placement = new PortalPlacement(values);
+        placement.reframe(getOrigin(), getFrame(), built.getArea());
         restoreApertureShape();
         setNetworkViewDepth(getNetworkViewDepth());
         setNetworkViewLateralPad(getNetworkViewLateralPad());
@@ -116,6 +121,7 @@ public final class MinecraftPortal extends Portal implements PortalSettingsTarge
         Map<String, Object> result = new LinkedHashMap<>(values);
         PortalStateCodec.write(result, new State(getId(), getOrigin(), getName(), getFrame(), true));
         result.put("structure", PortalStateCodec.writeGeometry(worldKey, built));
+        placement.write(result);
         return result;
     }
 
@@ -170,6 +176,56 @@ public final class MinecraftPortal extends Portal implements PortalSettingsTarge
             : intersection != null && current.admits(intersection.x(), intersection.y(), intersection.z(), eyeHeight);
     }
 
+    public PortalPose basePose() {
+        return placement.base();
+    }
+
+    public boolean hasPose() {
+        return placement.moved();
+    }
+
+    public PortalPose pose() {
+        return placement.pose();
+    }
+
+    public Vec3d placedAnchor() {
+        return placement.anchor();
+    }
+
+    public Box placedArea() {
+        return hasPose() ? PortalFootprint.area(pose(), 0) : geometry.getArea();
+    }
+
+    public PortalPose previousPose() {
+        return placement.previous();
+    }
+
+    public PortalPose previousPose(long gameTime) {
+        return poseTick() == gameTime ? previousPose() : pose();
+    }
+
+    public long poseTick() {
+        return placement.tick();
+    }
+
+    public void setPose(PortalPose pose) {
+        placement.set(pose);
+    }
+
+    PortalPlacement placement() {
+        return placement;
+    }
+
+    /** Test a normalized hit in the original cell mask, including any analytic shape. */
+    public boolean containsPose(double u, double v) {
+        if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) {
+            return false;
+        }
+        Vec3d point = basePose().point(Math.clamp(u, 1.0E-8D, 1.0D - 1.0E-8D), Math.clamp(v, 1.0E-8D, 1.0D - 1.0E-8D));
+        return shaped == null ? geometry.containsBlock(point.blockX(), point.blockY(), point.blockZ())
+            : shaped.contains(point.x(), point.y(), point.z());
+    }
+
     public String getWorldKey() {
         return worldKey;
     }
@@ -208,6 +264,9 @@ public final class MinecraftPortal extends Portal implements PortalSettingsTarge
     @Override
     protected void applyFrame(Frame frame) {
         super.applyFrame(frame);
+        if (placement != null) {
+            placement.reframe(getOrigin(), frame, built.getArea());
+        }
         if (shaped != null && !setApertureShape(shaped.shape())) {
             setApertureShape(ShapeDescriptor.FULL);
         }

@@ -40,6 +40,9 @@ import art.arcane.optics.stream.ViewStreamTransport;
 import art.arcane.wormholes.config.toml.ClientViewConfig;
 import art.arcane.wormholes.network.client.ClientViewExtensions;
 import art.arcane.wormholes.network.client.FxExtension;
+import art.arcane.wormholes.network.client.PortalGrabExtension;
+import art.arcane.wormholes.network.client.PortalGrabExtension.Action;
+import art.arcane.wormholes.network.client.PortalGrabExtension.Gesture;
 import art.arcane.wormholes.network.client.RootSourceExtension;
 import art.arcane.wormholes.network.client.TravelExtension;
 import art.arcane.wormholes.network.client.TravelMessage;
@@ -49,7 +52,10 @@ final class ClientViewTravelTest {
     private static final long REMOTE_VIEW = ViewStreamCapability.of(ViewStreamCapability.PLATES, ViewStreamCapability.MESH_RENDER)
         | ClientViewExtensions.REMOTE_VIEW;
     private static final long SEAMLESS = REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL | ClientViewExtensions.ROOT_SOURCE;
-    private static final List<ViewStreamExtension<?>> EXTENSIONS = List.of(FxExtension.INSTANCE, TravelExtension.INSTANCE, RootSourceExtension.INSTANCE);
+    private static final long GRAB = ViewStreamCapability.of(ViewStreamCapability.PLATES, ViewStreamCapability.MESH_RENDER,
+        ViewStreamCapability.AFFINE_PORTALS) | ClientViewExtensions.PORTAL_GRAB;
+    private static final List<ViewStreamExtension<?>> EXTENSIONS = List.of(FxExtension.INSTANCE, TravelExtension.INSTANCE,
+        RootSourceExtension.INSTANCE, PortalGrabExtension.INSTANCE);
     private static final ViewStreamCodec CODEC = new ViewStreamCodec(EXTENSIONS);
     private static final UUID PLAYER = new UUID(3L, 4L);
 
@@ -125,6 +131,76 @@ final class ClientViewTravelTest {
         assertEquals(ViewStreamInbound.HANDLED, seamless.receive(payload, 0, payload.length));
         assertEquals(cross(), ClientViewTravel.of(seamless).takeSeamlessCross());
         assertFalse(ClientViewTravel.of(seamless).onExtension("observer", "not travel"));
+    }
+
+    @Test
+    void inputRequiresNegotiatedGrabsAndAffineRenderingButNoTravelRoute() throws ViewStreamProtocolException {
+        var gesture = new Gesture(Action.GRAB, 0);
+        byte[] payload = CODEC.encodeC2S(PortalGrabExtension.INSTANCE.wrap(gesture));
+        for (long missing : new long[]{ClientViewExtensions.PORTAL_GRAB, ViewStreamCapability.AFFINE_PORTALS.mask(),
+            ViewStreamCapability.PLATES.mask(), ViewStreamCapability.MESH_RENDER.mask()}) {
+            var old = open();
+            negotiate(old, GRAB & ~missing);
+            assertEquals(0L, old.caps() & ClientViewExtensions.PORTAL_GRAB);
+            assertEquals(ViewStreamInbound.IGNORED, old.receive(payload, 0, payload.length));
+            assertNull(ClientViewTravel.of(old).takeGesture());
+        }
+        var session = open();
+        assertEquals(ViewStreamInbound.IGNORED, session.receive(payload, 0, payload.length));
+        negotiate(session, GRAB);
+        var travel = ClientViewTravel.of(session);
+        assertFalse(travel.seamlessSelected());
+        assertEquals(ViewStreamInbound.HANDLED, session.receive(payload, 0, payload.length));
+        assertFalse(travel.onExtension("observer", new Gesture(Action.HELD, 0)));
+        assertFalse(travel.onExtension("observer", new Gesture(Action.IDLE, 0)));
+        var adjust = new Gesture(Action.YAW, -3);
+        var release = new Gesture(Action.RELEASE, 0);
+        assertTrue(travel.onExtension("observer", adjust));
+        assertTrue(travel.onExtension("observer", release));
+        assertEquals(gesture, travel.takeGesture());
+        assertEquals(adjust, travel.takeGesture());
+        assertEquals(release, travel.takeGesture());
+        assertNull(travel.takeGesture());
+    }
+
+    @Test
+    void wheelBurstsAreBoundedAndInputsCannotSurviveResetOrClose() throws ViewStreamProtocolException {
+        var session = open();
+        negotiate(session, GRAB);
+        var travel = ClientViewTravel.of(session);
+        for (int i = 0; i < 16; i++) {
+            assertTrue(travel.onExtension("observer", new Gesture(Action.DISTANCE, 1)));
+        }
+        assertFalse(travel.onExtension("observer", new Gesture(Action.ROLL, -1)));
+        travel.onReset("observer");
+        assertNull(travel.takeGesture());
+        assertTrue(travel.onExtension("observer", new Gesture(Action.GRAB, 0)));
+        travel.onClose("observer");
+        assertNull(travel.takeGesture());
+    }
+
+    @Test
+    void aFullWheelQueuePreservesTheGrabAndPrioritizesReleaseOrCancel() throws ViewStreamProtocolException {
+        var session = open();
+        negotiate(session, GRAB);
+        var travel = ClientViewTravel.of(session);
+        for (var action : List.of(Action.RELEASE, Action.CANCEL)) {
+            var first = new Gesture(Action.GRAB, 0);
+            var adjust = new Gesture(Action.SIZE, 1);
+            var terminal = new Gesture(action, 0);
+            assertTrue(travel.onExtension("observer", first));
+            for (int i = 0; i < 14; i++) {
+                assertTrue(travel.onExtension("observer", adjust));
+            }
+            assertTrue(travel.onExtension("observer", new Gesture(Action.YAW, 1)));
+            assertTrue(travel.onExtension("observer", terminal));
+            assertEquals(first, travel.takeGesture());
+            for (int i = 0; i < 14; i++) {
+                assertEquals(adjust, travel.takeGesture());
+            }
+            assertEquals(terminal, travel.takeGesture());
+            assertNull(travel.takeGesture());
+        }
     }
 
     @Test

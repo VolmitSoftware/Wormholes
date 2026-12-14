@@ -298,7 +298,8 @@ final class MinecraftSeamlessTravel {
             boolean unchanged = current != null && current.geometryMatches(source, destination);
             Vec3 eye = player.getEyePosition();
             boolean withinAperture = unchanged && projectsIntoAperture(current.begin().sourceGeometry(), new Vec3d(eye.x, eye.y, eye.z));
-            boolean front = armedFront(source.getDimensionalKind(), source.getFrame().getNormal(),
+            boolean front = source.hasPose() ? MinecraftClientViewPortalAccess.front(player, source)
+                : armedFront(source.getDimensionalKind(), source.getFrame().getNormal(),
                 traveler.sides.front(unchanged, unchanged && current.front(), planeDistance(eye, source), speed, withinAperture));
             long identity = peer.portals().routeIdentity(source);
             TravelMessage.DoorCollisionTarget doorCollision = collisionTarget(peer, source, destination);
@@ -365,7 +366,9 @@ final class MinecraftSeamlessTravel {
         if (geometry == null || metadata == null || geometry.mirror()) {
             return null;
         }
-        Vec3d feet = PlaneCrossing.planePoint(source.getFrame(), source.getOrigin(), new Vec3d(player.getX(), player.getY(), player.getZ()),
+        Vec3d feet = PortalTransforms.moved(source, destination)
+            ? MinecraftPortalRegistry.affineToward(source, destination).point(new Vec3d(player.getX(), player.getY(), player.getZ()))
+            : PlaneCrossing.planePoint(source.getFrame(), source.getOrigin(), new Vec3d(player.getX(), player.getY(), player.getZ()),
             destination.getFrame(), destination.getOrigin());
         GravityFrame gravity = MinecraftGravity.frame(player);
         if (rules(peer, source).rotateGravity()) {
@@ -398,7 +401,7 @@ final class MinecraftSeamlessTravel {
             if (world == null || RemoteRoutes.travelWorld(world).isEmpty() || !eligible(travel.player(), player, source, destination)) {
                 continue;
             }
-            Box area = source.getGeometry().getArea();
+            Box area = source.hasPose() ? source.placedArea() : source.getGeometry().getArea();
             candidates.add(new RemoteRoutes.Candidate(source, destination, world,
                 area == null ? source.getOrigin().distance(feet) : RemoteRoutes.distance(area, feet),
                 collisionTarget(travel.player(), source, destination)));
@@ -455,6 +458,9 @@ final class MinecraftSeamlessTravel {
     }
 
     private Refused refusal(ClientViewTravel<MinecraftClientViewPeer> travel, ServerPlayer player, Arm arm, TravelMessage.TravelCross request) {
+        if (PortalTransforms.moved(arm.source(), arm.destination())) {
+            return new Refused(null, "server handles moving portals", true);
+        }
         if (!arm.geometryMatches(arm.source(), arm.destination())) {
             return new Refused(null, "portal geometry changed", true);
         }

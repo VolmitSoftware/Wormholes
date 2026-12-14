@@ -82,6 +82,8 @@
     "ScaleServerPlayerMixin"
   ],
   "client": [
+    "client.PortalGrabMixin",
+    "client.PortalGrabScrollMixin",
     "client.ClientLevelMixin",
     "client.MetalDimsDestinationMixin",
     "client.MetalOwnTerrainMixin",

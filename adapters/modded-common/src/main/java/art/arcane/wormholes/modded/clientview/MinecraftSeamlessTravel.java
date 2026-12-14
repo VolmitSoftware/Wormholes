@@ -204,7 +204,10 @@ final class MinecraftSeamlessTravel {
             return null;
         }
         PortalPick pick = PortalPick.aim(player, traveler.arms.values().stream().map(Arm::begin).toList(),
-            begin -> traveler.arms.get(begin.sourcePortal()).world(), List.of(), fluid).target();
+            begin -> traveler.arms.get(begin.sourcePortal()).world(), List.of(), fluid, begin -> {
+                Arm arm = traveler.arms.get(begin.sourcePortal());
+                return PortalTransforms.sample(arm.source(), arm.destination(), 1, 0);
+            }).target();
         if (pick == null || !request.equals(pick.request())) {
             return null;
         }
@@ -216,7 +219,7 @@ final class MinecraftSeamlessTravel {
         ServerLevel world = arm.world();
         Vec3d eye = PortalPick.vector(player.getEyePosition());
         Vec3d end = PortalPick.vector(pick.hit().getLocation());
-        Similarity transform = pick.portal().sourceToDestination();
+        var transform = pick.transform();
         Vec3d entry = pick.entry();
         if (portals.blocked(peer, player.level(), arm.source().getId(), eye, entry)
             || portals.blocked(peer, world, arm.destination().getId(), transform.point(entry), end)) {
@@ -602,7 +605,8 @@ final class MinecraftSeamlessTravel {
             boolean unchanged = current != null && current.geometryMatches(source, destination);
             Vec3 eye = player.getEyePosition();
             boolean withinAperture = unchanged && projectsIntoAperture(current.begin().sourceGeometry(), new Vec3d(eye.x, eye.y, eye.z));
-            boolean front = armedFront(source.getDimensionalKind(), source.getFrame().getNormal(),
+            boolean front = source.hasPose() ? MinecraftClientViewPortalAccess.front(player, source)
+                : armedFront(source.getDimensionalKind(), source.getFrame().getNormal(),
                 traveler.sides.front(unchanged, unchanged && current.front(), planeDistance(eye, source), speed, withinAperture));
             long identity = peer.portals().routeIdentity(source);
             TravelMessage.DoorCollisionTarget doorCollision = collisionTarget(peer, source, destination);
@@ -669,7 +673,9 @@ final class MinecraftSeamlessTravel {
         if (geometry == null || metadata == null || geometry.mirror()) {
             return null;
         }
-        Vec3d feet = PlaneCrossing.planePoint(source.getFrame(), source.getOrigin(), new Vec3d(player.getX(), player.getY(), player.getZ()),
+        Vec3d feet = PortalTransforms.moved(source, destination)
+            ? MinecraftPortalRegistry.affineToward(source, destination).point(new Vec3d(player.getX(), player.getY(), player.getZ()))
+            : PlaneCrossing.planePoint(source.getFrame(), source.getOrigin(), new Vec3d(player.getX(), player.getY(), player.getZ()),
             destination.getFrame(), destination.getOrigin());
         Similarity toward = MinecraftPortalRegistry.towardDestination(source, destination, front);
         TravelMessage.ArrivalRules arrivalRules = rules(peer, source);
@@ -703,7 +709,7 @@ final class MinecraftSeamlessTravel {
             if (world == null || RemoteRoutes.travelWorld(world).isEmpty() || !eligible(travel.player(), player, source, destination)) {
                 continue;
             }
-            Box area = source.getGeometry().getArea();
+            Box area = source.hasPose() ? source.placedArea() : source.getGeometry().getArea();
             candidates.add(new RemoteRoutes.Candidate(source, destination, world,
                 area == null ? source.getOrigin().distance(feet) : RemoteRoutes.distance(area, feet),
                 collisionTarget(travel.player(), source, destination)));
@@ -761,6 +767,9 @@ final class MinecraftSeamlessTravel {
     }
 
     private Refused refusal(ClientViewTravel<MinecraftClientViewPeer> travel, ServerPlayer player, Arm arm, TravelMessage.TravelCross request) {
+        if (PortalTransforms.moved(arm.source(), arm.destination())) {
+            return new Refused(null, "server handles moving portals", true);
+        }
         if (!arm.geometryMatches(arm.source(), arm.destination())) {
             return new Refused(null, "portal geometry changed", true);
         }

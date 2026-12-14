@@ -244,7 +244,7 @@ public final class MinecraftPortalProjector implements AutoCloseable {
     }
 
     public double priorityDistance() {
-        return portal.getOrigin().distance(eye());
+        return (portal.hasPose() ? portal.pose().center() : portal.getOrigin()).distance(eye());
     }
 
     public ClaimSet.ClaimDelta<BlockClaim<BlockState, ContentView<BlockState, BlockState>>> claimDelta() {

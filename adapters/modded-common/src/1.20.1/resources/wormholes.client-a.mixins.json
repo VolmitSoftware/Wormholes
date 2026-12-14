@@ -6,6 +6,8 @@
   "compatibilityLevel": "JAVA_17",
   "mixins": [],
   "client": [
+    "client.PortalGrabMixin",
+    "client.PortalGrabScrollMixin",
     "client.EndPortalSurfaceMixin",
     "client.PortalClipReloadMixin",
     "client.PortalClipShaderMixin",

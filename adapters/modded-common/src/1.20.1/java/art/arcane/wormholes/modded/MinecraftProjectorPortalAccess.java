@@ -86,6 +86,9 @@ public final class MinecraftProjectorPortalAccess implements EndpointDirectory<S
     public Box view(MinecraftPortal portal) {
         double configuredRange = portal.setting("activationRange") instanceof Number value ? value.doubleValue() : 0.0D;
         double range = configuredRange > 0.0D ? configuredRange : runtime.configuration().settings().getProjection().range;
+        if (portal.hasPose()) {
+            return PortalFootprint.area(portal.pose(), range);
+        }
         long revision = portal.getGeometry().getRevision();
         ViewBounds cached = views.get(portal.getId());
         if (cached == null || cached.revision() != revision || cached.range() != range) {

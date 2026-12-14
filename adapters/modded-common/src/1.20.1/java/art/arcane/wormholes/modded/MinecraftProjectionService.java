@@ -39,7 +39,6 @@ import art.arcane.optics.claim.ClaimSet;
 import art.arcane.optics.volume.GazeScheduler;
 import art.arcane.wormholes.service.WormholesTelemetry;
 import art.arcane.optics.math.Box;
-import art.arcane.optics.math.Face;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongIterator;
@@ -110,7 +109,7 @@ public final class MinecraftProjectionService implements AutoCloseable {
 
     public Collection<Entity> localEntities(ServerLevel world, MinecraftPortal portal, double range) {
         return localEntityCandidates.nearby(new CandidateCache.Query<>(portal.getId(), world,
-            portal.getGeometry().getApertureCenter(), range, runtime.configuration().settings().getRender().entityCandidateCacheTicks),
+            (portal.hasPose() ? portal.pose().center() : portal.getGeometry().getApertureCenter()), range, runtime.configuration().settings().getRender().entityCandidateCacheTicks),
             System.currentTimeMillis());
     }
 
@@ -368,7 +367,8 @@ public final class MinecraftProjectionService implements AutoCloseable {
         SceneKey key = new SceneKey(world, portal.getId());
         Scene scene = entityScenes.computeIfAbsent(key, ignored -> new Scene(new MinecraftLocalEntityView(world, portal.getId())));
         scene.touched = tick;
-        scene.view.update(portal.getOrigin(), new MinecraftLocalEntityView.Options(range,
+        Vec3d origin = portal instanceof MinecraftPortal local && local.hasPose() ? local.pose().center() : portal.getOrigin();
+        scene.view.update(origin, new MinecraftLocalEntityView.Options(range,
             runtime.configuration().settings().getRender().entityCandidateCacheTicks));
         return scene.view;
     }
@@ -482,7 +482,7 @@ public final class MinecraftProjectionService implements AutoCloseable {
     }
 
     static GazeScheduler.Candidate<MinecraftPortal> gazeCandidate(MinecraftPortal portal, boolean pendingScan, boolean destinationChanged) {
-        Box area = portal.getGeometry().getArea();
+        Box area = portal.hasPose() ? portal.placedArea() : portal.getGeometry().getArea();
         if (area != null) {
             return new GazeScheduler.Candidate<>(portal, portal.getId(), area.getXa(), area.getYa(), area.getZa(),
                 area.getXb(), area.getYb(), area.getZb(), pendingScan, destinationChanged, false);
@@ -520,9 +520,9 @@ public final class MinecraftProjectionService implements AutoCloseable {
         }
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle();
-        Vec3d origin = portal.getOrigin();
-        Vec3d center = portal.getGeometry().getApertureCenter();
-        Face normal = portal.getFrame().getNormal();
+        Vec3d origin = portal.hasPose() ? portal.pose().center() : portal.getOrigin();
+        Vec3d center = portal.hasPose() ? origin : portal.getGeometry().getApertureCenter();
+        Vec3d normal = portal.hasPose() ? portal.pose().normal() : portal.getFrame().getNormal().toVector();
         return ObserverGeometry.hasStablePortalSide(eye.x, eye.y, eye.z, origin.x(), origin.y(), origin.z(),
             normal.x(), normal.y(), normal.z(), config().sideGraceDot)
             && ObserverGeometry.isLookingTowardPortal(eye.x, eye.y, eye.z, center.x(), center.y(), center.z(),

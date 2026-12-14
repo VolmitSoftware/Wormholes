@@ -267,6 +267,14 @@ public final class ClientViewTick implements ClientViewSession.Sink {
         }
         session.meshes().sweep();
         entities.tick(portals, key -> session.nativeSelected() || session.meshes().view(key) != null);
+        if ("particles".equals(config.portalOpenAnimation)) {
+            long now = System.nanoTime();
+            for (ClientPortal portal : session.portals().values()) {
+                if (sourceCurrent(portal.portalKey()) && portal.takeOpeningParticles(now)) {
+                    fx.apertureParticles(portal, session.renderAffine(portal.portalKey()), false);
+                }
+            }
+        }
         fx.tick(portals);
         atmosphere.tick(eyeX, eyeY, eyeZ, portals, session.meshes(), effectsActive, !session.nativeSelected());
         sendMisses();
@@ -362,6 +370,13 @@ public final class ClientViewTick implements ClientViewSession.Sink {
     @Override
     public void refused(ViewStreamMessage.PlateRefused refused) {
         sender.accept(refused);
+    }
+
+    @Override
+    public void closing(ClientPortal portal) {
+        if (fx != null && frameEffectsActive && sourceCurrent(portal.portalKey())) {
+            fx.apertureParticles(portal, session.renderAffine(portal.portalKey()), true);
+        }
     }
 
     @Override

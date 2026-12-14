@@ -259,9 +259,9 @@ public final class WormholesModRuntime {
         costs.tick();
         rtp.tick();
         effects.tick();
+        tools.tick();
         portals.tick();
         doors.tick();
-        tools.tick();
         atlas.tick();
         portalMenuHost.tick();
         menus.tick();
@@ -330,6 +330,9 @@ public final class WormholesModRuntime {
 
     public boolean attackBlock(ServerPlayer player, BlockPos position) {
         requireServerThread();
+        if (tools.holding(player)) {
+            return true;
+        }
         boolean handled = construction.attackBlock(player, position)
             || MinecraftPortalInteractions.wand(this, player, InteractionHand.MAIN_HAND) || tools.attackBlock(player, position);
         if (handled) {
@@ -340,6 +343,9 @@ public final class WormholesModRuntime {
 
     public boolean useBlock(ServerPlayer player, InteractionHand hand, BlockHitResult hit) {
         requireServerThread();
+        if (tools.holding(player)) {
+            return true;
+        }
         boolean handled = construction.useBlock(player, hand, hit) || MinecraftPortalInteractions.wand(this, player, hand)
             || MinecraftPortalInteractions.frame(this, player, hand, hit.getBlockPos()) || tools.useBlock(player, hand, hit)
             || doors.useBlock(player, hand, hit) || nexus.useBlock(player, hand, hit);
@@ -351,6 +357,9 @@ public final class WormholesModRuntime {
 
     public boolean useItem(ServerPlayer player, InteractionHand hand) {
         requireServerThread();
+        if (tools.holding(player)) {
+            return true;
+        }
         boolean handled = MinecraftPortalInteractions.wand(this, player, hand) || doors.useItem(player, hand);
         if (handled) {
             tools.suppressSwing(player);
@@ -360,6 +369,9 @@ public final class WormholesModRuntime {
 
     public boolean attackAir(ServerPlayer player) {
         requireServerThread();
+        if (tools.holding(player)) {
+            return true;
+        }
         return tools.attackAir(player);
     }
 
@@ -486,6 +498,10 @@ public final class WormholesModRuntime {
     public MinecraftAtlasService atlas() {
         requireServerThread();
         return atlas;
+    }
+
+    public MinecraftPortalTools tools() {
+        return tools;
     }
 
     public MinecraftPortalRegistry portals() {

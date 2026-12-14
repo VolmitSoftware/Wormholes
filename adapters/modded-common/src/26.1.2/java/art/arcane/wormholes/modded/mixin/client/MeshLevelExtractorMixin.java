@@ -29,6 +29,7 @@ public abstract class MeshLevelExtractorMixin {
     private void wormholesExtractPortalEntities(DeltaTracker delta, Camera camera, float partialTick, CallbackInfo callback) {
         WormholesClient client = WormholesClient.instance();
         if (client != null && !PortalStencilRenderer.instance().nested()) {
+            client.session().beginRenderFrame();
             client.meshViews().extract(camera, partialTick);
         }
     }
