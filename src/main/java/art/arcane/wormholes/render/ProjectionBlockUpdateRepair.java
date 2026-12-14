@@ -28,7 +28,8 @@ final class ProjectionBlockUpdateRepair {
     // The observer and its Netty channel access this index concurrently. No callbacks run under its lock.
     // -1 is a valid claim when Bukkit has to send an unmapped state.
     private static final int UNCLAIMED = Integer.MIN_VALUE;
-    private final Long2IntMap claimedIds = Long2IntMaps.synchronize(new Long2IntOpenHashMap());
+    private final Long2IntOpenHashMap claimIndex = new Long2IntOpenHashMap();
+    private final Long2IntMap claimedIds = Long2IntMaps.synchronize(claimIndex, claimIndex);
     private final ConcurrentHashMap<Long, Integer> ownBlockChanges = new ConcurrentHashMap<Long, Integer>();
     private final ConcurrentHashMap<Long, Boolean> pending = new ConcurrentHashMap<Long, Boolean>();
     private final ConcurrentHashMap<Long, FidelityOverwrite> fidelityChunks = new ConcurrentHashMap<Long, FidelityOverwrite>();
@@ -48,6 +49,12 @@ final class ProjectionBlockUpdateRepair {
         claimedIds.defaultReturnValue(UNCLAIMED);
         this.scheduler = scheduler;
         this.repair = repair;
+    }
+
+    void reserveClaims(int expected) {
+        synchronized (claimIndex) {
+            claimIndex.ensureCapacity(expected);
+        }
     }
 
     void confirmWrites(boolean enabled) {

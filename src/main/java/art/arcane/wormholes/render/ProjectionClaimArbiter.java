@@ -693,11 +693,20 @@ public final class ProjectionClaimArbiter {
         BlockChangeBatch batch = idleBatches.getAndSet(bucket, null);
         if (batch == null) {
             batch = new BlockChangeBatch(expectedChanges);
+        } else {
+            batch.blocks.ensureCapacity(expectedChanges);
+            batch.ids.ensureCapacity(expectedChanges);
         }
         Long2ObjectMap<BlockData> blockChanges = batch.blocks;
         Long2IntOpenHashMap blockChangeIds = batch.ids;
         try {
             if (canSend) {
+                // Packet keys arrive in hash bucket order. Avoid repeated
+                // growth and clustering on a deep first view or a large repair.
+                if (expectedChanges > observerClaims.sentBlocks.size()) {
+                    observerClaims.sentBlocks.ensureCapacity(expectedChanges);
+                    observerClaims.blockRepair.reserveClaims(expectedChanges);
+                }
                 ProjectionWorldView localView = null;
                 boolean localViewResolved = false;
                 boolean restoringBlocks = false;

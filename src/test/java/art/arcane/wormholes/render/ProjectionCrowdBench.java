@@ -140,6 +140,43 @@ public final class ProjectionCrowdBench {
         return claim;
     }
 
+    // Around 74k entries, growing a table while copying another table in
+    // bucket order can create severe clustering. Exercise actual frame staging.
+    private void opening(int rounds) {
+        var claims = new Long2ObjectOpenHashMap<BlockClaim<BlockData, ProjectionWorldView>>(cells);
+        var palette = java.util.stream.IntStream.range(10, 74).mapToObj(ProjectionCrowdBench::claim).toList();
+        for (int i = 0; i < cells; i++) {
+            long key = CellKeys.pack(i % 48 - 16, 119 - i / 2304, i / 48 % 48 - 16);
+            claims.put(key, palette.get(i & 63));
+        }
+        var first = new ClaimSet.ClaimDelta<>(null, claims, LongSets.EMPTY_SET, LongSets.EMPTY_SET);
+        long[] nanos = new long[rounds];
+        long[] allocated = new long[rounds];
+        for (int pass = -3; pass < rounds; pass++) {
+            arbiter.clear();
+            packets = 0;
+            bytes = 0;
+            long alloc = CPU.getCurrentThreadAllocatedBytes();
+            long start = System.nanoTime();
+            for (int i = 0; i < viewers.length; i++) {
+                arbiter.beginFrame(viewers[i], world, false);
+                arbiter.submitDelta(viewers[i], portal, world, first, 2, false, false);
+                if (arbiter.flushFrame(viewers[i]).getBlockChanges() != cells) throw new AssertionError();
+                deliver(i, cells, pass == -3 ? claims.clone() : null);
+            }
+            if (pass >= 0) {
+                nanos[pass] = System.nanoTime() - start;
+                allocated[pass] = CPU.getCurrentThreadAllocatedBytes() - alloc;
+            }
+        }
+        Arrays.sort(nanos);
+        Arrays.sort(allocated);
+        System.out.printf("OPENING viewers=%d cells=%d packets=%d bytes=%d median_ns=%d p95_ns=%d alloc=%d%n",
+            viewers.length, cells, packets, bytes, nanos[rounds / 2], nanos[(int) Math.ceil(rounds * 0.95) - 1],
+            allocated[rounds / 2]);
+        arbiter.clear();
+    }
+
     private void run(int edits, int rounds) {
         var a = new Long2ObjectOpenHashMap<BlockClaim<BlockData, ProjectionWorldView>>(cells);
         var b = new Long2ObjectOpenHashMap<BlockClaim<BlockData, ProjectionWorldView>>(cells);
@@ -201,9 +238,16 @@ public final class ProjectionCrowdBench {
         int count = Integer.parseInt(args[0]);
         int cells = Integer.parseInt(args[1]);
         int rounds = Integer.parseInt(args[2]);
-        if (count < 1 || cells < 128 || cells > 65536 || rounds < 1) throw new IllegalArgumentException();
+        boolean opening = args.length == 4 && args[3].equals("opening");
+        if (count < 1 || cells < 128 || cells > (opening ? 48 * 48 * 48 : 65536) || rounds < 1) {
+            throw new IllegalArgumentException();
+        }
         var recorder = ProjectedEntityPacketRecorder.installWithBatchUser();
         try {
+            if (opening) {
+                new ProjectionCrowdBench(count, cells, recorder).opening(rounds);
+                return;
+            }
             for (int edits : new int[]{0, 1, 16, 128, cells}) {
                 new ProjectionCrowdBench(count, cells, recorder).run(edits, rounds);
             }
