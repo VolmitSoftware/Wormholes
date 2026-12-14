@@ -65,13 +65,16 @@ public class MetalPortalMslTest {
         assertTrue(patched.contains("#define WORMHOLES_CLOUD_FLOAT4S 35\n"));
         assertTrue(patched.contains("wormholesSF, wormholesPortal, wormholesSL, wormholesSG, wormholesSR WORMHOLES_DL_ARGS"));
         assertTrue(patched.contains("constant ShadeFrame& wormholesSF [[buffer(16)]]"));
-        assertTrue(patched.contains("float4 wormholesAlbedo = (sampleRGSS(Sampler0, Sampler0Smplr, param, param_1) * in.wormholesColor) * _403.ColorModulator;"));
+        assertTrue(patched.contains("float4 wormholesTexel = sampleRGSS(Sampler0, Sampler0Smplr, param, param_1);"));
+        assertTrue(patched.contains("float4 color = (wormholesTexel * in.vertexColor) * _403.ColorModulator;"));
+        assertTrue(patched.contains("float4 wormholesAlbedo = (wormholesTexel * in.wormholesColor) * _403.ColorModulator;"));
+        assertEquals(patched.indexOf("sampleRGSS(Sampler0,"), patched.lastIndexOf("sampleRGSS(Sampler0,"));
         assertTrue(patched.contains("out.fragColor = wormholesShadeBlock(out.fragColor, wormholesAlbedo, in.wormholesView, in.wormholesDest, in.wormholesLight, in.wormholesShade,"));
         assertTrue(patched.contains("float4(_340.FogEnvironmentalStart, _340.FogEnvironmentalEnd, _340.FogRenderDistanceStart, _340.FogRenderDistanceEnd)"));
         int lit = patched.indexOf("wormholesShadeBlock(out.fragColor");
         assertTrue(lit > patched.indexOf("calculateFinalColor(param_2"));
         assertTrue(lit < patched.lastIndexOf("return out;"));
-        assertTrue(patched.indexOf("discard_fragment();") < patched.indexOf("float4 wormholesAlbedo"));
+        assertTrue(patched.lastIndexOf("discard_fragment();") < patched.indexOf("float4 wormholesAlbedo"));
         assertTrue(patched.contains("    float2 wormholesShade [[user(locn16)]] [[flat]];\n#endif\n};"));
     }
 

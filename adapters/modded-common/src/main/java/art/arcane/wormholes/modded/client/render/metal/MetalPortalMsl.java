@@ -337,15 +337,18 @@ final class MetalPortalMsl {
         if (close < 0 || returned < close) {
             throw new IllegalStateException("The portal block fragment stage has no return to light");
         }
-        String albedo = "\n#ifdef MCOPT_HDR\n    float4 wormholesAlbedo = (" + color.group(1) + " * in.wormholesColor) * " + color.group(2) + ".ColorModulator;\n#endif\n";
+        // RGSS can perform four texture reads. Both lighting paths need the same unmodulated texel.
+        String sampled = "float4 wormholesTexel = " + color.group(1) + ";\n    "
+            + "float4 color = (wormholesTexel * in.vertexColor) * " + color.group(2) + ".ColorModulator;";
         String fogRange = "float4(%1$s.FogEnvironmentalStart, %1$s.FogEnvironmentalEnd, %1$s.FogRenderDistanceStart, %1$s.FogRenderDistanceEnd)".formatted(fog);
         String lit = """
             #ifdef MCOPT_HDR
+                float4 wormholesAlbedo = (wormholesTexel * in.wormholesColor) * %3$s.ColorModulator;
                 %1$sout.fragColor = wormholesShadeBlock(out.fragColor, wormholesAlbedo, in.wormholesView, in.wormholesDest, in.wormholesLight, in.wormholesShade,
                     wormholesFrag, %2$s,
                     wormholesLut, wormholesLutSmplr, wormholesShadow, wormholesShadowCmp, wormholesSF, wormholesPortal, wormholesSL, wormholesSG, wormholesSR WORMHOLES_DL_ARGS WORMHOLES_SHADOW_ARGS);
             #endif
-                """.formatted(shadeWater ? waterGate(fogRange) : "", fogRange);
+                """.formatted(shadeWater ? waterGate(fogRange) : "", fogRange, color.group(2));
         StringBuilder patched = new StringBuilder(msl.length() + prelude.length() + waterPrelude.length() + block.length() + water.length() + 2048);
         patched.append(prelude).append('\n').append(look).append('\n');
         if (shadeWater) {
@@ -360,13 +363,12 @@ final class MetalPortalMsl {
             patched.append(water).append('\n');
         }
         patched.append(msl, 0, inEnd).append(VARYINGS);
-        int afterColor = color.end();
         patched.append(msl, inEnd, close).append(FRAGMENT_PARAMS);
         if (shadeWater) {
             patched.append(WATER_PARAMS);
         }
-        patched.append(msl, close, afterColor).append(albedo);
-        patched.append(msl, afterColor, returned).append(lit);
+        patched.append(msl, close, color.start()).append(sampled);
+        patched.append(msl, color.end(), returned).append(lit);
         patched.append(msl, returned, msl.length());
         return patched.toString();
     }
