@@ -56,6 +56,7 @@ final class HorizontalProjectionFixture {
             }
             case "crowd" -> {
                 boolean spread = args.length > 2 && args[2].equals("spread");
+                boolean away = args.length > 2 && args[2].equals("away");
                 boolean grid = args.length > 2 && args[2].equals("grid");
                 int staged = 0;
                 for (Player viewer : player.getWorld().getPlayers()) {
@@ -77,6 +78,11 @@ final class HorizontalProjectionFixture {
                             viewer.setVelocity(new Vector());
                         }
                     }
+                    if (away) {
+                        x = -120 + staged % 16;
+                        y = -60;
+                        z = staged / 16;
+                    }
                     if (viewer.teleport(new Location(player.getWorld(), x, y, z, 0, 90))) staged++;
                 }
                 player.sendMessage("HORIZONTAL crowd=" + staged);
@@ -86,6 +92,7 @@ final class HorizontalProjectionFixture {
                     case "gold_block" -> Material.GOLD_BLOCK;
                     case "diamond_block" -> Material.DIAMOND_BLOCK;
                     case "emerald_block" -> Material.EMERALD_BLOCK;
+                    case "lapis_block" -> Material.LAPIS_BLOCK;
                     case "air" -> Material.AIR;
                     default -> throw new IllegalArgumentException("Unknown marker");
                 };

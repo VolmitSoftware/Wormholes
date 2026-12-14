@@ -44,10 +44,11 @@ export default {
     const drivers = []
     const spread = process.env.WORMHOLES_SPREAD === 'true'
     const layout = process.env.WORMHOLES_GRID === 'true' ? 'grid' : spread ? 'spread' : 'center'
+    const reentry = process.env.WORMHOLES_REENTRY === 'true'
     const control = process.env.WORMHOLES_CONTROL === 'true'
     const flying = layout === 'grid' && process.env.WORMHOLES_FLYING === 'true'
     const locatorBar = process.env.WORMHOLES_LOCATOR_BAR !== 'false'
-    const report = context.report.crowd = { count, mode, layout, flying, control, locatorBar, commands: single ? 'setblock' : commands, settleMs, phases: [] }
+    const report = context.report.crowd = { count, mode, layout, flying, control, reentry, locatorBar, commands: single ? 'setblock' : commands, settleMs, phases: [] }
     let failure
     let closing = false
     const fail = error => { if (!closing) failure ??= error }
@@ -64,6 +65,12 @@ export default {
         await context.sleep(40)
       } while (performance.now() < until)
       throw new Error('Timed out waiting for ' + label)
+    }
+    async function stage(position) {
+      await context.command('/whtest horizontal crowd ' + position + (flying ? ' flying' : ''),
+        new RegExp('HORIZONTAL crowd=' + count + '$'), 20000)
+      if (position === 'away') await wait(v => v.away, 'viewers beyond the portal and its visible chunks')
+      else await wait(v => v.staged, 'viewers facing aperture')
     }
     async function edit(block) {
       if (single) {
@@ -127,8 +134,7 @@ export default {
       await context.command('/whtest horizontal ticks reset', /ticksReset/)
       await snapshot('start')
       const stagedAt = performance.now()
-      await context.command('/whtest horizontal crowd ' + layout + (flying ? ' flying' : ''), new RegExp('HORIZONTAL crowd=' + count + '$'), 20000)
-      await wait(v => v.staged, 'viewers facing aperture')
+      await stage(layout)
       if (control) {
         await context.sleep(settleMs)
         await snapshot()
@@ -164,6 +170,23 @@ export default {
       await wait(v => v.markers.has('removed'), 'clearing the same projected cells')
       latency(sample('removed'), removeAt)
       report.ticks = await context.command('/whtest horizontal ticks', /HORIZONTAL ticks count=/)
+      if (reentry) {
+        await stage('away')
+        await context.sleep(settleMs)
+        await edit('lapis_block')
+        await context.sleep(1000)
+        await snapshot()
+        context.expect(viewers.every(v => !v.markers.has('lapis_block')), 'Fresh marker has not already been counted')
+        const returnedAt = performance.now()
+        await stage(layout)
+        await wait(v => v.lapis && v.markers.has('lapis_block'), 'each returning viewer sees the edit made in their absence')
+        latency(sample('lapis_block'), returnedAt)
+        context.expect(viewers.every(v => !v.markers.has('removedAgain')), 'Fresh projection remains visible')
+        const clearAt = performance.now()
+        await edit('air')
+        await wait(v => v.markers.has('removedAgain'), 'the same lapis cells clear after re-entry')
+        latency(sample('removedAgain'), clearAt)
+      }
       if (mode !== 'mesh') {
         const diagnostics = []
         const listener = line => {

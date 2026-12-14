@@ -61,13 +61,16 @@ function connect(server, index, mesh, onError) {
   client.on('chunk_batch_finished', () => client.write('chunk_batch_received', { chunksPerTick: 8 }))
   let confirm
   client.on('position', ({ teleportId, x, y, z, yaw, pitch }) => {
+    // Paper can send terrain immediately after the position, before confirmation.
+    viewer.staged = y >= 124 && pitch === 90
+    viewer.away = false
     clearTimeout(confirm)
     confirm = setTimeout(() => {
       if (client.ended) return
       client.write('teleport_confirm', { teleportId, x, y, z, yRot: yaw, xRot: pitch })
       if (!viewer.ready) client.write('player_loaded', {})
       viewer.ready = true
-      viewer.staged = y >= 124 && pitch === 90
+      viewer.away = y === -60 && pitch === 90
     }, 50)
   })
   client.on('packet', (packet, meta, buffer) => {
@@ -82,14 +85,17 @@ function connect(server, index, mesh, onError) {
       for (const block of blocks) {
         const state = data.blocksByStateId[block >>> 12]?.name
         record(state)
-        if (state !== 'emerald_block' && !viewer.emerald) continue
+        if (state !== 'emerald_block' && state !== 'lapis_block' && !viewer.emerald && !viewer.lapis) continue
         const section = packet.chunkCoordinates
         const x = section ? (section.x << 4) + (block >> 8 & 15) : packet.location.x
         const z = section ? (section.z << 4) + (block >> 4 & 15) : packet.location.z
         const y = section ? (section.y << 4) + (block & 15) : packet.location.y
         if (state === 'emerald_block') viewer.emerald ??= { x, y, z }
-        const cell = viewer.emerald
-        if (cell.x === x && cell.y === y && cell.z === z && ['air', 'barrier'].includes(state)) record('removed')
+        if (state === 'lapis_block') viewer.lapis ??= { x, y, z }
+        const cell = viewer.lapis ?? viewer.emerald
+        if (cell.x === x && cell.y === y && cell.z === z && ['air', 'barrier'].includes(state)) {
+          record(viewer.lapis ? 'removedAgain' : 'removed')
+        }
       }
     } catch (error) { onError(error) }
   })
@@ -109,10 +115,12 @@ function connect(server, index, mesh, onError) {
       const ids = brickPaletteIds(message.brick)
       const section = [portalKey, generation, sectionX, sectionY, sectionZ].join(',')
       if (viewer.emerald?.section === section && brickCellId(message.brick, viewer.emerald.index) === 0) record('removed')
+      if (viewer.lapis?.section === section && brickCellId(message.brick, viewer.lapis.index) === 0) record('removedAgain')
       if (ids.length === 1) record(peer.palette.get(ids[0])?.replace(/^minecraft:/, ''))
-      if (ids.length > 1 || peer.palette.get(ids[0]) === 'minecraft:emerald_block') {
+      if (ids.length > 1 || ['minecraft:emerald_block', 'minecraft:lapis_block'].includes(peer.palette.get(ids[0]))) {
         for (let index = 0; index < BRICK_CELLS; index++) {
           const state = peer.palette.get(brickCellId(message.brick, index))
+          if (state === 'minecraft:lapis_block') viewer.lapis ??= { section, index }
           if (state === 'minecraft:emerald_block') viewer.emerald ??= { section, index }
           if (state) record(state.replace(/^minecraft:/, ''))
         }
