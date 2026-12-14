@@ -260,6 +260,18 @@ public final class ProjectionClaimArbiter {
                 observers.remove(observerId, state);
                 return ClaimUpdateResult.empty();
             }
+            // After a teleport the client may already have discarded the whole
+            // projection. There is no local terrain to restore in that case.
+            if (frame.detachedKeys != null && canDiscardUnloadedView(frame.observer, state)) {
+                int reverts = state.claimSet.getWinningClaims().size();
+                discardState(state);
+                observers.remove(observerId, state);
+                return new ClaimUpdateResult(0, 0, 0, reverts);
+            }
+            if (frame.detachedKeys != null) {
+                frame.affectedKeys.ensureCapacity(frame.affectedKeys.size() + frame.detachedKeys.size());
+                frame.affectedKeys.addAll(frame.detachedKeys);
+            }
             ClaimSet.Result setResult = state.claimSet.resolveStaged(frame.affectedKeys);
             ClaimUpdateResult result = applyResult(
                 frame.observer, frame.localWorld, state, setResult, frame.allowLightingUpdate, false);
@@ -515,7 +527,11 @@ public final class ProjectionClaimArbiter {
             restoreBiomes(observer, state, claimOwnerId);
             ObserverFrame frame = state.frame;
             if (frame != null) {
-                state.claimSet.stagePortalRelease(claimOwnerId, frame.affectedKeys);
+                if (frame.detachedKeys == null) {
+                    frame.detachedKeys = state.claimSet.detachPortal(claimOwnerId);
+                } else {
+                    state.claimSet.stagePortalRelease(claimOwnerId, frame.affectedKeys);
+                }
                 frame.allowLightingUpdate |= allowLightingUpdate;
                 return ClaimUpdateResult.empty();
             }
@@ -1366,6 +1382,24 @@ public final class ProjectionClaimArbiter {
         return plugin == null ? Logger.getLogger("Wormholes") : plugin.getLogger();
     }
 
+    private boolean canDiscardUnloadedView(Player observer, ObserverClaims state) {
+        if (state.claimSet.hasPortals() || !state.restoreWrites.isEmpty() || !state.restoringBlockEntities.isEmpty()
+            || !state.blockEntities.isEmpty() || !state.pendingLightingKeys.isEmpty() || !state.lighting.isIdle()
+            || !state.pendingBiomeChunks.isEmpty() || !state.biomeWrites.isEmpty()
+            || (state.biomes != null && !state.biomes.isEmpty())) {
+            return false;
+        }
+        // A partial unload still needs the ordinary per-cell restore path.
+        LongIterator chunks = state.sentChunks.keySet().iterator();
+        while (chunks.hasNext()) {
+            long chunk = chunks.nextLong();
+            if (chunkVisibility.isChunkSent(observer, CellKeys.chunkX(chunk), CellKeys.chunkZ(chunk))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private void removeObserverIfEmpty(UUID observerId, ObserverClaims state) {
         if (state.claimSet.isEmpty() && state.frame == null && state.pendingSendKeys.isEmpty()
             && state.pendingRevertKeys.isEmpty() && state.pendingLightingKeys.isEmpty()
@@ -1615,6 +1649,7 @@ public final class ProjectionClaimArbiter {
         private final Player observer;
         private final World localWorld;
         private final LongOpenHashSet affectedKeys;
+        private LongSet detachedKeys;
         private boolean allowLightingUpdate;
 
         private ObserverFrame(Player observer, World localWorld, boolean allowLightingUpdate) {

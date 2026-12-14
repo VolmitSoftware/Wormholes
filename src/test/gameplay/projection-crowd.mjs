@@ -97,6 +97,24 @@ export default {
       }
       console.error('delivery ms', phase.median, phase.max)
     }
+    async function sampleProjectors(target) {
+      if (mode !== 'mesh') {
+        const diagnostics = []
+        const listener = line => {
+          if (line.startsWith('HORIZONTAL projector observer=WhCrowd')) diagnostics.push(line)
+        }
+        context.bot.on('messagestr', listener)
+        try {
+          await context.command('/whtest horizontal sample', /HORIZONTAL sampleEnd/, 15000)
+        } finally {
+          context.bot.off('messagestr', listener)
+        }
+        target.projectors = diagnostics.length
+        target.patches = diagnostics.reduce((n, line) => n + Number(/(?:opaque|visible)Patches=(\d+)/.exec(line)?.[1] ?? 0), 0)
+        target.example = diagnostics[0]
+        console.error('projectors', target.projectors, 'incremental edits', target.patches)
+      }
+    }
     function sample(name) {
       const total = field => viewers.reduce((sum, v) => sum + v[field], 0)
       const phase = { name, ready: viewers.filter(v => v.ready).length, staged: viewers.filter(v => v.staged).length,
@@ -182,8 +200,14 @@ export default {
       latency(sample('removed'), removeAt)
       report.ticks = await context.command('/whtest horizontal ticks', /HORIZONTAL ticks count=/)
       if (reentry) {
+        // Projectors are recreated on return. Save the initial counters
+        // before leaving so the two lifetimes do not get conflated.
+        report.beforeLeaving = {}
+        await sampleProjectors(report.beforeLeaving)
+        await context.command('/whtest horizontal ticks reset', /ticksReset/)
         await stage('away')
         await context.sleep(settleMs)
+        report.departureTicks = await context.command('/whtest horizontal ticks', /HORIZONTAL ticks count=/)
         await edit('lapis_block')
         await context.sleep(1000)
         await snapshot()
@@ -200,22 +224,8 @@ export default {
         latency(sample('removedAgain'), clearAt)
         report.returnTicks = await context.command('/whtest horizontal ticks', /HORIZONTAL ticks count=/)
       }
-      if (mode !== 'mesh') {
-        const diagnostics = []
-        const listener = line => {
-          if (line.startsWith('HORIZONTAL projector observer=WhCrowd')) diagnostics.push(line)
-        }
-        context.bot.on('messagestr', listener)
-        try {
-          await context.command('/whtest horizontal sample', /HORIZONTAL sampleEnd/, 15000)
-        } finally {
-          context.bot.off('messagestr', listener)
-        }
-        report.projectors = diagnostics.length
-        report.patches = diagnostics.reduce((n, line) => n + Number(/(?:opaque|visible)Patches=(\d+)/.exec(line)?.[1] ?? 0), 0)
-        report.example = diagnostics[0]
-        console.error('projectors', report.projectors, 'incremental edits', report.patches)
-      }
+      await sampleProjectors(report)
+      if (reentry) await context.sleep(1000)
       await snapshot()
       context.expect(viewers.every(v => v.patch === 'air'), 'Every marker remains cleared')
       context.expect(!viewers.some(v => v.peer?.violationCount), 'No ClientView protocol violations')

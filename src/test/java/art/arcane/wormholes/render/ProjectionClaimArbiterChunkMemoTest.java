@@ -433,6 +433,80 @@ public final class ProjectionClaimArbiterChunkMemoTest {
         assertTrue(arbiter.isIdle());
     }
 
+    @Test
+    public void sameFrameReplacementWhileAwayDeliversOnlySurvivingClaimsOnReturn() {
+        var active = new AtomicBoolean(true);
+        var revision = new AtomicLong(1);
+        var locations = new ArrayList<Location>();
+        var viewer = player(locations);
+        var region = world();
+        var owner = portal();
+        var second = UUID.randomUUID();
+        var visibility = countingVisibility(new AtomicInteger(), active, revision, new AtomicLong(1));
+        var arbiter = new ProjectionClaimArbiter(ignored -> availableView(region),
+            new BukkitProjectionOutput(visibility, ignored -> List.of()));
+        var cells = claims(blockData("projected"));
+        cells.get(CELL).setGlobalId(-1);
+        var replacement = new Long2ObjectOpenHashMap<BlockClaim<BlockData, ProjectionWorldView>>();
+        replacement.put(packKey(34, 70, 5), cells.get(CELL));
+        arbiter.submit(viewer, owner, region, cells, 2, false);
+        arbiter.submit(viewer, second, region, cells, 3, false);
+        locations.clear();
+        active.set(false);
+        revision.incrementAndGet();
+        arbiter.beginFrame(viewer, region, false);
+        arbiter.release(viewer, owner, region, false);
+        arbiter.release(viewer, second, region, false);
+        arbiter.submit(viewer, owner, region, replacement, 2, false);
+        assertEquals(0, arbiter.flushFrame(viewer).getBlockChanges());
+        assertTrue(locations.isEmpty());
+        active.set(true);
+        revision.incrementAndGet();
+        assertEquals(1, arbiter.retryPending(viewer, region).getBlockChanges());
+        assertEquals(34, locations.getFirst().getBlockX());
+        assertEquals(1, arbiter.release(viewer, owner, region, false).getBlockChanges());
+        assertTrue(arbiter.isIdle());
+    }
+
+    @Test
+    public void stagedDepartureOnlyRestoresChunksStillOnTheClient() {
+        for (boolean keepOne : List.of(false, true)) {
+            AtomicBoolean departed = new AtomicBoolean();
+            AtomicInteger samples = new AtomicInteger();
+            var locations = new ArrayList<Location>();
+            Player viewer = player(locations);
+            var region = world();
+            var owner = portal();
+            var visibility = new ProjectionChunkVisibility() {
+                @Override
+                public boolean isChunkSent(Player observer, int x, int z) {
+                    return !departed.get() || (keepOne && x == -5 && z == 3);
+                }
+
+                @Override
+                public long revision(Player player) {
+                    return departed.get() ? 2 : 1;
+                }
+            };
+            var arbiter = new ProjectionClaimArbiter(ignored -> availableView(region, samples),
+                new BukkitProjectionOutput(visibility, ignored -> List.of()));
+            var cells = claims(blockData("projected"));
+            cells.get(CELL).setGlobalId(-1);
+            cells.put(packKey(-77, 71, 50), cells.get(CELL));
+            assertEquals(2, arbiter.submit(viewer, owner, region, cells, 2, false).getBlockChanges());
+            locations.clear();
+            departed.set(true);
+            arbiter.beginFrame(viewer, region, false);
+            arbiter.release(viewer, owner, region, false);
+            var result = arbiter.flushFrame(viewer);
+            assertEquals(2, result.getReverts());
+            assertEquals(keepOne ? 1 : 0, result.getBlockChanges());
+            assertEquals(keepOne ? 1 : 0, samples.get());
+            if (keepOne) assertEquals(-77, locations.getFirst().getBlockX());
+            assertTrue(arbiter.isIdle());
+        }
+    }
+
     private static ProjectionChunkVisibility countingVisibility(AtomicInteger sentQueries,
                                                                 AtomicBoolean chunkSent,
                                                                 AtomicLong revision,

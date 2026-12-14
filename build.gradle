@@ -279,7 +279,7 @@ tasks.named('check').configure {
 
 tasks.register('projectionCrowdBench', JavaExec) {
     group = 'verification'
-    description = 'Runs the windowless plugin block-packet benchmark. Arguments are viewers, cells and rounds.'
+    description = 'Runs the windowless plugin block-packet benchmark. Supply viewers, cells, rounds and optionally opening, departure or deferred.'
     dependsOn(tasks.named('testClasses'))
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'art.arcane.wormholes.render.ProjectionCrowdBench'

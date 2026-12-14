@@ -144,7 +144,7 @@ public final class ProjectionCrowdBench {
 
     // Around 74k entries, growing a table while copying another table in
     // bucket order can create severe clustering. Exercise actual frame staging.
-    private void opening(int rounds) {
+    private void opening(int rounds, boolean departure) {
         var claims = new Long2ObjectOpenHashMap<BlockClaim<BlockData, ProjectionWorldView>>(cells);
         var palette = java.util.stream.IntStream.range(10, 74).mapToObj(ProjectionCrowdBench::claim).toList();
         for (int i = 0; i < cells; i++) {
@@ -154,10 +154,14 @@ public final class ProjectionCrowdBench {
         var first = new ClaimSet.ClaimDelta<>(null, claims, LongSets.EMPTY_SET, LongSets.EMPTY_SET);
         long[] nanos = new long[rounds];
         long[] allocated = new long[rounds];
+        long[] cpu = new long[rounds];
         for (int pass = -3; pass < rounds; pass++) {
             arbiter.clear();
             packets = 0;
             bytes = 0;
+            sent = true;
+            revision++;
+            long cpuStart = CPU.getCurrentThreadCpuTime();
             long alloc = CPU.getCurrentThreadAllocatedBytes();
             long start = System.nanoTime();
             for (int i = 0; i < viewers.length; i++) {
@@ -166,16 +170,33 @@ public final class ProjectionCrowdBench {
                 if (arbiter.flushFrame(viewers[i]).getBlockChanges() != cells) throw new AssertionError();
                 deliver(i, cells, pass == -3 ? claims.clone() : null);
             }
+            if (departure) {
+                sent = false;
+                revision++;
+                cpuStart = CPU.getCurrentThreadCpuTime();
+                alloc = CPU.getCurrentThreadAllocatedBytes();
+                start = System.nanoTime();
+                for (Player viewer : viewers) {
+                    arbiter.beginFrame(viewer, world, false);
+                    arbiter.release(viewer, portal, world, false);
+                    var result = arbiter.flushFrame(viewer);
+                    if (result.getBlockChanges() != 0 || result.getReverts() != cells) throw new AssertionError();
+                }
+                if (!arbiter.isIdle() || !recorder.sent().isEmpty()) throw new AssertionError();
+            }
             if (pass >= 0) {
+                cpu[pass] = CPU.getCurrentThreadCpuTime() - cpuStart;
                 nanos[pass] = System.nanoTime() - start;
                 allocated[pass] = CPU.getCurrentThreadAllocatedBytes() - alloc;
             }
         }
+        Arrays.sort(cpu);
         Arrays.sort(nanos);
         Arrays.sort(allocated);
-        System.out.printf("OPENING viewers=%d cells=%d packets=%d bytes=%d median_ns=%d p95_ns=%d alloc=%d%n",
-            viewers.length, cells, packets, bytes, nanos[rounds / 2], nanos[(int) Math.ceil(rounds * 0.95) - 1],
-            allocated[rounds / 2]);
+        System.out.printf("%s viewers=%d cells=%d packets=%d bytes=%d median_ns=%d p95_ns=%d cpu_ns=%d alloc=%d%n",
+            departure ? "DEPARTURE" : "OPENING",
+            viewers.length, cells, departure ? 0 : packets, departure ? 0 : bytes, nanos[rounds / 2], nanos[(int) Math.ceil(rounds * 0.95) - 1],
+            cpu[rounds / 2], allocated[rounds / 2]);
         arbiter.clear();
     }
 
@@ -281,7 +302,8 @@ public final class ProjectionCrowdBench {
         int count = Integer.parseInt(args[0]);
         int cells = Integer.parseInt(args[1]);
         int rounds = Integer.parseInt(args[2]);
-        boolean opening = args.length == 4 && args[3].equals("opening");
+        boolean departure = args.length == 4 && args[3].equals("departure");
+        boolean opening = departure || (args.length == 4 && args[3].equals("opening"));
         if (count < 1 || cells < 128 || cells > (opening ? 48 * 48 * 48 : 65536) || rounds < 1) {
             throw new IllegalArgumentException();
         }
@@ -292,7 +314,7 @@ public final class ProjectionCrowdBench {
                 return;
             }
             if (opening) {
-                new ProjectionCrowdBench(count, cells, recorder).opening(rounds);
+                new ProjectionCrowdBench(count, cells, recorder).opening(rounds, departure);
                 return;
             }
             for (int edits : new int[]{0, 1, 16, 128, cells}) {
