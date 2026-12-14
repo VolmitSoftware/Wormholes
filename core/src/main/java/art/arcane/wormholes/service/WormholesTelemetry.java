@@ -41,6 +41,10 @@ public final class WormholesTelemetry {
         BLOCK_CHANGES.incrementAndGet();
     }
 
+    public static void countBlockChanges(int count) {
+        BLOCK_CHANGES.addAndGet(count);
+    }
+
     public static void countPacket() {
         PACKETS.incrementAndGet();
     }

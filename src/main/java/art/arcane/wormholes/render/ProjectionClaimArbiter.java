@@ -794,7 +794,7 @@ public final class ProjectionClaimArbiter {
                     }
                 }
                 if (!blockChanges.isEmpty()) {
-                    if (chunkVisibility.tracksWriteCompletion()) {
+                    if (restoringBlocks && chunkVisibility.tracksWriteCompletion()) {
                         prepareRestorations(observer, observerClaims, blockChanges);
                     }
                     try {
@@ -1164,11 +1164,14 @@ public final class ProjectionClaimArbiter {
                 Vector3i sectionPos = new Vector3i(unpackSectionX(sectionKey), unpackSectionY(sectionKey), unpackSectionZ(sectionKey));
                 for (WrapperPlayServerMultiBlockChange.EncodedBlock[] blocks : splitBatches(ordered, batchLimit)) {
                     WrapperPlayServerMultiBlockChange wrapper = new WrapperPlayServerMultiBlockChange(sectionPos, null, blocks);
-                    long[] keys = new long[blocks.length];
-                    for (int index = 0; index < blocks.length; index++) {
-                        keys[index] = CellKeys.pack(blocks[index].getX(), blocks[index].getY(), blocks[index].getZ());
+                    Consumer<Boolean> completion = null;
+                    if (repair != null && repair.hasReceipts()) {
+                        long[] keys = new long[blocks.length];
+                        for (int index = 0; index < blocks.length; index++) {
+                            keys[index] = CellKeys.pack(blocks[index].getX(), blocks[index].getY(), blocks[index].getZ());
+                        }
+                        completion = repair.takeReceipts(keys);
                     }
-                    Consumer<Boolean> completion = repair == null ? success -> { } : repair.takeReceipts(keys);
                     try {
                         ProjectionPacketOrigin.withCompletion(completion, () -> {
                             ProjectionPacketOrigin.prepare(observer, wrapper);
@@ -1183,9 +1186,7 @@ public final class ProjectionClaimArbiter {
                         throw failure;
                     }
                     WormholesTelemetry.countPacket();
-                    for (int i = 0; i < blocks.length; i++) {
-                        WormholesTelemetry.countBlockChange();
-                    }
+                    WormholesTelemetry.countBlockChanges(blocks.length);
                 }
             }
         } catch (RuntimeException error) {
@@ -1206,7 +1207,7 @@ public final class ProjectionClaimArbiter {
                                               ProjectionBlockUpdateRepair repair) {
         if (globalId >= 0 && repair != null && repair.confirmsWrites()) {
             Consumer<Boolean> receipt = repair.takeReceipt(key);
-            ProjectionPacketOrigin.withCompletion(receipt == null ? success -> { } : receipt,
+            ProjectionPacketOrigin.withCompletion(receipt,
                 () -> ProjectionPacketOrigin.send(observer, new WrapperPlayServerBlockChange(
                     new Vector3i(CellKeys.unpackX(key), CellKeys.unpackY(key), CellKeys.unpackZ(key)), globalId)));
             return;

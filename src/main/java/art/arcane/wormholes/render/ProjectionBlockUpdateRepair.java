@@ -6,10 +6,13 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Predicate;
 import java.util.function.Consumer;
 import java.util.List;
+import java.util.BitSet;
 import java.util.ArrayList;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
 import it.unimi.dsi.fastutil.longs.Long2IntMap;
+import it.unimi.dsi.fastutil.longs.Long2IntMaps;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 
 import it.unimi.dsi.fastutil.longs.LongSet;
@@ -22,7 +25,10 @@ final class ProjectionBlockUpdateRepair {
     static final int REPLACED = 8;
     static final int BASELINE_CHANGED = 16;
     static final int ALL_FIDELITY = BLOCK_ENTITIES | BIOMES | LIGHT;
-    private final ConcurrentHashMap<Long, Integer> claimedIds = new ConcurrentHashMap<Long, Integer>();
+    // The observer and its Netty channel access this index concurrently. No callbacks run under its lock.
+    // -1 is a valid claim when Bukkit has to send an unmapped state.
+    private static final int UNCLAIMED = Integer.MIN_VALUE;
+    private final Long2IntMap claimedIds = Long2IntMaps.synchronize(new Long2IntOpenHashMap());
     private final ConcurrentHashMap<Long, Integer> ownBlockChanges = new ConcurrentHashMap<Long, Integer>();
     private final ConcurrentHashMap<Long, Boolean> pending = new ConcurrentHashMap<Long, Boolean>();
     private final ConcurrentHashMap<Long, FidelityOverwrite> fidelityChunks = new ConcurrentHashMap<Long, FidelityOverwrite>();
@@ -39,6 +45,7 @@ final class ProjectionBlockUpdateRepair {
     private volatile boolean light;
 
     ProjectionBlockUpdateRepair(Predicate<Runnable> scheduler, Runnable repair) {
+        claimedIds.defaultReturnValue(UNCLAIMED);
         this.scheduler = scheduler;
         this.repair = repair;
     }
@@ -60,11 +67,15 @@ final class ProjectionBlockUpdateRepair {
     }
 
     Consumer<Boolean> takeReceipt(long key) {
-        return writeReceipts.remove(Long.valueOf(key));
+        return hasReceipts() ? writeReceipts.remove(Long.valueOf(key)) : null;
+    }
+
+    boolean hasReceipts() {
+        return !writeReceipts.isEmpty();
     }
 
     boolean hasReceipt(long key) {
-        return writeReceipts.containsKey(Long.valueOf(key));
+        return hasReceipts() && writeReceipts.containsKey(Long.valueOf(key));
     }
 
     Consumer<Boolean> takeReceipts(long[] keys) {
@@ -113,34 +124,29 @@ final class ProjectionBlockUpdateRepair {
     }
 
     boolean claimed(long key) {
-        return !closed && claimedIds.containsKey(Long.valueOf(key));
+        return !closed && claimedIds.containsKey(key);
     }
 
     void claim(long key, int globalId) {
         if (!closed) {
-            claimedIds.put(Long.valueOf(key), Integer.valueOf(globalId));
+            claimedIds.put(key, globalId);
         }
     }
 
     void release(long key) {
-        claimedIds.remove(Long.valueOf(key));
+        claimedIds.remove(key);
         ownBlockChanges.remove(Long.valueOf(key));
         pending.remove(Long.valueOf(key));
     }
 
     void expectBukkitBlockChange(long key) {
-        if (!closed && (claimedIds.containsKey(Long.valueOf(key)) || hasReceipt(key))) {
+        if (!closed && (claimedIds.containsKey(key) || hasReceipt(key))) {
             ownBlockChanges.merge(Long.valueOf(key), Integer.valueOf(1), Integer::sum);
         }
     }
 
-    boolean touchesClaim(long key, int globalId) {
-        Integer expected = claimedIds.get(Long.valueOf(key));
-        return !closed && expected != null && (expected.intValue() != globalId || ownBlockChanges.containsKey(Long.valueOf(key)));
-    }
-
     boolean consumeBukkitBlockChange(long key) {
-        if (!ownBlockChanges.containsKey(Long.valueOf(key))) {
+        if (ownBlockChanges.isEmpty() || !ownBlockChanges.containsKey(Long.valueOf(key))) {
             return false;
         }
         AtomicBoolean consumed = new AtomicBoolean();
@@ -151,13 +157,76 @@ final class ProjectionBlockUpdateRepair {
         return consumed.get();
     }
 
+    // Keep the failed-write keys once. Only a conflicting packet needs a success mask.
+    // A packet can complete after later packets, so this storage belongs to the write.
+    final class BlockWrite {
+        private final int capacity;
+        private long[] keys;
+        private int size;
+        private BitSet conflicts;
+        private List<Consumer<Boolean>> receipts;
+
+        BlockWrite(int capacity) {
+            this.capacity = capacity;
+        }
+
+        void record(long key, int globalId) {
+            int expected = claimedIds.get(key);
+            boolean bukkit = consumeBukkitBlockChange(key);
+            if (expected == UNCLAIMED && !hasReceipt(key)) {
+                return;
+            }
+            if (keys == null) {
+                keys = new long[capacity];
+            }
+            keys[size] = key;
+            if (bukkit) {
+                Consumer<Boolean> receipt = takeReceipt(key);
+                if (receipt != null) {
+                    if (receipts == null) {
+                        receipts = new ArrayList<>();
+                    }
+                    receipts.add(receipt);
+                }
+            } else if (expected != UNCLAIMED && expected != globalId) {
+                if (conflicts == null) {
+                    conflicts = new BitSet(capacity);
+                }
+                conflicts.set(size);
+            }
+            size++;
+        }
+
+        boolean empty() {
+            return size == 0;
+        }
+
+        void finish(boolean success, boolean repairAllowed) {
+            if (receipts != null) {
+                for (Consumer<Boolean> receipt : receipts) {
+                    receipt.accept(success);
+                }
+            }
+            if (repairAllowed && (!success || conflicts != null)) {
+                overwritten(keys, size, success ? conflicts : null);
+            }
+        }
+    }
+
     void overwritten(long[] keys) {
+        overwritten(keys, keys.length, null);
+    }
+
+    private void overwritten(long[] keys, int length, BitSet conflicts) {
         if (closed) {
             return;
         }
-        for (long key : keys) {
-            if (claimedIds.containsKey(Long.valueOf(key))) {
-                pending.put(Long.valueOf(key), Boolean.TRUE);
+        for (int i = 0; i < length; i++) {
+            if (conflicts == null || conflicts.get(i)) {
+                Long key = Long.valueOf(keys[i]);
+                if (claimedIds.containsKey(key.longValue())) {
+                    pending.put(key, Boolean.TRUE);
+                }
             }
         }
         schedule();
@@ -230,7 +299,7 @@ final class ProjectionBlockUpdateRepair {
 
     void drain(LongSet keys) {
         for (Long key : pending.keySet()) {
-            if (pending.remove(key) != null && claimedIds.containsKey(key)) {
+            if (pending.remove(key) != null && claimedIds.containsKey(key.longValue())) {
                 keys.add(key.longValue());
             }
         }

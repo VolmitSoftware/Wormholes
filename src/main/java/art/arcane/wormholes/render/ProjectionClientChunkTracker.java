@@ -10,6 +10,7 @@ import com.github.retrooper.packetevents.event.PacketSendEvent;
 import com.github.retrooper.packetevents.netty.buffer.ByteBufHelper;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
+import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import com.github.retrooper.packetevents.wrapper.PacketWrapper;
 import com.github.retrooper.packetevents.util.Vector3i;
 import com.github.retrooper.packetevents.util.Vector2i;
@@ -22,8 +23,6 @@ import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerBl
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerUpdateLight;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerBlockChange;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerMultiBlockChange;
-
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 import java.util.Set;
 import java.util.ArrayDeque;
@@ -58,7 +57,7 @@ public final class ProjectionClientChunkTracker extends PacketListenerAbstract i
         }
         Consumer<Boolean> completion = ProjectionPacketOrigin.consumeCompletion(event.getByteBuf());
         boolean own = completion != null;
-        if (completion != null) {
+        if (ProjectionPacketOrigin.managed(completion)) {
             afterWrite(event, playerId, completion);
         }
         if (event.getPacketType() == PacketType.Play.Server.BLOCK_CHANGE
@@ -272,37 +271,53 @@ public final class ProjectionClientChunkTracker extends PacketListenerAbstract i
         if (repair == null) {
             return;
         }
-        LongOpenHashSet touched = new LongOpenHashSet();
-        LongOpenHashSet attempted = new LongOpenHashSet();
-        List<Consumer<Boolean>> receipts = new ArrayList<Consumer<Boolean>>();
+        ProjectionBlockUpdateRepair.BlockWrite write;
         int readerIndex = ByteBufHelper.readerIndex(event.getByteBuf());
         try {
             if (event.getPacketType() == PacketType.Play.Server.BLOCK_CHANGE) {
                 WrapperPlayServerBlockChange update = new WrapperPlayServerBlockChange(event);
                 Vector3i position = update.getBlockPosition();
-                collectUpdate(repair, touched, attempted, receipts, position.getX(), position.getY(), position.getZ(), update.getBlockId());
+                write = repair.new BlockWrite(1);
+                write.record(CellKeys.pack(position.getX(), position.getY(), position.getZ()), update.getBlockId());
+            } else if (event.getLastUsedWrapper() == null && event.getServerVersion().isNewerThanOrEquals(ServerVersion.V_1_20)) {
+                write = readSection(event, repair);
             } else {
+                // A previous listener may have edited the wrapper without writing it to the buffer yet.
                 WrapperPlayServerMultiBlockChange update = new WrapperPlayServerMultiBlockChange(event);
+                write = repair.new BlockWrite(update.getBlocks().length);
                 for (WrapperPlayServerMultiBlockChange.EncodedBlock block : update.getBlocks()) {
-                    collectUpdate(repair, touched, attempted, receipts, block.getX(), block.getY(), block.getZ(), block.getBlockId());
+                    write.record(CellKeys.pack(block.getX(), block.getY(), block.getZ()), block.getBlockId());
                 }
             }
         } finally {
             ByteBufHelper.readerIndex(event.getByteBuf(), readerIndex);
         }
-        if (attempted.isEmpty()) {
-            return;
+        if (!write.empty()) {
+            afterWrite(event, playerId, success -> write.finish(success,
+                blockRepairs.get(playerId) == repair && (success || !event.isCancelled() || own)));
         }
-        long[] keys = touched.toLongArray();
-        long[] failed = attempted.toLongArray();
-        afterWrite(event, playerId, success -> {
-            for (Consumer<Boolean> receipt : receipts) {
-                receipt.accept(success);
-            }
-            if (blockRepairs.get(playerId) == repair && (success || !event.isCancelled() || own)) {
-                repair.overwritten(success ? keys : failed);
-            }
-        });
+    }
+
+    // 1.20+ section update: signed section X/Z/Y (22/22/20), then state and local X/Z/Y.
+    // Inspect the wire values directly so dense edits do not allocate a second EncodedBlock per cell.
+    private static ProjectionBlockUpdateRepair.BlockWrite readSection(PacketSendEvent event, ProjectionBlockUpdateRepair repair) {
+        PacketWrapper<?> packet = PacketWrapper.createUniversalPacketWrapper(event.getByteBuf(), event.getServerVersion());
+        long section = packet.readLong();
+        int x = (int) (section >> 42) << 4;
+        int z = (int) (section << 22 >> 42) << 4;
+        int y = (int) (section << 44 >> 44) << 4;
+        int count = packet.readVarInt();
+        if (count < 0 || count > ByteBufHelper.readableBytes(event.getByteBuf())) {
+            throw new IllegalArgumentException("Invalid block count in section update");
+        }
+        ProjectionBlockUpdateRepair.BlockWrite write = repair.new BlockWrite(count);
+        for (int i = 0; i < count; i++) {
+            long encoded = packet.readVarLong();
+            int local = (int) encoded;
+            write.record(CellKeys.pack(x | (local >> 8 & 15), y | (local & 15), z | (local >> 4 & 15)),
+                (int) (encoded >>> 12));
+        }
+        return write;
     }
 
     private void trackFidelity(PacketSendEvent event, UUID playerId, boolean own, boolean managed) {
@@ -422,24 +437,6 @@ public final class ProjectionClientChunkTracker extends PacketListenerAbstract i
                 }
             }
         });
-    }
-
-    private static void collectUpdate(ProjectionBlockUpdateRepair repair, LongOpenHashSet touched,
-                                      LongOpenHashSet attempted, List<Consumer<Boolean>> receipts, int x, int y, int z, int globalId) {
-        long key = CellKeys.pack(x, y, z);
-        if (repair.claimed(key) || repair.hasReceipt(key)) {
-            attempted.add(key);
-        }
-        boolean own = repair.consumeBukkitBlockChange(key);
-        if (own) {
-            Consumer<Boolean> receipt = repair.takeReceipt(key);
-            if (receipt != null) {
-                receipts.add(receipt);
-            }
-        }
-        if (!own && repair.touchesClaim(key, globalId)) {
-            touched.add(key);
-        }
     }
 
     private static final class PacketOrder {

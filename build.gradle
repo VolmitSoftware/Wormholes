@@ -277,6 +277,15 @@ tasks.named('check').configure {
     dependsOn(tasks.named('compileSpigotCompatibility'))
 }
 
+tasks.register('projectionCrowdBench', JavaExec) {
+    group = 'verification'
+    description = 'Runs the windowless plugin block-packet benchmark. Arguments are viewers, cells and rounds.'
+    dependsOn(tasks.named('testClasses'))
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'art.arcane.wormholes.render.ProjectionCrowdBench'
+    jvmArgs '-Djava.awt.headless=true', '-Dapple.awt.UIElement=true'
+}
+
 tasks.register('bandwidthHarness', JavaExec) {
     group = 'verification'
     description = 'Runs the Wormholes bandwidth comparison harness across entity, transport, and replication scenarios.'
