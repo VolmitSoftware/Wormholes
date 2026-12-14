@@ -22,6 +22,9 @@ final class ChunkArrivalDelivery<W, P> {
     private final ConcurrentHashMap<P, Preparation<W, P>> preparations = new ConcurrentHashMap<>();
     private final Semaphore captures = new Semaphore(MAX_CAPTURES);
     private final Semaphore captureWork = new Semaphore(1);
+    // Guarded by preparations. Early cancellations may leave an earlier
+    // deadline here, which only causes an extra sweep.
+    private long earliestDeadline = Long.MAX_VALUE;
     private long captureWindow;
     private long captureNanos;
     private long captureStarted;
@@ -39,9 +42,15 @@ final class ChunkArrivalDelivery<W, P> {
             return ChunkPreSendTicket.rejected(ChunkPreSendOutcome.SKIPPED_NO_BUDGET, origin.player());
         }
         synchronized (preparations) {
-            for (Preparation<W, P> candidate : preparations.values()) {
-                if (platform.nanoTime() > candidate.deadline) {
-                    cancel(candidate.ticket);
+            long now = platform.nanoTime();
+            if (now > earliestDeadline) {
+                earliestDeadline = Long.MAX_VALUE;
+                for (Preparation<W, P> candidate : preparations.values()) {
+                    if (now > candidate.deadline) {
+                        cancel(candidate.ticket);
+                    } else {
+                        earliestDeadline = Math.min(earliestDeadline, candidate.deadline);
+                    }
                 }
             }
             Preparation<W, P> existing = preparations.get(origin.player());
@@ -58,7 +67,8 @@ final class ChunkArrivalDelivery<W, P> {
                 origin.player(), origin.sourceWorld(), ChunkPreSendRollback.none(origin.sourceChunkX(), origin.sourceChunkZ()),
                 0, chunks.size(), false);
             Preparation<W, P> preparation = new Preparation<>(ticket, world, x, z, chunks,
-                platform.nanoTime() + LIFETIME_NANOS);
+                now + LIFETIME_NANOS);
+            earliestDeadline = Math.min(earliestDeadline, preparation.deadline);
             Preparation<W, P> previous = preparations.put(origin.player(), preparation);
             if (previous != null) {
                 previous.cancelled.set(true);

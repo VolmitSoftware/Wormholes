@@ -170,6 +170,38 @@ class ChunkArrivalDeliveryTest {
     }
 
     @Test
+    void repeatedApproachesDoNotScanTheWholeCrowdUntilATicketExpires() {
+        Fixture fixture = new Fixture();
+        var origins = new ArrayList<ChunkPreSendOrigin<String, Fixture>>();
+        var tickets = new ArrayList<ChunkPreSendTicket<String, Fixture>>();
+        for (int i = 0; i < 128; i++) {
+            fixture.now = i * 1_000_000L;
+            var origin = fixture.service.capture(new Fixture());
+            origins.add(origin);
+            var ticket = fixture.service.prepare(origin, "destination", 320, 0);
+            assertEquals(ChunkPreSendOutcome.PREPARED, ticket.outcome());
+            tickets.add(ticket);
+        }
+        fixture.clockReads = 0;
+        for (int i = 0; i < origins.size(); i++) {
+            var same = fixture.service.prepare(origins.get(i), "destination", 320, 0);
+            assertTrue(same == tickets.get(i));
+        }
+        assertTrue(fixture.clockReads <= 2 * origins.size(), "clock reads " + fixture.clockReads);
+        // Simulate a delayed region scheduler. Only the first ticket has expired.
+        fixture.now = 5_000_000_001L;
+        var extra = fixture.service.capture(new Fixture());
+        assertEquals(ChunkPreSendOutcome.PREPARED, fixture.service.prepare(extra, "destination", 320, 0).outcome());
+        assertTrue(tickets.get(1) == fixture.service.prepare(origins.get(1), "destination", 320, 0));
+        assertEquals(ChunkPreSendOutcome.SKIPPED_NO_BUDGET,
+            fixture.service.prepare(origins.get(0), "destination", 320, 0).outcome());
+        fixture.now += 1_000_000L;
+        assertEquals(ChunkPreSendOutcome.PREPARED,
+            fixture.service.prepare(origins.get(0), "destination", 320, 0).outcome());
+        fixture.service.shutdown();
+    }
+
+    @Test
     void shutdownDuringPreparationCannotPublishNewPendingWork() {
         Fixture fixture = new Fixture();
         fixture.onTime = fixture.service::shutdown;
@@ -191,6 +223,8 @@ class ChunkArrivalDeliveryTest {
         private boolean wrongOwner;
         private boolean delayWrites;
         private Runnable onTime;
+        private long now;
+        private int clockReads;
         private int closedPackets;
         private final List<CompletableFuture<Boolean>> writes = new ArrayList<>();
 
@@ -261,7 +295,8 @@ class ChunkArrivalDeliveryTest {
             if (callback != null) {
                 callback.run();
             }
-            return 0L;
+            clockReads++;
+            return now;
         }
     }
 }
