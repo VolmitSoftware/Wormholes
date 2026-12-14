@@ -44,6 +44,9 @@ public final class PortalMixinPlugin implements IMixinConfigPlugin {
         if (name.startsWith("VanillaTerrain")) {
             return !WormholesRenderers.installed(WormholesRenderers.SODIUM);
         }
+        if (name.startsWith("VoxyPortal")) {
+            return WormholesRenderers.installed(WormholesRenderers.VOXY);
+        }
         if (name.startsWith("DhPortal")) {
             return WormholesRenderers.installed(WormholesRenderers.DISTANT_HORIZONS);
         }

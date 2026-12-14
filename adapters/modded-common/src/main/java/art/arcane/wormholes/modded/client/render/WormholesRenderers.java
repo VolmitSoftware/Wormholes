@@ -17,6 +17,7 @@ import art.arcane.wormholes.modded.client.ClientRenderAccess;
 public final class WormholesRenderers {
     public static final String SODIUM = "sodium";
     public static final String IRIS = "iris";
+    public static final String VOXY = "voxy";
     public static final String DISTANT_HORIZONS = "distant_horizons";
     public static final String IRIS_DISTANT_HORIZONS = "iris_distant_horizons";
     public static final String METAL_SHADERS = "metal_shaders";
@@ -26,6 +27,7 @@ public final class WormholesRenderers {
         .register(RenderModule.of(SODIUM, "net/caffeinemc/mods/sodium/client/render/SodiumWorldRenderer.class", true, RenderRole.TERRAIN))
         .register(RenderModule.of(IRIS, "net/irisshaders/iris/Iris.class", false, RenderRole.SHADING))
         .register(RenderModule.of(DISTANT_HORIZONS, "com/seibel/distanthorizons/core/api/internal/ClientApi.class", false, RenderRole.LOD))
+        .register(RenderModule.of(VOXY, "me/cortex/voxy/client/core/IVoxyRenderSystemHolder.class", false, RenderRole.LOD))
         .register(RenderModule.of(IRIS_DISTANT_HORIZONS, "net/irisshaders/iris/compat/dh/LodRendererEvents.class", false))
         .register(RenderModule.of(METAL_SHADERS, "mcopt/metal/Preload.class", false, RenderRole.TERRAIN, RenderRole.SHADING).withSharedTerrain())
         .register(RenderModule.builtin(VANILLA, true, RenderRole.TERRAIN));

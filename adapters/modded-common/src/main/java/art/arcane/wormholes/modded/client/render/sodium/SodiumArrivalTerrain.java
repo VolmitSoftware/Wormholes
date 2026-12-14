@@ -52,12 +52,7 @@ public final class SodiumArrivalTerrain {
 
     public static long bytes(LevelRenderer renderer) {
         RenderSectionManager sections = sections(renderer);
-        if (sections == null) {
-            return 0L;
-        }
-        return sections.regions.getArenaAggregator().getGeometryDeviceAllocatedMemory()
-            + sections.regions.getArenaAggregator().getIndexDeviceAllocatedMemory()
-            + sections.regions.getArenaAggregator().getMiscAllocatedMemory();
+        return sections == null ? 0L : SodiumArenaMemory.bytes(sections.regions);
     }
 
     public static void adoptChunks(LevelRenderer renderer, ClientLevel target) {

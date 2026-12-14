@@ -29,6 +29,7 @@ public final class RendererLinks {
     private final Set<String> links = new HashSet<>();
     private String configs;
     private boolean dhShaderHook;
+    private boolean voxyHook;
     private int targets;
     private int hooks;
 
@@ -53,6 +54,9 @@ public final class RendererLinks {
             && test.renderers.containsKey("com/seibel/distanthorizons/core/api/internal/ClientApi")) {
             test.failures.add("No 1.20.1 Distant Horizons shader loader matched the packaged mixins");
         }
+        if (test.renderers.containsKey("me/cortex/voxy/client/core/IVoxyRenderSystemHolder") && !test.voxyHook) {
+            test.failures.add("Missing portal isolation for Voxy");
+        }
         test.failures.forEach(System.err::println);
         if (!test.failures.isEmpty() || test.targets == 0 || test.hooks == 0) {
             throw new AssertionError("Renderer linkage check failed for " + args[0]);
@@ -62,7 +66,7 @@ public final class RendererLinks {
     private static boolean renderer(String owner) {
         return owner.startsWith("org/embeddedt/embeddium/") || owner.startsWith("net/irisshaders/iris/") || owner.startsWith("net/caffeinemc/mods/sodium/")
             || owner.startsWith("me/jellysquid/mods/sodium/") || owner.startsWith("com/seibel/distanthorizons/")
-            || owner.startsWith("mcopt/metal/");
+            || owner.startsWith("mcopt/metal/") || owner.startsWith("me/cortex/voxy/");
     }
 
     private void read(String file, boolean dependency) throws IOException {
@@ -137,6 +141,9 @@ public final class RendererLinks {
                     }
                     if (source.endsWith("/DhPortalShaderSourceMixin") || source.endsWith("/DhPortalGlShaderSourceMixin")) {
                         dhShaderHook = true;
+                    }
+                    if (source.endsWith("/VoxyPortalRendererMixin")) {
+                        voxyHook = true;
                     }
                     targets++;
                     checkHooks(model, owner);

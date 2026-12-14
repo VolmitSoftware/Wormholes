@@ -62,6 +62,14 @@ open, linked portal within reach. Try mining, placing a block, using a bucket,
 opening a chest or using Pick Block. See the [Optics interaction guide](optics/INTERACTIONS.md)
 for supported views, validation and tests.
 
+## Voxy
+
+On Fabric 26.1.2, 26.2 and 26.3, use a [Voxy](https://modrinth.com/mod/voxy)
+release and Sodium version that match each other and your Minecraft version.
+Voxy draws distant terrain in the main view. Inside portals and mirrors,
+Wormholes uses destination terrain and fog at the normal view distance.
+Voxy 0.2.21-beta for 26.3 conflicts with Iris 1.12 and later.
+
 ## Known issues
 
 These apply to players with the client mod. [ClientView](https://github.com/VolmitSoftware/docs/blob/master/wormholes/05-projection-modes-settings.md#clientview) describes world views and streamed views.

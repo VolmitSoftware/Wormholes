@@ -163,6 +163,7 @@
     "client.MeshEntityFluidMixin",
     "client.MeshLevelExtractorMixin",
     "client.SodiumPortalRendererMixin",
+    "client.VoxyPortalRendererMixin",
     "client.SodiumPortalSectionsMixin",
     "client.SodiumFirstBuildsTreeMixin",
     "client.SodiumFirstBuildsTaskMixin",
