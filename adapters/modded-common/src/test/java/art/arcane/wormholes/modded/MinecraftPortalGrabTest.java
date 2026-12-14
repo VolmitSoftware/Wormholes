@@ -93,6 +93,36 @@ public class MinecraftPortalGrabTest extends MinecraftTestBase {
     }
 
     @Test
+    public void draggingAcrossAngleAndPaddingThresholdsKeepsOneGridUntilTheExitReallyTurns() {
+        for (int seam : new int[]{30, 45, 135, 225, 315}) {
+            var portal = wall();
+            var center = new Vec3d(201.5, -17, -4.25);
+            var placement = portal.placement();
+            for (int i = 0; i < 64; i++) {
+                var rotation = Quaternion.axisAngleDegrees(Vec3d.UNIT_Y, seam + (i % 2 == 0 ? .3 : -.3));
+                var pose = new PortalPose(center, rotation, 4, 6);
+                var previousOrigin = portal.meshOrigin(true);
+                var previousFrame = portal.meshFrame();
+                placement.preview(pose, i);
+                assertEquals(pose, portal.pose());
+                if (i > 0) {
+                    assertEquals(previousOrigin, portal.meshOrigin(true));
+                    assertEquals(previousFrame, portal.meshFrame());
+                }
+            }
+            var turned = new PortalPose(center, Quaternion.axisAngleDegrees(Vec3d.UNIT_Y, seam + 90), 4, 6);
+            placement.preview(turned, 64);
+            assertTrue(portal.meshFrame().getNormal().toVector().dot(turned.normal()) > .7);
+            placement.commit();
+            var placed = wall();
+            placed.setPose(turned);
+            assertEquals(placed.meshFrame(), portal.meshFrame());
+            assertEquals(placed.meshOrigin(true), portal.meshOrigin(true));
+            assertEquals(placed.meshOrigin(false), portal.meshOrigin(false));
+        }
+    }
+
+    @Test
     public void aSmallDragReusesTheMeshUntilRelease() {
         var portal = wall();
         Vec3d first = new Vec3d(301, 61, -10);

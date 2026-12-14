@@ -14,6 +14,8 @@ import java.util.Map;
 final class PortalPlacement {
     private static final String KEY = "placement";
     private static final double DRAG_MARGIN = 4;
+    // Near a 45-degree seam, require roughly two degrees of further rotation to switch the terrain grid.
+    private static final double AXIS_HYSTERESIS = .05;
     private Vec3d meshCenter;
     private double meshPadding;
     private Affine templateToSource;
@@ -136,11 +138,22 @@ final class PortalPlacement {
         if (!dragging || meshCenter == null || current.center().distance(meshCenter) > DRAG_MARGIN) {
             meshCenter = current.center();
         }
-        meshFrame = nearestFrame(current.normal(), current.rotation());
+        Vec3d normal = current.normal();
+        // Changing the grid discards the remote terrain. Its roll does not affect coverage,
+        // and either grid works at a seam. The aperture always uses the exact pose.
+        boolean retain = dragging && meshFrame != null
+            && Face.closest(normal).toVector().dot(normal) - meshFrame.getNormal().toVector().dot(normal) <= AXIS_HYSTERESIS;
+        if (!retain) {
+            meshFrame = nearestFrame(normal, current.rotation());
+        }
         Vec3d axis = meshFrame.getNormal().toVector();
         double span = Math.abs(current.right().dot(axis)) * current.width()
             + Math.abs(current.up().dot(axis)) * current.height();
-        meshPadding = (dragging ? DRAG_MARGIN : 0) + Math.ceil(Math.max(0, span * 0.5 - 1e-8));
+        double required = (dragging ? DRAG_MARGIN : 0) + Math.ceil(Math.max(0, span * 0.5 - 1e-8));
+        // A corner straddling a whole-block boundary must not toggle between two stream origins.
+        if (!retain || meshPadding < required || meshPadding > required + DRAG_MARGIN) {
+            meshPadding = required;
+        }
     }
 
     private void apply(PortalPose pose) {
