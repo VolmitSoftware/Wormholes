@@ -1,69 +1,29 @@
 package art.arcane.wormholes.modded.client.render.metal;
 
-import com.mojang.renderpearl.api.pipeline.ShaderType;
+import art.arcane.wormholes.test.PortalShaderSources;
 import com.mojang.renderpearl.api.pipeline.SpvModule;
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Objects;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import mcopt.metal.shade.ShadeMsl;
 import mcopt.metal.shade.water.ShadeWater;
 import mcopt.metal.shade.weather.ShadeWeather;
-import static org.lwjgl.util.shaderc.Shaderc.*;
 
 /** Compile the live portal shaders through the installed Metal backend without initializing a game client. */
 public final class PortalMetalSources {
-    private record Module(String name, ByteBuffer spv, ShaderType type) implements SpvModule {
-        public String entryPoint() { return "main"; }
-        public void close() {}
-        public Reflection reflect() { throw new UnsupportedOperationException(); }
-        public Reflection getReflectionInfoIfAvailable() { return null; }
-    }
-
-    private static String load(String path) {
-        try (var stream = Objects.requireNonNull(PortalMetalSources.class.getResourceAsStream(path), path)) {
-            String s = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-            return Pattern.compile("#include <(\\w+):([^>]+)>").matcher(s).replaceAll(
-                m -> Matcher.quoteReplacement(load("/assets/" + m.group(1) + "/shaders/include/" + m.group(2))));
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
-
     // The mod normally receives remapped bindings from RenderPearl. Use Shaderc's automatic slots
     // here and bind those same slots in Raster.swift. Only the translator runs, without a device.
     private static String translate(String shader, boolean vertex, String defines) throws Exception {
-        String src = load("/assets/wormholes/shaders/core/" + shader + "." + (vertex ? "vsh" : "fsh"));
+        String src = PortalShaderSources.load(PortalMetalSources.class.getClassLoader(), "assets/wormholes/shaders/core/" + shader + "." + (vertex ? "vsh" : "fsh"));
         src = src.replace("#version 330", "#version 330\n#define RENDERPEARL_DEPTH_IS_ZERO_TO_ONE\n#define PORTAL_SHADOW\n" + defines);
-        long compiler = shaderc_compiler_initialize();
-        long options = shaderc_compile_options_initialize();
-        shaderc_compile_options_set_target_env(options, shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_2);
-        shaderc_compile_options_set_auto_bind_uniforms(options, true);
-        shaderc_compile_options_set_generate_debug_info(options);
-        long result = shaderc_compile_into_spv(compiler, src, vertex ? shaderc_vertex_shader : shaderc_fragment_shader, shader, "main", options);
-        try {
-            if (shaderc_result_get_compilation_status(result) != 0) {
-                throw new IllegalStateException(shaderc_result_get_error_message(result));
-            }
-            var module = new Module(shader, shaderc_result_get_bytes(result).order(ByteOrder.nativeOrder()), vertex ? ShaderType.VERTEX : ShaderType.FRAGMENT);
+        return PortalShaderSources.compile(shader, vertex, src, module -> {
             var translator = Class.forName("mcopt.metal.MetalPipeline").getDeclaredMethod("translateNow", SpvModule.class, int.class, boolean.class);
             translator.setAccessible(true);
             Object translated = translator.invoke(null, module, 8, false);
             var method = translated.getClass().getDeclaredMethod("msl");
             method.setAccessible(true);
             return (String)method.invoke(translated);
-        } finally {
-            shaderc_result_release(result);
-            shaderc_compile_options_release(options);
-            shaderc_compiler_release(compiler);
-        }
+        });
     }
 
     public static void main(String[] args) throws Exception {

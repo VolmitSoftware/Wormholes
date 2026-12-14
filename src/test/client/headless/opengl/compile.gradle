@@ -1,0 +1,22 @@
+// Use a single RenderPearl toolchain. Only the assets come from the supplied packages.
+gradle.projectsEvaluated {
+    def project = gradle.rootProject
+    if (project.projectDir.name != 'fabric') return
+    def output = project.file(project.property('glScratch'))
+    def main = project.sourceSets.main
+    def compileProbe = project.tasks.register('compilePortalGlCheck', JavaCompile) {
+        source project.file('../../src/test/client/headless/PortalShaderSources.java')
+        source project.fileTree('../../src/test/client/headless/opengl') { include '*.java' }
+        classpath = main.compileClasspath
+        destinationDirectory.set(new File(output, 'classes'))
+        options.compilerArgs.add('-proc:none')
+    }
+    project.tasks.register('portalGlCheck', JavaExec) {
+        dependsOn compileProbe
+        classpath = project.files(compileProbe.flatMap { it.destinationDirectory }) + project.configurations.runtimeClasspath
+        mainClass.set('GlCheck')
+        workingDir output
+        jvmArgs '--enable-native-access=ALL-UNNAMED'
+        args new File(output, 'targets').readLines('UTF-8')
+    }
+}

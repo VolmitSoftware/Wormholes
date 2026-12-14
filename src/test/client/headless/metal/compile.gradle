@@ -7,6 +7,7 @@ gradle.projectsEvaluated {
     def main = project.sourceSets.main
     def compileProbe = project.tasks.register('compilePortalMetalSources', JavaCompile) {
         dependsOn project.tasks.named('classes')
+        source project.file('../../src/test/client/headless/PortalShaderSources.java')
         source project.file('../../src/test/client/headless/metal/PortalMetalSources.java')
         classpath = main.output + metal + main.compileClasspath
         destinationDirectory.set(new File(output, 'classes'))
