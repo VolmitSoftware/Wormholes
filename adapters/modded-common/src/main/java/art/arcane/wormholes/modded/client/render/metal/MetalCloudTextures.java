@@ -9,11 +9,13 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
 /**
  * Metal Shaders' cloud textures, baked again by Wormholes: the mod bakes a 512x512 weather map and a 64^3 noise volume
- * once with two parameterless, deterministic kernels ({@code cloud_bake_weather}, {@code cloud_bake_noise}) and keeps
- * both in native state no Java code can reach, so the same integer-hash noise is evaluated here on the CPU, texel for
+ * with two parameterless, deterministic kernels ({@code cloud_bake_weather}, {@code cloud_bake_noise}) and keeps
+ * both as native handles outside the game texture API. The same noise is evaluated on background workers, texel for
  * texel, and uploaded through Blaze3D. Blaze3D has neither 3D nor array textures, so the volume is an atlas of padded
  * slices. Each slice repeats its opposite edges so hardware bilinear filtering wraps within the slice.
  * Values use the mod's uniform curve and 8-bit quantisation.
@@ -39,73 +41,109 @@ final class MetalCloudTextures implements AutoCloseable {
 
     private static final int CHANNELS = 4;
 
+    private record Bake(byte[][] weather, byte[][] noise) {}
+
+    private CompletableFuture<Bake> pending;
     private GpuTexture weather;
     private GpuTexture noise;
     private GpuTextureView weatherView;
     private GpuTextureView noiseView;
 
-    /** The weather map; {@link #upload()} must have run. */
+    /** The weather map; {@link #uploadIfReady()} must have run. */
     GpuTextureView weather() {
         return weatherView;
     }
 
-    /** The noise volume as a slice atlas; {@link #upload()} must have run. */
+    /** The noise volume as a slice atlas; {@link #uploadIfReady()} must have run. */
     GpuTextureView noise() {
         return noiseView;
     }
 
-    /** Bakes and uploads both textures once. Render thread, outside any render pass (the upload is an encoder command). */
-    void upload() {
-        if (noise != null) {
-            return;
+    /** Start during resource preparation. The workers only produce heap arrays, never GPU resources. */
+    void prepare(Executor executor) {
+        if (pending == null && noiseView == null) {
+            var map = CompletableFuture.supplyAsync(MetalCloudTextures::bakeWeather, executor);
+            var volume = CompletableFuture.supplyAsync(MetalCloudTextures::bakeNoise, executor);
+            pending = map.thenCombine(volume, Bake::new);
+        }
+    }
+
+    /** Render thread, before opening a sky pass. Keep the game's sky while the maps are still baking. */
+    boolean uploadIfReady() {
+        if (noiseView != null) {
+            return true;
+        }
+        Bake bake = pending == null ? null : pending.getNow(null);
+        if (bake == null) {
+            return false;
         }
         GpuDevice device = RenderSystem.getDevice();
         CommandEncoder encoder = device.createCommandEncoder();
         int usage = GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_COPY_DST;
-        weather = device.createTexture("Wormholes cloud weather", usage, GpuFormat.RGBA8_UNORM, WEATHER_SIZE, WEATHER_SIZE, 1, WEATHER_MIPS);
-        noise = device.createTexture("Wormholes cloud noise", usage, GpuFormat.RGBA8_UNORM, ATLAS_SIZE, ATLAS_HEIGHT, 1, 1);
         ByteBuffer texels = MemoryUtil.memAlloc(ATLAS_SIZE * ATLAS_SIZE * CHANNELS);
         try {
-            for (int y = 0; y < WEATHER_SIZE; y++) {
-                for (int x = 0; x < WEATHER_SIZE; x++) {
-                    weatherTexel(x, y, texels);
-                }
-            }
-            byte[] map = new byte[texels.position()];
-            texels.flip().get(map);
+            weather = device.createTexture("Wormholes cloud weather", usage, GpuFormat.RGBA8_UNORM, WEATHER_SIZE, WEATHER_SIZE, 1, WEATHER_MIPS);
+            noise = device.createTexture("Wormholes cloud noise", usage, GpuFormat.RGBA8_UNORM, ATLAS_SIZE, ATLAS_HEIGHT, 1, 1);
             for (int level = 0; level < WEATHER_MIPS; level++) {
                 int size = WEATHER_SIZE >> level;
-                texels.clear().put(map).flip();
+                texels.clear().put(bake.weather[level]).flip();
                 encoder.writeToTexture(weather, texels, level, 0, 0, 0, size, size);
-                if (size > 1) {
-                    map = downsample(map, map, size);
-                }
-            }
-
-            byte[][] slices = new byte[NOISE_SIZE][NOISE_SIZE * NOISE_SIZE * CHANNELS];
-            for (int z = 0; z < NOISE_SIZE; z++) {
-                for (int y = 0; y < NOISE_SIZE; y++) {
-                    for (int x = 0; x < NOISE_SIZE; x++) {
-                        noiseTexel(x, y, z, slices[z], (y * NOISE_SIZE + x) * CHANNELS);
-                    }
-                }
             }
             for (int level = 0; level < NOISE_MIPS; level++) {
-                int size = NOISE_SIZE >> level;
-                int width = (size + 2) * ATLAS_SLICES;
-                texels.clear();
-                int height = packSlices(texels, slices, size);
-                texels.flip();
+                int width = ((NOISE_SIZE >> level) + 2) * ATLAS_SLICES;
+                texels.clear().put(bake.noise[level]).flip();
+                int height = levelOffset(level + 1) - levelOffset(level);
                 encoder.writeToTexture(noise, texels, 0, 0, 0, levelOffset(level), width, height);
-                for (int z = 0; z < size / 2; z++) {
-                    slices[z] = downsample(slices[2 * z], slices[2 * z + 1], size);
-                }
             }
+            weatherView = device.createTextureView(weather);
+            noiseView = device.createTextureView(noise);
+            pending = null;
+            return true;
+        } catch (RuntimeException | Error failure) {
+            close();
+            throw failure;
         } finally {
             MemoryUtil.memFree(texels);
         }
-        weatherView = device.createTextureView(weather);
-        noiseView = device.createTextureView(noise);
+    }
+
+    static byte[][] bakeWeather() {
+        byte[][] levels = new byte[WEATHER_MIPS][];
+        ByteBuffer map = ByteBuffer.allocate(WEATHER_SIZE * WEATHER_SIZE * CHANNELS);
+        for (int y = 0; y < WEATHER_SIZE; y++) {
+            for (int x = 0; x < WEATHER_SIZE; x++) {
+                weatherTexel(x, y, map);
+            }
+        }
+        levels[0] = map.array();
+        for (int level = 1; level < WEATHER_MIPS; level++) {
+            byte[] previous = levels[level - 1];
+            levels[level] = downsample(previous, previous, WEATHER_SIZE >> (level - 1));
+        }
+        return levels;
+    }
+
+    static byte[][] bakeNoise() {
+        byte[][] levels = new byte[NOISE_MIPS][];
+        byte[][] slices = new byte[NOISE_SIZE][NOISE_SIZE * NOISE_SIZE * CHANNELS];
+        for (int z = 0; z < NOISE_SIZE; z++) {
+            for (int y = 0; y < NOISE_SIZE; y++) {
+                for (int x = 0; x < NOISE_SIZE; x++) {
+                    noiseTexel(x, y, z, slices[z], (y * NOISE_SIZE + x) * CHANNELS);
+                }
+            }
+        }
+        for (int level = 0; level < NOISE_MIPS; level++) {
+            int size = NOISE_SIZE >> level;
+            int width = (size + 2) * ATLAS_SLICES;
+            int height = levelOffset(level + 1) - levelOffset(level);
+            levels[level] = new byte[width * height * CHANNELS];
+            packSlices(ByteBuffer.wrap(levels[level]), slices, size);
+            for (int z = 0; z < size / 2; z++) {
+                slices[z] = downsample(slices[2 * z], slices[2 * z + 1], size);
+            }
+        }
+        return levels;
     }
 
     static int packSlices(ByteBuffer out, byte[][] slices, int size) {
@@ -126,6 +164,7 @@ final class MetalCloudTextures implements AutoCloseable {
 
     @Override
     public void close() {
+        pending = null;
         if (noiseView != null) {
             noiseView.close();
             noiseView = null;
@@ -367,6 +406,6 @@ final class MetalCloudTextures implements AutoCloseable {
 
     /** The mod writes half precision into RGBA8Unorm storage: round to the nearest of 256 levels. */
     private static byte unorm(float v) {
-        return (byte) Math.round(saturate(v) * 255.0f);
+        return (byte) Math.rint(Float.float16ToFloat(Float.floatToFloat16(saturate(v))) * 255.0f);
     }
 }

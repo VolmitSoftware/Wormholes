@@ -12,6 +12,7 @@ import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.frontend.FrontendCommandEncoder;
+import net.minecraft.util.Util;
 import net.minecraft.world.level.dimension.DimensionType;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
@@ -114,6 +115,7 @@ public final class MetalStreamedShading implements StreamedShading {
                 LOGGER.warn("Views into the overworld from another dimension draw the game's sky: this Metal Shaders build's sky look-up table pass has another shape");
             }
             if (skyShaded) {
+                cloudTextures.prepare(Util.backgroundExecutor());
                 api.register(SKY_PIPELINE, source -> msl.skyVertex(), source -> msl.skyFragment(), SKY_UNIFORMS);
             } else {
                 LOGGER.warn("Streamed portal views draw the game's sky: this Metal Shaders build's cloud march does not fit the portal sky ({})", cloudSkyMismatch);
@@ -187,13 +189,19 @@ public final class MetalStreamedShading implements StreamedShading {
         if (!skyShaded) {
             return SKY_NONE;
         }
-        if (destination == DimensionType.Skybox.END) {
-            return api.dimsOn() ? SKY_END : SKY_NONE;
-        }
-        if (destination != DimensionType.Skybox.OVERWORLD) {
+        int kind = switch (destination) {
+            case END -> api.dimsOn() ? SKY_END : SKY_NONE;
+            case OVERWORLD -> camera == destination || foreignSky && lights(MetalDimensionFrames.dimension(destination)) ? SKY_OVERWORLD : SKY_NONE;
+            default -> SKY_NONE;
+        };
+        try {
+            return kind != SKY_NONE && cloudTextures.uploadIfReady() ? kind : SKY_NONE;
+        } catch (RuntimeException failure) {
+            skyShaded = false;
+            cloudTextures.close();
+            LOGGER.warn("Could not prepare Metal portal clouds, using the game's sky", failure);
             return SKY_NONE;
         }
-        return camera == DimensionType.Skybox.OVERWORLD || foreignSky && lights(MetalDimensionFrames.dimension(destination)) ? SKY_OVERWORLD : SKY_NONE;
     }
 
     /**
@@ -215,7 +223,6 @@ public final class MetalStreamedShading implements StreamedShading {
      */
     @Override
     public void writeClouds(ByteBuffer out, double cameraX, double cameraY, double cameraZ) {
-        cloudTextures.upload();
         ByteBuffer packed = foreign == 0 ? dimensions.overworldClouds() : api.cloudsPacked();
         if (packed == null) {
             // Disabled clouds. Do not inherit a previous view's march settings.
