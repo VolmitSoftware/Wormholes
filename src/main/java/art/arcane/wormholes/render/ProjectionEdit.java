@@ -7,6 +7,9 @@ import java.util.UUID;
 
 /** Direct vanilla commands can bypass Bukkit block events. Only invalidate their destination. */
 record ProjectionEdit(int x, int y, int z, int endX, int endY, int endZ) {
+    // Bound listener fan-out and space in the change history for a single command.
+    private static final int EXACT_EDIT_CELLS = 64;
+
     static boolean matches(String command) {
         int start = command.startsWith("/") ? 1 : 0;
         if (command.startsWith("minecraft:", start)) start += "minecraft:".length();
@@ -56,8 +59,14 @@ record ProjectionEdit(int x, int y, int z, int endX, int endY, int endZ) {
         // Command events precede validation. Bound the work even for a rejected fill.
         long area = (highX - lowX + 1L) * (highZ - lowZ + 1L);
         if (area > 32768L / (highY - lowY + 1L)) return;
-        if (area == 1 && lowY == highY) {
-            tracker.markChanged(world, x, y, z);
+        if (area * (highY - lowY + 1L) <= EXACT_EDIT_CELLS) {
+            for (int bx = lowX; bx <= highX; bx++) {
+                for (int bz = lowZ; bz <= highZ; bz++) {
+                    for (int by = lowY; by <= highY; by++) {
+                        tracker.markChanged(world, bx, by, bz);
+                    }
+                }
+            }
             return;
         }
         for (int cx = lowX >> 4; cx <= highX >> 4; cx++) {

@@ -1,9 +1,12 @@
 package art.arcane.wormholes.render;
 
+import art.arcane.optics.math.CellKeys;
+import art.arcane.optics.view.WorldChangeFilter;
 import art.arcane.optics.view.WorldChangeTracker;
 import org.bukkit.Location;
 import org.junit.jupiter.api.Test;
 
+import java.util.HashSet;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -22,6 +25,41 @@ final class ProjectionEditTest {
             for (int z = 0; z <= 1; z++) assertTrue(tracker.dirtySince(world, x, z, x, z, 0));
         }
         assertFalse(tracker.dirtySince(world, 1, 0, 1, 1, 0));
+    }
+
+    @Test
+    void smallFillRetainsEveryExactCoordinateAcrossSectionAndChunkBoundaries() {
+        var tracker = new WorldChangeTracker();
+        var edit = ProjectionEdit.parse("/fill 1 -15 17 -2 -18 14 air", origin);
+        edit.invalidate(tracker, world);
+        var cells = new HashSet<Long>();
+        long through = tracker.unaffectedThrough(world, -1, 0, 0, 1, 0, new WorldChangeFilter() {
+            @Override
+            public boolean affectsBlock(int x, int y, int z) {
+                assertTrue(cells.add(CellKeys.pack(x, y, z)));
+                return false;
+            }
+
+            @Override
+            public boolean affectsColumn(int x, int z) {
+                return true;
+            }
+        });
+        assertEquals(64, through);
+        for (int x = -2; x <= 1; x++) {
+            for (int y = -18; y <= -15; y++) {
+                for (int z = 14; z <= 17; z++) assertTrue(cells.remove(CellKeys.pack(x, y, z)));
+            }
+        }
+        assertTrue(cells.isEmpty());
+    }
+
+    @Test
+    void longVerticalFillInvalidatesItsColumnOnce() {
+        var tracker = new WorldChangeTracker();
+        ProjectionEdit.parse("fill -1 -64 16 -1 0 16 stone", origin).invalidate(tracker, world);
+        assertEquals(1, tracker.currentVersion());
+        assertTrue(tracker.dirtySince(world, -1, 1, -1, 1, 0));
     }
 
     @Test
