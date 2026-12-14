@@ -86,7 +86,7 @@ public final class MinecraftClientViewScene implements EntityScenes<MinecraftCli
     @Override
     public ViewStreamMessage.PortalAffine affine(MinecraftClientViewPeer peer, UUID portalId, int key, long tick) {
         MinecraftPortal source = portals.portal(peer, portalId);
-        return PortalTransforms.sample(source, PortalTransforms.destination(peer, source), key, tick);
+        return PortalTransforms.sceneSample(source, PortalTransforms.destination(peer, source), key, tick);
     }
 
     @Override

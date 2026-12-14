@@ -563,6 +563,8 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
         stamp = PassRevision.mix(stamp, portal.getApertureShape().hashCode());
         stamp = PassRevision.mix(stamp, portal.getNetworkViewDepth());
         stamp = PassRevision.mix(stamp, kind(peer, portal));
+        // Cancelling a first grab must also clear the placement of an effects-only slot.
+        stamp = PassRevision.mix(stamp, portal.hasPose() ? 1 : 0);
         stamp = PassRevision.mix(stamp, System.identityHashCode(player.level()));
         return PassRevision.mix(stamp, System.identityHashCode(runtime.configuration().settings()));
     }
@@ -635,11 +637,14 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
             return null;
         }
         MinecraftProjectionWorldView destinationView = runtime.projections().view(destinationWorld);
-        Vec3d origin = destination.hasPose() ? destination.placedAnchor() : destination.getOrigin();
-        Frame localFrame = portal.getFrame();
-        Frame remoteFrame = portal.isMirrorMode() ? localFrame.flipNormal() : destination.meshFrame();
+        // A moved mirror samples the same world at its new plane. The affine
+        // render transform already supplies the reflection and the exact rotation.
+        boolean mirror = portal.isMirrorMode();
+        boolean movedMirror = mirror && destination.hasPose() && peer.meshDepth() > 0;
+        Frame remoteFrame = mirror ? destination.meshFrame().flipNormal() : destination.meshFrame();
+        Vec3d origin = destination.meshOrigin(movedMirror ? !front : front);
         return new MinecraftViewPlates.Target(player, portal, destinationView, () -> destinationView, remoteFrame, origin.x(), origin.y(),
-            origin.z(), portal.isMirrorMode(), mirrorQuarterTurns(peer, portal), front,
+            origin.z(), mirror && !movedMirror, mirrorQuarterTurns(peer, portal), front,
             portal.getRenderMode().scanMode().buriedCellCulling(), MinecraftViewPlates.blockEntities(portal), MinecraftProjectorBlocks.INSTANCE.air(), portals.routeIdentity(portal));
     }
 

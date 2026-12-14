@@ -1,6 +1,7 @@
 package art.arcane.wormholes.modded.clientview;
 
 import art.arcane.optics.math.Vec3d;
+import art.arcane.optics.transform.Affine;
 import art.arcane.optics.stream.ViewStreamMessage.PortalAffine;
 import art.arcane.wormholes.modded.MinecraftPortal;
 import art.arcane.wormholes.modded.MinecraftPortalRegistry;
@@ -21,6 +22,14 @@ final class PortalTransforms {
 
     static boolean moved(MinecraftPortal source, MinecraftPortal destination) {
         return source != null && (source.hasPose() || destination != null && destination.hasPose());
+    }
+
+    static PortalAffine sceneSample(MinecraftPortal source, MinecraftPortal destination, int key, long tick) {
+        // An unlinked opening still has particles, but no crossing or destination scene.
+        if (source != null && source.hasPose() && destination == null && !source.isMirrorMode()) {
+            return new PortalAffine(key, tick, source.pose().affine(), Affine.IDENTITY, source.getApertureShape());
+        }
+        return sample(source, destination, key, tick);
     }
 
     static PortalAffine sample(MinecraftPortal source, MinecraftPortal destination, int key, long tick) {

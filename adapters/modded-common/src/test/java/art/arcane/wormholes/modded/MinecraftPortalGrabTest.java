@@ -65,6 +65,49 @@ public class MinecraftPortalGrabTest extends MinecraftTestBase {
     }
 
     @Test
+    public void draggingKeepsBothSidesOfTheTiltedOpeningInsideTheStream() {
+        var portal = wall();
+        var base = portal.basePose();
+        var particle = base.point(.14, .92);
+        for (int step = 1; step <= 180; step++) {
+            var center = new Vec3d(-100 + step * .2, 80 + step * .3, 43 - step * .7);
+            var rotation = Quaternion.axisAngleDegrees(Vec3d.UNIT_Y, 3 * step)
+                .multiply(Quaternion.axisAngleDegrees(Vec3d.UNIT_X, step - 90));
+            var moved = new PortalPose(center, rotation, 8, 3);
+            portal.placement().preview(moved, step);
+            assertEquals(base.center(), portal.placedAnchor());
+            assertEquals(0, portal.placedPoint(particle).distance(moved.point(.14, .92)), 1e-8);
+            for (boolean front : new boolean[]{true, false}) {
+                Vec3d origin = portal.meshOrigin(front);
+                Vec3d axis = portal.meshFrame().getNormal().toVector().multiply(front ? -1 : 1);
+                assertTrue(origin.distance(center) < 14);
+                for (int corner = 0; corner < 4; corner++) {
+                    Vec3d point = moved.point(corner & 1, corner >> 1);
+                    assertTrue(point.subtract(origin).dot(axis) >= -1e-8);
+                }
+            }
+        }
+        portal.placement().cancel();
+        assertEquals(base.center(), portal.meshOrigin(true));
+        assertEquals(particle, portal.placedPoint(particle));
+    }
+
+    @Test
+    public void aSmallDragReusesTheMeshUntilRelease() {
+        var portal = wall();
+        Vec3d first = new Vec3d(301, 61, -10);
+        portal.placement().preview(new PortalPose(first, Quaternion.IDENTITY, 4, 6), 1);
+        Vec3d origin = portal.meshOrigin(true);
+        Vec3d end = first.add(new Vec3d(1, 0, .5));
+        portal.placement().preview(new PortalPose(end, Quaternion.IDENTITY, 4, 6), 2);
+        assertEquals(origin, portal.meshOrigin(true));
+        portal.placement().commit();
+        assertEquals(end, portal.meshOrigin(true));
+        assertEquals(end, portal.meshOrigin(false));
+        assertEquals(end, portal.placedAnchor());
+    }
+
+    @Test
     public void wiringKeepsItsWorldOffsetAndOnlyMovesOnRelease() {
         var portal = wall();
         FrameIo io = FrameIo.none().withOffset(1, -2, 3).withAction(FrameIo.RedstoneAction.OPEN);

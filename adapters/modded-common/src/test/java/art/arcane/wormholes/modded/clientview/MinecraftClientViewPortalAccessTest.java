@@ -86,6 +86,7 @@ import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verify;
 
@@ -121,6 +122,26 @@ public class MinecraftClientViewPortalAccessTest extends MinecraftTestBase {
         assertNotNull(portals.target(fixture.peer(), fixture.source(), true));
         assertTrue(portals.target(fixture.peer(), fixture.source(), true).mirrorMode());
         assertEquals(fixture.source().getOrigin().x(), portals.target(fixture.peer(), fixture.source(), true).originX(), 0);
+    }
+
+    @Test
+    public void aMovedMirrorSamplesTerrainBesideTheMirrorAndReflectsOnlyInTheRenderer() {
+        Fixture fixture = fixture(PortalType.PORTAL);
+        fixture.peer().meshDepth(208);
+        MinecraftPortal mirror = fixture.source();
+        Frame frame = Frame.canonical(Face.E);
+        when(mirror.isMirrorMode()).thenReturn(true);
+        doReturn(frame).when(mirror).meshFrame();
+        doReturn(new Vec3d(302, 70, -20)).when(mirror).meshOrigin(true);
+        doReturn(new Vec3d(298, 70, -20)).when(mirror).meshOrigin(false);
+        when(mirror.hasPose()).thenReturn(true);
+        var portals = new MinecraftClientViewPortalAccess(fixture.runtime());
+        for (boolean front : new boolean[]{true, false}) {
+            var target = portals.target(fixture.peer(), mirror, front);
+            assertFalse(target.mirrorMode());
+            assertEquals(frame.flipNormal(), target.remoteFrame());
+            assertEquals(front ? 298 : 302, target.originX(), 0);
+        }
     }
 
     @Test
@@ -823,6 +844,9 @@ public class MinecraftClientViewPortalAccessTest extends MinecraftTestBase {
         when(portal.getFrame()).thenReturn(Frame.canonical(Face.S));
         when(portal.getScaleRule()).thenReturn(ScaleRule.OFF);
         when(portal.getOrigin()).thenReturn(new Vec3d(x + 1.5D, 65.5D, 0.5D));
+        when(portal.meshFrame()).thenCallRealMethod();
+        when(portal.meshOrigin(true)).thenCallRealMethod();
+        when(portal.meshOrigin(false)).thenCallRealMethod();
         when(portal.frame()).thenCallRealMethod();
         when(portal.origin()).thenCallRealMethod();
         when(portal.id()).thenCallRealMethod();

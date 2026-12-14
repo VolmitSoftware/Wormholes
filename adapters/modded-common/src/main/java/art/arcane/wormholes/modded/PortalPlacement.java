@@ -5,6 +5,7 @@ import art.arcane.optics.math.Box;
 import art.arcane.optics.math.Face;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.portal.PortalPose;
+import art.arcane.optics.transform.Affine;
 import art.arcane.optics.transform.Quaternion;
 
 import java.util.Map;
@@ -12,6 +13,10 @@ import java.util.Map;
 /** The block aperture remains the template. Only a released placement goes into the portal document. */
 final class PortalPlacement {
     private static final String KEY = "placement";
+    private static final double DRAG_MARGIN = 4;
+    private Vec3d meshCenter;
+    private double meshPadding;
+    private Affine templateToSource;
     private PortalPose base;
     private PortalPose saved;
     private Frame meshFrame;
@@ -50,6 +55,7 @@ final class PortalPlacement {
     }
 
     void reframe(Vec3d center, Frame frame, Box area) {
+        templateToSource = null;
         base = PortalPose.of(center, frame, span(area, frame.getRight().axisIndex()), span(area, frame.getUp().axisIndex()));
     }
 
@@ -69,7 +75,7 @@ final class PortalPlacement {
         return current == null ? base : current;
     }
 
-    /** Wiring and the mesh cache anchor move once, on release. */
+    /** Wiring only moves on release. */
     Vec3d anchor() {
         return (saved == null ? base : saved).center();
     }
@@ -92,6 +98,25 @@ final class PortalPlacement {
         return meshFrame;
     }
 
+    Vec3d meshOrigin(boolean front) {
+        if (meshPadding == 0) {
+            return meshCenter;
+        }
+        // The stream covers one side of a cardinal plane. Start behind the entire
+        // tilted aperture so the renderer, not the section boundary, clips the image.
+        return meshCenter.add(meshFrame.getNormal().toVector().multiply(front ? meshPadding : -meshPadding));
+    }
+
+    Vec3d placedPoint(Vec3d point) {
+        if (current == null) {
+            return point;
+        }
+        if (templateToSource == null) {
+            templateToSource = current.affine().compose(base.affine().inverse());
+        }
+        return templateToSource.point(point);
+    }
+
     static Frame nearestFrame(Vec3d normal, Quaternion rotation) {
         Face face = Face.closest(normal);
         Vec3d top = rotation.rotate(Vec3d.UNIT_Y);
@@ -100,9 +125,28 @@ final class PortalPlacement {
         return tangent.lengthSquared() < 1e-12 ? Frame.canonical(face) : Frame.fromNormalUp(face, Face.closest(tangent));
     }
 
+    private void updateMesh() {
+        if (current == null) {
+            meshCenter = null;
+            meshFrame = null;
+            return;
+        }
+        boolean dragging = current != saved;
+        // Reuse the same sections across small wand adjustments, even near a block edge.
+        if (!dragging || meshCenter == null || current.center().distance(meshCenter) > DRAG_MARGIN) {
+            meshCenter = current.center();
+        }
+        meshFrame = nearestFrame(current.normal(), current.rotation());
+        Vec3d axis = meshFrame.getNormal().toVector();
+        double span = Math.abs(current.right().dot(axis)) * current.width()
+            + Math.abs(current.up().dot(axis)) * current.height();
+        meshPadding = (dragging ? DRAG_MARGIN : 0) + Math.ceil(Math.max(0, span * 0.5 - 1e-8));
+    }
+
     private void apply(PortalPose pose) {
         current = pose;
-        meshFrame = pose == null ? null : nearestFrame(pose.normal(), pose.rotation());
+        templateToSource = null;
+        updateMesh();
         if (onChange != null) {
             onChange.run();
         }
@@ -129,6 +173,7 @@ final class PortalPlacement {
     boolean commit() {
         boolean changed = current != saved;
         saved = current;
+        updateMesh();
         return changed;
     }
 
