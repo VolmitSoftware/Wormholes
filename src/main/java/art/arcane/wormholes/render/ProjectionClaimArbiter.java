@@ -205,8 +205,7 @@ public final class ProjectionClaimArbiter {
                 return 0;
             }
             return layer.flush(observer, budget, output, key -> {
-                BlockClaim<BlockData, ProjectionWorldView> winner = state.claimSet.getWinningClaim(key);
-                return winner != null && winner == owner.claims().get(key)
+                return state.claimSet.wins(ownerId, key, owner.claims().get(key))
                     && chunkVisibility.isChunkSent(observer, CellKeys.unpackX(key) >> 4, CellKeys.unpackZ(key) >> 4);
             });
         }

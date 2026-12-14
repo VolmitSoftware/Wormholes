@@ -97,6 +97,31 @@ final class ProjectionFidelityReplayTest {
     }
 
     @Test
+    void onlyTheWinningPortalMayWriteNbtEvenWhenTheBlockValueIsShared() {
+        try (ProjectionBlockPacketFixture packets = new ProjectionBlockPacketFixture(OBSERVER)) {
+            FidelityFixture fixture = new FidelityFixture();
+            packets.send(fixture.tracker, packets.chunk(0, 0));
+            var claims = fixture.claim();
+            UUID closer = new UUID(2, 3);
+            fixture.arbiter.submit(fixture.observer, closer, fixture.world, claims, 1.0D, false);
+            assertEquals(0, fixture.flush());
+            fixture.arbiter.submit(fixture.observer, closer, fixture.world, claims, 3.0D, false);
+            assertEquals(1, fixture.flush());
+        }
+    }
+
+    @Test
+    void equivalentClaimReplacementStillReplaysTheWinningPortalsNbt() {
+        try (ProjectionBlockPacketFixture packets = new ProjectionBlockPacketFixture(OBSERVER)) {
+            FidelityFixture fixture = new FidelityFixture();
+            packets.send(fixture.tracker, packets.chunk(0, 0));
+            fixture.claim();
+            fixture.claim();
+            assertEquals(1, fixture.flush());
+        }
+    }
+
+    @Test
     void unsentChunkDefersNbtAndNewWinnerFencesOldOwner() {
         try (ProjectionBlockPacketFixture packets = new ProjectionBlockPacketFixture(OBSERVER)) {
             FidelityFixture fixture = new FidelityFixture();
@@ -510,7 +535,7 @@ final class ProjectionFidelityReplayTest {
             }
         }
 
-        private void claim() {
+        private Long2ObjectOpenHashMap<BlockClaim<BlockData, ProjectionWorldView>> claim() {
             Long2ObjectOpenHashMap<BlockClaim<BlockData, ProjectionWorldView>> claims = new Long2ObjectOpenHashMap<>();
             BlockClaim<BlockData, ProjectionWorldView> claim = new BlockClaim<BlockData, ProjectionWorldView>(data, null,
                 BlockClaim.NO_REMOTE_KEY, false);
@@ -521,6 +546,7 @@ final class ProjectionFidelityReplayTest {
             desired.put(CELL, new BlockEntitySample("minecraft:chest", new byte[] {1, 2, 3}));
             layer.update(desired, (x, y, z) -> null);
             arbiter.trackBlockEntities(observer, OWNER, world, layer, claims);
+            return claims;
         }
 
         private int flush() {
