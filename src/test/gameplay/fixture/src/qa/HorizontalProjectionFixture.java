@@ -55,12 +55,16 @@ final class HorizontalProjectionFixture {
                 setup(plugin, player);
             }
             case "crowd" -> {
+                boolean spread = args.length > 2 && args[2].equals("spread");
                 int staged = 0;
                 for (Player viewer : player.getWorld().getPlayers()) {
-                    if (viewer.getName().matches("WhCrowd[0-9]+")
-                        && viewer.teleport(new Location(player.getWorld(), 6.5, 124, 8.5, 0, 90))) {
-                        staged++;
-                    }
+                    if (!viewer.getName().matches("WhCrowd[0-9]+")) continue;
+                    // Vary the eye without moving the linked marker behind the rim.
+                    double angle = staged * Math.PI * (3 - Math.sqrt(5));
+                    double radius = spread ? (0.2 + (staged % 23) * 0.06) : 0;
+                    double x = 6.5 + Math.cos(angle) * radius;
+                    double z = 8.5 + Math.sin(angle) * radius;
+                    if (viewer.teleport(new Location(player.getWorld(), x, 124, z, 0, 90))) staged++;
                 }
                 player.sendMessage("HORIZONTAL crowd=" + staged);
             }

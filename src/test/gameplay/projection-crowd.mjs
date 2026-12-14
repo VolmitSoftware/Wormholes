@@ -98,14 +98,16 @@ export default {
   async run(context) {
     const count = Number(process.env.WORMHOLES_VIEWERS ?? 128)
     const mode = process.env.WORMHOLES_CROWD_MODE ?? 'vanilla'
-    context.expect(Number.isInteger(count) && count > 0 && ['mesh', 'vanilla'].includes(mode), 'Valid viewer count and mode')
+    context.expect(Number.isInteger(count) && count > 0 && ['mesh', 'vanilla', 'mixed'].includes(mode), 'Valid viewer count and mode')
     context.expect(context.server.host === '127.0.0.1' && context.bot.version === '26.4', 'Local Paper 26.4 fixture')
     const commands = process.env.WORMHOLES_COMMAND_EDITS === 'true'
     const single = process.env.WORMHOLES_COMMAND_EDITS === 'setblock'
     const settleMs = Number(process.env.WORMHOLES_SETTLE_MS ?? 3000)
     context.expect(Number.isFinite(settleMs) && settleMs >= 0, 'Valid settle interval')
     const viewers = []
-    const report = context.report.crowd = { count, mode, commands: single ? 'setblock' : commands, settleMs, phases: [] }
+    const spread = process.env.WORMHOLES_SPREAD === 'true'
+    const locatorBar = process.env.WORMHOLES_LOCATOR_BAR !== 'false'
+    const report = context.report.crowd = { count, mode, spread, locatorBar, commands: single ? 'setblock' : commands, settleMs, phases: [] }
     let failure
     let closing = false
     const fail = error => { if (!closing) failure ??= error }
@@ -127,6 +129,14 @@ export default {
       phase.median = times[Math.floor(count / 2)]
       phase.p95 = times[Math.ceil(0.95 * count) - 1]
       phase.max = times.at(-1)
+      if (mode === 'mixed') {
+        for (const path of ['vanilla', 'mesh']) {
+          const group = viewers.filter(v => !!v.peer === (path === 'mesh'))
+          const values = group.map(v => v.markers.get(phase.name) - start).sort((a, b) => a - b)
+          phase[path] = { count: group.length, median: values[Math.floor(group.length / 2)], max: values.at(-1),
+            bytes: group.reduce((n, v) => n + v.client.socket.bytesRead - v.startBytes, 0) }
+        }
+      }
       console.error('delivery ms', phase.median, phase.max)
     }
     function sample(name) {
@@ -147,11 +157,14 @@ export default {
     }
     try {
       await context.command('/whtest horizontal setup', /HORIZONTAL ready/, 60000)
+      // Large crowds can saturate a single protocol driver with player locator updates.
+      // The optional isolation run suppresses only that vanilla traffic on the disposable fixture.
+      await context.command('/gamerule minecraft:locator_bar ' + locatorBar, /locator_bar/i)
       await context.command('/setworldspawn -112 -60 0', /spawn point|spawn location/i)
       await context.command('/tp @s 0 124 0 0 -90', /Teleported/i)
       for (let i = 0; i < count; i++) {
         if (failure) throw failure
-        viewers.push(connect(context.server, i, mode === 'mesh', fail))
+        viewers.push(connect(context.server, i, mode === 'mesh' || (mode === 'mixed' && i % 2 === 1), fail))
         await context.sleep(110)
       }
       await wait(v => v.ready, 'connection')
@@ -159,7 +172,7 @@ export default {
       await context.command('/whtest horizontal ticks reset', /ticksReset/)
       for (const v of viewers) v.startBytes = v.client.socket.bytesRead
       const stagedAt = performance.now()
-      await context.command('/whtest horizontal crowd', new RegExp('HORIZONTAL crowd=' + count + '$'), 20000)
+      await context.command('/whtest horizontal crowd' + (spread ? ' spread' : ''), new RegExp('HORIZONTAL crowd=' + count + '$'), 20000)
       await wait(v => v.staged, 'viewers facing aperture')
       await wait(v => v.updates > 0, 'initial projection')
       report.firstUpdateAllMs = performance.now() - stagedAt
@@ -181,7 +194,7 @@ export default {
       await wait(v => v.markers.has('removed'), 'clearing the same projected cells')
       latency(sample('removed'), removeAt)
       report.ticks = await context.command('/whtest horizontal ticks', /HORIZONTAL ticks count=/)
-      if (mode === 'vanilla') {
+      if (mode !== 'mesh') {
         const diagnostics = []
         const listener = line => {
           if (line.startsWith('HORIZONTAL projector observer=WhCrowd')) diagnostics.push(line)
@@ -193,11 +206,12 @@ export default {
           context.bot.off('messagestr', listener)
         }
         report.projectors = diagnostics.length
-        report.patches = diagnostics.reduce((n, line) => n + Number(/opaquePatches=(\d+)/.exec(line)?.[1] ?? 0), 0)
+        report.patches = diagnostics.reduce((n, line) => n + Number(/(?:opaque|visible)Patches=(\d+)/.exec(line)?.[1] ?? 0), 0)
         report.example = diagnostics[0]
-        console.error('projectors', report.projectors, 'opaque edits', report.patches)
+        console.error('projectors', report.projectors, 'incremental edits', report.patches)
       }
       context.expect(!viewers.some(v => v.peer?.violationCount), 'No ClientView protocol violations', viewers[0].peer?.violations)
+      context.expect(viewers.every(v => !v.peer || v.peer.state === 'CLIENT_VIEW'), 'All modded peers stayed in ClientView mode')
       if (failure) throw failure
     } finally {
       closing = true

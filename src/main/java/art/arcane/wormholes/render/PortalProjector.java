@@ -122,7 +122,7 @@ public final class PortalProjector {
     private int lastBlockChanges;
     private volatile int lastRenderedCells;
     private int lastReuseSkips;
-    private long opaquePatches;
+    private long visiblePatches;
     private int occlusionResumes;
     private int lastClaimConflicts;
     private int lastWinnerChanges;
@@ -332,7 +332,7 @@ public final class PortalProjector {
             + " remoteSamples=" + sampler.remoteSampleCount()
             + " emptyCellSkips=" + cellScan.emptyCellSkips()
             + " reuseSkips=" + lastReuseSkips
-            + " opaquePatches=" + opaquePatches
+            + " visiblePatches=" + visiblePatches
             + " scanSlices=" + scanSlices
             + " completedScans=" + completedScans
             + " commitLatencyTicks=" + commitLatency.describe()
@@ -467,7 +467,7 @@ public final class PortalProjector {
         passInputs.localDirty(localDirty);
         passInputs.holdsExposed(holdsExposed);
         passInputs.sampler(sampler.buriedCellCullingPass() != buriedCellCulling, sampler.recursiveSamplesCached());
-        if (PassPlanner.canPatchDestination(passInputs) && tryOpaqueEdit(destWorldId)) {
+        if (PassPlanner.canPatchDestination(passInputs) && tryVisibleEdit(destWorldId)) {
             if (updateEntities) {
                 updateEntitiesOnly(startNanos, eye);
             } else {
@@ -730,17 +730,19 @@ public final class PortalProjector {
         return claimArbiter.flushBlockEntities(observer, portal.getId(), blockEntityLayer, budget);
     }
 
-    private boolean tryOpaqueEdit(UUID worldId) {
+    private boolean tryVisibleEdit(UUID worldId) {
         var edits = schedule.pendingBlocks(worldId, cellScan.remoteFootprint(), destination.destView.getRevision());
         if (edits == null || !activeGuard.getAsBoolean() || discardRequested) {
             return false;
         }
-        var delta = cellScan.patchOpaque(destination, edits.keys(),
-            (before, after) -> before.getLightEmission() == after.getLightEmission());
+        boolean sourceLighting = FidelitySettings.skyLight && atmosphereMode(fidelityExtension()).promotesSkyLight();
+        var delta = cellScan.patchVisible(destination, edits.keys(),
+            (before, after) -> before.getLightEmission() == after.getLightEmission(),
+            !sourceLighting && !Settings.LIGHTING_FIDELITY);
         if (delta == null) {
             return false;
         }
-        boolean sourceLighting = FidelitySettings.skyLight && atmosphereMode(fidelityExtension()).promotesSkyLight();
+        lastRenderedCells = cellScan.claims().size();
         try {
             var result = claimArbiter.submitDelta(observer, portal, destination.localWorld, delta,
                 Math.abs(cellScan.eyeDot()), false, sourceLighting);
@@ -749,7 +751,7 @@ public final class PortalProjector {
             lastWinnerChanges = result.getWinnerChanges();
             lastClaimReverts = result.getReverts();
             schedule.acceptBlocks(edits);
-            opaquePatches++;
+            visiblePatches++;
         } catch (RuntimeException failure) {
             invalidateProjectionReuse();
             initialFullSendPassesRemaining = Math.max(1, initialFullSendPassesRemaining);
