@@ -1,0 +1,16 @@
+// Resolve the target's Minecraft and loader libraries. Compile in the probe's own
+// temporary directory so concurrent invocations never clean another probe's classes.
+gradle.projectsEvaluated {
+    def project = gradle.rootProject
+    if (project.projectDir.name != 'fabric') return
+    def output = project.file(project.property('voxyScratch'))
+    project.tasks.register('voxyClasspath') {
+        doLast {
+            def mockito = project.configurations.testRuntimeClasspath.filter {
+                it.name.startsWith('mockito-') || it.name.startsWith('byte-buddy') || it.name.startsWith('objenesis-')
+            }
+            new File(output, 'classpath').text = (mockito + project.configurations.runtimeClasspath).asPath
+            new File(output, 'javaHome').text = System.getProperty('java.home')
+        }
+    }
+}

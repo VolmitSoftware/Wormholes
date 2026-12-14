@@ -5,6 +5,7 @@ import net.caffeinemc.mods.sodium.client.gui.SodiumOptions;
 import net.caffeinemc.mods.sodium.client.render.chunk.lists.CoordinateSectionVisitor;
 import net.caffeinemc.mods.sodium.client.render.chunk.tree.RemovableMultiForest;
 import net.caffeinemc.mods.sodium.client.render.viewport.Viewport;
+import org.joml.Vector3d;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -27,16 +28,31 @@ final class SodiumTerrainTraversal {
                 fog = null;
             } catch (NoSuchMethodException newer) {
                 traverse = lookup.findVirtual(RemovableMultiForest.class, "traverse", signature.appendParameterTypes(boolean.class));
-                fog = lookup.findGetter(SodiumOptions.PerformanceSettings.class, "useSphericalRenderFog", boolean.class);
+                fog = supportsSphericalDistance(traverse)
+                    ? lookup.findGetter(SodiumOptions.PerformanceSettings.class, "useSphericalRenderFog", boolean.class)
+                    : null;
             }
             TRAVERSE = traverse;
             SPHERICAL_FOG = fog;
-        } catch (ReflectiveOperationException failure) {
+        } catch (Throwable failure) {
             throw new ExceptionInInitializerError(failure);
         }
     }
 
     private SodiumTerrainTraversal() {
+    }
+
+    // 0.9.3 forwards a radius of zero to the tree, hiding even the camera section with spherical fog.
+    // Check the installed implementation once. The terrain collector still handles fog on affected builds.
+    private static boolean supportsSphericalDistance(MethodHandle traverse) throws Throwable {
+        var forest = new RemovableMultiForest(128.0F);
+        forest.add(1, 0, 0);
+        forest.prepareForTraversal();
+        var viewport = new Viewport(PortalClipFrustum.OPEN, new Vector3d(8, 8, 8));
+        boolean[] visited = {false};
+        CoordinateSectionVisitor visitor = (x, y, z) -> visited[0] = true;
+        traverse.invokeExact(forest, visitor, viewport, 128.0F, true);
+        return visited[0];
     }
 
     static void arrival(RemovableMultiForest forest, CoordinateSectionVisitor visitor, Viewport viewport, float distance) {
