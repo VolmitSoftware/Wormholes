@@ -15,6 +15,12 @@ public final class ClientViewOutbound {
     private static final int MESH_LIMIT = SEND_LIMIT - 32;
     private static final long WINDOW_NANOS = 1_000_000_000L;
 
+    // A stalled server may drain two adjacent one-second windows at once. Spread
+    // local availability reports over ticks, leaving travel and input immediately eligible.
+    private static final long TICK_NANOS = WINDOW_NANOS / 20;
+    private final long[] reports = new long[ViewStreamLimits.MAX_C2S_MESSAGES_PER_SECOND / 32];
+    private int reportCursor;
+
     private final Consumer<ViewStreamMessage> sender;
     private final LongSupplier clock;
     private final ArrayDeque<ViewStreamMessage> control = new ArrayDeque<>();
@@ -28,6 +34,7 @@ public final class ClientViewOutbound {
     public ClientViewOutbound(Consumer<ViewStreamMessage> sender, LongSupplier clock) {
         this.sender = Objects.requireNonNull(sender, "sender");
         this.clock = Objects.requireNonNull(clock, "clock");
+        Arrays.fill(reports, Long.MIN_VALUE);
         Arrays.fill(sent, Long.MIN_VALUE);
         Arrays.fill(meshSent, Long.MIN_VALUE);
     }
@@ -51,6 +58,14 @@ public final class ClientViewOutbound {
             boolean mesh = control.isEmpty();
             if (mesh && (meshes.isEmpty() || !available(meshSent[meshCursor], now))) {
                 return;
+            }
+            if (mesh && (meshes.peekFirst() instanceof ViewStreamMessage.MeshLocal || meshes.peekFirst() instanceof ViewStreamMessage.MeshCached)) {
+                long previous = reports[reportCursor];
+                if (previous != Long.MIN_VALUE && now - previous < TICK_NANOS) {
+                    return;
+                }
+                reports[reportCursor] = now;
+                reportCursor = (reportCursor + 1) % reports.length;
             }
             ViewStreamMessage message = mesh ? meshes.removeFirst() : control.removeFirst();
             if (message instanceof ViewStreamMessage.MeshAck ack) {

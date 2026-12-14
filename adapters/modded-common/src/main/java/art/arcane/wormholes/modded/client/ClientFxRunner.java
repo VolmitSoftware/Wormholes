@@ -22,6 +22,7 @@ import art.arcane.wormholes.network.client.FxMessage;
 public final class ClientFxRunner {
     public static final int MAX_ANIMATIONS = 64;
 
+    private final IntFunction<ViewStreamMessage.PortalAffine> placement;
     private final ClientSceneWorld world;
     private final Int2ObjectOpenHashMap<PortalFx> portals;
     private final List<Animation> animations;
@@ -31,6 +32,11 @@ public final class ClientFxRunner {
     private boolean particlesActive = true;
 
     public ClientFxRunner(ClientSceneWorld world) {
+        this(world, key -> null);
+    }
+
+    ClientFxRunner(ClientSceneWorld world, IntFunction<ViewStreamMessage.PortalAffine> placement) {
+        this.placement = placement;
         this.world = Objects.requireNonNull(world, "world");
         this.portals = new Int2ObjectOpenHashMap<>(8);
         this.animations = new ArrayList<>(4);
@@ -189,9 +195,10 @@ public final class ClientFxRunner {
         }
         switch (emitter.kind()) {
             case RIM_DUST -> {
+                Vec3d point = placed(portal, new Vec3d(emitter.x(), emitter.y(), emitter.z()));
                 int count = Math.max(1, emitter.flags());
                 for (int i = 0; i < count; i++) {
-                    world.dust(emitter.x(), emitter.y(), emitter.z(), (int) emitter.paramA() & 0xFFFFFF, emitter.paramB());
+                    world.dust(point.x(), point.y(), point.z(), (int) emitter.paramA() & 0xFFFFFF, emitter.paramB());
                 }
             }
             case SURFACE -> surface(active, portal);
@@ -252,10 +259,13 @@ public final class ClientFxRunner {
             return;
         }
         Vec3d cell = portal == null ? null : active.cell(portal.geometry());
-        double x = cell == null ? emitter.x() : cell.x();
-        double y = cell == null ? emitter.y() : cell.y();
-        double z = cell == null ? emitter.z() : cell.z();
-        world.particle(emitter.key(), x, y, z, emitter.paramA(), emitter.paramB(), count);
+        Vec3d point = placed(portal, cell == null ? new Vec3d(emitter.x(), emitter.y(), emitter.z()) : cell);
+        world.particle(emitter.key(), point.x(), point.y(), point.z(), emitter.paramA(), emitter.paramB(), count);
+    }
+
+    private Vec3d placed(ClientPortal portal, Vec3d point) {
+        var sample = portal == null ? null : placement.apply(portal.portalKey());
+        return sample == null ? point : portal.templateToSource(sample).point(point);
     }
 
     private static final class AnimationHost implements PortalAnimation.Host<Object> {

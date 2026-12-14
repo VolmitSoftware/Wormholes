@@ -195,6 +195,14 @@ public final class MinecraftPortal extends Portal implements PortalSettingsTarge
         return placement.pose();
     }
 
+    public Frame meshFrame() {
+        return hasPose() ? placement.meshFrame() : getFrame();
+    }
+
+    public Vec3d placedPoint(Vec3d template) {
+        return hasPose() ? basePose().toward(pose(), 1).point(template) : template;
+    }
+
     public Vec3d placedAnchor() {
         return placement.anchor();
     }

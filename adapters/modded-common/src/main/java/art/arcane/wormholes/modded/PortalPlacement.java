@@ -2,6 +2,7 @@ package art.arcane.wormholes.modded;
 
 import art.arcane.optics.frame.Frame;
 import art.arcane.optics.math.Box;
+import art.arcane.optics.math.Face;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.portal.PortalPose;
 import art.arcane.optics.transform.Quaternion;
@@ -13,6 +14,7 @@ final class PortalPlacement {
     private static final String KEY = "placement";
     private PortalPose base;
     private PortalPose saved;
+    private Frame meshFrame;
     private PortalPose current;
     private PortalPose previous;
     private Runnable onChange;
@@ -84,8 +86,23 @@ final class PortalPlacement {
         onChange = listener;
     }
 
+    // The block stream has a cardinal frame. Aim its half-space at the placed exit,
+    // leaving the exact rotation for the renderer and travel transform.
+    Frame meshFrame() {
+        return meshFrame;
+    }
+
+    static Frame nearestFrame(Vec3d normal, Quaternion rotation) {
+        Face face = Face.closest(normal);
+        Vec3d top = rotation.rotate(Vec3d.UNIT_Y);
+        Vec3d axis = face.toVector();
+        Vec3d tangent = top.subtract(axis.multiply(top.dot(axis)));
+        return tangent.lengthSquared() < 1e-12 ? Frame.canonical(face) : Frame.fromNormalUp(face, Face.closest(tangent));
+    }
+
     private void apply(PortalPose pose) {
         current = pose;
+        meshFrame = pose == null ? null : nearestFrame(pose.normal(), pose.rotation());
         if (onChange != null) {
             onChange.run();
         }

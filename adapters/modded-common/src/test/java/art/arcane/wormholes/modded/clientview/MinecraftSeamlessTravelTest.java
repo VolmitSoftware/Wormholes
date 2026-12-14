@@ -70,6 +70,32 @@ import static org.mockito.Mockito.withSettings;
 
 public class MinecraftSeamlessTravelTest extends MinecraftTestBase {
     @Test
+    public void onlyUnsettledPredictionsBlockIncomingMovement() throws ReflectiveOperationException {
+        for (boolean accepted : List.of(false, true)) {
+            Fixture fixture = new Fixture();
+            MinecraftPortal source = floor(DimensionalPortalKind.END_SOURCE, 64);
+            MinecraftPortal destination = floor(DimensionalPortalKind.END_ARRIVAL, 80);
+            var begin = fixture.endArm(source, destination);
+            var cross = new TravelMessage.TravelCross(begin.token(), begin.generation(), 1L,
+                new TravelMessage.TravelPose(11.5, 64.7, 11.5, 0, 40), new Vec3d(11.5, 66.32, 11.6), new Vec3d(11.5, 66.32, 11.5));
+            UUID id = fixture.player.getUUID();
+            when(fixture.session.takeSeamlessCross()).thenReturn(cross, (TravelMessage.TravelCross) null);
+            when(fixture.registry.crossSeamless(eq(fixture.player), eq(source.getId()), eq(destination), any())).thenReturn(true);
+            when(fixture.registry.travelling(id)).thenReturn(true);
+            assertFalse(fixture.seamless.awaitingArrival(id));
+            fixture.seamless.settle(fixture.session, fixture.player);
+            assertTrue(fixture.seamless.awaitingArrival(id));
+            assertFalse(fixture.seamless.awaitingArrival(UUID.randomUUID()));
+            if (accepted) {
+                fixture.seamless.moved(fixture.player, true);
+                assertFalse(fixture.seamless.awaitingArrival(id));
+            }
+            fixture.seamless.finish(fixture.session, fixture.player, begin);
+            assertFalse(fixture.seamless.awaitingArrival(id));
+        }
+    }
+
+    @Test
     public void seamlessSessionArmsRemoteRoutesWithoutCapturingChunks() {
         Fixture fixture = new Fixture();
 

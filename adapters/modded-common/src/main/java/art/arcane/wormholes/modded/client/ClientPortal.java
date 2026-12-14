@@ -1,6 +1,9 @@
 package art.arcane.wormholes.modded.client;
 
 import art.arcane.optics.client.ClientCellRules;
+import art.arcane.optics.portal.PortalPose;
+import art.arcane.optics.stream.ViewStreamMessage;
+import art.arcane.optics.transform.Affine;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.aperture.ApertureCoating;
 import art.arcane.optics.render.ViewStyle;
@@ -17,6 +20,8 @@ public final class ClientPortal {
     private final LongArrayList pendingEnters;
     private final IntOpenHashSet touchedBricks;
     private PortalOpening opening;
+    private Affine templateToSource;
+    private ViewStreamMessage.PortalAffine placement;
     private ApertureDescriptor geometry;
     private int geometryRevision;
     private ApertureCoating coating = ApertureCoating.NONE;
@@ -37,12 +42,26 @@ public final class ClientPortal {
         this.touchedBricks = new IntOpenHashSet();
     }
 
+    // Mesh plans and ambient emitters use coordinates from the original block aperture.
+    Affine templateToSource(ViewStreamMessage.PortalAffine sample) {
+        if (placement != sample) {
+            placement = sample;
+            templateToSource = sample == null ? null
+                : sample.apertureToSource().compose(PortalPose.of(geometry).affine().inverse());
+        }
+        return templateToSource;
+    }
+
     void open(WormholesClientConfig.OpenAnimation mode) {
         if (!nested() && mode != WormholesClientConfig.OpenAnimation.OFF
             && (mode == WormholesClientConfig.OpenAnimation.PARTICLES
                 || (long) geometry.apertureWidth() * geometry.apertureHeight() <= PortalOpening.MAX_GRID_CELLS)) {
             opening = new PortalOpening(mode, System.nanoTime());
         }
+    }
+
+    void alreadyOpen() {
+        opening = null;
     }
 
     public PortalOpening.Frame openingFrame() {
@@ -148,6 +167,10 @@ public final class ClientPortal {
     }
 
     public void geometry(ApertureDescriptor next, int revision) {
+        if (geometry != next) {
+            placement = null;
+            templateToSource = null;
+        }
         Objects.requireNonNull(next, "next");
         boolean changed = !geometry.equals(next);
         geometry = next;

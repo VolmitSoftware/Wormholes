@@ -8,6 +8,9 @@ import art.arcane.optics.math.Face;
 import art.arcane.optics.frame.OpticTransform;
 import art.arcane.optics.frame.AxisPermutation;
 import art.arcane.optics.shape.ShapeDescriptor;
+import art.arcane.optics.portal.PortalPose;
+import art.arcane.optics.stream.ViewStreamMessage;
+import art.arcane.optics.transform.Quaternion;
 import org.junit.Test;
 
 import java.util.List;
@@ -21,6 +24,25 @@ import static org.mockito.Mockito.when;
 public class ClientLocalMeshSelectionTest {
     private static final String OVERWORLD = "minecraft:overworld";
     private static final String NETHER = "minecraft:the_nether";
+
+    @Test
+    public void movedMeshUsesTheSameEyeAsTheServerAcrossObliqueAndReversedPlanes() {
+        ClientViewSession session = mock(ClientViewSession.class);
+        var geometry = ClientViewHarness.geometry();
+        var portal = new ClientPortal(1, geometry, 1, 0);
+        var base = PortalPose.of(geometry);
+        var eye = new Vec3d(2.75, 65.6, 13.75);
+        for (int degrees = 0; degrees < 360; degrees += 3) {
+            var rotation = Quaternion.axisAngleDegrees(Vec3d.UNIT_Y, degrees)
+                .multiply(Quaternion.axisAngleDegrees(Vec3d.UNIT_X, degrees * 3));
+            var moved = new PortalPose(new Vec3d(179.58, 102.31, -88.82), rotation, base.width(), base.height());
+            var affine = new ViewStreamMessage.PortalAffine(1, degrees + 1, moved.affine(), moved.toward(base, 1), geometry.shape());
+            when(session.affine(1)).thenReturn(affine);
+            Vec3d worldEye = base.toward(moved, 1).point(eye);
+            Vec3d planned = ClientLocalMeshSources.sourceEye(session, portal, worldEye, OVERWORLD);
+            assertEquals(0, eye.distance(planned), 1e-8);
+        }
+    }
 
     @Test
     public void returnViewOfTheCurrentLevelCarriesTheEyeOntoTheSideItIsSeenFrom() {

@@ -13,6 +13,29 @@ import static org.junit.Assert.assertTrue;
 
 public class ClientViewOutboundTest {
     @Test
+    public void localReportsArePacedEvenAfterAStallAndDoNotDelayCrossings() {
+        var clock = new AtomicLong();
+        List<ViewStreamMessage> sent = new ArrayList<>();
+        var outbound = new ClientViewOutbound(sent::add, clock::get);
+        for (int sequence = 1; sequence <= 512; sequence++) {
+            outbound.send(new ViewStreamMessage.MeshLocal(1, 1, sequence, true, List.of(), List.of()));
+        }
+        assertEquals(16, sent.size());
+        var control = new ViewStreamMessage.Ack(1, 1, 1);
+        outbound.send(control);
+        assertEquals(control, sent.removeLast());
+        for (int tick = 1; tick <= 31; tick++) {
+            clock.addAndGet(tick == 5 ? 900_000_000L : 50_000_000L);
+            outbound.flush();
+            assertEquals(16 * (tick + 1), sent.size());
+        }
+        assertEquals(0, outbound.pending());
+        for (int i = 0; i < sent.size(); i++) {
+            assertEquals(i + 1, ((ViewStreamMessage.MeshLocal) sent.get(i)).sequence());
+        }
+    }
+
+    @Test
     public void repeatedPendingMeshAcknowledgementsDoNotAmplifyTheBacklog() {
         AtomicLong clock = new AtomicLong();
         List<ViewStreamMessage> sent = new ArrayList<>();

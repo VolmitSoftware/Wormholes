@@ -53,6 +53,7 @@ public final class ClientViewSession {
     private final Int2ObjectOpenHashMap<LocalDestination> localDestinations = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<String> localRootSources = new Int2ObjectOpenHashMap<>();
     private String localSourceWorld;
+    private final PortalOpenings openings = new PortalOpenings();
     private final IntOpenHashSet dirtyPortals;
     private final Int2ObjectOpenHashMap<List<ViewStreamMessage.MeshClaim>> pendingClaims = new Int2ObjectOpenHashMap<>();
     private final Int2IntOpenHashMap cacheSequences = new Int2IntOpenHashMap();
@@ -326,6 +327,11 @@ public final class ClientViewSession {
     }
 
     public void clearPortals() {
+        openings.clear();
+        clearStreams();
+    }
+
+    private void clearStreams() {
         rootSources.clear();
         localDestinations.clear();
         localRootSources.clear();
@@ -645,6 +651,9 @@ public final class ClientViewSession {
         if (portal == null) {
             portal = new ClientPortal(message.portalKey(), message.geometry(), message.geometryRevision(), config.hysteresisBlocks);
             portal.open(config.openAnimation());
+            if (!has(ClientViewExtensions.ROOT_SOURCE)) {
+                openings.show(portal, localSourceWorld);
+            }
             portal.coating(message.coating());
             portals.put(message.portalKey(), portal);
             return;
@@ -661,8 +670,14 @@ public final class ClientViewSession {
 
     private void drop(int portalKey, Sink sink) {
         ClientPortal closing = portals.get(portalKey);
-        if (closing != null && !closing.nested() && config.portalDissolveOnClose) {
-            sink.closing(closing);
+        if (closing != null && !closing.nested()) {
+            String world = rootSourceWorld(portalKey);
+            if (world == null || localSourceWorld == null || world.equals(localSourceWorld)) {
+                openings.close(closing, world);
+                if (config.portalDissolveOnClose) {
+                    sink.closing(closing);
+                }
+            }
         }
         rootSources.remove(portalKey);
         localDestinations.remove(portalKey);
@@ -721,6 +736,9 @@ public final class ClientViewSession {
             throw new ViewStreamProtocolException("Portal root source changed within its lifetime");
         }
         rootSources.put(source.portalKey(), source);
+        if (previous == null) {
+            openings.show(portal, source.sourceWorld());
+        }
     }
 
     private void meshBegin(ViewStreamMessage.MeshBegin message, Sink sink) throws ViewStreamProtocolException {
@@ -896,7 +914,11 @@ public final class ClientViewSession {
         lastReset = reason;
         resets++;
         sink.reset(reason);
-        clearPortals();
+        if (reason == ViewStreamMessage.ResetReason.DIMENSION) {
+            clearStreams();
+        } else {
+            clearPortals();
+        }
         if (reason == ViewStreamMessage.ResetReason.DISABLED) {
             nativeSelected = false;
             state = State.VANILLA;

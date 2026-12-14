@@ -282,6 +282,10 @@ public final class MinecraftClientViewService implements AutoCloseable {
             && begin.generation() == expected.generation()).isPresent() && crossing(traveler);
     }
 
+    public boolean awaitingArrival(UUID player) {
+        return seamlessTravel.awaitingArrival(player);
+    }
+
     public boolean crossing(UUID traveler) {
         ClientViewTravel<MinecraftClientViewPeer> travel = travel(traveler);
         return travel != null && travel.seamlessSelected() && seamlessTravel.crossing(traveler);

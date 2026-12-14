@@ -49,6 +49,22 @@ public class MinecraftPortalGrabTest extends MinecraftTestBase {
     }
 
     @Test
+    public void movedExitSelectsTerrainOnThePlacedSideAndMovesEffectsWithIt() {
+        MinecraftPortal portal = wall();
+        var base = portal.basePose();
+        for (int yaw = 0; yaw < 360; yaw += 5) {
+            for (int pitch = -90; pitch <= 90; pitch += 5) {
+                var rotation = Quaternion.axisAngleDegrees(Vec3d.UNIT_Y, yaw)
+                    .multiply(Quaternion.axisAngleDegrees(Vec3d.UNIT_X, pitch));
+                var moved = new PortalPose(new Vec3d(102, 65, -427), rotation, 4, 6);
+                portal.setPose(moved);
+                assertTrue(portal.meshFrame().getNormal().toVector().dot(moved.normal()) >= 1 / Math.sqrt(3) - 1e-9);
+                assertEquals(0, portal.placedPoint(base.point(.2, .85)).distance(moved.point(.2, .85)), 1e-8);
+            }
+        }
+    }
+
+    @Test
     public void wiringKeepsItsWorldOffsetAndOnlyMovesOnRelease() {
         var portal = wall();
         FrameIo io = FrameIo.none().withOffset(1, -2, 3).withAction(FrameIo.RedstoneAction.OPEN);

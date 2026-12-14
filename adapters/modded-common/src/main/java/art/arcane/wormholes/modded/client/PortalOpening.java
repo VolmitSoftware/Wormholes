@@ -7,7 +7,7 @@ import art.arcane.optics.shape.ShapeMesh;
 import art.arcane.optics.shape.Shapes;
 import art.arcane.wormholes.modded.client.WormholesClientConfig.OpenAnimation;
 
-/** One reveal per stream registration, shared by native views and streamed projections. */
+/** One reveal per opening, shared by native views and streamed projections. */
 public record PortalOpening(OpenAnimation mode, long startedNanos) {
     static final long DURATION_NANOS = 600_000_000L;
     private static final int STEPS = 36;

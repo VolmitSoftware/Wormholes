@@ -145,7 +145,7 @@ public final class MinecraftPortalEffects implements AutoCloseable {
             return;
         }
         Box bounds = portal.getGeometry().getArea();
-        Vec3d center = portal.getGeometry().getApertureCenter();
+        Vec3d center = portal.hasPose() ? portal.pose().center() : portal.getGeometry().getApertureCenter();
         Vec3d size = new Vec3d(Math.abs(bounds.getXb() - bounds.getXa()), Math.abs(bounds.getYb() - bounds.getYa()), Math.abs(bounds.getZb() - bounds.getZa()));
         Active active = new Active(mode == PortalAnimation.Mode.FORMATION || !states.containsKey(portal.getId()));
         VisualQualityProfile quality = runtime.configuration().settings().getVisualQualityProfile();

@@ -391,7 +391,8 @@ public final class ClientLocalMeshSources {
         for (int index = ancestors.size() - 1; index >= 0; index--) {
             eye = ancestors.get(index).inverse().point(eye);
         }
-        return eye;
+        var sample = session.affine(portal.portalKey());
+        return sample == null ? eye : portal.templateToSource(sample).inverse().point(eye);
     }
 
     private static Vec3d viewingSide(ApertureDescriptor geometry, Vec3d eye) {

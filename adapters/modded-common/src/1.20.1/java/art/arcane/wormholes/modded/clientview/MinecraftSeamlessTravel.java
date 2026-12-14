@@ -132,6 +132,12 @@ final class MinecraftSeamlessTravel {
         return traveler.flight != null && traveler.flight.arm.source().getId().equals(source) ? traveler.flight.arm.begin().sourceGeometry() : null;
     }
 
+    boolean awaitingArrival(UUID player) {
+        Traveler traveler = travelers.get(player);
+        Flight flight = traveler == null ? null : traveler.flight;
+        return flight != null && flight.request != null && !flight.accepted;
+    }
+
     boolean crossing(UUID player) {
         Traveler traveler = travelers.get(player);
         return traveler != null && traveler.flight != null;
@@ -207,7 +213,7 @@ final class MinecraftSeamlessTravel {
             LOGGER.info("Crossing abandoned {}: the server crossing could not land", player.getScoreboardName());
             return;
         }
-        reject(travel, player, flight.request, "the crossing could not land", true);
+        reject(travel, player, flight.request, "the crossing could not land");
     }
 
     void rearm(ClientViewTravel<MinecraftClientViewPeer> travel, ServerPlayer player) {
@@ -418,11 +424,11 @@ final class MinecraftSeamlessTravel {
         }
         Arm arm = traveler.find(request.token(), request.generation());
         if (arm == null) {
-            reject(travel, player, request, "route not armed", true);
+            reject(travel, player, request, "route not armed");
             return;
         }
         if (traveler.flight != null) {
-            reject(travel, player, request, "another crossing is in flight", true);
+            reject(travel, player, request, "another crossing is in flight");
             return;
         }
         if (traveler.crossingTick != tick) {
@@ -430,12 +436,12 @@ final class MinecraftSeamlessTravel {
             traveler.crossings = 0;
         }
         if (++traveler.crossings > MAX_CROSSINGS_PER_TICK) {
-            reject(travel, player, request, "more than " + MAX_CROSSINGS_PER_TICK + " crossings in one tick", true);
+            reject(travel, player, request, "more than " + MAX_CROSSINGS_PER_TICK + " crossings in one tick");
             return;
         }
         Refused refused = refusal(travel, player, arm, request);
         if (refused.reason() != null) {
-            reject(travel, player, request, refused.reason(), refused.resync());
+            reject(travel, player, request, refused.reason());
             return;
         }
         traveler.flight = new Flight(arm, request, refused.crossing(), tick);
@@ -453,28 +459,28 @@ final class MinecraftSeamlessTravel {
                 rearm(travel, player);
                 return;
             }
-            reject(travel, player, request, dispatched ? "the departure was refused" : "admission refused the crossing", true);
+            reject(travel, player, request, dispatched ? "the departure was refused" : "admission refused the crossing");
         }
     }
 
     private Refused refusal(ClientViewTravel<MinecraftClientViewPeer> travel, ServerPlayer player, Arm arm, TravelMessage.TravelCross request) {
         if (PortalTransforms.moved(arm.source(), arm.destination())) {
-            return new Refused(null, "server handles moving portals", true);
+            return new Refused(null, "server handles moving portals");
         }
         if (!arm.geometryMatches(arm.source(), arm.destination())) {
-            return new Refused(null, "portal geometry changed", true);
+            return new Refused(null, "portal geometry changed");
         }
         MinecraftClientViewPeer peer = travel.player();
         RemoteRoute route = runtime.remoteRoutes().route(player.getUUID(), arm.source().getId());
         if (route == null || route.level() != arm.world() || route.handle() != arm.handle()) {
-            return new Refused(null, "route changed", true);
+            return new Refused(null, "route changed");
         }
         if (player.serverLevel() != runtime.portals().resolveLevel(arm.source()) || peer.portals().projectionDestination(arm.source()) != arm.destination()
             || peer.portals().routeIdentity(arm.source()) != arm.identity()) {
-            return new Refused(null, "destination changed", true);
+            return new Refused(null, "destination changed");
         }
         if (player.getVehicle() != null || !player.getPassengers().isEmpty()) {
-            return new Refused(null, "riding", true);
+            return new Refused(null, "riding");
         }
         Vec3d feet = new Vec3d(player.getX(), player.getY(), player.getZ());
         Vec3d velocity = runtime.portals().observedVelocity(player);
@@ -483,7 +489,7 @@ final class MinecraftSeamlessTravel {
         if (check != SeamlessCrossCheck.Refusal.NONE) {
             return new Refused(null, check.name().toLowerCase(Locale.ROOT).replace('_', ' ') + String.format(Locale.ROOT,
                 " (claimed %.2f %.2f %.2f, server %.2f %.2f %.2f, speed %.2f)", request.sourcePose().x(), request.sourcePose().y(),
-                request.sourcePose().z(), feet.x(), feet.y(), feet.z(), velocity.distance(new Vec3d(0, 0, 0))), true);
+                request.sourcePose().z(), feet.x(), feet.y(), feet.z(), velocity.distance(new Vec3d(0, 0, 0))));
         }
         boolean front = arm.begin().sourceGeometry().frontSide();
         Vec3 look = Vec3.directionFromRotation(request.sourcePose().pitch(), request.sourcePose().yaw());
@@ -491,10 +497,10 @@ final class MinecraftSeamlessTravel {
         PlaneCrossing crossing = new PlaneCrossing(arm.source().getFrame().view(front), arm.source().getOrigin(), point, velocity,
             new Vec3d(look.x, look.y, look.z), front);
         if (!residentArrival(route, player, MinecraftPortalRegistry.passage(arm.source(), arm.destination(), crossing).toward().point(crossing.point()))) {
-            return new Refused(null, "arrival column not delivered", false);
+            return new Refused(null, "arrival column not delivered");
         }
         return destinationMatches(peer, player, arm.source(), arm.destination(), crossing)
-            ? new Refused(crossing, null, false) : new Refused(null, "destination resolves elsewhere", true);
+            ? new Refused(crossing, null) : new Refused(null, "destination resolves elsewhere");
     }
 
     boolean destinationMatches(MinecraftClientViewPeer peer, ServerPlayer player, MinecraftPortal source, MinecraftPortal destination,
@@ -537,13 +543,12 @@ final class MinecraftSeamlessTravel {
             : runtime.portals().crossSeamless(player, source.getId(), destination, crossing);
     }
 
-    private void reject(ClientViewTravel<MinecraftClientViewPeer> travel, ServerPlayer player, TravelMessage.TravelCross request, String reason,
-                        boolean resync) {
+    private void reject(ClientViewTravel<MinecraftClientViewPeer> travel, ServerPlayer player, TravelMessage.TravelCross request, String reason) {
         LOGGER.info("Crossing rejected {}: {}", player.getScoreboardName(), reason);
         travel.sendTravel(new TravelMessage.TravelCancel(request.token(), request.generation()));
-        if (resync) {
-            player.connection.teleport(player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot());
-        }
+        // Vanilla holds movement until this correction is acknowledged. A cancellation
+        // alone would still allow already queued destination packets into the source world.
+        player.connection.teleport(player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot());
     }
 
     private RemoteRoutes.Return returnRoute(ClientViewTravel<MinecraftClientViewPeer> travel, ServerPlayer player, Arm arm, int handle) {
@@ -590,7 +595,7 @@ final class MinecraftSeamlessTravel {
         }
     }
 
-    private record Refused(PlaneCrossing crossing, String reason, boolean resync) {
+    private record Refused(PlaneCrossing crossing, String reason) {
     }
 
     private record Retired(Arm arm, long until) {

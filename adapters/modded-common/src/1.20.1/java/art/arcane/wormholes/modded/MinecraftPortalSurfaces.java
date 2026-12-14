@@ -161,7 +161,7 @@ final class MinecraftPortalSurfaces implements AutoCloseable {
             Box area = portal.getGeometry().getArea();
             for (int offset = 0; offset < (portal.isOpen() ? 8 : 2); offset++) {
                 int corner = Math.floorMod(cursor + offset, 8);
-                particle(dust, (corner & 1) == 0 ? area.getXa() : area.getXb(),
+                particle(portal, dust, (corner & 1) == 0 ? area.getXa() : area.getXb(),
                     (corner & 2) == 0 ? area.getYa() : area.getYb(), (corner & 4) == 0 ? area.getZa() : area.getZb());
             }
             return;
@@ -170,7 +170,7 @@ final class MinecraftPortalSurfaces implements AutoCloseable {
             .points(portal.getGeometry().getRevision(), portal.getDirection().getAxis(), portal.getGeometry(), portal.shapeOutline());
         for (int index = 0; index < Math.min(points.size(), portal.isOpen() ? 32 : 8); index++) {
             double[] point = points.get(Math.floorMod(cursor + index, points.size()));
-            particle(dust, point[0], point[1], point[2]);
+            particle(portal, dust, point[0], point[1], point[2]);
         }
     }
 
@@ -183,13 +183,15 @@ final class MinecraftPortalSurfaces implements AutoCloseable {
         if (cell == null) {
             return;
         }
+        cell = portal.placedPoint(cell);
         float spread = (float) AmbientSparkCadence.CELL_SPREAD;
         context.player().connection.send(new ClientboundLevelParticlesPacket(ParticleTypes.MYCELIUM, false,
             cell.x(), cell.y(), cell.z(), spread, spread, spread, 0.0F, count));
     }
 
-    private void particle(ParticleOptions particle, double x, double y, double z) {
-        context.player().connection.send(new ClientboundLevelParticlesPacket(particle, false, x, y, z, 0, 0, 0, 0, 1));
+    private void particle(MinecraftPortal portal, ParticleOptions particle, double x, double y, double z) {
+        Vec3d point = portal.placedPoint(new Vec3d(x, y, z));
+        context.player().connection.send(new ClientboundLevelParticlesPacket(particle, false, point.x(), point.y(), point.z(), 0, 0, 0, 0, 1));
     }
 
     private void remove(Surface surface) {

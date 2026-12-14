@@ -1,7 +1,6 @@
 package art.arcane.wormholes.modded;
 
 import art.arcane.optics.frame.Frame;
-import art.arcane.optics.math.Face;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.portal.PortalPose;
 import art.arcane.optics.transform.Quaternion;
@@ -229,13 +228,8 @@ final class PortalGrab {
             Quaternion rotation = Quaternion.lookAlong(normal, up).multiply(offset);
             Frame frame = null;
             if (snap) {
-                Face face = Face.closest(normal);
-                Vec3d top = rotation.rotate(Vec3d.UNIT_Y);
-                Vec3d axis = face.toVector();
-                Vec3d tangent = top.subtract(axis.multiply(top.dot(axis)));
-                frame = tangent.lengthSquared() < 1e-12 ? Frame.canonical(face)
-                    : Frame.fromNormalUp(face, Face.closest(tangent));
-                rotation = Quaternion.lookAlong(axis, frame.getUp().toVector());
+                frame = PortalPlacement.nearestFrame(normal, rotation);
+                rotation = Quaternion.lookAlong(frame.getNormal().toVector(), frame.getUp().toVector());
             }
             Vec3d pivot = rotation.rotate(new Vec3d((0.5 - u) * width, (v - 0.5) * height, 0));
             Vec3d center = eye.add(ray.multiply(distance)).subtract(pivot);

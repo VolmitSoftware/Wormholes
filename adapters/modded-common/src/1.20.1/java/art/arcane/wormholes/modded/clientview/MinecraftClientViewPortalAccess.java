@@ -637,7 +637,7 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
         MinecraftProjectionWorldView destinationView = runtime.projections().view(destinationWorld);
         Vec3d origin = destination.hasPose() ? destination.placedAnchor() : destination.getOrigin();
         Frame localFrame = portal.getFrame();
-        Frame remoteFrame = portal.isMirrorMode() ? localFrame.flipNormal() : destination.getFrame();
+        Frame remoteFrame = portal.isMirrorMode() ? localFrame.flipNormal() : destination.meshFrame();
         return new MinecraftViewPlates.Target(player, portal, destinationView, () -> destinationView, remoteFrame, origin.x(), origin.y(),
             origin.z(), portal.isMirrorMode(), mirrorQuarterTurns(peer, portal), front,
             portal.getRenderMode().scanMode().buriedCellCulling(), MinecraftViewPlates.blockEntities(portal), MinecraftProjectorBlocks.INSTANCE.air(), portals.routeIdentity(portal));

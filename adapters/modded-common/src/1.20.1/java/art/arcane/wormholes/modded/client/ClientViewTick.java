@@ -129,7 +129,7 @@ public final class ClientViewTick implements ClientViewSession.Sink {
         light = new ClientLightPatches(surface);
         surface.attachLight(light);
         entities = new ClientProjectedEntities(scene);
-        fx = new ClientFxRunner(scene);
+        fx = new ClientFxRunner(scene, session::renderAffine);
         fx.particlesActive(effectsActive);
         atmosphere = new ClientAtmosphere(scene, config.atmosphereDominanceBlocks);
         nested.bind(applier, overlay);
