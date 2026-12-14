@@ -25,6 +25,10 @@ public final class PeerConnection {
     public interface Listener {
         boolean approvePeer(PeerConnection connection, String peerName, String mcVersion, String pluginVersion, byte[] publicKey);
 
+        default boolean reserveLink(PeerConnection connection, String peerName) {
+            return true;
+        }
+
         void onReady(PeerConnection connection);
 
         void onMessage(PeerConnection connection, WireMessage message);
@@ -473,6 +477,7 @@ public final class PeerConnection {
             throw new HandshakeException("Peer '" + challenge.serverName() + "' rejected");
         }
 
+        reserveLink();
         sendNow(new WireMessage.Auth(Handshake.signTranscript(identity.privateKey(), hello, challenge, Handshake.ROLE_DIALER, negotiatedVersion)));
 
         WireMessage ready = WireCodec.readFrame(in, compression);
@@ -530,8 +535,15 @@ public final class PeerConnection {
             throw new HandshakeException("Peer '" + hello.serverName() + "' rejected");
         }
 
+        reserveLink();
         sendNow(new WireMessage.Ready());
         finalizeDictNegotiation();
+    }
+
+    private void reserveLink() throws HandshakeException {
+        if (!listener.reserveLink(this, peerName)) {
+            throw new HandshakeException("duplicate connection to " + peerName);
+        }
     }
 
     private void absorbPeerCapabilities(long capabilities) {

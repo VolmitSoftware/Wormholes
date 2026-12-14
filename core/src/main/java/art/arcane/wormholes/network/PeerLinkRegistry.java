@@ -14,10 +14,33 @@ final class PeerLinkRegistry {
 
     static final int MAX_PENDING_INBOUND_HANDSHAKES = 128;
 
+    private final Map<String, PeerConnection> reservations = new ConcurrentHashMap<>();
     private final Map<String, PeerConnection> readyPeers = new ConcurrentHashMap<>();
     private final Set<PeerConnection> pending = ConcurrentHashMap.newKeySet();
     private final Set<PeerConnection> pendingInbound = ConcurrentHashMap.newKeySet();
     private final Object pendingInboundGate = new Object();
+
+    // Only one endpoint arbitrates a simultaneous dial. Both endpoints choosing
+    // independently could reserve opposite sockets. Hold the choice until close,
+    // so a link that has accepted a transfer cannot lose to a later handshake.
+    boolean reserve(String localName, String peerName, PeerConnection connection) {
+        if (localName.compareTo(peerName) > 0) {
+            return true;
+        }
+        PeerConnection previous = reservations.putIfAbsent(peerName, connection);
+        if (previous != null && previous != connection) {
+            return false;
+        }
+        if (connection.getState() == PeerConnection.State.CLOSED) {
+            release(peerName, connection);
+            return false;
+        }
+        return true;
+    }
+
+    void release(String name, PeerConnection connection) {
+        reservations.remove(name, connection);
+    }
 
     void addPending(PeerConnection connection) {
         pending.add(connection);
@@ -135,5 +158,6 @@ final class PeerLinkRegistry {
             pendingInbound.clear();
         }
         readyPeers.clear();
+        reservations.clear();
     }
 }

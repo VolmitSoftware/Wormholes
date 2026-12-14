@@ -1190,6 +1190,11 @@ public class NetworkManager implements PeerConnection.Listener, PeerConnection.C
     }
 
     @Override
+    public boolean reserveLink(PeerConnection connection, String peerName) {
+        return links.reserve(getLocalName(), peerName, connection);
+    }
+
+    @Override
     public void onReady(PeerConnection connection) {
         links.removePending(connection);
         LifecycleAdmission admission = beginLifecycleAdmission();
@@ -1401,6 +1406,9 @@ public class NetworkManager implements PeerConnection.Listener, PeerConnection.C
         links.removePending(connection);
         String name = connection.getPeerName();
         boolean wasReady = name != null && links.removeReady(name, connection);
+        if (name != null) {
+            links.release(name, connection);
+        }
         refreshConnectedPeers();
         if (wasReady) {
             logger.info("net: peer " + name + " disconnected: " + reason);
@@ -1412,7 +1420,7 @@ public class NetworkManager implements PeerConnection.Listener, PeerConnection.C
                 }
             }
         }
-        if (name != null && connection.isDialer()) {
+        if (name != null && connection.isDialer() && !links.isRawReady(name)) {
             dialer.registerFailure(name);
             if (!wasReady && reason != null && !reason.startsWith("duplicate connection") && !"shutdown".equals(reason)) {
                 dialer.setLastError(name, connection.describeRemote() + " - " + reason);

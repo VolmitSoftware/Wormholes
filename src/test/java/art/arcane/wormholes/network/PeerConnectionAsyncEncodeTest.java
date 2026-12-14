@@ -21,6 +21,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.logging.Logger;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -104,10 +105,10 @@ class PeerConnectionAsyncEncodeTest {
         NetworkManager beta = manager(config(portB, BETA_NAME), 25566, "async-beta");
         alpha.savePeer(route(BETA_NAME, portB));
         beta.savePeer(route(ALPHA_NAME, portA));
-        LinkedBlockingQueue<Integer> received = new LinkedBlockingQueue<>();
+        LinkedBlockingQueue<byte[]> received = new LinkedBlockingQueue<>();
         beta.setMessageSink((peerName, message) -> {
             if (message instanceof WireMessage.EntityTransfer transfer) {
-                received.offer(transfer.entitySnapshot().length);
+                received.offer(transfer.entitySnapshot());
             }
         });
         alpha.start();
@@ -120,7 +121,7 @@ class PeerConnectionAsyncEncodeTest {
         }
         WireMessage.EntityTransfer transfer = new WireMessage.EntityTransfer(UUID.randomUUID(), UUID.randomUUID(), snapshot, traversive());
         assertTrue(alpha.send(BETA_NAME, transfer));
-        assertEquals(snapshot.length, received.poll(10L, TimeUnit.SECONDS));
+        assertArrayEquals(snapshot, received.poll(10L, TimeUnit.SECONDS));
     }
 
     @Test

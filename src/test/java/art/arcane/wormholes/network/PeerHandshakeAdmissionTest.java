@@ -57,6 +57,49 @@ class PeerHandshakeAdmissionTest {
     }
 
     @Test
+    void simultaneousDialsReserveOneLinkBeforeEitherSideCanStartSending() throws Exception {
+        for (boolean inboundFirst : List.of(false, true)) {
+            PeerLinkRegistry alpha = new PeerLinkRegistry();
+            PeerLinkRegistry beta = new PeerLinkRegistry();
+            PeerConnection first = connection(new TrackingPeerChannel(), !inboundFirst, NoopListener.INSTANCE);
+            PeerConnection second = connection(new TrackingPeerChannel(), inboundFirst, NoopListener.INSTANCE);
+            assertTrue(beta.reserve("beta", "alpha", second));
+            assertTrue(alpha.reserve("alpha", "beta", first));
+            assertTrue(beta.reserve("beta", "alpha", first));
+            assertFalse(alpha.reserve("alpha", "beta", second));
+            alpha.release("beta", second);
+            assertFalse(alpha.reserve("alpha", "beta", second), "a losing close cannot release the winner");
+            first.close("disconnect");
+            alpha.release("beta", first);
+            assertFalse(alpha.reserve("alpha", "beta", first), "closed during reservation");
+            assertTrue(alpha.reserve("alpha", "beta", second), "reconnect after close");
+            second.close("done");
+        }
+    }
+
+    @Test
+    void concurrentLinkReservationsPickExactlyOneWinner() throws Exception {
+        PeerLinkRegistry registry = new PeerLinkRegistry();
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<Boolean>> attempts = new ArrayList<>();
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int i = 0; i < 128; i++) {
+                var peer = connection(new TrackingPeerChannel(), i % 2 == 0, NoopListener.INSTANCE);
+                attempts.add(executor.submit(() -> {
+                    await(start);
+                    return registry.reserve("alpha", "beta", peer);
+                }));
+            }
+            start.countDown();
+            int winners = 0;
+            for (var attempt : attempts) {
+                if (attempt.get()) winners++;
+            }
+            assertEquals(1, winners);
+        }
+    }
+
+    @Test
     void concurrentInboundAdmissionIsBoundedAndReleaseIsExact() throws Exception {
         PeerLinkRegistry registry = new PeerLinkRegistry();
         int attempts = PeerLinkRegistry.MAX_PENDING_INBOUND_HANDSHAKES * 4;
