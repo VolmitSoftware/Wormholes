@@ -9,7 +9,6 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -24,39 +23,6 @@ class ProjectionManagerBudgetTest {
         assertFalse(ProjectionManager.projectionsFrozen(2_000L, 2_500L));
         assertFalse(ProjectionManager.projectionsFrozen(0L, 0L));
         assertFalse(ProjectionManager.projectionsFrozen(0L, 5_000L));
-    }
-
-    @Test
-    void rotatesScarceBudgetAcrossObservers() {
-        assertArrayEquals(new int[] {1, 1, 0}, ProjectionManager.fairBudgetAllocations(3, 2, 1, 0L));
-        assertArrayEquals(new int[] {1, 0, 1}, ProjectionManager.fairBudgetAllocations(3, 2, 1, 1L));
-        assertArrayEquals(new int[] {0, 1, 1}, ProjectionManager.fairBudgetAllocations(3, 2, 1, 2L));
-    }
-
-    @Test
-    void respectsPerObserverAndTotalCaps() {
-        assertArrayEquals(new int[] {2, 2, 2}, ProjectionManager.fairBudgetAllocations(3, 7, 2, 0L));
-        assertArrayEquals(new int[] {0, 0, 0}, ProjectionManager.fairBudgetAllocations(3, 0, 2, 0L));
-        assertArrayEquals(new int[0], ProjectionManager.fairBudgetAllocations(0, 8, 2, 0L));
-    }
-
-    @Test
-    void thousandObserversAllReceiveBudgetWithinOneRotation() {
-        boolean[] seen = new boolean[1_000];
-        for (long tick = 0; tick < 42; tick++) {
-            int[] allocations = ProjectionManager.fairBudgetAllocations(1_000, 24, 1, tick);
-            int allocated = 0;
-            for (int observer = 0; observer < allocations.length; observer++) {
-                if (allocations[observer] > 0) {
-                    seen[observer] = true;
-                    allocated += allocations[observer];
-                }
-            }
-            assertEquals(24, allocated);
-        }
-        for (boolean observerSeen : seen) {
-            assertTrue(observerSeen);
-        }
     }
 
     @Test

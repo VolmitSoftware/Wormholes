@@ -1,5 +1,6 @@
 package art.arcane.wormholes;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -57,7 +58,7 @@ final class ProjectionBudgetLedgerTest {
         Set<UUID> seen = new HashSet<UUID>();
 
         for (long frameTick = 1L; frameTick <= 16L; frameTick++) {
-            List<Player> admitted = ledger.selectObserverCandidates(observers, tracked, Set.of(), frameTick,
+            List<Player> admitted = ledger.selectObserverCandidates(observers, tracked, Set.of(), true,
                 64, true);
             assertEquals(64, admitted.size());
             for (Player observer : admitted) {
@@ -80,7 +81,7 @@ final class ProjectionBudgetLedgerTest {
         Set<UUID> discoverySeen = new HashSet<UUID>();
 
         for (long frameTick = 1L; frameTick <= 17L; frameTick++) {
-            List<Player> admitted = ledger.selectObserverCandidates(observers, tracked, Set.of(), frameTick,
+            List<Player> admitted = ledger.selectObserverCandidates(observers, tracked, Set.of(), true,
                 64, true);
             assertEquals(64, admitted.size());
             int trackedInFrame = 0;
@@ -113,7 +114,7 @@ final class ProjectionBudgetLedgerTest {
             inFlight.add(observers.get(index).getUniqueId());
         }
 
-        List<Player> admitted = ledger.selectObserverCandidates(observers, tracked, inFlight, 1L, 64, true);
+        List<Player> admitted = ledger.selectObserverCandidates(observers, tracked, inFlight, true, 64, true);
 
         assertEquals(64, admitted.size());
         for (Player observer : admitted) {
@@ -128,6 +129,62 @@ final class ProjectionBudgetLedgerTest {
         assertEquals(1, ProjectionBudgetLedger.priorityAdmissionTarget(1, true, true, 3L));
         assertEquals(0, ProjectionBudgetLedger.priorityAdmissionTarget(1, true, true, 4L));
         assertTrue(ProjectionBudgetLedger.priorityAdmissionTarget(64, true, true, 1L) > 32);
+    }
+
+    @Test
+    void reservationsRespectBothCapsAndHandTheNextTurnToTheWaitingObserver() {
+        var ledger = new ProjectionBudgetLedger();
+        var players = observers(3);
+        assertArrayEquals(new int[]{2, 2, 2}, ledger.reserveBlocks(players, 7, 2));
+        assertArrayEquals(new int[]{2, 2, 1}, ledger.reserveBlocks(players, 5, 2));
+        assertArrayEquals(new int[]{0, 0, 0}, ledger.reserveBlocks(players, 0, 2));
+        assertArrayEquals(new int[0], ledger.reserveBlocks(List.of(), 8, 2));
+        var third = players.get(2);
+        assertArrayEquals(new int[]{1, 1, 0}, ledger.reserveBlocks(players, 2, 1));
+        var frame = ledger.beginFrame(0);
+        for (int index = 0; index < 2; index++) {
+            try (var observer = frame.beginObserver(players.get(index).getUniqueId())) {
+                observer.recordBlockWork();
+            }
+        }
+        ledger.reserveBlocks(players, 2, 1);
+        assertEquals(third, players.get(0));
+    }
+
+    @Test
+    void reservationsAndAdmissionsCannotLockIntoTheSameCycle() {
+        for (int size : new int[]{101, 128, 192, 256, 512, 1000}) {
+            checkRotation(size, 64, 24, 1, 24);
+            checkRotation(size, 64, 24, 2, 24);
+            checkRotation(size, 64, 24, 4, 5);
+        }
+        checkRotation(1000, 1000, 24, 1, 24);
+    }
+
+    private static void checkRotation(int size, int admissions, int budget, int interval, int finished) {
+        var ledger = new ProjectionBudgetLedger();
+        var players = observers(size);
+        var tracked = observerIds(players);
+        var seen = new HashSet<UUID>();
+        int batchCount = Math.ceilDiv(size, admissions);
+        int rounds = batchCount * Math.ceilDiv(Math.min(admissions, size), finished);
+        for (int tick = 1; tick <= rounds * interval; tick++) {
+            boolean refresh = tick % interval == 0;
+            var batch = ledger.selectObserverCandidates(players, tracked, Set.of(), refresh, admissions, true);
+            if (!refresh) continue;
+            int[] slots = ledger.reserveBlocks(batch, budget, 1);
+            assertEquals(budget, java.util.Arrays.stream(slots).sum());
+            var frame = ledger.beginFrame(0);
+            for (int i = 0; i < finished; i++) {
+                assertEquals(1, slots[i]);
+                UUID id = batch.get(i).getUniqueId();
+                try (var observer = frame.beginObserver(id)) {
+                    observer.recordBlockWork();
+                    seen.add(id);
+                }
+            }
+        }
+        assertEquals(size, seen.size(), "refresh interval " + interval + " completed per frame " + finished);
     }
 
     private static List<Player> observers(int count) {

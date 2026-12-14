@@ -311,19 +311,17 @@ public class ProjectionManager implements Listener {
         clientView.attendingObservers(priorityObservers);
         boolean discoveryEnabled = !active.isEmpty() || !skinnedPortals.isEmpty();
         List<Player> observerCandidates = budgetLedger.selectObserverCandidates(onlinePlayers, priorityObservers,
-            observerTasksInFlight, frameTick, Settings.PROJECTION_MAX_NEW_OBSERVER_SCANS_PER_TICK, discoveryEnabled);
+            observerTasksInFlight, updateBlocks, Settings.PROJECTION_MAX_NEW_OBSERVER_SCANS_PER_TICK, discoveryEnabled);
         int totalBudget = updateBlocks || interestSet.hasPendingScans()
             ? Math.max(0, Settings.PROJECTION_MAX_PROJECTORS_PER_TICK) : 0;
         int perObserverBudget = Math.max(0, Settings.PROJECTION_MAX_PORTALS_PER_OBSERVER_TICK);
-        int[] reservedBudgets = fairBudgetAllocations(observerCandidates.size(), totalBudget, perObserverBudget, frameTick);
+        int[] reservedBudgets = budgetLedger.reserveBlocks(observerCandidates, totalBudget, perObserverBudget);
         int reservedTotal = 0;
         for (int reserved : reservedBudgets) {
             reservedTotal += reserved;
         }
         AtomicInteger remainingProjectors = new AtomicInteger(Math.max(0, totalBudget - reservedTotal));
-        int rotationStart = observerCandidates.isEmpty() ? 0 : (int) Math.floorMod(frameTick, observerCandidates.size());
-        for (int offset = 0; offset < observerCandidates.size(); offset++) {
-            int index = (rotationStart + offset) % observerCandidates.size();
+        for (int index = 0; index < observerCandidates.size(); index++) {
             Player observer = observerCandidates.get(index);
             UUID observerId = observer.getUniqueId();
             int reservedBudget = reservedBudgets[index];
@@ -449,34 +447,6 @@ public class ProjectionManager implements Listener {
             }
         }
         return skinned;
-    }
-
-    static int[] fairBudgetAllocations(int observerCount, int totalBudget, int perObserverBudget, long frameTick) {
-        if (observerCount <= 0 || totalBudget <= 0 || perObserverBudget <= 0) {
-            return new int[Math.max(0, observerCount)];
-        }
-        int[] allocations = new int[observerCount];
-        long maximum = (long) observerCount * perObserverBudget;
-        int remaining = (int) Math.min(totalBudget, Math.min(Integer.MAX_VALUE, maximum));
-        long stride = Math.min(observerCount, totalBudget);
-        long normalizedTick = Math.floorMod(frameTick, observerCount);
-        int start = (int) ((normalizedTick * stride) % observerCount);
-        while (remaining > 0) {
-            boolean allocated = false;
-            for (int offset = 0; offset < observerCount && remaining > 0; offset++) {
-                int index = (start + offset) % observerCount;
-                if (allocations[index] >= perObserverBudget) {
-                    continue;
-                }
-                allocations[index]++;
-                remaining--;
-                allocated = true;
-            }
-            if (!allocated) {
-                break;
-            }
-        }
-        return allocations;
     }
 
     public ProjectionResolution resolveProjection(ILocalPortal portal, Player observer, long frameTick) {

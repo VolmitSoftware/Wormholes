@@ -1,6 +1,7 @@
 package art.arcane.wormholes;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -8,6 +9,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 
 import org.bukkit.entity.Player;
@@ -26,8 +28,15 @@ final class ProjectionBudgetLedger {
     private final AtomicInteger lastScheduledProjectors = new AtomicInteger();
     private final AtomicInteger lastDeferredProjectors = new AtomicInteger();
     private long lastDiagnostic;
-    private int priorityObserverCursor;
-    private int discoveryObserverCursor;
+    private final AtomicLong blockSequence = new AtomicLong();
+    private final AdmissionCursor refresh = new AdmissionCursor();
+    private final AdmissionCursor maintenance = new AdmissionCursor();
+
+    private static final class AdmissionCursor {
+        int priority;
+        int discovery;
+        long rounds;
+    }
 
     ProjectionBudgetLedger() {
         this(System::nanoTime);
@@ -36,8 +45,6 @@ final class ProjectionBudgetLedger {
     ProjectionBudgetLedger(LongSupplier nanoTime) {
         this.nanoTime = nanoTime;
         this.lastDiagnostic = 0L;
-        this.priorityObserverCursor = 0;
-        this.discoveryObserverCursor = 0;
     }
 
     FrameBudget beginFrame(int maxFrameMicros) {
@@ -86,7 +93,7 @@ final class ProjectionBudgetLedger {
     List<Player> selectObserverCandidates(List<Player> onlinePlayers,
                                           Set<UUID> priorityObserverIds,
                                           Set<UUID> unavailableObserverIds,
-                                          long frameTick,
+                                          boolean refreshBlocks,
                                           int maxAdmissions,
                                           boolean discoveryEnabled) {
         if (onlinePlayers.isEmpty() || maxAdmissions <= 0) {
@@ -117,32 +124,65 @@ final class ProjectionBudgetLedger {
             return List.of();
         }
 
-        int priorityTarget = priorityAdmissionTarget(capacity, !priority.isEmpty(), !discovery.isEmpty(), frameTick);
+        // A refresh every other tick must not always select the same half of a crowd.
+        AdmissionCursor cursor = refreshBlocks ? refresh : maintenance;
+        int priorityTarget = priorityAdmissionTarget(capacity, !priority.isEmpty(), !discovery.isEmpty(), ++cursor.rounds);
         int discoveryTarget = capacity - priorityTarget;
         List<Player> candidates = new ArrayList<Player>(capacity);
-        int selectedPriority = appendRoundRobin(priority, priorityTarget, priorityObserverCursor, candidates);
-        priorityObserverCursor = nextCursor(priorityObserverCursor, selectedPriority, priority.size());
-        int selectedDiscovery = appendRoundRobin(discovery, discoveryTarget, discoveryObserverCursor, candidates);
-        discoveryObserverCursor = nextCursor(discoveryObserverCursor, selectedDiscovery, discovery.size());
+        int selectedPriority = appendRoundRobin(priority, priorityTarget, cursor.priority, candidates);
+        cursor.priority = nextCursor(cursor.priority, selectedPriority, priority.size());
+        int selectedDiscovery = appendRoundRobin(discovery, discoveryTarget, cursor.discovery, candidates);
+        cursor.discovery = nextCursor(cursor.discovery, selectedDiscovery, discovery.size());
 
         int remaining = capacity - candidates.size();
         if (remaining > 0) {
             int extraPriority = appendRoundRobin(priority, Math.min(remaining, priority.size() - selectedPriority),
-                priorityObserverCursor, candidates);
-            priorityObserverCursor = nextCursor(priorityObserverCursor, extraPriority, priority.size());
+                cursor.priority, candidates);
+            cursor.priority = nextCursor(cursor.priority, extraPriority, priority.size());
             selectedPriority += extraPriority;
             remaining -= extraPriority;
         }
         if (remaining > 0) {
             int extraDiscovery = appendRoundRobin(discovery,
-                Math.min(remaining, discovery.size() - selectedDiscovery), discoveryObserverCursor, candidates);
-            discoveryObserverCursor = nextCursor(discoveryObserverCursor, extraDiscovery, discovery.size());
+                Math.min(remaining, discovery.size() - selectedDiscovery), cursor.discovery, candidates);
+            cursor.discovery = nextCursor(cursor.discovery, extraDiscovery, discovery.size());
             selectedDiscovery += extraDiscovery;
         }
 
         lastNewObserverScans.set(selectedDiscovery);
         lastObserverCandidates.set(candidates.size());
         return candidates;
+    }
+
+    // The admission and block budgets can divide the crowd size exactly. Rotating both
+    // independently can then permanently exclude the same players. Rank only the admitted
+    // batch, using completed work so a time-limited or retired frame keeps its place.
+    int[] reserveBlocks(List<Player> candidates, int totalBudget, int perObserver) {
+        int count = candidates.size();
+        int[] slots = new int[count];
+        if (count == 0 || totalBudget <= 0 || perObserver <= 0) {
+            return slots;
+        }
+        if (count > 1) {
+            List<Turn> turns = new ArrayList<>(count);
+            for (Player player : candidates) {
+                ObserverCost cost = observerCosts.get(player.getUniqueId());
+                turns.add(new Turn(player, cost == null ? 0L : cost.lastBlock));
+            }
+            turns.sort(Comparator.comparingLong(Turn::sequence));
+            for (int index = 0; index < count; index++) {
+                candidates.set(index, turns.get(index).player());
+            }
+        }
+        int fullRounds = Math.min(totalBudget / count, perObserver);
+        int extra = fullRounds == perObserver ? 0 : totalBudget % count;
+        for (int index = 0; index < count; index++) {
+            slots[index] = fullRounds + (index < extra ? 1 : 0);
+        }
+        return slots;
+    }
+
+    private record Turn(Player player, long sequence) {
     }
 
     static int priorityAdmissionTarget(int capacity, boolean hasPriority, boolean hasDiscovery, long frameTick) {
@@ -274,6 +314,7 @@ final class ProjectionBudgetLedger {
             long elapsedNanos = Math.max(0L, nanoTime.getAsLong() - startedNanos);
             execution.spentNanos += Math.min(elapsedNanos, Long.MAX_VALUE - execution.spentNanos);
             if (renderedBlocks && observerCosts.get(observerId) == cost) {
+                cost.lastBlock = blockSequence.incrementAndGet();
                 long decayedPeak = cost.peakNanos - cost.peakNanos / OBSERVER_COST_DECAY_DIVISOR;
                 cost.peakNanos = Math.max(elapsedNanos, decayedPeak);
             }
@@ -282,6 +323,7 @@ final class ProjectionBudgetLedger {
 
     private static final class ObserverCost {
         private volatile long peakNanos;
+        private volatile long lastBlock;
     }
 
     private static final class ExecutionBudget {
