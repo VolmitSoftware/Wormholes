@@ -272,8 +272,12 @@ public final class ProjectionClaimArbiter {
                 frame.affectedKeys.addAll(frame.detachedKeys);
             }
             ClaimSet.Result setResult = state.claimSet.resolveStaged(frame.affectedKeys);
+            if (frame.retryPending) {
+                reconcileClientChunks(frame.observer, state);
+                frame.allowLightingUpdate |= needsRetry(state);
+            }
             ClaimUpdateResult result = applyResult(
-                frame.observer, frame.localWorld, state, setResult, frame.allowLightingUpdate, false);
+                frame.observer, frame.localWorld, state, setResult, frame.allowLightingUpdate, frame.retryPending);
             removeObserverIfEmpty(observerId, state);
             return result;
         }
@@ -631,9 +635,15 @@ public final class ProjectionClaimArbiter {
                 observers.remove(observerId, state);
                 return ClaimUpdateResult.empty();
             }
+            // A release later in this frame can make an entire replay
+            // unnecessary. Keep block entity restoration in its original order.
+            if (state.frame != null && state.restoringBlockEntities.isEmpty()) {
+                state.frame.retryPending = true;
+                return ClaimUpdateResult.empty();
+            }
             reconcileClientChunks(observer, state);
             retryRestoringBlockEntities(observer, state);
-            if (state.pendingRevertKeys.isEmpty() && state.pendingSendKeys.isEmpty() && !hasLightingWork(state)) {
+            if (!needsRetry(state)) {
                 removeObserverIfEmpty(observerId, state);
                 return ClaimUpdateResult.empty();
             }
@@ -969,6 +979,10 @@ public final class ProjectionClaimArbiter {
         observerClaims.lighting.apply(observer, localView, observerClaims.claimSet.getWinningClaims(),
             observerClaims.pendingLightingKeys, sourceLightingEnabled);
         observerClaims.pendingLightingKeys.clear();
+    }
+
+    private static boolean needsRetry(ObserverClaims state) {
+        return !state.pendingRevertKeys.isEmpty() || !state.pendingSendKeys.isEmpty() || hasLightingWork(state);
     }
 
     private static boolean hasLightingWork(ObserverClaims state) {
@@ -1636,6 +1650,7 @@ public final class ProjectionClaimArbiter {
         private final World localWorld;
         private final LongOpenHashSet affectedKeys;
         private LongSet detachedKeys;
+        private boolean retryPending;
         private boolean allowLightingUpdate;
 
         private ObserverFrame(Player observer, World localWorld, boolean allowLightingUpdate) {

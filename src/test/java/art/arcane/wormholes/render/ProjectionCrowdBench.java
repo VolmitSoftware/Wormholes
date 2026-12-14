@@ -178,6 +178,7 @@ public final class ProjectionCrowdBench {
                 start = System.nanoTime();
                 for (Player viewer : viewers) {
                     arbiter.beginFrame(viewer, world, false);
+                    arbiter.retryPending(viewer, world);
                     arbiter.release(viewer, portal, world, false);
                     var result = arbiter.flushFrame(viewer);
                     if (result.getBlockChanges() != 0 || result.getReverts() != cells) throw new AssertionError();

@@ -499,6 +499,34 @@ public final class ProjectionClaimArbiterChunkMemoTest {
     }
 
     @Test
+    public void retryAndFlushInspectTheSameMissingChunkOnlyOnce() {
+        var queries = new AtomicInteger();
+        var sent = new AtomicBoolean(true);
+        var revision = new AtomicLong(1);
+        var visibility = countingVisibility(queries, sent, revision, new AtomicLong(1));
+        var locations = new ArrayList<Location>();
+        var viewer = player(locations);
+        var region = world();
+        var owner = portal();
+        var arbiter = new ProjectionClaimArbiter(ignored -> availableView(region),
+            new BukkitProjectionOutput(visibility, ignored -> List.of()));
+        var cells = claims(blockData("projected"));
+        cells.get(CELL).setGlobalId(-1);
+        arbiter.submit(viewer, owner, region, cells, 2, false);
+        sent.set(false);
+        revision.incrementAndGet();
+        queries.set(0);
+        arbiter.beginFrame(viewer, region, false);
+        arbiter.retryPending(viewer, region);
+        assertEquals(0, queries.get(), "wait for the final claims before rebuilding unloaded chunks");
+        arbiter.release(viewer, owner, region, false);
+        assertEquals(1, arbiter.flushFrame(viewer).getReverts());
+        assertEquals(1, queries.get());
+        assertEquals(1, locations.size());
+        assertTrue(arbiter.isIdle());
+    }
+
+    @Test
     public void stagedDepartureOnlyRestoresChunksStillOnTheClient() {
         for (boolean keepOne : List.of(false, true)) {
             AtomicBoolean departed = new AtomicBoolean();
@@ -527,6 +555,7 @@ public final class ProjectionClaimArbiterChunkMemoTest {
             locations.clear();
             departed.set(true);
             arbiter.beginFrame(viewer, region, false);
+            arbiter.retryPending(viewer, region);
             arbiter.release(viewer, owner, region, false);
             var result = arbiter.flushFrame(viewer);
             assertEquals(2, result.getReverts());

@@ -57,11 +57,11 @@ export default {
       viewers = (await Promise.all(drivers.map(d => d.sample(request)))).flat()
       if (failure) throw failure
     }
-    async function wait(predicate, label) {
+    async function wait(predicate, label, expected = count) {
       const until = performance.now() + 60000
       do {
         await snapshot()
-        if (viewers.length === count && viewers.every(predicate)) return
+        if (viewers.length === expected && viewers.every(predicate)) return
         await context.sleep(40)
       } while (performance.now() < until)
       throw new Error('Timed out waiting for ' + label)
@@ -147,6 +147,11 @@ export default {
         if (failure) throw failure
         drivers[(i + Math.floor(i / drivers.length)) % drivers.length].connect(i, mode === 'mesh' || (mode === 'mixed' && i % 2 === 1))
         await context.sleep(110)
+        // Let each driver finish configuration before it starts another
+        // round of logins. All peers still enter the aperture together.
+        if ((i + 1) % drivers.length === 0 && i + 1 < count) {
+          await wait(v => v.ready, 'player configuration', i + 1)
+        }
       }
       await wait(v => v.ready, 'connection')
       await context.sleep(1200)
