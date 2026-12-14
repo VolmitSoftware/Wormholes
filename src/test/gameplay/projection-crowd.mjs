@@ -48,7 +48,7 @@ export default {
     const control = process.env.WORMHOLES_CONTROL === 'true'
     const flying = layout === 'grid' && process.env.WORMHOLES_FLYING === 'true'
     const locatorBar = process.env.WORMHOLES_LOCATOR_BAR !== 'false'
-    const report = context.report.crowd = { count, mode, layout, flying, control, reentry, locatorBar, commands: single ? 'setblock' : commands, settleMs, phases: [] }
+    const report = context.report.crowd = { count, mode, layout, flying, control, reentry, locatorBar, markerCells: single ? 1 : 9, commands: single ? 'setblock' : commands, settleMs, phases: [] }
     let failure
     let closing = false
     const fail = error => { if (!closing) failure ??= error }
@@ -90,7 +90,8 @@ export default {
         for (const path of ['vanilla', 'mesh']) {
           const group = viewers.filter(v => !!v.peer === (path === 'mesh'))
           const values = group.map(v => v.markers.get(phase.name) - start).sort((a, b) => a - b)
-          phase[path] = { count: group.length, median: values[Math.floor(group.length / 2)], max: values.at(-1),
+          phase[path] = { count: group.length, median: values[Math.floor(group.length / 2)],
+            p95: values[Math.ceil(0.95 * group.length) - 1], max: values.at(-1),
             bytes: group.reduce((n, v) => n + v.wireBytes, 0) }
         }
       }
@@ -164,7 +165,7 @@ export default {
         await context.sleep(1000)
       }
       await snapshot()
-      context.expect(viewers.every(v => v.emerald && !v.markers.has('removed')), 'Each viewer has a live emerald cell')
+      context.expect(viewers.every(v => v.markers.has('emerald_block') && !v.markers.has('removed')), 'Each viewer has a live emerald cell')
       const removeAt = performance.now()
       await edit('air')
       await wait(v => v.markers.has('removed'), 'clearing the same projected cells')
@@ -177,15 +178,17 @@ export default {
         await context.sleep(1000)
         await snapshot()
         context.expect(viewers.every(v => !v.markers.has('lapis_block')), 'Fresh marker has not already been counted')
+        await context.command('/whtest horizontal ticks reset', /ticksReset/)
         const returnedAt = performance.now()
         await stage(layout)
-        await wait(v => v.lapis && v.markers.has('lapis_block'), 'each returning viewer sees the edit made in their absence')
+        await wait(v => v.markers.has('lapis_block'), 'each returning viewer sees the edit made in their absence')
         latency(sample('lapis_block'), returnedAt)
         context.expect(viewers.every(v => !v.markers.has('removedAgain')), 'Fresh projection remains visible')
         const clearAt = performance.now()
         await edit('air')
         await wait(v => v.markers.has('removedAgain'), 'the same lapis cells clear after re-entry')
         latency(sample('removedAgain'), clearAt)
+        report.returnTicks = await context.command('/whtest horizontal ticks', /HORIZONTAL ticks count=/)
       }
       if (mode !== 'mesh') {
         const diagnostics = []

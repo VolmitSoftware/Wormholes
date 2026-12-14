@@ -1,6 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { ClientViewPeer, loadHarnessModule } from './clientview-client.mjs'
-import { BRICK_CELLS, CHANNEL, brickCellId, brickPaletteIds, capabilitySet, decodeS2C } from './clientview-codec.mjs'
+import { observeMarker } from './crowd-marker.mjs'
+import { CHANNEL, brickCellId, brickCellIndex, capabilitySet, decodeS2C } from './clientview-codec.mjs'
 
 // Run only on an isolated Paper 26.4 instance with the horizontal fixture installed.
 // These protocol peers acknowledge terrain but never create game windows or audio devices.
@@ -42,11 +43,9 @@ function connect(server, index, mesh, onError) {
       }
     })
   }
-  // Remember one actual projected emerald per viewer. A subsequent air packet
-  // somewhere else cannot satisfy the removal assertion.
-  const record = state => {
-    if (state && !viewer.markers.has(state)) viewer.markers.set(state, performance.now())
-  }
+  // Both protocols use the aperture's local block space for this fixture.
+  const radius = process.env.WORMHOLES_COMMAND_EDITS === 'setblock' ? 0 : 1
+  const observe = observeMarker(viewer, radius === 0)
   client.on('error', onError)
   client.on('end', reason => onError(new Error(username + ' disconnected ' + reason)))
   client.on('kick_disconnect', reason => onError(new Error(username + ' kicked ' + JSON.stringify(reason))))
@@ -80,21 +79,16 @@ function connect(server, index, mesh, onError) {
       viewer.firstUpdate ??= performance.now()
       viewer.packets++
       viewer.bytes += buffer.length
-      const blocks = packet.records ?? [packet.type << 12]
-      viewer.updates += blocks.length
-      for (const block of blocks) {
-        const state = data.blocksByStateId[block >>> 12]?.name
-        record(state)
-        if (state !== 'emerald_block' && state !== 'lapis_block' && !viewer.emerald && !viewer.lapis) continue
-        const section = packet.chunkCoordinates
-        const x = section ? (section.x << 4) + (block >> 8 & 15) : packet.location.x
-        const z = section ? (section.z << 4) + (block >> 4 & 15) : packet.location.z
+      const section = packet.chunkCoordinates
+      viewer.updates += packet.records?.length ?? 1
+      if (section && (section.x !== 0 || section.y !== 7 || section.z !== 0)) return
+      for (const block of packet.records ?? [packet.type << 12]) {
         const y = section ? (section.y << 4) + (block & 15) : packet.location.y
-        if (state === 'emerald_block') viewer.emerald ??= { x, y, z }
-        if (state === 'lapis_block') viewer.lapis ??= { x, y, z }
-        const cell = viewer.lapis ?? viewer.emerald
-        if (cell.x === x && cell.y === y && cell.z === z && ['air', 'barrier'].includes(state)) {
-          record(viewer.lapis ? 'removedAgain' : 'removed')
+        if (y !== 115) continue
+        const x = section ? block >> 8 & 15 : packet.location.x
+        const z = section ? block >> 4 & 15 : packet.location.z
+        if (Math.abs(x - 6) <= radius && Math.abs(z - 8) <= radius) {
+          observe(x - 6 + radius, z - 8 + radius, data.blocksByStateId[block >>> 12]?.name)
         }
       }
     } catch (error) { onError(error) }
@@ -112,17 +106,12 @@ function connect(server, index, mesh, onError) {
       viewer.packets++
       viewer.bytes += packet.data.length
       viewer.updates++
-      const ids = brickPaletteIds(message.brick)
-      const section = [portalKey, generation, sectionX, sectionY, sectionZ].join(',')
-      if (viewer.emerald?.section === section && brickCellId(message.brick, viewer.emerald.index) === 0) record('removed')
-      if (viewer.lapis?.section === section && brickCellId(message.brick, viewer.lapis.index) === 0) record('removedAgain')
-      if (ids.length === 1) record(peer.palette.get(ids[0])?.replace(/^minecraft:/, ''))
-      if (ids.length > 1 || ['minecraft:emerald_block', 'minecraft:lapis_block'].includes(peer.palette.get(ids[0]))) {
-        for (let index = 0; index < BRICK_CELLS; index++) {
-          const state = peer.palette.get(brickCellId(message.brick, index))
-          if (state === 'minecraft:lapis_block') viewer.lapis ??= { section, index }
-          if (state === 'minecraft:emerald_block') viewer.emerald ??= { section, index }
-          if (state) record(state.replace(/^minecraft:/, ''))
+      if (sectionX !== 0 || sectionY !== 7 || sectionZ !== 0) return
+      const stream = [portalKey, generation].join(',')
+      for (let x = -radius; x <= radius; x++) {
+        for (let z = -radius; z <= radius; z++) {
+          const id = brickCellId(message.brick, brickCellIndex(6 + x, 115, 8 + z))
+          observe(x + radius, z + radius, id === 0 ? 'air' : peer.palette.get(id)?.replace(/^minecraft:/, ''), stream)
         }
       }
     } catch (error) { onError(error) }
