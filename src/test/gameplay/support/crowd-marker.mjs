@@ -12,12 +12,16 @@ export function observeMarker(viewer, single) {
     }
     const next = state === 'barrier' ? 'air' : state
     states[z * edge + x] = next
-    if (!next || !states.every(cell => cell === next)) return
+    viewer.patch = next && states.every(cell => cell === next) ? next : undefined
+    if (!viewer.patch) return
     let marker = next
     if (next === 'air') {
       if (viewer.markers.has('lapis_block')) marker = 'removedAgain'
       else if (viewer.markers.has('emerald_block')) marker = 'removed'
-      else return
+      else {
+        viewer.firstClearAt ??= performance.now()
+        return
+      }
     }
     if (!viewer.markers.has(marker)) viewer.markers.set(marker, performance.now())
   }

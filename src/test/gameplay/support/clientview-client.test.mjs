@@ -37,6 +37,13 @@ function plate(frame, portalKey, plateRevision, bricks = CONTENT.bricks) {
 }
 
 describe('ClientViewPeer', () => {
+  it('returns each decoded message even inside a multi-frame group', (t) => {
+    const { frame, accept } = harness(t)
+    accept()
+    assert.equal(frame(CONTENT.palette).type, CONTENT.palette.type)
+    assert.equal(frame(CONTENT.portal, FLAG_LAST).type, CONTENT.portal.type)
+  })
+
   it('answers OFFER with a HELLO echoing the server data version and records the ACCEPT', (t) => {
     const { peer, sent, accept } = harness(t)
     accept()

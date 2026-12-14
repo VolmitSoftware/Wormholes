@@ -1,7 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { ClientViewPeer, loadHarnessModule } from './clientview-client.mjs'
 import { observeMarker } from './crowd-marker.mjs'
-import { CHANNEL, brickCellId, brickCellIndex, capabilitySet, decodeS2C } from './clientview-codec.mjs'
+import { CHANNEL, brickCellId, brickCellIndex, capabilitySet } from './clientview-codec.mjs'
 
 // Run only on an isolated Paper 26.4 instance with the horizontal fixture installed.
 // These protocol peers acknowledge terrain but never create game windows or audio devices.
@@ -96,9 +96,8 @@ function connect(server, index, mesh, onError) {
   if (peer) client.on('packet', (packet, meta) => {
     if (meta.name !== 'custom_payload' || packet.channel !== CHANNEL) return
     try {
-      peer.handle(packet.data, meta.state)
-      const message = decodeS2C(packet.data, peer.caps).message
-      if (message.type !== 'MESH_SECTION') return
+      const message = peer.handle(packet.data, meta.state)
+      if (message?.type !== 'MESH_SECTION') return
       const { portalKey, generation, sectionX, sectionY, sectionZ, revision } = message
       peer.send({ type: 'MESH_ACK', portalKey, generation, sectionX, sectionY, sectionZ, revision })
       if (!viewer.staged) return

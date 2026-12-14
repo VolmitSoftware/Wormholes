@@ -170,9 +170,11 @@ export class ClientViewPeer {
     this.trackGroup(frame, payload.length)
     this.checkEnvelope(frame, payload.length)
     this.apply(frame, phase, t)
-    if (!frame.last || this.state !== 'CLIENT_VIEW') return
-    if (this.settings.ack === 'coalesced') this.queueAck(frame.seq)
-    else if (this.settings.ack === 'every') this.sendAck(frame.seq)
+    if (frame.last && this.state === 'CLIENT_VIEW') {
+      if (this.settings.ack === 'coalesced') this.queueAck(frame.seq)
+      else if (this.settings.ack === 'every') this.sendAck(frame.seq)
+    }
+    return frame.message
   }
 
   record(entry) {

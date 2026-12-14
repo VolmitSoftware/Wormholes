@@ -61,3 +61,15 @@ test('setblock mode tracks a single cell, ignoring unknown palette entries', () 
   write('air')
   assert.ok(markers.has('removed'))
 })
+
+test('a delayed overwrite cannot masquerade as a still complete patch', () => {
+  const viewer = { markers: new Map() }
+  const observe = observeMarker(viewer, false)
+  for (let i = 0; i < 9; i++) observe(i % 3, Math.floor(i / 3), 'barrier')
+  assert.ok(Number.isFinite(viewer.firstClearAt))
+  assert.equal(viewer.patch, 'air')
+  observe(2, 2, 'stone')
+  assert.equal(viewer.patch, undefined)
+  observe(2, 2, 'air')
+  assert.equal(viewer.patch, 'air')
+})

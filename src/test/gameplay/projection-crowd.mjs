@@ -153,6 +153,15 @@ export default {
       console.error('initial all ms', report.firstUpdateAllMs)
       await context.sleep(settleMs)
       await snapshot()
+      for (const path of ['vanilla', 'mesh']) {
+        const group = viewers.filter(v => !!v.peer === (path === 'mesh'))
+        if (!group.length) continue
+        const clear = group.filter(v => v.firstClearAt != null)
+        report[path].clearCount = clear.length
+        if (clear.length === group.length) {
+          report[path].clearAllMs = Math.max(...clear.map(v => v.firstClearAt - stagedAt))
+        }
+      }
       sample('initial').ticks = await context.command('/whtest horizontal ticks', /HORIZONTAL ticks count=/)
       await context.command('/whtest horizontal ticks reset', /ticksReset/)
       for (const block of ['gold_block', 'diamond_block', 'emerald_block']) {
@@ -163,8 +172,9 @@ export default {
         await wait(v => v.markers.has(block), 'all viewers see ' + block)
         latency(sample(block), start)
         await context.sleep(1000)
+        await snapshot()
+        context.expect(viewers.every(v => v.patch === block), 'Every cell still shows ' + block + ' after settling')
       }
-      await snapshot()
       context.expect(viewers.every(v => v.markers.has('emerald_block') && !v.markers.has('removed')), 'Each viewer has a live emerald cell')
       const removeAt = performance.now()
       await edit('air')
@@ -207,6 +217,7 @@ export default {
         console.error('projectors', report.projectors, 'incremental edits', report.patches)
       }
       await snapshot()
+      context.expect(viewers.every(v => v.patch === 'air'), 'Every marker remains cleared')
       context.expect(!viewers.some(v => v.peer?.violationCount), 'No ClientView protocol violations')
       context.expect(viewers.every(v => !v.peer || v.peer.state === 'CLIENT_VIEW'), 'All modded peers stayed in ClientView mode')
       if (failure) throw failure
