@@ -318,7 +318,7 @@ public class ClientPortalRendererTest extends MinecraftTestBase {
         schedule.setAccessible(true);
         Method maintain = ClientPortalRenderer.class.getDeclaredMethod("maintain", portal.getClass());
         maintain.setAccessible(true);
-        Method dispatch = ClientPortalRenderer.class.getDeclaredMethod("dispatchBuilds");
+        Method dispatch = ClientPortalRenderer.class.getDeclaredMethod("dispatchBuilds", long.class);
         dispatch.setAccessible(true);
         try (MockedStatic<Minecraft> game = mockStatic(Minecraft.class);
              MockedStatic<PortalSectionMesh> meshes = mockStatic(PortalSectionMesh.class)) {
@@ -352,7 +352,8 @@ public class ClientPortalRendererTest extends MinecraftTestBase {
             set(rejoined, "contentCamera", camera);
             set(rejoined, "cullFrustum", frustum);
             maintain.invoke(renderer, rejoined);
-            dispatch.invoke(renderer);
+            // Test reconnect admission independently of time spent in the mock executor.
+            dispatch.invoke(renderer, Long.MAX_VALUE);
             assertEquals(2, get(renderer, "pendingBuilds"));
             assertEquals(2, jobs.size());
             jobs.removeFirst().run();
