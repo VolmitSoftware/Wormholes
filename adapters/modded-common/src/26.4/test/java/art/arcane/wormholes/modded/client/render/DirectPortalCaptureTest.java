@@ -39,6 +39,22 @@ public class DirectPortalCaptureTest extends MinecraftTestBase {
     }
 
     @Test
+    public void exactSamplingRequiresAnUnchangedLensAndRotationEvenForReusableViews() {
+        var capture = at(32);
+        remember(capture, false);
+        assertTrue(plan(capture));
+        assertTrue(capture.pixelAligned(camera, lens));
+        Matrix4f jittered = new Matrix4f(lens).m20(.00001f);
+        assertFalse(capture.pixelAligned(camera, jittered));
+        camera.viewRotationMatrix.rotateY(.01f);
+        assertTrue(plan(capture));
+        assertFalse(capture.pixelAligned(camera, lens));
+        nanos = 70_000_000;
+        assertFalse(plan(capture));
+        assertTrue(capture.pixelAligned(camera, lens));
+    }
+
+    @Test
     public void repeatedReuseDoesNotExtendEitherLifetime() {
         var animated = at(32);
         var stable = at(96);

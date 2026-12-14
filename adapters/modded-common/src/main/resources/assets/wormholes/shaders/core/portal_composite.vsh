@@ -30,7 +30,8 @@ void main() {
     // PortalGpuMesh indexes each aperture rectangle as four consecutive corners.
     int vertex = gl_VertexIndex & 3;
     corner = vec2(vertex == 1 || vertex == 2 ? 1.0 : 0.0, vertex >= 2 ? 1.0 : 0.0);
-    capture = (inverse(TextureMat) * gl_Position).xyw;
+    // Only reproject when the camera rotated or the projection changed since capture.
+    capture = ModelOffset.x > 0.5 ? gl_Position.xyw : (inverse(TextureMat) * gl_Position).xyw;
 #endif
 #ifdef PORTAL_COATING
     portalViewPosition = (ModelViewMat * vec4(Position, 1.0)).xyz;

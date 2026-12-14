@@ -1491,8 +1491,10 @@ public final class ClientPortalRenderer {
                 portal.direct.remember(portal.target, inverse, rootCamera, frameProjection, frameLevel.getGameTime(), animatedTree);
             }
             Matrix4f unclipped = new Matrix4f(frameProjection).mul(rotation).mul(portal.direct.inverse());
+            // ModelOffset is unused for aperture geometry. Signal exact screen sampling in both direct passes.
+            Vector3f offset = new Vector3f(portal.direct.pixelAligned(rootCamera, frameProjection) ? 1 : 0, 0, 0);
             portal.directTransform = RenderSystem.getDynamicUniforms().writeTransform(
-                new DynamicGpuData.Transform(aperture, inlineDepth ? INLINE_DEPTH : WHITE, new Vector3f(), unclipped));
+                new DynamicGpuData.Transform(aperture, inlineDepth ? INLINE_DEPTH : WHITE, offset, unclipped));
             return;
         }
         // The layer already wrote aperture depth. Only materialise a depth target once a view
