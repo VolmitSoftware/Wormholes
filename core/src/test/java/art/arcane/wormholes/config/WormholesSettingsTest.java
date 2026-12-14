@@ -1,7 +1,7 @@
 package art.arcane.wormholes.config;
 
-import art.arcane.wormholes.network.client.ClientViewExtensions;
 import art.arcane.wormholes.network.client.RemoteViewOptions;
+import art.arcane.wormholes.network.client.TravelExtension;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -119,8 +119,7 @@ class WormholesSettingsTest {
         assertEquals(1, settings.getClientView().remoteViewChunksPerTick);
         assertEquals(RemoteViewOptions.MIN_BYTES_PER_TICK, settings.getClientView().remoteViewBytesPerTick);
         assertEquals(new RemoteViewOptions(false, 4, 1, RemoteViewOptions.MIN_BYTES_PER_TICK), remote);
-        assertEquals(ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL,
-            settings.getClientView().options(5).withheldCaps());
+        assertEquals(TravelExtension.INSTANCE.capabilities(), settings.getClientView().options(5).withheldCaps());
     }
 
     @Test

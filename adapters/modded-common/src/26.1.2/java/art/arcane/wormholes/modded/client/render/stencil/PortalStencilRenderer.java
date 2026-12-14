@@ -178,6 +178,10 @@ public final class PortalStencilRenderer {
         return layers.canEnter(recursionCeiling()) && layers.remainingViews() > 0;
     }
 
+    public PortalViewSelection.Camera currentSelection() {
+        return selectionStack.getLast();
+    }
+
     public PortalViewSelection.Camera selectionCamera(CameraRenderState camera) {
         PortalViewSelection.Camera parent = selectionStack.isEmpty() ? null : selectionStack.getLast();
         return new PortalViewSelection.Camera(new Vec3d(camera.pos.x, camera.pos.y, camera.pos.z), camera.viewRotationMatrix, projection,

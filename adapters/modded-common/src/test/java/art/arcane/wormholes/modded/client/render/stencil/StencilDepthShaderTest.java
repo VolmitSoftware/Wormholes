@@ -102,7 +102,10 @@ public class StencilDepthShaderTest {
         StringBuilder result = new StringBuilder();
         for (String line : source.split("\n")) {
             String directive = line.strip();
-            if (directive.equals("#if " + DEFINE)) {
+            if (directive.equals("#ifdef PORTAL_HISTORY")) {
+                // Mask and depth passes compile without the history-only color path.
+                active = false;
+            } else if (directive.equals("#if " + DEFINE)) {
                 active = zeroToOne;
             } else if (directive.equals("#if !" + DEFINE)) {
                 active = !zeroToOne;

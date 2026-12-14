@@ -137,7 +137,21 @@ The saved Iris baseline source overlay supports only `ShaderPipelineReuse` on Mi
 
 These controls operate real client UI. They do not insert synthetic chat messages, alter renderer output or substitute screenshots for recorded playback.
 
+## Windowless projection checks
+
+Run the following from the repository root with Java 25 and the Prism 26.4 libraries cached locally.
+
+```sh
+python3.14 src/test/client/headless/compare.py previous.jar candidate.jar
+```
+
+Use two packaged Fabric 26.4 jars. Pass `--libraries` to override the Prism library directory. The compiler needs the Minecraft jar for the camera type. At runtime the benchmark loads only the benchmark classes, Wormholes, JOML and fastutil. It opens no window, sound device or network connection.
+
+The benchmark reports median CPU time and allocated bytes for a group of three openings across 512 camera poses. Each jar runs four warmups and eight timed samples for each mask. The comparison checks coverage hashes and then tests all six directions near the eye plane and world border. It does not measure game FPS or GPU work.
+
 ## Prism portal walks and frame timings on macOS
+
+These tests create a graphics window. The quiet agent requests a hidden, unfocused window at creation and suppresses later show calls. Use the windowless checks above when a native window is unacceptable.
 
 Use Java 25, FFmpeg, the quiet agent and the cached Fabric 26.4 dependencies. From the Wormholes root, run either walk or its benchmark.
 
@@ -154,3 +168,49 @@ The runner selects a Fabulously Optimized instance by its enabled Iris or mcopt 
 Each run builds the distribution jar, starts an isolated loopback Fabric server through ServerMultiplexor and launches Prism offline in a temporary copy with a hidden GPU window. Controlify is excluded to avoid a controller setup prompt. The walk checks window focus and mouse capture, tunes a Nether note block from the Overworld, waits for the server to remove it and crosses five times between portals offset by 1,024 blocks. The runner checks for the gold wall on all three Nether visits. OpenGL requires a native stencil view and visible magenta dust sent by the server. Metal requires active shading and checks the compiler log for rejected portal shaders. The Metal test mod invalidates the prepared terrain on the fifth crossing to test recovery from an empty renderer.
 
 Compare `before` with `after` for campfire smoke and removal of the note block. Compare `water` through the portal with `settled2` beside the same pool after crossing. Compare `sky` with `settled4` for cloud alignment and haze on the three trees. Metal checks for lost horizontal contrast in the sky when the post-crossing reference shows distinct clouds. Compare the `walk10`, `arrival` and `settled` screenshots in `build/reports/prism-check/` for stale geometry and lighting changes. The benchmark waits 130 ticks per scene and records 180 consecutive frame intervals with zero, one and three portals drawn. Iris repeats the three-portal scene with a 75% render scale. Run benchmarks separately for comparable median and 95th percentile frame times. These samples exclude shader startup and crossing frames.
+
+### First-person crossings on Fabric 26.4
+
+Run `python3.14 src/test/client/prism_check.py --sodium --frame` for a Nether crossing
+or use `--local-frame` for a linked pair in the Overworld. Both walks load an off-screen
+mirror, cross, back out and re-enter. The test checks camera orientation and fails if
+the renderer submits the player or a mirror copy within 0.8 blocks of the first-person
+camera in any view. It counts shadow map draws separately. Use `--metal` or `--native`
+to check the other renderers.
+
+Use `--stress` in place of `--frame` for six Nether round trips on 26.1.2 through 26.4. The player reverses immediately at each crossing while cycling through 40, 105 and 70 degrees of FOV. The test checks yaw, pitch, bounce timing and the final level. Only 26.4 checks for first-person body overlap.
+
+### Facing mirrors on Fabric 26.4
+
+Run `python3.14 src/test/client/prism_check.py --mirrors --sodium` and
+`python3.14 src/test/client/prism_check.py --mirrors --metal` to check both directions
+of an obsidian tunnel with clouds enabled. The fixture checks six completed reflections,
+the apparent height of the sky beyond the final mirror, and individual bright pixels
+on the dark perimeter while the camera turns. The modded server setting
+`recursive-mirror-depth` defaults to six. The test uses that default.
+
+### Matched camera benchmark on Fabric 26.4
+
+Run each command after the previous one exits to keep other test clients off the GPU.
+
+```sh
+python3.14 src/test/client/prism_check.py --paired --native
+python3.14 src/test/client/prism_check.py --paired --sodium
+python3.14 src/test/client/prism_check.py --paired --opengl
+python3.14 src/test/client/prism_check.py --paired --metal --plain-metal
+python3.14 src/test/client/prism_check.py --paired --metal
+```
+
+Each client measures one close opening, three openings from farther back and two camera sweeps across those three openings. The fixture first suppresses portal drawing and then enables it at the same position. The player stays connected with the links loaded throughout. Subtract the off time from the on time within each pair to estimate the extra frame time for rendering. Streaming, networking and portal preparation can still run during the baseline.
+
+The client requests 1920 × 1080, a 19-chunk render distance, 9-chunk simulation distance and unlimited FPS with VSync off. Server distance limits still apply. Metal uses the profile's world resolution and preset. The plain Metal run changes only the copied profile's `mcopt.shade` setting. The OpenGL shader run uses full portal resolution by default. Add `--portal-scale 0.5` to the paired OpenGL command to halve the width and height of the smaller views. The close opening stays at full resolution.
+
+For Metal with mcopt 2.0.3-alpha, append `--gpu-times` to either paired Metal command to record a separate GPU measurement. The GPU run disables mcopt’s refresh pacing and separate presentation queue so that fast client frames can be matched to GPU submissions. Keep the default runs for actual profile frame rates. The probe reads mcopt’s completed command buffers after each stage, groups them by client frame and reports average summed GPU duration and encoder count. It drops boundary frames and excludes frames without exactly one presentation. GPU and CPU work can overlap.
+
+The probe times 480 consecutive client frame intervals after warmup for each stage. It reports the mean, median, 95th and 99th percentiles in milliseconds and the number of frames longer than 1/60 second. Divide 1000 by the mean to get average FPS. Each camera sweep covers the same angular path over the same frame count. The measurements include CPU work and GPU submission and exclude startup and crossing. Each run saves six screenshots and checks the three destination colors.
+
+The 26.4 fixture reports `history=<stage> draws=<count>` alongside each pair. This counts actual reprojected aperture draws during the timed frames only. For a three-opening stage, subtract the count from 1,440 to get the number of freshly drawn apertures. The harness rejects any history draws during an off stage or a sample composed entirely of history. The recursive fixture reports fresh trees and reprojected roots separately. A fresh tree must draw all three layers.
+
+These sweeps rotate around a fixed eye. The renderer can reuse the same sightlines until the next world tick, with a shorter lifetime for animated content. Translating the eye requires new destination geometry and lighting. Run the walk and stationary edit checks alongside timing runs to cover those paths.
+
+Add `--repeat-turns` to `--paired` for eight extra pairs of 480-frame sweeps. The order alternates between off/on and on/off with eight warmup ticks per window. This records 3,840 frames in each condition and keeps screenshots out of those windows. Compare the mean frame intervals across equally sized windows before converting to FPS. The regular six stages still run.

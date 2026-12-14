@@ -11,6 +11,7 @@ import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.render.dh.DhPortalRendering;
 import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
+import art.arcane.wormholes.modded.mixin.client.ClientWorldCloudAccess;
 import art.arcane.wormholes.modded.mixin.client.ClientWorldExtractorAccess;
 import art.arcane.wormholes.modded.mixin.client.ClientWorldGameRendererAccess;
 import art.arcane.wormholes.modded.mixin.client.ClientWorldLevelRendererAccess;
@@ -31,6 +32,7 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.CloudRenderer;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LevelTargetBundle;
@@ -56,6 +58,7 @@ import org.joml.Vector4f;
 import org.joml.Vector4fc;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Set;
@@ -65,12 +68,15 @@ final class PortalWorldRenderer {
     private static final double SELF_HIDE_BLOCKS = 1.0D;
 
     private final LayerResources[] resources;
+    private final ArrayList<CloudRenderer> clouds = new ArrayList<>();
+    private int usedClouds;
     private final Set<ClientLevel> litLevels = Collections.newSetFromMap(new IdentityHashMap<>());
     private final ArrayDeque<LevelRenderer> renderers = new ArrayDeque<>();
     private PortalCamera camera;
     private PortalLayer currentLayer;
     private Vector4f layerClipPlane;
     private boolean shared;
+    private boolean animated;
     private ClientLevel homeLevel;
     private LevelRenderer homeRenderer;
     private LevelExtractor homeExtractor;
@@ -80,6 +86,8 @@ final class PortalWorldRenderer {
     }
 
     void beginFrame(ClientLevel level, LevelRenderer renderer, LevelExtractor extractor) {
+        usedClouds = 0;
+        animated = false;
         homeLevel = level;
         homeRenderer = renderer;
         homeExtractor = extractor;
@@ -89,6 +97,10 @@ final class PortalWorldRenderer {
                 layer.endFrame();
             }
         }
+    }
+
+    boolean animated() {
+        return animated;
     }
 
     ClientLevel homeLevel() {
@@ -112,7 +124,26 @@ final class PortalWorldRenderer {
         return shared;
     }
 
+    // CloudRenderer rotates its mesh ring on a cell change. Even siblings can wrap that
+    // ring before submission, and their uniforms must survive until each parent draws.
+    private CloudRenderer nextClouds(CloudRenderer source) {
+        if (usedClouds == clouds.size()) {
+            clouds.add(new CloudRenderer());
+        }
+        CloudRenderer view = clouds.get(usedClouds++);
+        ClientWorldCloudAccess access = (ClientWorldCloudAccess) view;
+        var texture = ((ClientWorldCloudAccess) source).wormholes$texture();
+        if (access.wormholes$texture() != texture) {
+            access.wormholes$texture(texture);
+            view.markForRebuild();
+        }
+        return view;
+    }
+
     void close() {
+        clouds.forEach(CloudRenderer::close);
+        clouds.clear();
+        usedClouds = 0;
         for (int depth = 0; depth < resources.length; depth++) {
             if (resources[depth] != null) {
                 resources[depth].close();
@@ -151,21 +182,26 @@ final class PortalWorldRenderer {
         ClientLevel previousLevel = minecraft.level;
         LayerResources layer = resources(depth);
         Similarity toDestination = view.toDestination();
-        Vec3d inner = PortalLayerMath.innerCamera(toDestination, new Vec3d(outer.pos.x, outer.pos.y, outer.pos.z));
+        var selection = PortalStencilRenderer.instance().currentSelection();
+        Vec3d inner = selection.eye();
         Vec3 innerPosition = new Vec3(inner.x(), inner.y(), inner.z());
-        Matrix4f view3 = PortalLayerMath.innerView(outer.viewRotationMatrix, toDestination);
+        Matrix4f view3 = new Matrix4f(selection.view());
         Vector4d worldPlane = PortalLayerMath.destinationPlane(view.surface(), toDestination, CLIP_MARGIN);
         Vector4f clipPlane = PortalLayerMath.clipPlane(PortalLayerMath.viewPlane(worldPlane, inner, view3), projection);
-        Frustum frustum = new Frustum(view3,
-            PortalLayerMath.cullingProjection(projection, ClientRenderAccess.zeroToOneDepth()));
-        frustum.prepare(inner.x(), inner.y(), inner.z());
+        Frustum frustum = selection.frustum();
         EnvironmentAttributeProbe probe = ClientWorldLoader.portalProbe(destination, innerPosition);
         LocalPlayer player = minecraft.player;
         PortalCamera portalCamera = layer.camera();
         portalCamera.place(destination, player, innerPosition, view3, projection, frustum, probe,
             showsPlayer(view, player, destination, innerPosition));
         CameraPoseAccess pose = (CameraPoseAccess) (Camera) portalCamera;
-        pose.wormholes$fogType(pose.wormholes$calculateFogType());
+        Vec3d sample = view.exit().fogSample(inner);
+        pose.wormholes$position(new Vec3(sample.x(), sample.y(), sample.z()));
+        try {
+            pose.wormholes$fogType(pose.wormholes$calculateFogType());
+        } finally {
+            pose.wormholes$position(innerPosition);
+        }
         boolean sharedRenderer = renderer == homeRenderer || renderers.contains(renderer);
         LevelRenderState state = layer.state();
         PortalLevelRendererAccess rendererAccess = (PortalLevelRendererAccess) renderer;
@@ -174,6 +210,8 @@ final class PortalWorldRenderer {
         ClientWorldGameRendererAccess lightAccess = (ClientWorldGameRendererAccess) gameRenderer;
         LevelRenderState previousRendererState = rendererAccess.wormholes$portalState();
         LevelRenderState previousExtractorState = extractorAccess.wormholes$portalState();
+        ClientWorldLevelRendererAccess worldAccess = (ClientWorldLevelRendererAccess) renderer;
+        CloudRenderer previousClouds = renderer.cloudRenderer();
         LevelTargetBundle previousTargets = rendererAccess.wormholes$targets();
         SubmitNodeStorage previousSubmits = rendererAccess.wormholes$submits();
         FeatureRenderDispatcher previousFeatures = rendererAccess.wormholes$features();
@@ -190,6 +228,7 @@ final class PortalWorldRenderer {
         Vector4f previousClipPlane = layerClipPlane;
         boolean previousShared = shared;
         Lighting lighting = gameAccess.wormholes$lighting();
+        boolean changeLighting = destination.dimensionType().cardinalLightType() != previousLevel.dimensionType().cardinalLightType();
         DeltaTracker deltaTracker = minecraft.getDeltaTracker();
         float partialTicks = deltaTracker.getGameTimeDeltaPartialTick(false);
         Matrix4fStack modelView = RenderSystem.getModelViewStack();
@@ -216,7 +255,9 @@ final class PortalWorldRenderer {
                     lightAccess.wormholes$lightmap(lightmap);
                     refreshLightmap(gameRenderer, destination, lightmap, layer);
                 }
-                lighting.updateLevel(destination.dimensionType().cardinalLightType());
+                if (changeLighting) {
+                    lighting.updateLevel(destination.dimensionType().cardinalLightType());
+                }
                 FogData fog = gameAccess.wormholes$fogRenderer().setupFog(portalCamera, minecraft.options.getEffectiveRenderDistance(), deltaTracker,
                     gameRenderer.bossOverlayWorldDarkening(partialTicks), destination, false);
                 fillCamera(state.cameraRenderState, outer, portalCamera, innerPosition, view3, projection, frustum, fog);
@@ -224,7 +265,7 @@ final class PortalWorldRenderer {
                 updateGlobals(layer, gameRenderer.gameRenderState(), destination, partialTicks, innerPosition);
                 RenderSystem.setProjectionMatrix(layer.projection(projection, clipPlane), ProjectionType.PERSPECTIVE);
                 RenderSystem.setShaderFog(fogSlice);
-                ((ClientWorldLevelRendererAccess) renderer).wormholes$levelRenderState(state);
+                worldAccess.wormholes$levelRenderState(state);
                 ((ClientWorldExtractorAccess) extractor).wormholes$levelRenderState(state);
                 rendererAccess.wormholes$targets(layer.targets());
                 rendererAccess.wormholes$submits(layer.submits());
@@ -256,7 +297,17 @@ final class PortalWorldRenderer {
                 if (highlight != null) {
                     highlight.submit(state, layer.submits());
                 }
-                renderer.render(gameAccess.wormholes$resourcePool(), false, state.cameraRenderState, fogSlice, false);
+                animated |= !state.entityRenderStates.isEmpty() || !state.blockEntityRenderStates.isEmpty()
+                    || !state.particlesRenderState.particles.isEmpty() || !state.blockBreakingRenderStates.isEmpty()
+                    || !state.weatherRenderState.rainColumns.isEmpty() || !state.weatherRenderState.snowColumns.isEmpty();
+                CloudRenderer viewClouds = nextClouds(previousClouds);
+                worldAccess.wormholes$cloudRenderer(viewClouds);
+                try {
+                    renderer.render(gameAccess.wormholes$resourcePool(), false, state.cameraRenderState, fogSlice, false);
+                } finally {
+                    worldAccess.wormholes$cloudRenderer(previousClouds);
+                    viewClouds.endFrame();
+                }
             } finally {
                 try {
                     try {
@@ -280,12 +331,14 @@ final class PortalWorldRenderer {
                     rendererAccess.wormholes$targets(previousTargets);
                     rendererAccess.wormholes$entityOutline(previousOutline);
                     ((ClientWorldExtractorAccess) extractor).wormholes$levelRenderState(previousExtractorState);
-                    ((ClientWorldLevelRendererAccess) renderer).wormholes$levelRenderState(previousRendererState);
+                    worldAccess.wormholes$levelRenderState(previousRendererState);
                     RenderSystem.isRenderingLevel = previousRenderingLevel;
                     RenderSystem.setShaderFog(previousFog);
                     RenderSystem.setProjectionMatrix(previousProjection, previousProjectionType);
                     RenderSystem.setGlobalSettingsUniform(previousGlobals);
-                    lighting.updateLevel(previousLevel.dimensionType().cardinalLightType());
+                    if (changeLighting) {
+                        lighting.updateLevel(previousLevel.dimensionType().cardinalLightType());
+                    }
                     lightAccess.wormholes$lightmap(previousLightmap);
                     if (contextPushed) {
                         ClientWorldLoader.popRenderContext();
@@ -308,7 +361,7 @@ final class PortalWorldRenderer {
     private LayerResources resources(int depth) {
         LayerResources layer = resources[depth];
         if (layer == null) {
-            layer = new LayerResources(depth);
+            layer = new LayerResources();
             resources[depth] = layer;
         }
         return layer;

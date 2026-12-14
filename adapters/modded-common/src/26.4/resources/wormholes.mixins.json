@@ -182,6 +182,7 @@
     "client.SodiumFirstBuildsTaskMixin",
     "client.SodiumArrivalSectionMixin",
     "client.SodiumPortalUniformsMixin",
+    "client.SodiumSectionTimeMixin",
     "client.SodiumPortalDrawsMixin",
     "client.SodiumTerrainProgramsMixin",
     "client.SodiumMeshAmbientOcclusionMixin",

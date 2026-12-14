@@ -23,6 +23,39 @@ import static org.mockito.Mockito.when;
 
 public class PortalViewSelectionTest extends MinecraftTestBase {
     @Test
+    public void cullingWindowKeepsEdgeSamplesAndRejectsTerrainOutsideTheParent() {
+        Matrix4f projection = new Matrix4f().setPerspective((float) Math.toRadians(90), 1, 0.05F, 200);
+        var bounds = new PortalViewSelection.Window(-0.8, -0.5, 0.3, 0.5)
+            .intersect(new PortalViewSelection.Window(0.1, -0.2, 0.9, 0.9));
+        var frustum = new org.joml.FrustumIntersection(bounds.crop(projection));
+        assertTrue(frustum.testPoint(1, -2, -10));
+        assertTrue(frustum.testPoint(3, 5, -10));
+        assertFalse(frustum.testPoint(4, 0, -10));
+        assertFalse(frustum.testPoint(-1, 0, -10));
+        assertFalse(frustum.testPoint(2, -3, -10));
+        assertFalse(frustum.testPoint(2, 6, -10));
+        assertTrue(new org.joml.FrustumIntersection(projection).testPoint(4, 0, -10));
+    }
+
+    @Test
+    public void fogSamplesStayInsideTheVisibleExitEvenForOffsetEyes() {
+        var source = surface(0, 0, ShapeDescriptor.FULL, 15L);
+        for (var axes : List.of(AxisPermutation.IDENTITY, AxisPermutation.of(Face.S, Face.U, Face.W),
+            AxisPermutation.of(Face.E, Face.S, Face.D))) {
+            Similarity transform = Similarity.of(OpticTransform.of(axes, 12, -3, 7), 2);
+            PortalSurface exit = source.through(transform);
+            for (var eye : List.of(new Vec3d(1, 1, 3), new Vec3d(10, -7, 12))) {
+                Vec3d sample = exit.fogSample(transform.point(eye));
+                assertTrue(exit.servesEye(sample));
+                assertTrue(exit.signedDistance(sample) < 0.001);
+                Vec3d local = transform.inverse().point(sample);
+                assertTrue(local.x() > 0 && local.x() < 2);
+                assertTrue(local.y() > 0 && local.y() < 2);
+            }
+        }
+    }
+
+    @Test
     public void smallOpeningsKeepTheirResolutionThroughMinorCameraMotion() {
         PortalViewSelection.Window half = new PortalViewSelection.Window(-0.5, -0.5, 0.5, 0.5);
         assertTrue(half.smallOpening(true));

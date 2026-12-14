@@ -5,10 +5,14 @@ import java.util.UUID;
 import art.arcane.optics.frame.Similarity;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.modded.MinecraftTestBase;
+import art.arcane.wormholes.modded.seamless.RemoteRoute;
+import art.arcane.wormholes.modded.seamless.RemoteViewerConnection;
+import art.arcane.wormholes.modded.seamless.RouteWindow;
 import art.arcane.wormholes.network.client.TravelMessage;
 import art.arcane.wormholes.render.client.session.ClientViewTravel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ServerPlayerGameMode;
@@ -29,12 +33,19 @@ import static org.mockito.Mockito.*;
 public class PortalMiningTest extends MinecraftTestBase {
     private static final BlockPos BLOCK = new BlockPos(70, 64, 70);
     private final ServerLevel world = mock(ServerLevel.class);
+    private final RemoteRoute route = new RemoteRoute(new RemoteRoute.Key(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()),
+        world, Vec3d.ZERO, new RouteWindow(4, 4, 2), 1);
     private final BlockState stone = mock(BlockState.class);
     private final TravelMessage.PortalUse target = new TravelMessage.PortalUse(UUID.randomUUID(), 1, false, BLOCK.asLong());
     private final PortalPick pick;
     private final MinecraftClientViewService.InteractionHook allow = (player, hand, hit, attack) -> InteractionResult.PASS;
 
     public PortalMiningTest() {
+        route.opened(true);
+        route.viewer(mock(RemoteViewerConnection.class));
+        route.stream().markDelivered(net.minecraft.world.level.ChunkPos.pack(4, 4));
+        when(world.isInWorldBounds(BLOCK)).thenReturn(true);
+        when(world.hasChunkAt(BLOCK)).thenReturn(true);
         var arm = mock(TravelMessage.TravelBegin.class);
         when(arm.sourceToDestination()).thenReturn(Similarity.IDENTITY);
         pick = new PortalPick(arm, Vec3d.ZERO, new BlockHitResult(Vec3.atCenterOf(BLOCK), Direction.NORTH, BLOCK, false));
@@ -78,7 +89,7 @@ public class PortalMiningTest extends MinecraftTestBase {
         }
 
         void tick(int tick) {
-            mining.tick(session, actor, tick, allow, ignored -> new PortalPick.Target(world, pick));
+            mining.tick(session, actor, tick, allow, ignored -> new PortalPick.Target(route, pick));
         }
     }
 
@@ -99,6 +110,8 @@ public class PortalMiningTest extends MinecraftTestBase {
         first.hold(2, 4);
         first.tick(2);
         verify(first.mode).destroyBlock(BLOCK);
+        verify(route.viewer()).send(argThat(p -> p instanceof ClientboundBlockUpdatePacket update
+            && update.getPos().equals(BLOCK) && update.getBlockState().isAir()));
         verify(second.mode, never()).destroyBlock(BLOCK);
         verify(first.session).sendTravel(isA(TravelMessage.BlockBroken.class));
         verify(second.session, never()).sendTravel(isA(TravelMessage.BlockBroken.class));
@@ -113,6 +126,8 @@ public class PortalMiningTest extends MinecraftTestBase {
         denied.hold(1, 1);
         denied.tick(1);
         verify(denied.mode).destroyBlock(BLOCK);
+        verify(route.viewer()).send(argThat(p -> p instanceof ClientboundBlockUpdatePacket update
+            && update.getPos().equals(BLOCK) && update.getBlockState() == stone));
         verify(denied.session).sendTravel(new TravelMessage.BreakProgress(1, -1));
         verify(denied.session, never()).sendTravel(isA(TravelMessage.BlockBroken.class));
     }

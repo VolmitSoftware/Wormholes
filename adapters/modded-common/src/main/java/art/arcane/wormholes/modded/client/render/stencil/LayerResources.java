@@ -24,11 +24,9 @@ import org.lwjgl.system.MemoryStack;
 import java.nio.ByteBuffer;
 
 final class LayerResources implements AutoCloseable {
-    private static final int UNIFORM_USAGE = GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST;
     private static final int VISIBLE_SECTIONS = 4096;
     private static final int NEARBY_SECTIONS = 64;
 
-    private final int depth;
     private final LevelRenderState state = new LevelRenderState();
     private final LevelTargetBundle targets = new LevelTargetBundle();
     private final SubmitNodeStorage submits = new SubmitNodeStorage();
@@ -39,13 +37,7 @@ final class LayerResources implements AutoCloseable {
     private RenderBuffers buffers;
     private FeatureRenderDispatcher features;
     private GlobalSettingsUniform globals;
-    private GpuBuffer projection;
-    private GpuBuffer fog;
     private boolean used;
-
-    LayerResources(int depth) {
-        this.depth = depth;
-    }
 
     LevelRenderState state() {
         return state;
@@ -93,28 +85,26 @@ final class LayerResources implements AutoCloseable {
     }
 
     GpuBufferSlice projection(Matrix4fc matrix, Vector4fc clipPlane) {
-        if (projection == null) {
-            projection = RenderSystem.getDevice().createBuffer(() -> "Wormholes portal layer " + depth + " projection", UNIFORM_USAGE,
-                PortalClipShaders.PROJECTION_UBO_SIZE);
-        }
         try (MemoryStack stack = MemoryStack.stackPush()) {
             ByteBuffer data = Std140Builder.onStack(stack, PortalClipShaders.PROJECTION_UBO_SIZE).putMat4f(matrix).putVec4(clipPlane).get();
-            RenderSystem.getDevice().createCommandEncoder().writeToBuffer(projection.slice(), data);
+            return upload(data);
         }
-        return projection.slice();
     }
 
     GpuBufferSlice fog(FogData data) {
-        if (fog == null) {
-            fog = RenderSystem.getDevice().createBuffer(() -> "Wormholes portal layer " + depth + " fog", UNIFORM_USAGE, FogRenderer.FOG_UBO_SIZE);
-        }
         try (MemoryStack stack = MemoryStack.stackPush()) {
             ByteBuffer bytes = Std140Builder.onStack(stack, FogRenderer.FOG_UBO_SIZE).putVec4(data.color).putFloat(data.environmentalStart)
                 .putFloat(data.environmentalEnd).putFloat(data.renderDistanceStart).putFloat(data.renderDistanceEnd).putFloat(data.skyEnd)
                 .putFloat(data.cloudEnd).get();
-            RenderSystem.getDevice().createCommandEncoder().writeToBuffer(fog.slice(), bytes);
+            return upload(bytes);
         }
-        return fog.slice(0L, FogRenderer.FOG_UBO_SIZE);
+    }
+
+    // Siblings reuse this layer while the GPU can still be reading the previous view.
+    private static GpuBufferSlice upload(ByteBuffer bytes) {
+        var device = RenderSystem.getDevice();
+        return device.createCommandEncoder().transientMemory().uploadGpu(bytes,
+            device.getDeviceInfo().limits().minUniformOffsetAlignment(), GpuBuffer.USAGE_UNIFORM);
     }
 
     void endFrame() {
@@ -138,14 +128,6 @@ final class LayerResources implements AutoCloseable {
         if (globals != null) {
             globals.close();
             globals = null;
-        }
-        if (projection != null) {
-            projection.close();
-            projection = null;
-        }
-        if (fog != null) {
-            fog.close();
-            fog = null;
         }
     }
 }

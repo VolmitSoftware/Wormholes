@@ -93,8 +93,8 @@ public class PortalPipelinesTest {
             assertTrue(fixture.descriptors.isEmpty());
             fixture.bank.prepare();
             fixture.bank.prepare();
-            assertEquals(20, fixture.descriptors.size());
-            assertEquals(20, fixture.products.size());
+            assertEquals(21, fixture.descriptors.size());
+            assertEquals(21, fixture.products.size());
             int rgss = 0;
             int reflected = 0;
             int cutout = 0;
@@ -128,13 +128,14 @@ public class PortalPipelinesTest {
                 }
             }
             assertSame(fixture.product("portal_composite"), fixture.bank.composite(fixture.pass));
+            assertSame(fixture.product("portal_direct"), fixture.bank.direct(fixture.pass));
             assertSame(fixture.product("portal_composite_shape"), fixture.bank.compositeShape(fixture.pass));
             assertSame(fixture.product("portal_feather"), fixture.bank.feather(fixture.pass));
             assertSame(fixture.product("portal_layer"), fixture.bank.layer(fixture.pass));
             assertSame(fixture.product("portal_scene_depth"), fixture.bank.sceneDepth(fixture.pass));
             assertSame(fixture.product("portal_pack_depth"), fixture.bank.packDepth(false, fixture.pass));
             assertSame(fixture.product("portal_pack_region_probe"), fixture.bank.packDepth(true, fixture.pass));
-            assertEquals(20, fixture.descriptors.size());
+            assertEquals(21, fixture.descriptors.size());
             fixture.bank.close();
             fixture.bank.close();
             for (CompiledRenderPipeline product : fixture.products.values()) {

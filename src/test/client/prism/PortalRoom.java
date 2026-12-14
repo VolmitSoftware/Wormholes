@@ -3,6 +3,8 @@ package prism;
 import art.arcane.wormholes.door.DoorItemIdentity;
 import art.arcane.wormholes.modded.MinecraftDoorItems;
 import art.arcane.wormholes.modded.MinecraftPortal;
+import art.arcane.wormholes.portal.DimensionalPortalKind;
+import art.arcane.wormholes.transit.OrientationPolicy;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.Items;
@@ -51,6 +53,8 @@ public final class PortalRoom implements ModInitializer {
     private ArmorStand stand;
     private net.minecraft.world.item.ItemStack pickaxe;
     private static final BlockPos WALL = SOURCE.offset(1, 1, -1);
+    private static final OrientationPolicy ORIENTATION = PortalRoom.class.getResource("snap") != null
+        ? OrientationPolicy.SNAP : PortalRoom.class.getResource("frame") != null ? OrientationPolicy.FRAME : null;
     private static final boolean INTERACTION = PortalRoom.class.getResource("interaction") != null;
     private static final BlockPos CONTROL = SOURCE.offset(-3, 1, -3);
 
@@ -104,6 +108,80 @@ public final class PortalRoom implements ModInitializer {
             }
             return;
         }
+        if (PortalRoom.class.getResource("local-frame") != null) {
+            if (player == null) {
+                player = current;
+                var runtime = WormholesModRuntime.forServer(server);
+                var level = server.overworld();
+                var source = build(runtime, player, level, SOURCE);
+                var exit = build(runtime, player, level, SOURCE.offset(16, 0, 0));
+                build(runtime, player, level, SOURCE.offset(-8, 0, -10)).setMirrorMode(true);
+                if (!runtime.portals().link(player, source.getId(), exit.getId())
+                    || !runtime.portals().link(player, exit.getId(), source.getId())) {
+                    throw new IllegalStateException("Could not link local portals");
+                }
+                player.teleportTo(level, 101.5, 80, 98.7, Set.of(), 0, 0, false);
+            }
+            return;
+        }
+        if (PortalRoom.class.getResource("shore") != null) {
+            var level = server.overworld();
+            if (player == null) {
+                player = current;
+                var runtime = WormholesModRuntime.forServer(server);
+                var source = shorePortal(runtime, level, new BlockPos(155, 103, -96), true);
+                var exit = shorePortal(runtime, level, new BlockPos(100, 63, -427), false);
+                if (!runtime.portals().link(player, source.getId(), exit.getId())) {
+                    throw new IllegalStateException("Could not link shore portals");
+                }
+                // Leave cutout geometry in the region even when the targeted cane is broken.
+                level.setBlockAndUpdate(new BlockPos(103, 63, -424), Blocks.SUGAR_CANE.defaultBlockState());
+                player.setGameMode(net.minecraft.world.level.GameType.CREATIVE);
+                player.setItemInHand(InteractionHand.MAIN_HAND, Items.SUGAR_CANE.getDefaultInstance());
+                player.teleportTo(level, 157.3, 103, -94.5, Set.of(), 90, 23, false);
+            }
+            boolean present = level.getBlockState(new BlockPos(101, 63, -425)).is(Blocks.SUGAR_CANE);
+            if (placed != present) {
+                placed = present;
+                System.out.println("PRISM_LINKED edit=" + ++menuTicks + " placed=" + present);
+            }
+            return;
+        }
+        if (PortalRoom.class.getResource("linked") != null || PortalRoom.class.getResource("nearby") != null) {
+            var level = server.overworld();
+            BlockPos exit = SOURCE.offset(PortalRoom.class.getResource("nearby") != null ? 10 : 64, 0, 0);
+            if (player == null) {
+                player = current;
+                var runtime = WormholesModRuntime.forServer(server);
+                var source = build(runtime, player, level, SOURCE);
+                var target = build(runtime, player, level, exit);
+                if (!runtime.portals().link(player, source.getId(), target.getId())) {
+                    throw new IllegalStateException("Could not link portals");
+                }
+                // Only the virtual camera behind the exit is wet. Keep the opening dry.
+                level.setBlock(exit.offset(1, 1, -2), Blocks.WATER.defaultBlockState(),
+                    net.minecraft.world.level.block.Block.UPDATE_CLIENTS | net.minecraft.world.level.block.Block.UPDATE_SKIP_ON_PLACE);
+                for (int x = 0; x < 3; x++) {
+                    level.setBlockAndUpdate(exit.offset(x, 1, 2), Blocks.STONE.defaultBlockState());
+                }
+                player.setGameMode(net.minecraft.world.level.GameType.CREATIVE);
+                player.setItemInHand(InteractionHand.MAIN_HAND, Items.EMERALD_BLOCK.getDefaultInstance());
+                player.teleportTo(level, 101.5, 80, 98.7, Set.of(), 0, 0, false);
+            }
+            boolean present = false;
+            for (int x = 0; x < 3; x++) {
+                present |= level.getBlockState(exit.offset(x, 1, 1)).is(Blocks.EMERALD_BLOCK);
+            }
+            if (placed != present) {
+                placed = present;
+                System.out.println("PRISM_LINKED edit=" + ++menuTicks + " placed=" + present);
+                if (menuTicks == 16) {
+                    level.setBlock(exit.offset(1, 1, 0), Blocks.WATER.defaultBlockState(),
+                        net.minecraft.world.level.block.Block.UPDATE_CLIENTS | net.minecraft.world.level.block.Block.UPDATE_SKIP_ON_PLACE);
+                }
+            }
+            return;
+        }
         if (PortalRoom.class.getResource("benchmark") != null) {
             if (player == null) {
                 player = current;
@@ -122,6 +200,18 @@ public final class PortalRoom implements ModInitializer {
                     || !runtime.portals().link(current, exit.getId(), source.getId())) {
                     throw new IllegalStateException("Could not link the Prism test portals");
                 }
+                if (ORIENTATION != null) {
+                    // An off-screen mirror still tracks the observer as they leave the level.
+                    build(runtime, current, server.overworld(), SOURCE.offset(-8, 0, -10)).setMirrorMode(true);
+                    build(runtime, current, nether, EXIT.offset(-8, 0, -10)).setMirrorMode(true);
+                    for (var portal : List.of(source, exit)) {
+                        portal.setDimensionalKind(DimensionalPortalKind.NETHER);
+                        portal.setCounterpartId(portal == source ? exit.getId() : source.getId());
+                        portal.setOrientation(ORIENTATION);
+                        portal.setGravityRotationEnabled(true);
+                        portal.setMembrane(false);
+                    }
+                }
             }
             player = current;
             denied = false;
@@ -130,6 +220,10 @@ public final class PortalRoom implements ModInitializer {
             placed = filled = false;
             craftingTicks = 0;
             stand = null;
+            if (ORIENTATION != null) {
+                player.teleportTo(server.overworld(), 101.5, 80, 98.7, Set.of(), 0, 0, false);
+                return;
+            }
             nether.setBlockAndUpdate(NOTE, Blocks.NOTE_BLOCK.defaultBlockState());
             nether.setBlockAndUpdate(EXIT.offset(0, 0, 3), Blocks.CAMPFIRE.defaultBlockState());
             // Cast across the dry strip and water on the return walk.
@@ -275,6 +369,40 @@ public final class PortalRoom implements ModInitializer {
         var runtime = WormholesModRuntime.forServer(server);
         var level = server.overworld();
         server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "time set 3500");
+        if (PortalRoom.class.getResource("mirrors") != null) {
+            for (BlockPos pos : BlockPos.betweenClosed(SOURCE.offset(-2, -1, -3), SOURCE.offset(4, 4, 3))) {
+                int x = pos.getX() - SOURCE.getX(), y = pos.getY() - SOURCE.getY(), z = pos.getZ() - SOURCE.getZ();
+                boolean side = x == -1 || x == 3;
+                boolean frame = Math.abs(z) == 3 && (x < 0 || x > 2 || y > 2);
+                var block = y == 3 && x == 1 && z == 0 ? Blocks.GLOWSTONE
+                    : side || frame || y == -1 || y == 3 ? Blocks.OBSIDIAN : Blocks.AIR;
+                level.setBlockAndUpdate(pos, block.defaultBlockState());
+            }
+            for (int side : new int[]{-1, 1}) {
+                List<BlockPos> cells = new ArrayList<>();
+                for (int x = 0; x < 3; x++) {
+                    for (int y = 0; y < 3; y++) cells.add(SOURCE.offset(x, y, side * 3));
+                }
+                var mirror = runtime.portals().create(player.getUUID(), level, cells, PortalType.PORTAL, new Vec3(0, 0, -side));
+                mirror.setMirrorMode(true);
+                mirror.setAmbientStyle(AmbientParticleStyle.OFF);
+            }
+            player.teleportTo(level, 100.7, 80, 100.5, Set.of(), 0, 0, false);
+            return;
+        }
+        if (PortalRoom.class.getResource("recursive") != null) {
+            var exit = build(runtime, player, level, SOURCE.offset(0, 0, -4));
+            var source = build(runtime, player, level, SOURCE);
+            if (!runtime.portals().link(player, source.getId(), exit.getId())) {
+                throw new IllegalStateException("Could not link recursive portal");
+            }
+            for (int y = 0; y < 3; y++) {
+                level.setBlockAndUpdate(SOURCE.offset(-1, y, 0), Blocks.EMERALD_BLOCK.defaultBlockState());
+                level.setBlockAndUpdate(SOURCE.offset(3, y, 0), Blocks.REDSTONE_BLOCK.defaultBlockState());
+            }
+            player.teleportTo(level, 101.5, 80, 98.9, Set.of(), 180, 0, false);
+            return;
+        }
         for (int i = -1; i <= 1; i++) {
             BlockPos foot = SOURCE.offset(i * 5, 0, 0);
             BlockPos exit = SOURCE.offset(64 + i * 20, 0, 0);
@@ -301,6 +429,24 @@ public final class PortalRoom implements ModInitializer {
         player.teleportTo(level, 101.5, 80, 98.9, Set.of(), 180, 0, false);
     }
 
+    private MinecraftPortal shorePortal(WormholesModRuntime runtime, ServerLevel level, BlockPos start, boolean east) {
+        for (BlockPos pos : BlockPos.betweenClosed(start.offset(-5, -2, -5), start.offset(8, -1, 8))) {
+            boolean channel = pos.getX() == 102 && Math.abs(pos.getZ() - start.getZ()) < 5;
+            var floor = east || pos.getY() < 62 ? Blocks.STONE : channel ? Blocks.WATER : Blocks.SAND;
+            level.setBlockAndUpdate(pos, floor.defaultBlockState());
+        }
+        List<BlockPos> cells = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            for (int y = 0; y < 4; y++) {
+                cells.add(start.offset(east ? 0 : i, y, east ? i : 0));
+            }
+        }
+        var portal = runtime.portals().create(player.getUUID(), level, cells, PortalType.WORMHOLE,
+            east ? new Vec3(1, 0, 0) : new Vec3(0, 0, -1));
+        portal.setAmbientStyle(AmbientParticleStyle.OFF);
+        return portal;
+    }
+
     private static MinecraftPortal build(WormholesModRuntime runtime, ServerPlayer player, ServerLevel level, BlockPos foot) {
         var floor = level == runtime.server().overworld() ? Blocks.STONE : Blocks.DIAMOND_BLOCK;
         List<BlockPos> cells = new ArrayList<>();
@@ -313,8 +459,17 @@ public final class PortalRoom implements ModInitializer {
             }
             level.setBlockAndUpdate(pos, block.defaultBlockState());
         }
-        for (int x = 0; x < 3; x++) {
-            for (int y = 0; y < 3; y++) {
+        int size = ORIENTATION != null ? 4 : 3;
+        if (ORIENTATION != null) {
+            for (int i = 0; i < size; i++) {
+                for (int side : new int[]{-1, size}) {
+                    level.setBlockAndUpdate(foot.offset(i, side, 0), Blocks.OBSIDIAN.defaultBlockState());
+                    level.setBlockAndUpdate(foot.offset(side, i, 0), Blocks.OBSIDIAN.defaultBlockState());
+                }
+            }
+        }
+        for (int x = 0; x < size; x++) {
+            for (int y = 0; y < size; y++) {
                 cells.add(foot.offset(x, y, 0));
             }
         }

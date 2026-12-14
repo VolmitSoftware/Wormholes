@@ -1,6 +1,7 @@
 package art.arcane.wormholes.modded.mixin.client;
 
 import com.mojang.renderpearl.api.textures.GpuSampler;
+import net.minecraft.client.renderer.CloudRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.SkyRenderer;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
@@ -13,6 +14,10 @@ public interface ClientWorldLevelRendererAccess {
     @Mutable
     @Accessor("levelRenderState")
     void wormholes$levelRenderState(LevelRenderState state);
+
+    @Mutable
+    @Accessor("cloudRenderer")
+    void wormholes$cloudRenderer(CloudRenderer renderer);
 
     @Accessor("skyRenderer")
     void wormholes$skyRenderer(SkyRenderer renderer);

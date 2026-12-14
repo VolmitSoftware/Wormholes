@@ -176,6 +176,12 @@ public final class ClientPortalRenderer {
     private final PortalFrameStats stats = PortalFrameStats.instance();
     private StreamedShading shading = StreamedShading.NONE;
     private boolean shadingActive;
+    private boolean directRoots;
+    private boolean inlineDepth;
+    private static final Vector4fc INLINE_DEPTH = new Vector4f(1, 1, 1, 0);
+    private final PortalReprojection<Portal> directHistory = new PortalReprojection<>();
+    private boolean reprojecting;
+    private boolean animatedViews;
     private TextureTarget portalLayer;
     private TextureTarget portalViewDepth;
     private PortalGpuMesh layerMesh;
@@ -671,6 +677,7 @@ public final class ClientPortalRenderer {
     }
 
     public void discardFrame() {
+        directHistory.forget();
         visible.clear();
         shaded.clear();
         buildDemand.clear();
@@ -698,6 +705,7 @@ public final class ClientPortalRenderer {
         portal.tableRow = -1;
         portal.planParent = null;
         portal.plannedDemand = null;
+        portal.directTransform = null;
         portal.plannedEnvironment = false;
     }
 
@@ -893,12 +901,25 @@ public final class ClientPortalRenderer {
         }
         stats.gpuStart();
         tableFrame = planTable(minecraft, dimensions);
-        for (Portal portal : portals.values()) {
-            if (streamedViewPath != WormholesClientConfig.StreamedViewPath.MERGED && streamedRoot(portal, minecraft)) {
+        animatedViews = false;
+        directRoots = canDrawDirectly(minecraft, dimensions);
+        inlineDepth = directRoots && MetalPortalTaa.available();
+        reprojecting = directRoots && canReproject();
+        if (!reprojecting) {
+            directHistory.forget();
+        }
+        if (directRoots) {
+            // Direct planning already selected all visible roots in draw order.
+            for (Portal portal : planned) {
                 renderRoot(portal, main, dimensions);
             }
-        }
-        if (streamedViewPath == WormholesClientConfig.StreamedViewPath.MERGED) {
+        } else if (streamedViewPath != WormholesClientConfig.StreamedViewPath.MERGED) {
+            for (Portal portal : portals.values()) {
+                if (streamedRoot(portal, minecraft)) {
+                    renderRoot(portal, main, dimensions);
+                }
+            }
+        } else {
             renderMerged(main, dimensions);
             if (anyStyled) {
                 for (Portal portal : portals.values()) {
@@ -907,6 +928,16 @@ public final class ClientPortalRenderer {
                     }
                 }
             }
+        }
+        if (directRoots && !reprojecting && planned.equals(visible)) {
+            boolean complete = true;
+            for (Portal portal : visible) {
+                PortalViewport area = portal.viewport;
+                if (area.x() == 0 || area.y() == 0 || area.x() + area.width() >= frameWidth || area.y() + area.height() >= frameHeight) {
+                    complete = false;
+                }
+            }
+            directHistory.remember(rootCamera, frameProjection, visible, frameLevel.getGameTime(), complete, animatedViews);
         }
         stats.gpuStop();
         if (shadedMaterials != null && packFrames()) {
@@ -928,7 +959,9 @@ public final class ClientPortalRenderer {
             }
         }
         stats.phase(FramePhase.RESIDENCY);
-        warmUndrawnViews(minecraft, dimensions);
+        if (!directRoots || visible.size() < portals.size()) {
+            warmUndrawnViews(minecraft, dimensions);
+        }
         stats.endPhase(FramePhase.RESIDENCY);
         stats.phase(FramePhase.BUILDS);
         dispatchBuilds();
@@ -947,6 +980,57 @@ public final class ClientPortalRenderer {
     }
 
     /**
+     * Non-overlapping Metal views can share the same colour/depth pair until the world pass.
+     * Each scissor owns its pixels. The vanilla sky clears the entire depth texture, so only
+     * use this path when the Metal sky draws inside that same scissor.
+     */
+    private boolean canDrawDirectly(Minecraft minecraft, RenderDimensions dimensions) {
+        if (!shadingActive || tableFrame || anyStyled || PortalShaderScope.shaders() || frameLevel == null
+            || frameLevel.dimensionType().skybox() != DimensionType.Skybox.OVERWORLD
+            || shading.skyKind(DimensionType.Skybox.OVERWORLD, DimensionType.Skybox.OVERWORLD) == StreamedShading.SKY_NONE) {
+            return false;
+        }
+        planned.clear();
+        for (Portal portal : portals.values()) {
+            if (!streamedRoot(portal, minecraft) || !portal.active || portal.scene.environment() == null) {
+                continue;
+            }
+            StreamDemand demand = selectPortal(portal, rootCamera, new Matrix4d(), frameProjection, null, dimensions,
+                CLIP_DEPTH, stats.counting(), null);
+            if (demand == null) {
+                continue;
+            }
+            if (portal.affine != null || portal.aperture.hasShape()
+                || PortalEnvironment.skybox(portal.scene.environment().sky()) != DimensionType.Skybox.OVERWORLD) {
+                return false;
+            }
+            for (Portal other : planned) {
+                if (other.plannedDemand.viewport().intersect(demand.viewport()) != null) {
+                    return false;
+                }
+            }
+            portal.plannedDemand = demand;
+            planned.add(portal);
+        }
+        return !planned.isEmpty();
+    }
+
+    private boolean canReproject() {
+        if (!directHistory.matches(rootCamera, frameProjection, planned, frameLevel.getGameTime())) {
+            return false;
+        }
+        for (Portal portal : planned) {
+            if (portal.compositeUniform == null || portal.apertureMesh == null || portal.capturedTarget == null
+                || portal.capturedTarget.getColorTexture() == null || portal.capturedTarget.width != frameWidth
+                || portal.capturedTarget.height != frameHeight || portal.capturedVersion != portal.stream().sectionsVersion
+                || portal.capturedGeometry != portal.scene.geometry()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * Draws one root tree and composites it into the layer. A tree holding a styled portal draws with per-projection
      * passes, since its views are not drawn on every frame the table plans.
      */
@@ -961,6 +1045,12 @@ public final class ClientPortalRenderer {
             }
             stats.gpuMark(GpuSpan.DESTINATION);
             stats.phase(FramePhase.PASS_ENCODE);
+            if (directRoots) {
+                visible.add(portal);
+                captureViewDepth(portal, main);
+                stats.endPhase(FramePhase.PASS_ENCODE);
+                return;
+            }
             boolean first = portalLayer == null;
             if (first) {
                 portalLayer = targets.layer(main.width, main.height);
@@ -1319,8 +1409,12 @@ public final class ClientPortalRenderer {
                 return;
             }
             try (PortalShaderScope scope = PortalShaderScope.rendering()) {
-                if (!visible.isEmpty() && portalLayer != null) {
-                    drawLayer(pass, portalLayer);
+                if (!visible.isEmpty() && (directRoots || portalLayer != null)) {
+                    if (directRoots) {
+                        compositeDirect(pass);
+                    } else {
+                        drawLayer(pass, portalLayer);
+                    }
                     if (frameTerrainDraws > 0L && lastTerrainFrame != preparedFrame) {
                         boolean terrainComposited = false;
                         for (Portal portal : visible) {
@@ -1352,6 +1446,25 @@ public final class ClientPortalRenderer {
     }
 
     private void captureViewDepth(Portal portal, RenderTarget main) {
+        if (directRoots) {
+            // Preserve both matrices until the final depth pass without overwriting a shared uniform.
+            var geometry = portal.scene.geometry();
+            var view = portal.camera;
+            Matrix4f aperture = new Matrix4f(view.viewRotationMatrix).translate((float) (geometry.originX() - view.pos.x),
+                (float) (geometry.originY() - view.pos.y), (float) (geometry.originZ() - view.pos.z));
+            // The same transform maps captured scene depth to today's clip space and, in reverse,
+            // maps the rotating aperture back to its captured color and depth coordinates.
+            if (!reprojecting) {
+                portal.capturedTarget = portal.target;
+                portal.capturedGeometry = geometry;
+                portal.capturedVersion = portal.stream().sectionsVersion;
+                portal.captureInverse = clippedProjection(portal, view).mul(view.viewRotationMatrix).invert();
+            }
+            Matrix4f unclipped = new Matrix4f(frameProjection).mul(view.viewRotationMatrix).mul(portal.captureInverse);
+            portal.directTransform = RenderSystem.getDynamicUniforms().writeTransform(
+                new DynamicGpuData.Transform(aperture, inlineDepth ? INLINE_DEPTH : WHITE, new Vector3f(), unclipped));
+            return;
+        }
         // The layer already wrote aperture depth. Only materialise a depth target once a view
         // needs scene depth. In a mixed frame seed earlier apertures from the existing layer.
         if (portalViewDepth == null && portal.foreignShaded) {
@@ -1418,11 +1531,14 @@ public final class ClientPortalRenderer {
      * then moves the view's pixels with the scene behind the aperture instead of smearing them across a flat surface.
      */
     public void publishViewDepth() {
-        if (PortalShaderScope.shaders() || !frameCurrent() || visible.isEmpty() || layerMesh == null || portalLayer == null || portalViewDepth == null) {
+        if (inlineDepth) {
+            return;
+        }
+        if (PortalShaderScope.shaders() || !frameCurrent() || visible.isEmpty() || layerMesh == null || !directRoots && (portalLayer == null || portalViewDepth == null)) {
             return;
         }
         RenderTarget main = ClientRenderAccess.mainTarget(Minecraft.getInstance());
-        if (main.getDepthTexture() == null || main.width != portalLayer.width || main.height != portalLayer.height) {
+        if (main.getDepthTexture() == null || main.width != frameWidth || main.height != frameHeight) {
             return;
         }
         stats.phase(FramePhase.OTHER);
@@ -1433,12 +1549,24 @@ public final class ClientPortalRenderer {
         depthCopy.copy(main.getDepthTexture(), copy.getDepthTexture(), area.x(), area.y(), area.width(), area.height());
         try (RenderPass pass = PortalPasses.open(() -> "Wormholes view depth publish", main.getColorTextureView(), Optional.empty(),
             main.getDepthTextureView(), OptionalDouble.empty(), area)) {
-            pass.setPipeline(PortalPasses.compiled(StencilPipelines.DEPTH_PUBLISH, pass));
-            RenderSystem.bindDefaultUniforms(pass);
-            pass.setUniform("Sampler0", portalLayer.getDepthTextureView(), sampler());
-            pass.setUniform("Sampler1", copy.getDepthTextureView(), sampler());
-            pass.setUniform("Sampler2", portalViewDepth.getDepthTextureView(), sampler());
-            layerMesh.draw(pass);
+            if (directRoots) {
+                pass.setPipeline(PortalPasses.compiled(StencilPipelines.DIRECT_DEPTH, pass));
+                RenderSystem.bindDefaultUniforms(pass);
+                pass.setUniform("Sampler1", copy.getDepthTextureView(), sampler());
+                for (Portal portal : visible) {
+                    pass.setUniform("DynamicTransforms", portal.directTransform);
+                    pass.setUniform("Portal", portal.compositeUniform);
+                    pass.setUniform("Sampler0", portal.target.getDepthTextureView(), sampler());
+                    portal.apertureMesh.draw(pass);
+                }
+            } else {
+                pass.setPipeline(PortalPasses.compiled(StencilPipelines.DEPTH_PUBLISH, pass));
+                RenderSystem.bindDefaultUniforms(pass);
+                pass.setUniform("Sampler0", portalLayer.getDepthTextureView(), sampler());
+                pass.setUniform("Sampler1", copy.getDepthTextureView(), sampler());
+                pass.setUniform("Sampler2", portalViewDepth.getDepthTextureView(), sampler());
+                layerMesh.draw(pass);
+            }
         }
         stats.endPhase(FramePhase.PASS_ENCODE);
         stats.gpuMark(GpuSpan.PUBLISH);
@@ -1886,7 +2014,9 @@ public final class ClientPortalRenderer {
             }
         }
         StreamDemand demand;
-        if (tableFrame) {
+        if (directRoots && dimensions.depth() == 0) {
+            demand = portal.plannedDemand;
+        } else if (tableFrame) {
             if (portal.plannedDemand == null) {
                 return false;
             }
@@ -1910,6 +2040,12 @@ public final class ClientPortalRenderer {
         portal.contentCamera = demand.contentCamera();
         portal.viewport = demand.viewport();
         camera = portal.contentCamera;
+        if (directRoots && reprojecting && dimensions.depth() == 0) {
+            portal.target = portal.capturedTarget;
+            portal.rendered = true;
+            camera = portal.camera;
+            return true;
+        }
         boolean styled = portal.styled;
         if (styled && !surfaceDue(portal, dimensions)) {
             // meshes stay resident between captures, so the next one (or a held view's release) shows the current destination
@@ -2049,6 +2185,39 @@ public final class ClientPortalRenderer {
         return result;
     }
 
+    private void compositeDirect(RenderPass pass) {
+        // Direct roots share a full-size scratch target and the same unclipped Portal block.
+        // Coatings switch pipelines, so only consecutive plain apertures can keep the bindings.
+        TextureTarget bound = null;
+        for (Portal portal : visible) {
+            if (portal.target == null || portal.apertureMesh == null) {
+                continue;
+            }
+            if (!portal.scene.coating().isNone(portal.scene.geometry().mirror())) {
+                composite(portal, null, pass, null);
+                bound = null;
+                continue;
+            }
+            if (bound != portal.target) {
+                bound = portal.target;
+                pass.setPipeline(pipelines.direct(pass));
+                RenderSystem.bindDefaultUniforms(pass);
+                pass.setUniform("Portal", portal.compositeUniform);
+                pass.setUniform("Sampler0", bound.getColorTextureView(), sampler());
+                pass.setUniform("Sampler1", bound.getDepthTextureView(), sampler());
+            }
+            pass.setUniform("DynamicTransforms", portal.directTransform);
+            drawAperture(portal, pass);
+        }
+    }
+
+    private void drawAperture(Portal portal, RenderPass pass) {
+        portal.apertureMesh.draw(pass);
+        if (portal.lastDrawFrame == preparedFrame) {
+            portal.lastCompositeFrame = preparedFrame;
+        }
+    }
+
     private void composite(Portal portal, Portal parent, RenderPass pass, GpuBufferSlice motion) {
         boolean surface = surfaceDrawn(portal);
         if (portal.target == null && !surface || portal.apertureMesh == null) {
@@ -2060,10 +2229,11 @@ public final class ClientPortalRenderer {
             compositeFromTable(portal, shaped, pass);
             return;
         }
-        pass.setPipeline(surface ? pipelines.surface(shaped, pass) : motion != null ? pipelines.motion(shaped, pass)
+        pass.setPipeline(portal.directTransform != null ? pipelines.direct(pass)
+            : surface ? pipelines.surface(shaped, pass) : motion != null ? pipelines.motion(shaped, pass)
             : shaped ? pipelines.compositeShape(pass) : pipelines.composite(pass));
         RenderSystem.bindDefaultUniforms(pass);
-        GpuBufferSlice transform = portal.affine == null
+        GpuBufferSlice transform = portal.directTransform != null ? portal.directTransform : portal.affine == null
             ? transform(portal.scene.geometry().originX(), portal.scene.geometry().originY(), portal.scene.geometry().originZ())
             : RenderSystem.getDynamicUniforms().writeTransform(affineApertureView(portal));
         pass.setUniform("DynamicTransforms", transform);
@@ -2093,15 +2263,14 @@ public final class ClientPortalRenderer {
             stats.surfaceDraw();
         } else {
             pass.setUniform("Sampler0", portal.target.getColorTextureView(), sampler());
-            if (motion != null) {
+            if (portal.directTransform != null || motion != null) {
                 pass.setUniform("Sampler1", portal.target.getDepthTextureView(), sampler());
+            }
+            if (motion != null) {
                 pass.setUniform("ViewDepth", motion);
             }
         }
-        portal.apertureMesh.draw(pass);
-        if (portal.lastDrawFrame == preparedFrame) {
-            portal.lastCompositeFrame = preparedFrame;
-        }
+        drawAperture(portal, pass);
         ApertureCoating coating = portal.scene.coating();
         boolean mirror = portal.scene.geometry().mirror();
         if (!coating.isNone(mirror)) {
@@ -2146,10 +2315,7 @@ public final class ClientPortalRenderer {
         pass.setUniform("DynamicTransforms", transform);
         table.bind(pass, portal.tableRow);
         pass.setUniform("Sampler0", portal.target.getColorTextureView(), sampler());
-        portal.apertureMesh.draw(pass);
-        if (portal.lastDrawFrame == preparedFrame) {
-            portal.lastCompositeFrame = preparedFrame;
-        }
+        drawAperture(portal, pass);
         ApertureCoating coating = portal.scene.coating();
         boolean mirror = portal.scene.geometry().mirror();
         if (!coating.isNone(mirror)) {
@@ -2807,6 +2973,7 @@ public final class ClientPortalRenderer {
         try (PortalLightmapScope lightmap = new PortalLightmapScope(portal.environment.lightmap())) {
             stats.phase(FramePhase.FEATURES);
             features.prepare(portal.scene, camera, portal.cullFrustum);
+            animatedViews |= features.animated();
             stats.endPhase(FramePhase.FEATURES);
             stats.phase(FramePhase.PASS_ENCODE);
             if (portal.skyKind == StreamedShading.SKY_NONE) {
@@ -3820,8 +3987,12 @@ public final class ClientPortalRenderer {
         // A scratch target belongs to one view until it is composited. Metal can clear it at tile load
         // instead of preserving the previous view and encoding a separate partial clear.
         if (shadingActive && clear.isPresent() && !portal.scene.fullWorld()) {
+            if (directRoots && portal.plannedDemand != null && !visible.isEmpty()) {
+                // The first clear covered the whole texture, including this untouched region.
+                clear = Optional.empty();
+            }
             RenderPass pass = PortalPasses.open(() -> "Wormholes destination", portal.target.getColorTextureView(),
-                clear, portal.target.getDepthTextureView(), OptionalDouble.of(0.0));
+                clear, portal.target.getDepthTextureView(), clear.isPresent() ? OptionalDouble.of(0.0) : OptionalDouble.empty());
             pass.enableScissor(viewport.x(), viewport.y(), viewport.width(), viewport.height());
             return pass;
         }
@@ -3943,6 +4114,7 @@ public final class ClientPortalRenderer {
     }
 
     private void releaseFrameTargets() {
+        directHistory.forget();
         if (translucentSorting != null) {
             translucentSorting.close();
             translucentSorting = null;
@@ -4199,6 +4371,9 @@ public final class ClientPortalRenderer {
     }
 
     private static void releaseTarget(Portal portal) {
+        portal.capturedTarget = null;
+        portal.capturedGeometry = null;
+        portal.captureInverse = null;
         if (portal.shadow != null) {
             portal.shadow.close();
             portal.shadow = null;
@@ -4656,6 +4831,11 @@ public final class ClientPortalRenderer {
         private float shadeDeterminant = 1.0f;
         private final Matrix4f shadeTransform = new Matrix4f();
         private TextureTarget target;
+        private GpuBufferSlice directTransform;
+        private TextureTarget capturedTarget;
+        private ApertureDescriptor capturedGeometry;
+        private long capturedVersion;
+        private Matrix4f captureInverse;
         private PortalEnvironmentRenderer environment;
         private PortalGpuMesh apertureMesh;
         private boolean apertureReady;

@@ -24,6 +24,8 @@ public class ProjectionConfig {
     public double occlusionRevealMarginDegrees = 1.0;
     public int depthBlocks = 64;
     public int recursivePortalDepth = 3;
+    @ConfigDescription("Number of reflections in facing mirrors for modded clients, from 1 to 6. Requires client recursion.")
+    public int recursiveMirrorDepth = 6;
     public int stableCellResampleIntervalTicks = 4;
     public boolean clientViewDistanceCap = true;
     public boolean foveatedUnrendering = false;
@@ -136,6 +138,7 @@ public class ProjectionConfig {
         copy.occlusionRevealMarginDegrees = occlusionRevealMarginDegrees;
         copy.depthBlocks = depthBlocks;
         copy.recursivePortalDepth = recursivePortalDepth;
+        copy.recursiveMirrorDepth = recursiveMirrorDepth;
         copy.stableCellResampleIntervalTicks = stableCellResampleIntervalTicks;
         copy.clientViewDistanceCap = clientViewDistanceCap;
         copy.foveatedUnrendering = foveatedUnrendering;

@@ -158,9 +158,18 @@ public final class QuietTransformerTest {
                 && guard.stream().anyMatch(ReturnInstruction.class::isInstance), key(original) + " does not drop cursor and raw mouse modes");
             case "glfwSetWindowMonitor" -> require(guard.stream().anyMatch(ReturnInstruction.class::isInstance),
                 key(original) + " does not drop monitor changes");
-            case "glfwCreateWindow", "nglfwCreateWindow" -> require(guard.size() == 2 && guard.get(0) instanceof ConstantInstruction zero
-                && Long.valueOf(0L).equals(zero.constantValue()) && guard.get(1) instanceof StoreInstruction store
-                && store.slot() == (name.equals("nglfwCreateWindow") ? 4 : 3), key(original) + " does not clear the monitor argument");
+            case "glfwCreateWindow", "nglfwCreateWindow" -> {
+                require(guard.get(0) instanceof ConstantInstruction zero && Long.valueOf(0L).equals(zero.constantValue())
+                    && guard.get(1) instanceof StoreInstruction store && store.slot() == (name.equals("nglfwCreateWindow") ? 4 : 3),
+                    key(original) + " does not clear the monitor argument");
+                int index = 2;
+                for (int hint : new int[] {0x20004, 0x20001, 0x2000C, 0x20007}) {
+                    require(guard.get(index++) instanceof ConstantInstruction id && Integer.valueOf(hint).equals(id.constantValue())
+                        && guard.get(index++) instanceof ConstantInstruction value && Integer.valueOf(0).equals(value.constantValue())
+                        && guard.get(index++) instanceof InvokeInstruction call && call.owner().asInternalName().equals("org/lwjgl/glfw/GLFW")
+                        && call.name().stringValue().equals("glfwWindowHint"), key(original) + " does not force off hint " + hint);
+                }
+            }
             default -> throw new AssertionError("Unexpected guarded method " + name);
         }
     }

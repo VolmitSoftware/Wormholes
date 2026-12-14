@@ -68,6 +68,7 @@ final class PortalPipelines implements AutoCloseable {
     private final EnumMap<ChunkSectionLayer, RenderPipeline> reflectedTerrain = new EnumMap<>(ChunkSectionLayer.class);
     private final EnumMap<ChunkSectionLayer, RenderPipeline> rgssTerrain = new EnumMap<>(ChunkSectionLayer.class);
     private final EnumMap<ChunkSectionLayer, RenderPipeline> reflectedRgssTerrain = new EnumMap<>(ChunkSectionLayer.class);
+    private final RenderPipeline direct = compositePipeline(false, false, true);
     private final RenderPipeline composite;
     private final RenderPipeline compositeShape;
     private final RenderPipeline motion = compositePipeline(false, true);
@@ -137,7 +138,7 @@ final class PortalPipelines implements AutoCloseable {
         all.addAll(reflectedTerrain.values());
         all.addAll(rgssTerrain.values());
         all.addAll(reflectedRgssTerrain.values());
-        all.addAll(List.of(composite, compositeShape, feather, layer, sky, sceneDepth, packDepth, packRegionProbe));
+        all.addAll(List.of(direct, composite, compositeShape, feather, layer, sky, sceneDepth, packDepth, packRegionProbe));
         descriptors = List.copyOf(all);
         List<RenderPipeline> table = new ArrayList<>(17);
         table.addAll(tableTerrain.values());
@@ -162,7 +163,11 @@ final class PortalPipelines implements AutoCloseable {
     }
 
     private static RenderPipeline compositePipeline(boolean shaped, boolean motion) {
-        String name = (motion ? "portal_motion" : "portal_composite") + (shaped ? "_shape" : "");
+        return compositePipeline(shaped, motion, false);
+    }
+
+    private static RenderPipeline compositePipeline(boolean shaped, boolean motion, boolean direct) {
+        String name = direct ? "portal_direct" : (motion ? "portal_motion" : "portal_composite") + (shaped ? "_shape" : "");
         var bindings = BindGroupLayout.builder().withUniform("Projection", UniformType.UNIFORM_BUFFER)
             .withUniform("DynamicTransforms", UniformType.UNIFORM_BUFFER).withUniform("Sampler0", UniformType.COMBINED_IMAGE_SAMPLER);
         var builder = RenderPipeline.builder().withLocation(Identifier.fromNamespaceAndPath("wormholes", name))
@@ -170,6 +175,10 @@ final class PortalPipelines implements AutoCloseable {
             .withFragmentShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_composite"));
         if (shaped) {
             builder.withShaderDefine("PORTAL_SHAPE");
+        }
+        if (direct) {
+            builder.withShaderDefine("PORTAL_DIRECT");
+            bindings.withUniform("Sampler1", UniformType.COMBINED_IMAGE_SAMPLER);
         }
         if (motion) {
             builder.withShaderDefine("PORTAL_MOTION");
@@ -424,7 +433,7 @@ final class PortalPipelines implements AutoCloseable {
         try {
             RenderPassLayout.Subpass view = PortalPasses.layout(colorFormat, GpuFormat.D32_FLOAT).subpass(0);
             for (RenderPipeline pipeline : descriptors) {
-                RenderPassLayout.Subpass subpass = pipeline == layer || pipeline == packDepth || pipeline == packRegionProbe
+                RenderPassLayout.Subpass subpass = pipeline == layer || pipeline == direct || pipeline == packDepth || pipeline == packRegionProbe
                     ? RenderPassLayouts.COLOR_DEPTH.subpass(0) : view;
                 if (compiled.get(pipeline, subpass) == null) {
                     throw new IllegalStateException("Could not compile portal pipeline " + pipeline.getLocation());
@@ -493,6 +502,10 @@ final class PortalPipelines implements AutoCloseable {
 
     CompiledRenderPipeline motion(boolean shaped, RenderPass pass) {
         return compiled(shaped ? motionShape : motion, pass);
+    }
+
+    CompiledRenderPipeline direct(RenderPass pass) {
+        return compiled(direct, pass);
     }
 
     CompiledRenderPipeline composite(RenderPass pass) {

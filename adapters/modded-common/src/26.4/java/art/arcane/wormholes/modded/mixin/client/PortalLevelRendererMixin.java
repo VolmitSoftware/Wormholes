@@ -68,6 +68,7 @@ public abstract class PortalLevelRendererMixin {
     @Inject(method = "executeSolid", at = @At("TAIL"))
     private void wormholes$composite(ChunkSectionsToRender sections, ChunkSectionsToRender.ImprovedFogTextures fogTextures,
                                     FeatureRenderDispatcher.PreparedFrame frame, RenderPass pass, boolean improvedFog, CallbackInfo callback) {
+        PortalStencilRenderer.instance().drawHistory(levelRenderState.cameraRenderState, pass);
         if (wormholes$meshViews()) {
             ClientPortalRenderer.instance().composite(pass);
         }

@@ -14,6 +14,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
@@ -97,7 +98,7 @@ public final class ClientPortalInteraction {
         }
         if (aim.target() != null && !travel.pending() && session.active() && session.has(ClientViewExtensions.PORTAL_PICK)) {
             stop();
-            sender.accept(new TravelMessage.PortalPickItem(aim.target().request(), Minecraft.getInstance().hasControlDown()));
+            sendTarget(new TravelMessage.PortalPickItem(aim.target().request(), Minecraft.getInstance().hasControlDown()));
         }
         return true;
     }
@@ -111,7 +112,7 @@ public final class ClientPortalInteraction {
         var fluid = PortalPick.useFluid(game.player);
         var use = fluid == ClipContext.Fluid.NONE ? aim : trace(game, session, fluid);
         if (use.target() != null && !travel.pending() && session.active()) {
-            sender.accept(use.target().request());
+            sendTarget(use.target().request());
             PortalSwing.swing(false);
         }
         // A bucket can cast its own ray even when Minecraft's crosshair hit is a miss.
@@ -142,7 +143,7 @@ public final class ClientPortalInteraction {
             }
             action++;
             sequence = 0;
-            sender.accept(new TravelMessage.PortalAction(request, action, sequence, TravelMessage.Input.START));
+            sendTarget(new TravelMessage.PortalAction(request, action, sequence, TravelMessage.Input.START));
             if (request.entity()) {
                 game.player.resetAttackStrengthTicker();
             } else {
@@ -197,6 +198,15 @@ public final class ClientPortalInteraction {
         }
     }
 
+    private void sendTarget(TravelMessage request) {
+        // Minecraft handles clicks before sending this tick's movement. The server re-picks against
+        // its own world, so send the look used for this pick first. Holds keep the original target.
+        var player = Minecraft.getInstance().player;
+        player.connection.send(new ServerboundMovePlayerPacket.Rot(player.getYRot(), player.getXRot(),
+            player.onGround(), player.horizontalCollision));
+        sender.accept(request);
+    }
+
     private void send(TravelMessage.Input input) {
         sender.accept(new TravelMessage.PortalAction(held, action, ++sequence, input));
     }
@@ -230,6 +240,18 @@ public final class ClientPortalInteraction {
     }
 
     public record Highlight(ClientLevel world, BlockPos pos, int stage) {}
+
+    /** The per-frame parts of the remote outline that can change while the camera only rotates. */
+    public record HighlightKey(TravelMessage.PortalUse target, BlockState state, int stage) {}
+
+    public HighlightKey highlightKey() {
+        PortalPick pick = aim.target();
+        if (pick == null || !(pick.hit() instanceof BlockHitResult hit)) {
+            return null;
+        }
+        ClientLevel world = level(pick.portal());
+        return world == null ? null : new HighlightKey(pick.request(), world.getBlockState(hit.getBlockPos()), preview.stage());
+    }
 
     public Highlight highlight(ApertureDescriptor surface) {
         PortalPick pick = aim.target();

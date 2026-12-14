@@ -1,12 +1,14 @@
 package art.arcane.wormholes.modded.client.render.stencil;
 
 import art.arcane.optics.aperture.AperturePolygon;
+import art.arcane.optics.frame.Similarity;
 import art.arcane.optics.math.Box;
 import art.arcane.optics.math.Vec3d;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.world.phys.AABB;
 import org.joml.Matrix4d;
+import org.joml.Matrix4dc;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 
@@ -19,12 +21,27 @@ public final class PortalViewSelection {
     private static final double NEAR_CULL_BLOCKS = 0.5D;
     private static final double CLIP_MARGIN = 1.0E-5D;
 
+    private static final ThreadLocal<Projection> CLIPPING = ThreadLocal.withInitial(Projection::new);
+
+    private static final class Projection {
+        final double[] matrix = new double[16];
+        final AperturePolygon.ProjectionScratch scratch = new AperturePolygon.ProjectionScratch();
+    }
+
+    public static AperturePolygon.Bounds bounds(AperturePolygon aperture, Matrix4dc transform, boolean zeroToOne) {
+        Projection projection = CLIPPING.get();
+        double[] matrix = transform.get(projection.matrix);
+        return aperture.projectedBounds(matrix, PortalLayerMath.coverageDepth(matrix, zeroToOne), projection.scratch);
+    }
+
     private PortalViewSelection() {
     }
 
     public static Camera through(Camera camera, PortalView view) {
         Vec3d eye = PortalLayerMath.innerCamera(view.toDestination(), camera.eye());
         Matrix4f rotation = camera.view() == null ? null : PortalLayerMath.innerView(camera.view(), view.toDestination());
+        // Vanilla offsets this frustum backwards until it contains the camera cube. That loop
+        // cannot converge for an off-axis crop. Only crop independent section visibility tests.
         Frustum frustum = rotation == null || camera.projection() == null ? null
             : new Frustum(rotation, PortalLayerMath.cullingProjection(camera.projection(), camera.zeroToOne()));
         if (frustum != null) {
@@ -35,17 +52,23 @@ public final class PortalViewSelection {
 
     public static List<PortalView> collect(List<PortalView> children, List<PortalView> roots, Options options, Camera camera) {
         List<PortalView> selected = new ArrayList<>();
+        collect(children, roots, options, camera, selected);
+        return selected;
+    }
+
+    static void collect(List<PortalView> children, List<PortalView> roots, Options options, Camera camera, List<PortalView> selected) {
         collect(children, options, camera, selected);
         collect(roots, options, camera, selected);
-        selected.sort(Comparator.comparingDouble(view -> view.surface().distance(camera.eye())));
-        return selected;
+        if (selected.size() > 1) {
+            selected.sort(Comparator.comparingDouble(view -> view.surface().distance(camera.eye())));
+        }
     }
 
     public static boolean visible(PortalSurface surface, Camera camera) {
         Box area = surface.area();
         if (camera.exit() != null) {
             double farthest = Double.NEGATIVE_INFINITY;
-            for (AperturePolygon.Rectangle rectangle : covered(surface.aperture())) {
+            for (AperturePolygon.Rectangle rectangle : surface.aperture().coverageRectangles()) {
                 for (Vec3d vertex : surface.aperture().vertices(rectangle)) {
                     farthest = Math.max(farthest, camera.exit().signedDistance(surface.placement().point(vertex)));
                 }
@@ -67,38 +90,19 @@ public final class PortalViewSelection {
             return camera.window();
         }
         Matrix4d transform = new Matrix4d(camera.projection()).mul(new Matrix4d(camera.view()))
-            .translate(-camera.eye().x(), -camera.eye().y(), -camera.eye().z()).mul(surface.model()
-                .translate(-surface.geometry().originX(), -surface.geometry().originY(), -surface.geometry().originZ()));
+            .translate(-camera.eye().x(), -camera.eye().y(), -camera.eye().z());
+        if (surface.placement() != Similarity.IDENTITY) {
+            transform.mul(surface.model().translate(-surface.geometry().originX(), -surface.geometry().originY(), -surface.geometry().originZ()));
+        }
         // A dimension swap can expose a frame before the new camera has a valid projection.
         if (!transform.isFinite()) {
             return null;
         }
-        double[] matrix = transform.get(new double[16]);
-        double minX = 1.0D;
-        double minY = 1.0D;
-        double maxX = -1.0D;
-        double maxY = -1.0D;
-        AperturePolygon aperture = surface.aperture();
-        AperturePolygon.ClipDepth depth = PortalLayerMath.coverageDepth(matrix, camera.zeroToOne());
-        for (AperturePolygon.Rectangle rectangle : covered(aperture)) {
-            for (AperturePolygon.ClipVertex vertex : aperture.project(rectangle, matrix, depth)) {
-                double x = vertex.x() / vertex.w();
-                double y = vertex.y() / vertex.w();
-                minX = Math.min(minX, x);
-                minY = Math.min(minY, y);
-                maxX = Math.max(maxX, x);
-                maxY = Math.max(maxY, y);
-            }
-        }
-        if (minX >= maxX || minY >= maxY) {
+        AperturePolygon.Bounds bounds = bounds(surface.aperture(), transform, camera.zeroToOne());
+        if (bounds == null) {
             return surface.distance(camera.eye()) <= NEAR_CULL_BLOCKS ? camera.window() : null;
         }
-        return new Window(minX, minY, maxX, maxY).intersect(camera.window());
-    }
-
-    private static List<AperturePolygon.Rectangle> covered(AperturePolygon aperture) {
-        return aperture.hasShape() ? List.of(new AperturePolygon.Rectangle(0, 0,
-            aperture.planeShape().columns(), aperture.planeShape().rows())) : aperture.rectangles();
+        return new Window(bounds.minX(), bounds.minY(), bounds.maxX(), bounds.maxY()).intersect(camera.window());
     }
 
     private static void collect(List<PortalView> views, Options options, Camera camera, List<PortalView> selected) {
@@ -130,6 +134,22 @@ public final class PortalViewSelection {
 
     public record Window(double minX, double minY, double maxX, double maxY) {
         public static final Window FULL = new Window(-1.0D, -1.0D, 1.0D, 1.0D);
+
+        /** Crop only visibility tests. Keep the original lens for drawing and for projecting children. */
+        public Matrix4f crop(Matrix4fc projection) {
+            // Allow for rasterization at edges and small differences between jittered and unjittered projections.
+            double left = Math.max(-1, minX - 0.01);
+            double right = Math.min(1, maxX + 0.01);
+            double bottom = Math.max(-1, minY - 0.01);
+            double top = Math.min(1, maxY + 0.01);
+            if (left == -1 && right == 1 && bottom == -1 && top == 1) {
+                return new Matrix4f(projection);
+            }
+            float sx = (float) (2 / (right - left));
+            float sy = (float) (2 / (top - bottom));
+            return new Matrix4f().translation((float) (-(left + right) * sx * 0.5), (float) (-(bottom + top) * sy * 0.5), 0)
+                .scale(sx, sy, 1).mul(projection);
+        }
 
         // NDC spans two units. A margin around half the screen keeps bobbing from reallocating Iris history.
         boolean smallOpening(boolean previouslySmall) {

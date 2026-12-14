@@ -535,9 +535,13 @@ public final class MinecraftClientViewPortalAccess implements ViewStreamEndpoint
         BlockClaim.LightingPolicy lighting = peer.meshDepth() > 0 || render.lightingFidelity
             ? BlockClaim.LightingPolicy.SOURCE : BlockClaim.LightingPolicy.LOCAL;
         int kind = kind(peer, portal);
+        int recursion = Math.max(0, projection.recursivePortalDepth);
+        if (peer.meshDepth() > 0 && portal.isMirrorMode() && recursion > 0) {
+            recursion = Math.max(1, Math.min(projection.recursiveMirrorDepth, ViewStreamLimits.MAX_MIRROR_REFLECTIONS));
+        }
         ApertureDescriptor.Source source = new ApertureDescriptor.Source(portal.getGeometry(), portal.getFrame(), front,
             portal.isMirrorMode(), portal.isMirrorMode() ? mirrorQuarterTurns(peer, portal) : 0, projection.nearPlanePadding,
-            projection.aperturePaddingBlocks, projection.frustumCullingRatio, portal.getNetworkViewDepth(), Math.max(0, projection.recursivePortalDepth),
+            projection.aperturePaddingBlocks, projection.frustumCullingRatio, portal.getNetworkViewDepth(), recursion,
             blackout ? ApertureDescriptor.BLACKOUT_SHELL : ApertureDescriptor.BLACKOUT_OFF,
             blackoutState, ApertureDescriptor.MASK_AIR_PROJECT, lighting, fidelity(portal, render), kind,
             DoorApertureFrames.geometryPlaneOffset(kind, portal.getFrame()), 0,

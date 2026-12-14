@@ -153,6 +153,10 @@ final class MinecraftSeamlessTravel {
             traveler.feedback = PortalInteractionContext.current(player).view();
             interact(player, target.level(), target.pick());
         });
+        if (target.pick().hit() instanceof BlockHitResult block) {
+            target.update(player, block.getBlockPos());
+            target.update(player, block.getBlockPos().relative(block.getDirection()));
+        }
         if (player.containerMenu != player.inventoryMenu && !request.entity()) {
             menus.open(player, target.level(), request);
         }
@@ -226,7 +230,7 @@ final class MinecraftSeamlessTravel {
         if (pick.hit() instanceof EntityHitResult target && route.resident() && !route.paired().contains(target.getEntity().getId())) {
             return null;
         }
-        return new PortalPick.Target(world, pick);
+        return new PortalPick.Target(route, pick);
     }
 
     private RemoteRoute interactionRoute(MinecraftClientViewPeer peer, ServerPlayer player, Arm arm) {
@@ -554,8 +558,13 @@ final class MinecraftSeamlessTravel {
     }
 
     static boolean interactionColumn(RemoteRoute route, ServerPlayer player, BlockPos pos, boolean openMenu) {
-        if (openMenu && route.resident()) {
-            // Slot changes dirty the column until the next snapshot. The live container remains valid.
+        // Slot changes dirty the column until the next snapshot. The live container remains valid.
+        return openMenu ? visibleColumn(route, player, pos)
+            : residentArrival(route, player, new Vec3d(pos.getX(), pos.getY(), pos.getZ()));
+    }
+
+    static boolean visibleColumn(RemoteRoute route, ServerPlayer player, BlockPos pos) {
+        if (route.resident()) {
             long column = ChunkPos.pack(pos.getX() >> 4, pos.getZ() >> 4);
             return route.stream().present(column) && route.stream().retained().contains(column);
         }

@@ -143,6 +143,17 @@ public class ClientTravelCrossingPoseTest extends MinecraftTestBase {
     }
 
     @Test
+    public void backingThroughSnapKeepsTheExitInViewAndVelocityPointingAway() {
+        Pose backing = ClientTravelMotion.turned(SOURCE, 180, 0);
+        Pose arrived = ClientTravelMotion.arrive(begin(Face.E, OrientationRule.SNAP, false, PRESERVE), backing, CROSSING, GravityFrame.WORLD);
+        assertLook(new Vec3d(1, 0, 0), arrived.yaw(), arrived.pitch());
+        assertLook(new Vec3d(1, 0, 0), arrived.previousYaw(), arrived.previousPitch());
+        assertTrue(arrived.velocity().x() < 0);
+        assertEquals(arrived.yaw(), arrived.bodyYaw(), 0.001F);
+        assertEquals(arrived.yaw(), arrived.headYaw(), 0.001F);
+    }
+
+    @Test
     public void mirrorRuleReflectsTheFrameLookAboutTheExitNormal() {
         TravelMessage.TravelBegin begin = begin(Face.E, OrientationRule.MIRROR, false, PRESERVE);
         Pose arrived = ClientTravelMotion.arrive(begin, SOURCE, CROSSING, GravityFrame.WORLD);

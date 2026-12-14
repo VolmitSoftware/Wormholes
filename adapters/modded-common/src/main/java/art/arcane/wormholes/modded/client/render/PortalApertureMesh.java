@@ -6,6 +6,7 @@ import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.shape.PlaneShape;
 import art.arcane.optics.shape.ShapeMesh;
 import art.arcane.optics.shape.ShapeRaster;
+import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
@@ -15,6 +16,7 @@ import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
+import java.util.List;
 
 public final class PortalApertureMesh {
     static final int MAX_SUBDIVIDED_CELLS = 1 << 22;
@@ -56,6 +58,29 @@ public final class PortalApertureMesh {
                 for (Vec3d point : aperture.vertices(rectangle)) {
                     builder.addVertex((float) (point.x() - geometry.originX()),
                         (float) (point.y() - geometry.originY()), (float) (point.z() - geometry.originZ()));
+                }
+            }
+            try (MeshData mesh = builder.buildOrThrow()) {
+                return new PortalGpuMesh(mesh, null);
+            }
+        }
+    }
+
+    /** Place every rectangular opening in the same camera-relative coordinate system. */
+    public static PortalGpuMesh batch(List<PortalView> views, Vec3d eye) {
+        try (ByteBufferBuilder allocation = new ByteBufferBuilder(1024)) {
+            BufferBuilder builder = new BufferBuilder(allocation, PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_TEX);
+            for (PortalView view : views) {
+                var surface = view.surface();
+                var aperture = surface.aperture();
+                for (var rectangle : aperture.rectangles()) {
+                    int corner = 0;
+                    for (Vec3d vertex : aperture.vertices(rectangle)) {
+                        Vec3d point = surface.placement().point(vertex).subtract(eye);
+                        builder.addVertex((float) point.x(), (float) point.y(), (float) point.z())
+                            .setUv(corner == 1 || corner == 2 ? 1 : 0, corner >= 2 ? 1 : 0);
+                        corner++;
+                    }
                 }
             }
             try (MeshData mesh = builder.buildOrThrow()) {

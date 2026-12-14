@@ -63,12 +63,13 @@ public final class PortalStencilRenderer {
     private final StencilLayers layers = new StencilLayers(MAX_DEPTH);
     private final PortalWorldRenderer world = new PortalWorldRenderer(MAX_DEPTH);
     private final DeferredLayers deferred = new DeferredLayers(MAX_DEPTH);
+    private final StencilHistory history = new StencilHistory();
+    private boolean pendingHistory;
     private final Matrix4f projection = new Matrix4f();
     private final List<PortalView> claimed = new ArrayList<>();
     private final List<PortalView> activeViews = new ArrayList<>();
     private final List<PortalViewSelection.Camera> selectionStack = new ArrayList<>();
     private final List<List<PortalView>> selectedViews = new ArrayList<>();
-    private final List<List<Candidate>> candidates = new ArrayList<>();
     private boolean active;
     private boolean deferredFrame;
     private Camera shadedCamera;
@@ -83,7 +84,6 @@ public final class PortalStencilRenderer {
 
     private PortalStencilRenderer() {
         for (int depth = 0; depth <= MAX_DEPTH; depth++) {
-            candidates.add(new ArrayList<>());
             selectedViews.add(new ArrayList<>());
         }
     }
@@ -162,6 +162,9 @@ public final class PortalStencilRenderer {
     }
 
     public boolean claims(ApertureDescriptor geometry) {
+        if (claimed.isEmpty()) {
+            return false;
+        }
         PortalSurface surface = PortalSurface.of(geometry);
         for (PortalView view : claimed) {
             if (view.surface().sameOpening(surface)) {
@@ -194,6 +197,10 @@ public final class PortalStencilRenderer {
 
     public boolean canDrawShadedView() {
         return layers.canEnter(recursionCeiling()) && layers.remainingViews() > 0;
+    }
+
+    public PortalViewSelection.Camera currentSelection() {
+        return selectionStack.getLast();
     }
 
     public PortalViewSelection.Camera selectionCamera(CameraRenderState camera) {
@@ -233,11 +240,9 @@ public final class PortalStencilRenderer {
         for (List<PortalView> selected : selectedViews) {
             selected.clear();
         }
-        for (List<Candidate> list : candidates) {
-            list.clear();
-        }
         world.close();
         deferred.close();
+        history.close();
         PortalCutStencilCaps.instance().clear();
         active = false;
         deferredFrame = false;
@@ -246,9 +251,13 @@ public final class PortalStencilRenderer {
 
     public void prepareFrame(LevelRenderer renderer, CameraRenderState camera) {
         if (!layers.nested()) {
+            pendingHistory = false;
             CoatingUniforms.beginFrame();
             active = beginFrame(renderer, camera);
             deferredFrame = active && PortalBackends.pipeline().deferred();
+            if (!active || deferredFrame) {
+                history.close();
+            }
         }
     }
 
@@ -257,16 +266,39 @@ public final class PortalStencilRenderer {
             return;
         }
         Minecraft minecraft = Minecraft.getInstance();
-        List<Candidate> visible = candidates.get(layers.depth());
+        List<PortalView> visible = selectedViews.get(layers.depth());
         visible.clear();
         collect(minecraft.level, camera, visible);
         if (visible.isEmpty()) {
+            if (!layers.nested()) {
+                history.invalidate();
+            }
             if (nestedMeshes()) {
                 renderNestedMeshes(camera);
             }
             return;
         }
         RenderTarget main = ClientRenderAccess.mainTarget(minecraft);
+        boolean root = !layers.nested();
+        long tick = minecraft.level.getGameTime();
+        boolean eligible = root && history.stationary(camera) && visible.size() <= layers.remainingViews() && !PortalShaderScope.shaders();
+        if (eligible) {
+            for (PortalView view : visible) {
+                if (view.shaped() || !view.style().isNone() || !view.coating().isNone(view.kind() == PortalView.Kind.MIRROR)
+                    || view.kind() == PortalView.Kind.CROSSING || view.surface().signedDistance(homeEye) < 0.25) {
+                    eligible = false;
+                    break;
+                }
+            }
+        }
+        if (eligible && history.matches(main, camera, projection, visible, tick)) {
+            pendingHistory = true;
+            return;
+        }
+        if (root) {
+            history.forget();
+        }
+
         if (layers.claimStencilClear()) {
             RenderSystem.getDevice().createCommandEncoder().clearStencilTexture(main.getDepthTexture(), (byte) 0);
         }
@@ -275,14 +307,15 @@ public final class PortalStencilRenderer {
         WormholesClient client = WormholesClient.instance();
         int subdivisions = client == null ? WormholesClientConfig.DEFAULT_PORTAL_SHAPE_SUBDIVISIONS : client.config().portalShapeSubdivisions;
         try {
-            for (Candidate candidate : visible) {
-                PortalView view = candidate.view();
+            for (PortalView view : visible) {
                 if (!canEnter(view) || !layers.claimView()) {
+                    eligible = false;
                     continue;
                 }
                 try {
                     renderView(view, camera, outer, main, subdivisions);
                 } catch (RuntimeException failure) {
+                    eligible = false;
                     view.failed(now + FAILURE_RETRY_MILLIS);
                     LOGGER.error("Unable to render the {} portal view into {}", view.kind(), view.destination().dimension().identifier(), failure);
                 }
@@ -291,8 +324,24 @@ public final class PortalStencilRenderer {
                 renderNestedMeshes(camera);
             }
         } finally {
-            visible.clear();
             PortalStencil.restore(outer);
+        }
+        if (eligible) {
+            history.capture(main, camera, projection, visible, tick, selectionCamera(camera), world.animated());
+        }
+    }
+
+    /** Reuse the open opaque pass. Depth testing keeps the home scene in front of the aperture. */
+    public void drawHistory(CameraRenderState camera, RenderPass pass) {
+        if (!pendingHistory || layers.nested()) {
+            return;
+        }
+        pendingHistory = false;
+        pass.setPipeline(compiled(StencilPipelines.HISTORY, pass));
+        RenderSystem.bindDefaultUniforms(pass);
+        history.draw(pass, camera);
+        for (int i = 0; i < selectedViews.get(0).size(); i++) {
+            layers.claimView();
         }
     }
 
@@ -302,7 +351,7 @@ public final class PortalStencilRenderer {
         }
         Minecraft minecraft = Minecraft.getInstance();
         int depth = layers.depth();
-        List<Candidate> visible = candidates.get(depth);
+        List<PortalView> visible = selectedViews.get(depth);
         visible.clear();
         collect(minecraft.level, camera, visible);
         boolean meshes = depth == 0 ? ClientPortalRenderer.instance().shadedViews() : nestedMeshes();
@@ -315,8 +364,7 @@ public final class PortalStencilRenderer {
         int subdivisions = client == null ? WormholesClientConfig.DEFAULT_PORTAL_SHAPE_SUBDIVISIONS : client.config().portalShapeSubdivisions;
         try {
             deferred.capture(main, depth);
-            for (Candidate candidate : visible) {
-                PortalView view = candidate.view();
+            for (PortalView view : visible) {
                 if (!canEnter(view) || !layers.claimView()) {
                     continue;
                 }
@@ -338,7 +386,6 @@ public final class PortalStencilRenderer {
                 deferred.finish(main);
             }
         } finally {
-            visible.clear();
             PortalStencil.restore(0);
         }
     }
@@ -407,6 +454,12 @@ public final class PortalStencilRenderer {
             return;
         }
         try (RenderPass pass = open(main, "Wormholes portal layer clear")) {
+            PortalViewSelection.Window window = currentSelection().window();
+            int left = Math.max(0, (int) Math.floor((window.minX() + 1) * 0.5 * main.width) - 1);
+            int bottom = Math.max(0, (int) Math.floor((window.minY() + 1) * 0.5 * main.height) - 1);
+            int right = Math.min(main.width, (int) Math.ceil((window.maxX() + 1) * 0.5 * main.width) + 1);
+            int top = Math.min(main.height, (int) Math.ceil((window.maxY() + 1) * 0.5 * main.height) + 1);
+            pass.enableScissor(left, bottom, right - left, top - bottom);
             pass.setPipeline(compiled(StencilPipelines.CLEAR, pass));
             pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(new Matrix4f(),
                 new Vector4f(fogColor.x(), fogColor.y(), fogColor.z(), 0.0F)));
@@ -465,6 +518,7 @@ public final class PortalStencilRenderer {
             pipelineGeneration = generation;
             world.close();
             deferred.close();
+            history.close();
             pipelinesReady = true;
             try (PortalShaderScope scope = PortalShaderScope.rendering()) {
                 List<RenderPipeline> pipelines = new ArrayList<>(StencilPipelines.ALL);
@@ -481,7 +535,7 @@ public final class PortalStencilRenderer {
         return pipelinesReady;
     }
 
-    private void collect(ClientLevel level, CameraRenderState camera, List<Candidate> visible) {
+    private void collect(ClientLevel level, CameraRenderState camera, List<PortalView> visible) {
         WormholesClient client = WormholesClient.instance();
         if (client == null || level == null) {
             return;
@@ -490,13 +544,9 @@ public final class PortalStencilRenderer {
         double range = Minecraft.getInstance().options.getEffectiveRenderDistance() * 16.0D;
         PortalViewSelection.Camera selection = selectionCamera(camera);
         List<PortalView> nested = activeViews.isEmpty() ? List.of() : client.portalViews().children(activeViews.getLast());
-        List<PortalView> selected = selectedViews.get(layers.depth());
-        selected.clear();
-        selected.addAll(PortalViewSelection.collect(nested, client.portalViews().current(),
-            new PortalViewSelection.Options(level, layers.depth(), recursionCeiling(), range, view -> view.renderable(world.homeLevel(), homeEye, now)), selection));
-        for (PortalView view : selected) {
-            visible.add(new Candidate(view, view.surface().distance(selection.eye())));
-        }
+        PortalViewSelection.collect(nested, client.portalViews().current(),
+            new PortalViewSelection.Options(level, layers.depth(), recursionCeiling(), range,
+                view -> view.renderable(world.homeLevel(), homeEye, now)), selection, visible);
     }
 
     private boolean canEnter(PortalView view) {
@@ -529,24 +579,36 @@ public final class PortalStencilRenderer {
         int inner = layers.enter(PortalLayerMath.mirrored(view.toDestination()));
         activeViews.add(view);
         selectionStack.add(PortalViewSelection.through(selectionCamera(camera), view));
+        boolean restored = false;
         try {
-            PortalStencil.limit(inner);
-            fill(main, StencilPipelines.FAR, "Wormholes portal far depth");
+            // clearLayer writes far depth and fog color together before drawing the child.
             world.render(view, camera, projection, inner, layers.mirrored(), outerMirrored);
-            PortalStencil.limit(inner);
+            boolean mirror = view.kind() == PortalView.Kind.MIRROR;
+            boolean coated = !view.coating().isNone(mirror);
+            // The depth mesh covers exactly the marked samples. Restore the parent in the same draw.
+            if (coated) {
+                PortalStencil.limit(inner);
+            } else {
+                PortalStencil.clamp(outer);
+            }
             try (RenderPass pass = open(main, "Wormholes portal stencil depth")) {
                 pass.setPipeline(compiled(StencilPipelines.depth(shaped), pass));
                 RenderSystem.bindDefaultUniforms(pass);
                 pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(aperture));
                 mesh.draw(pass);
             }
-            coat(main, view.coating(), view.kind() == PortalView.Kind.MIRROR, mesh, shaped, aperture);
+            restored = !coated;
+            if (coated) {
+                coat(main, view.coating(), mirror, mesh, shaped, aperture);
+            }
         } finally {
             activeViews.removeLast();
             selectionStack.removeLast();
             layers.exit();
-            PortalStencil.clamp(outer);
-            fill(main, StencilPipelines.CLAMP, "Wormholes portal stencil clamp");
+            if (!restored) {
+                PortalStencil.clamp(outer);
+                fill(main, StencilPipelines.CLAMP, "Wormholes portal stencil clamp");
+            }
         }
     }
 
@@ -590,9 +652,6 @@ public final class PortalStencilRenderer {
     }
 
     private static void coat(RenderTarget main, ApertureCoating coating, boolean mirror, PortalGpuMesh mesh, boolean shaped, Matrix4f aperture) {
-        if (coating.isNone(mirror)) {
-            return;
-        }
         try (RenderPass pass = open(main, "Wormholes aperture coating")) {
             pass.setPipeline(compiled(StencilPipelines.coating(shaped), pass));
             RenderSystem.bindDefaultUniforms(pass);
@@ -658,8 +717,5 @@ public final class PortalStencilRenderer {
             GL11C.glFrontFace(frontFace);
             clipping.restore();
         }
-    }
-
-    private record Candidate(PortalView view, double distance) {
     }
 }

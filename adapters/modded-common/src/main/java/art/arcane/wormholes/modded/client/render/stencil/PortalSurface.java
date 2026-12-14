@@ -102,6 +102,19 @@ public final class PortalSurface {
         return point.subtract(planePoint).dot(servedNormal);
     }
 
+    /** The medium starts at the visible side of the opening. The virtual eye can be buried in unrelated terrain. */
+    Vec3d fogSample(Vec3d eye) {
+        double x = inside(eye.x(), openingArea.getXa(), openingArea.getXb());
+        double y = inside(eye.y(), openingArea.getYa(), openingArea.getYb());
+        double z = inside(eye.z(), openingArea.getZa(), openingArea.getZb());
+        Vec3d point = new Vec3d(x, y, z);
+        return point.add(servedNormal.multiply(OPENING_EPSILON - signedDistance(point)));
+    }
+
+    private static double inside(double value, double min, double max) {
+        return max - min <= 2 * OPENING_EPSILON ? min : Math.clamp(value, min + OPENING_EPSILON, max - OPENING_EPSILON);
+    }
+
     public double distance(Vec3d point) {
         double x = Math.clamp(point.x(), area.getXa(), area.getXb());
         double y = Math.clamp(point.y(), area.getYa(), area.getYb());

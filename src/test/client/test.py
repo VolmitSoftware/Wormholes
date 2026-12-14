@@ -308,6 +308,13 @@ def lwjgl_classpaths() -> list[str]:
         classpath: str = os.pathsep.join(jars)
         if classpath not in classpaths:
             classpaths.append(classpath)
+    # Loom uses GLFW 3.3.2 for 1.20.1 on Apple Silicon. No Prism metadata is needed.
+    gradle = Path(os.environ.get('GRADLE_USER_HOME', Path.home() / '.gradle'))
+    glfw = gradle / 'caches/modules-2/files-2.1/org.lwjgl/lwjgl-glfw/3.3.2'
+    core = next((glfw.parent.parent / 'lwjgl/3.3.2').glob('*/lwjgl-3.3.2.jar'), None)
+    if core:
+        for jar in glfw.glob('*/lwjgl-glfw-3.3.2.jar'):
+            classpaths.append(str(jar) + os.pathsep + str(core))
     return classpaths
 
 

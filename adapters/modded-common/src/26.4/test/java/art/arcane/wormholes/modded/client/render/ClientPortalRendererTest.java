@@ -8,6 +8,7 @@ import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import art.arcane.optics.aperture.ApertureCells;
+import art.arcane.optics.aperture.ApertureCoating;
 import art.arcane.optics.claim.BlockClaim;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.math.Box;
@@ -1212,6 +1213,50 @@ public class ClientPortalRendererTest extends MinecraftTestBase {
         DynamicGpuData.Transform view = ClientPortalRenderer.viewTransform(camera, new Matrix4f());
         assertEquals(new Vector3f(), view.modelOffset());
         assertEquals(camera.viewRotationMatrix, view.modelView());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void directRootsShareBindingsUntilTheTargetChangesButKeepIndividualTransforms() throws ReflectiveOperationException {
+        ClientPortalRenderer renderer = ClientPortalRenderer.instance();
+        renderer.clear();
+        Object original = get(renderer, "pipelines");
+        PortalPipelines pipelines = mock(PortalPipelines.class);
+        RenderPass pass = mock(RenderPass.class);
+        TextureTarget first = mock(TextureTarget.class);
+        TextureTarget second = mock(TextureTarget.class);
+        List<Object> visible = (List<Object>) get(renderer, "visible");
+        try (MockedStatic<RenderSystem> system = mockStatic(RenderSystem.class, RETURNS_DEEP_STUBS)) {
+            set(renderer, "pipelines", pipelines);
+            for (TextureTarget target : List.of(first, first, second, first)) {
+                int id = visible.size() + 1;
+                PortalScene scene = scene();
+                when(scene.coating()).thenReturn(ApertureCoating.NONE);
+                renderer.replaceScene(id, scene);
+                Object portal = ((Map<?, ?>) get(renderer, "portals")).get(id);
+                set(portal, "target", target);
+                set(portal, "apertureMesh", mock(PortalGpuMesh.class));
+                set(portal, "compositeUniform", mock(GpuBuffer.class));
+                set(portal, "directTransform", mock(GpuBufferSlice.class));
+                visible.add(portal);
+            }
+            Method draw = ClientPortalRenderer.class.getDeclaredMethod("compositeDirect", RenderPass.class);
+            draw.setAccessible(true);
+            draw.invoke(renderer, pass);
+            verify(pipelines, times(3)).direct(pass);
+            system.verify(() -> RenderSystem.bindDefaultUniforms(pass), times(3));
+            verify(first, times(2)).getColorTextureView();
+            verify(first, times(2)).getDepthTextureView();
+            verify(second).getColorTextureView();
+            verify(second).getDepthTextureView();
+            for (Object portal : visible) {
+                verify(pass).setUniform("DynamicTransforms", (GpuBufferSlice) get(portal, "directTransform"));
+                verify((PortalGpuMesh) get(portal, "apertureMesh")).draw(pass);
+            }
+        } finally {
+            set(renderer, "pipelines", original);
+            renderer.clear();
+        }
     }
 
     @Test

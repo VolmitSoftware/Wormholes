@@ -33,6 +33,19 @@ public class MetalPortalTaaTest {
     }
 
     @Test
+    public void directDepthLeavesTheForeignAndDistantTerrainRangesFree() {
+        String adapted = MetalPortalTaa.rewrite(RESOLVE);
+        assertTrue(adapted.contains("whPortalAlpha >= -1.75h && whPortalAlpha <= -0.25h"));
+        assertTrue(adapted.indexOf("zmax = sqrtDepth * sqrtDepth") < adapted.indexOf("float4 v4"));
+        for (float depth : new float[]{0, 0.0001f, 0.001f, 0.01f, 0.1f, 1}) {
+            float encoded = -0.25f - 1.5f * (float) Math.sqrt(Math.sqrt(depth));
+            float tag = Float.float16ToFloat(Float.floatToFloat16(encoded));
+            float root = (-tag - .25f) / 1.5f;
+            assertEquals(depth, root * root * root * root, depth * .005f);
+        }
+    }
+
+    @Test
     public void unknownLayoutsStayUnmodified() {
         for (String missing : new String[]{"leafCount", "cur.sample", "zmax", "invWRow", "o.depth", "debug"}) {
             String source = RESOLVE.replace(missing, "changed");

@@ -18,10 +18,20 @@ layout(location = 3) out vec3 portalViewPosition;
 #ifdef PORTAL_SURFACE
 layout(location = 4) out vec3 portalSurfacePosition;
 #endif
+#if defined(PORTAL_DIRECT) || defined(DIRECT_DEPTH)
+layout(location = 2) out vec3 capture;
+layout(location = 3) out vec2 corner;
+#endif
 void main() {
     portalClipDistance = dot(vec4(Position, 1.0), ClipPlane);
     gl_Position = ProjMat * ModelViewMat * vec4(Position, 1.0);
     portalDepth = gl_Position.zw;
+#if defined(PORTAL_DIRECT) || defined(DIRECT_DEPTH)
+    // PortalGpuMesh indexes each aperture rectangle as four consecutive corners.
+    int vertex = gl_VertexIndex & 3;
+    corner = vec2(vertex == 1 || vertex == 2 ? 1.0 : 0.0, vertex >= 2 ? 1.0 : 0.0);
+    capture = (inverse(TextureMat) * gl_Position).xyw;
+#endif
 #ifdef PORTAL_COATING
     portalViewPosition = (ModelViewMat * vec4(Position, 1.0)).xyz;
 #endif

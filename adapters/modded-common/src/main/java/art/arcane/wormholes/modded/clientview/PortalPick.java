@@ -5,8 +5,10 @@ import art.arcane.optics.interaction.ViewPick.Opening;
 import art.arcane.optics.interaction.ViewPick.Segment;
 import art.arcane.optics.interaction.ViewPick;
 import art.arcane.optics.math.Vec3d;
+import art.arcane.wormholes.modded.seamless.RemoteRoute;
 import art.arcane.wormholes.network.client.TravelMessage;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -29,9 +31,29 @@ import java.util.List;
 import java.util.function.Function;
 
 public record PortalPick(TravelMessage.TravelBegin portal, Vec3d entry, HitResult hit) {
-    public record Target(ServerLevel level, PortalPick pick) {
+    public record Target(RemoteRoute route, PortalPick pick) {
+        ServerLevel level() {
+            return route.level();
+        }
+
         void run(ServerPlayer player, Runnable action) {
-            PortalInteractionContext.run(player, level, pick, action);
+            PortalInteractionContext.run(player, level(), pick, action);
+        }
+
+        // Echo the server result on the route that was picked, even while a full column refresh is pending.
+        void update(ServerPlayer player, BlockPos pos) {
+            if (route.closed() || !level().isInWorldBounds(pos) || !level().hasChunkAt(pos)
+                || !MinecraftSeamlessTravel.visibleColumn(route, player, pos)) {
+                return;
+            }
+            var packet = new ClientboundBlockUpdatePacket(pos, level().getBlockState(pos));
+            if (route.resident()) {
+                if (route.opened()) {
+                    route.viewer().send(packet);
+                }
+            } else if (player.level() == level()) {
+                player.connection.send(packet);
+            }
         }
     }
 

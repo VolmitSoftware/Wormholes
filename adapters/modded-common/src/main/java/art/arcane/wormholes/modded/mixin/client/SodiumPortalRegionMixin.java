@@ -57,14 +57,16 @@ public abstract class SodiumPortalRegionMixin implements SodiumPortalRegion {
         }
     }
 
-    @Inject(method = "clearAllCachedBatches", at = @At("HEAD"))
+    // Iris redirects Sodium's upload and relocation invalidations to its own methods even with
+    // shaders disabled. Portal batches hold offsets into the same buffers as both Iris lists.
+    @Inject(method = {"clearAllCachedBatches", "iris$forceClearAllBatches"}, at = @At("HEAD"))
     private void wormholes$geometryChanged(CallbackInfo callback) {
         if (wormholes$layers != null) {
             wormholes$layers.clearAll();
         }
     }
 
-    @Inject(method = "clearCachedBatchFor", at = @At("HEAD"))
+    @Inject(method = {"clearCachedBatchFor", "iris$forceClearBatchFor"}, at = @At("HEAD"))
     private void wormholes$clearLayerPass(TerrainRenderPass pass, CallbackInfo callback) {
         if (wormholes$layers != null) {
             wormholes$layers.clear(pass);

@@ -1,5 +1,6 @@
 package prism;
 
+import art.arcane.wormholes.modded.client.ClientRenderAccess;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.automator.ClientGui;
 import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
@@ -25,16 +26,43 @@ public final class PortalWalk implements ClientModInitializer {
     private static final boolean NATIVE = Boolean.getBoolean("wormholes.prism.native");
     private static final boolean STREAMED = METAL || Boolean.getBoolean("wormholes.prism.streamed");
     private static final boolean BENCHMARK = PortalWalk.class.getResource("benchmark") != null;
-    private static long[] intervals = new long[180];
+    private static final boolean PAIRED = PortalWalk.class.getResource("paired") != null;
+    private static final double PORTAL_SCALE = Double.parseDouble(System.getProperty("wormholes.prism.portalScale", "1.0"));
+    private static final boolean PLAIN_METAL = Boolean.getBoolean("wormholes.prism.plainMetal");
+    private static long[] intervals = new long[PAIRED ? 480 : 180];
+    public static boolean suppressViews;
+    public static int reprojected;
+    private static int reused;
+    private static int freshTrees;
+    public static final boolean MIRRORS = PortalWalk.class.getResource("mirrors") != null;
+    private static final boolean RECURSIVE = PortalWalk.class.getResource("recursive") != null;
+    private static final boolean REPEAT_TURNS = Boolean.getBoolean("wormholes.prism.repeatTurns");
+    private int turnWindow;
+    private int phase;
+    private static final long[] frameEnds = Boolean.getBoolean("mcopt.metal.gpuTimes") && PAIRED ? new long[intervals.length] : null;
     private static boolean panning;
     private static int expected;
+    private static int rendered;
+    private static int peakReflections;
     private static boolean sampling;
     private static int samples;
     private static long last;
     public static int draws;
     public static int width;
     public static boolean stoneBroken;
+    public static String exitFog;
+    private String dryFog;
+    private int edits;
+    private int received;
 
+    private static final boolean RELOAD = Boolean.getBoolean("wormholes.prism.reload");
+    private static final boolean SHORE = PortalWalk.class.getResource("shore") != null;
+    private static final boolean NEARBY = PortalWalk.class.getResource("nearby") != null;
+    private static final boolean LINKED = PortalWalk.class.getResource("linked") != null;
+    private static final boolean LOCAL_FRAME = PortalWalk.class.getResource("local-frame") != null;
+    private static final boolean FRAME = LOCAL_FRAME || PortalWalk.class.getResource("frame") != null;
+    private static final boolean STRESS = PortalWalk.class.getResource("stress") != null;
+    private static final boolean SNAP = PortalWalk.class.getResource("snap") != null;
     private static final boolean INTERACTION = PortalWalk.class.getResource("interaction") != null;
     private boolean scaled;
     private volatile boolean saved;
@@ -43,6 +71,9 @@ public final class PortalWalk implements ClientModInitializer {
     private int ready;
     private int interactionTicks;
     private int menuTicks;
+    private int shaderTicks;
+    private boolean inNether;
+    private int lastSwitch;
     private int walking;
     private int landed;
     private int leg;
@@ -50,12 +81,22 @@ public final class PortalWalk implements ClientModInitializer {
     private boolean changed;
     private boolean finished;
 
+    public static int bodies, closeBodies, shadowBodies, frameCount;
+
     public static void frame() {
+        frameCount++;
         long now = System.nanoTime();
         if (sampling && samples < intervals.length) {
-            if (draws != expected) {
+            // A reprojected recursive tree has one actual draw. Require fresh three-layer
+            // renders during the sample too, so a missing child cannot pass as a hit.
+            boolean replay = RECURSIVE && expected == 3 && draws == 1 && reprojected == 1;
+            if (draws != expected && !replay) {
                 samples = 0;
+                freshTrees = reused = 0;
             } else {
+                if (!replay && RECURSIVE && draws == 3) freshTrees++;
+                reused += reprojected;
+                if (frameEnds != null) frameEnds[samples] = now;
                 intervals[samples++] = now - last;
                 if (panning) {
                     // Two repeatable sweeps. Both side openings must remain in frame throughout.
@@ -64,11 +105,75 @@ public final class PortalWalk implements ClientModInitializer {
             }
         }
         last = now;
+        reprojected = 0;
+        if (MIRRORS) peakReflections = Math.max(peakReflections, draws);
+        rendered = draws;
         draws = 0;
     }
 
+    private void linked(Minecraft game, WormholesClient client) {
+        var travel = client.seamlessTravel();
+        if (travel.arms().isEmpty() || exitFog == null) return;
+        var arm = travel.arms().iterator().next();
+        var world = arm.resident() ? travel.residents().level(arm.levelHandle()) : game.level;
+        if (world == null) return;
+        if (SHORE) {
+            BlockPos cane = new BlockPos(101, 63, -425);
+            if (!world.getBlockState(cane.below()).is(Blocks.SAND)) return;
+            if (++ready == 180) capture(game, "shore");
+            if (ready >= 190) editBlock(game, world.getBlockState(cane).is(Blocks.SUGAR_CANE));
+            return;
+        }
+        int center = NEARBY ? 111 : 165;
+        if (!world.getBlockState(new BlockPos(center, 81, 102)).is(Blocks.STONE)) return;
+        if (++ready == 80) {
+            dryFog = exitFog;
+            System.out.println("PRISMCHECK linked dry=" + dryFog + " resident=" + arm.resident() + " wetEye="
+                + world.getBlockState(new BlockPos(center, 81, 98)) + " " + PortalStencilRenderer.instance().debugLine());
+            capture(game, "dry");
+        }
+        if (ready < 90) return;
+        int offset = edits < 8 || edits == 16 ? 0 : edits % 4 < 2 ? 1 : -1;
+        if (edits == 16) {
+            game.player.setYRot(0);
+            if (++interactionTicks == 15) capture(game, "wet");
+            if (interactionTicks == 25) {
+                stop(game, ("NONE".equals(dryFog) && "WATER".equals(exitFog) ? "PASS" : "FAIL")
+                    + " linked edits=" + edits + " dry=" + dryFog + " wet=" + exitFog);
+            }
+            return;
+        }
+        // Turn and click in the same tick after the stationary cycles. The server must see the new aim.
+        if (interactionTicks == 0 && edits >= 8) game.player.setYRot(-18 * offset);
+        editBlock(game, world.getBlockState(new BlockPos(center + offset, 81, 101)).is(Blocks.EMERALD_BLOCK));
+    }
+
+    private void editBlock(Minecraft game, boolean placed) {
+        if (interactionTicks == 0) {
+            var key = placed ? game.options.keyAttack : game.options.keyUse;
+            KeyMapping.click(key.getDefaultKey());
+            key.setDown(true);
+        }
+        if (++interactionTicks == 2) {
+            game.options.keyAttack.setDown(false);
+            game.options.keyUse.setDown(false);
+        }
+        if (placed == (edits % 2 == 0)) {
+            if (received == 0) received = interactionTicks;
+            // Let debris clear before measuring the image, without changing the camera.
+            if (edits < 8 && interactionTicks - received == 18) capture(game, "still" + edits);
+            if (edits >= 8 || interactionTicks - received >= 20) {
+                System.out.println("PRISMCHECK linked edit=" + ++edits + " ticks=" + received);
+                received = interactionTicks = 0;
+                if (SHORE && edits == 8) stop(game, "PASS shore");
+            }
+        } else if (interactionTicks > 25) {
+            stop(game, "FAIL linked edit " + edits + " placed=" + placed);
+        }
+    }
+
     private void benchmark(Minecraft game) {
-        if (game.player == null || Math.abs(game.player.getX() - 101.5) > 0.1) {
+        if (game.player == null || Math.abs(game.player.getX() - (MIRRORS ? 100.7 : 101.5)) > 0.1) {
             return;
         }
         if (finishing) {
@@ -77,35 +182,96 @@ public final class PortalWalk implements ClientModInitializer {
             }
             return;
         }
-        if (expected == 3 && game.player.getZ() <= 95.7) {
+        if (MIRRORS) {
+            ready++;
+            if (ready == 120 || ready == 180 || ready == 260) {
+                System.out.println("PRISMCHECK mirrors=" + peakReflections + " tick=" + ready + " " + PortalStencilRenderer.instance().debugLine());
+                peakReflections = 0;
+                capture(game, ready == 120 ? "mirror" : ready == 180 ? "mirror-pan" : "mirror-reverse");
+            }
+            if (ready > 130 && ready < 200) game.player.setYRot((ready - 130) * 0.18f);
+            if (ready == 200) game.player.setYRot(180);
+            if (ready == 260) finishing = true;
+            return;
+        }
+        boolean repeat = REPEAT_TURNS && phase == 4 && turnWindow < 16;
+        if (PAIRED && ready == 0) {
+            if (phase == 0) game.player.setYRot(0);
+            panning = phase >= 4;
+            // Alternate which member of a pair goes first to reduce launch and clock drift.
+            suppressViews = repeat ? turnWindow % 4 == 0 || turnWindow % 4 == 3 : phase % 2 == 0;
+            expected = suppressViews ? 0 : phase < 2 ? 1 : 3;
+        }
+        if ((expected == 3 || PAIRED && phase >= 2) && game.player.getZ() <= 95.7) {
             game.options.keyDown.setDown(false);
         }
-        WormholesClient.instance().config().shadedViewScale = scaled ? 0.75 : 1.0;
+        // Large openings remain full resolution. Only the three-portal scene uses the requested scale.
+        double scale = scaled ? 0.75 : PAIRED && phase >= 2 ? PORTAL_SCALE : 1.0;
+        WormholesClient.instance().config().shadedViewScale = scale;
         if (!NATIVE && !STREAMED && ready == 130 && !PortalStencilRenderer.instance().deferredActive()) {
             stop(game, "FAIL Iris did not activate a deferred shader pipeline");
             return;
         }
-        if (++ready == 130) {
+        int warmup = repeat ? 8 : PAIRED ? (phase == 0 ? 180 : 90) : 130;
+        if (++ready == warmup) {
             samples = 0;
+            freshTrees = reused = 0;
             sampling = true;
         }
+        if (ready == 400 && PortalWalk.class.getResource("recursive") != null && samples == 0) {
+            stop(game, "FAIL expected " + expected + " recursive views, saw " + rendered
+                + " " + PortalStencilRenderer.instance().debugLine()
+                + " resident=" + WormholesClient.instance().seamlessTravel().arms().stream().anyMatch(a -> a.resident()));
+            return;
+        }
         if (ready % 400 == 0) {
-            System.out.println("PRISMCHECK expecting " + expected + " samples=" + samples + " " + game.player.position()
+            System.out.println("PRISMCHECK expecting " + expected + " rendered=" + rendered + " samples=" + samples + " " + game.player.position()
                 + " " + PortalStencilRenderer.instance().debugLine());
         }
-        if (ready < 130 || samples < intervals.length) {
+        if (ready < warmup || samples < intervals.length) {
             return;
         }
         sampling = false;
-        if (METAL && expected > 0 && !ProbePlatform.shaded()) {
-            stop(game, "FAIL inactive Metal shading");
+        if (METAL && expected > 0 && ProbePlatform.shaded() == PLAIN_METAL) {
+            stop(game, "FAIL unexpected Metal shading state");
             return;
         }
-        if (!NATIVE && !STREAMED && expected > 0 && width != (scaled ? 1440 : 1920)) {
+        if (!NATIVE && !STREAMED && expected > 0 && width != Math.round(1920 * scale)) {
             stop(game, "FAIL portal width " + width);
             return;
         }
         Arrays.sort(intervals);
+        if (repeat) {
+            System.out.println("PRISMCHECK turn=" + turnWindow + " views=" + expected + " frames=" + samples
+                + " mean_ms=" + Arrays.stream(intervals).average().orElseThrow() / 1e6
+                + " p95_ms=" + intervals[samples * 95 / 100] / 1e6 + " reused=" + reused + " pos=" + game.player.position());
+            turnWindow++;
+            samples = ready = 0;
+            return;
+        }
+        if (PAIRED) {
+            String stage = (phase < 2 ? "one" : panning ? "pan" : "three") + (suppressViews ? "-off" : "-on");
+            System.out.println("PRISMCHECK history=" + stage + " draws=" + reused);
+            System.out.println("PRISMCHECK paired=" + stage + " views=" + expected + " frames=" + samples
+                + " mean_ms=" + Arrays.stream(intervals).average().orElseThrow() / 1e6
+                + " median_ms=" + intervals[samples / 2] / 1e6 + " p95_ms=" + intervals[samples * 95 / 100] / 1e6
+                + " p99_ms=" + intervals[samples * 99 / 100] / 1e6
+                + " slow60=" + Arrays.stream(intervals).filter(time -> time > 1_000_000_000L / 60).count());
+            if (expected > 0 && !STREAMED && !NATIVE) System.out.println("PRISMCHECK portal width=" + width);
+            if (frameEnds != null) metalTimes(stage);
+            capture(game, stage);
+            if (++phase == 2) game.options.keyDown.setDown(true);
+            if (phase == 6) finishing = true;
+            samples = ready = 0;
+            return;
+        }
+        if (RECURSIVE && expected == 3) {
+            if (freshTrees == 0) {
+                stop(game, "FAIL recursive tree never rendered");
+                return;
+            }
+            System.out.println("PRISMCHECK recursive full=" + freshTrees + " reprojected=" + reused);
+        }
         System.out.println("PRISMCHECK views=" + expected + (panning ? " pan" : STREAMED || NATIVE ? "" : " width=" + width) + " frames=" + samples
             + " median_ms=" + intervals[samples / 2] / 1e6 + " p95_ms=" + intervals[samples * 95 / 100] / 1e6);
         capture(game, "views" + expected + (panning ? "pan" : scaled ? "scaled" : ""));
@@ -113,7 +279,7 @@ public final class PortalWalk implements ClientModInitializer {
         ready = 0;
         if (expected == 0) {
             game.player.setYRot(0);
-            expected = 1;
+            expected = PortalWalk.class.getResource("recursive") != null ? 3 : 1;
         } else if (expected == 1) {
             game.options.keyDown.setDown(true);
             expected = 3;
@@ -124,6 +290,45 @@ public final class PortalWalk implements ClientModInitializer {
             scaled = true;
         } else {
             finishing = true;
+        }
+    }
+
+    // Read completed command buffers after sampling. A frame can submit several buffers.
+    private static void metalTimes(String stage) {
+        try {
+            var snapshot = Class.forName("mcopt.metal.GpuTimes").getMethod("snapshot", java.util.Map.class);
+            var values = (java.util.Map<?, ?>) snapshot.invoke(null, java.util.Map.of());
+            long[] submitted = (long[]) values.get("submitNs");
+            long[] starts = (long[]) values.get("gpuStartNs");
+            long[] ends = (long[]) values.get("gpuEndNs");
+            int[] passes = (int[]) values.get("renderPasses");
+            boolean[] presented = (boolean[]) values.get("presenting");
+            long total = 0;
+            long commands = 0;
+            int frames = 0;
+            int cursor = 0;
+            // Exclude the boundary intervals and allow for queued work at the end.
+            while (cursor < submitted.length && submitted[cursor] <= frameEnds[0]) cursor++;
+            for (int i = 1; i < frameEnds.length - 8; i++) {
+                int first = cursor;
+                int presentations = 0;
+                long duration = 0;
+                int count = 0;
+                while (cursor < submitted.length && submitted[cursor] <= frameEnds[i]) {
+                    if (starts[cursor] > 0 && ends[cursor] > starts[cursor]) duration += ends[cursor] - starts[cursor];
+                    if (presented[cursor]) presentations++;
+                    count += passes[cursor++];
+                }
+                if (duration > 0 && cursor > first && presentations == 1) {
+                    frames++;
+                    total += duration;
+                    commands += count;
+                }
+            }
+            System.out.println("PRISMCHECK gpu=" + stage + " frames=" + frames + " gpu_ms=" + total / 1e6 / frames
+                + " passes=" + (double) commands / frames);
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("mcopt GPU timing is unavailable", failure);
         }
     }
 
@@ -141,7 +346,7 @@ public final class PortalWalk implements ClientModInitializer {
             stop(game, "FAIL window or mouse captured");
             return;
         }
-        if (++ticks > 2400 || screen instanceof DisconnectedScreen) {
+        if (++ticks > (PAIRED ? 4000 : 2400) || screen instanceof DisconnectedScreen) {
             stop(game, "FAIL timeout or disconnect at " + screen);
             return;
         }
@@ -178,6 +383,10 @@ public final class PortalWalk implements ClientModInitializer {
         if (game.player == null || game.level == null || screen != null || client == null || !client.session().active()) {
             return;
         }
+        if (SHORE || NEARBY || LINKED) {
+            linked(game, client);
+            return;
+        }
         if (BENCHMARK) {
             benchmark(game);
             return;
@@ -207,6 +416,81 @@ public final class PortalWalk implements ClientModInitializer {
                 }
                 if (++landed == 60) capture(game, "door");
                 if (landed > 65 && saved) stop(game, "PASS matched open door");
+            }
+            return;
+        }
+        if (FRAME || SNAP) {
+            if (ready == 88) System.out.println("PRISMCHECK mirrors loaded=" + client.reflections().hasMeshEntities());
+
+            if (ready == 0 && (!travel.armed() || Math.abs(game.player.getX() - 101.5) > 0.1)) return;
+            if (++ready == 75) {
+                game.player.setYRot(14);
+                game.player.setXRot(-21);
+            }
+            if (ready == 85) game.options.keyUp.setDown(true);
+            if (ready == 119 && !STRESS) game.player.setXRot(18);
+            var camera = ClientRenderAccess.mainCamera(game);
+            if (FRAME && ready >= 84 && (STRESS || ready < 119 || ready >= 128)) {
+                float pitch = STRESS || ready < 119 ? -21 : 18;
+                if (Math.abs(camera.yRot() - 14) > 0.01 || Math.abs(camera.xRot() - pitch) > 0.01
+                    || Math.abs(game.player.getYRot() - 14) > 0.01 || Math.abs(game.player.getXRot() - pitch) > 0.01) {
+                    stop(game, "FAIL view changed at tick " + ready + " camera=" + camera.yRot() + "," + camera.xRot()
+                        + " player=" + game.player.getYRot() + "," + game.player.getXRot());
+                    return;
+                }
+            }
+            boolean nether = LOCAL_FRAME ? game.player.getX() > 110 : game.level.dimension() == Level.NETHER;
+            if (inNether != nether) {
+                inNether = nether;
+                System.out.println("PRISMCHECK switch " + ++leg + " " + game.level.dimension()
+                    + " at " + game.player.position() + " yaw=" + game.player.getYRot() + " pitch=" + game.player.getXRot()
+                    + " camera=" + camera.yRot() + "," + camera.xRot() + " tick=" + ready);
+                if (STRESS) {
+                    if (leg > 12 || ready - lastSwitch < 2) {
+                        stop(game, "FAIL unexpected bounce at " + ready);
+                        return;
+                    }
+                    lastSwitch = ready;
+                    game.options.keyUp.setDown(!nether && leg < 12);
+                    game.options.keyDown.setDown(nether);
+                    game.options.fov().set(switch (leg % 3) { case 0 -> 70; case 1 -> 40; default -> 105; });
+                } else if (leg == 1) {
+                    game.options.keyUp.setDown(false);
+                    game.options.keyDown.setDown(true);
+                }
+            }
+            if (STRESS) {
+                if (ready == 83) capture(game, "approach");
+                if (leg == 12 && ready == lastSwitch + 25) {
+                    stop(game, inNether || travel.pending() || game.player.level() != game.level
+                        ? "FAIL unsettled return" : "PASS 12 crossings");
+                } else if (ready > Math.max(85, lastSwitch) + 48) {
+                    stop(game, "FAIL stuck on crossing " + (leg + 1) + " at " + game.player.position());
+                }
+                return;
+            }
+            if (ready == 116) {
+                game.options.keyDown.setDown(false);
+                if (inNether || leg != 2 || travel.pending() || game.player.getZ() > 99.5) {
+                    stop(game, "FAIL backing out");
+                    return;
+                }
+                capture(game, "reverse");
+            }
+            if (ready == 121) game.options.keyUp.setDown(true);
+            if (leg == 3) game.options.keyUp.setDown(false);
+            if (ready == 165) stop(game, inNether && leg == 3 && !travel.pending() ? "PASS reverse walk" : "FAIL reentry");
+            return;
+        }
+        if (INTERACTION && RELOAD && ready == 94 && shaderTicks < 180) {
+            switch (++shaderTicks) {
+                case 20, 60, 120, 150 -> shaderKey("k");
+                case 90 -> {
+                    // Iris gates R behind its debug flag. Enable it in memory only after startup.
+                    net.irisshaders.iris.Iris.getIrisConfig().setDebugEnabled(true);
+                    shaderKey("r");
+                }
+                case 45, 80, 110, 140, 178 -> capture(game, "shader" + shaderTicks);
             }
             return;
         }
@@ -326,6 +610,11 @@ public final class PortalWalk implements ClientModInitializer {
         }
     }
 
+    private void shaderKey(String key) {
+        System.out.println("PRISMCHECK shader key " + key);
+        KeyMapping.click(com.mojang.blaze3d.platform.InputConstants.getKey("key.keyboard." + key));
+    }
+
     private void capture(Minecraft game, String name) {
         System.out.println("PRISMCHECK " + name + " " + game.level.dimension() + " " + game.player.position()
             + " " + PortalStencilRenderer.instance().debugLine()
@@ -336,6 +625,10 @@ public final class PortalWalk implements ClientModInitializer {
 
     private void stop(Minecraft game, String result) {
         finished = true;
+        if (FRAME || SNAP) {
+            System.out.println("PRISMCHECK frames=" + frameCount + " bodies=" + bodies
+                + " close=" + closeBodies + " shadows=" + shadowBodies);
+        }
         System.out.println("PRISMCHECK " + result);
         game.options.keyUp.setDown(false);
         game.options.keyDown.setDown(false);

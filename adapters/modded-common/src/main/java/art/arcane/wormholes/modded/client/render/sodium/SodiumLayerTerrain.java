@@ -8,6 +8,7 @@
 package art.arcane.wormholes.modded.client.render.sodium;
 
 import art.arcane.wormholes.modded.client.render.stencil.PortalLayer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
 import net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
 import net.caffeinemc.mods.sodium.client.render.chunk.UniformBufferManager;
@@ -25,7 +26,6 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.phys.Vec3;
 import org.joml.FrustumIntersection;
-import org.joml.Matrix4f;
 import org.joml.Vector3d;
 
 final class SodiumLayerTerrain implements LayerContextStack.Context<SodiumTerrainState> {
@@ -121,7 +121,8 @@ final class SodiumLayerTerrain implements LayerContextStack.Context<SodiumTerrai
         CameraRenderState camera = layer.camera();
         Vec3 position = camera.pos;
         Vector3d origin = new Vector3d(position.x, position.y, position.z);
-        FrustumIntersection frustum = new FrustumIntersection(new Matrix4f(camera.projectionMatrix).mul(camera.viewRotationMatrix));
+        FrustumIntersection frustum = new FrustumIntersection(PortalStencilRenderer.instance().currentSelection().window()
+            .crop(camera.projectionMatrix).mul(camera.viewRotationMatrix));
         Viewport viewport = new Viewport(PortalClipFrustum.clipped(new SimpleFrustum(frustum), layer.worldClipPlane(), position.x, position.y,
             position.z), origin);
         FogParameters fog = ((GameRendererStorage) Minecraft.getInstance().gameRenderer).sodium$getFogParameters();

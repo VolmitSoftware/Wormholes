@@ -7,7 +7,7 @@ gradle.projectsEvaluated {
             source = fabric.fileTree('../../src/test/client/prism') {
                 include '*.java', 'probes/*.java', "platform/${platform}/*.java"
                 if (platform == 'glfw') exclude 'probes/ColdArrivalProbe.java'
-                if (version != '26.4') exclude 'probes/SoundProbe.java', 'probes/ChestProbe.java', 'probes/DebrisProbe.java'
+                if (version != '26.4') exclude 'probes/SoundProbe.java', 'probes/ChestProbe.java', 'probes/DebrisProbe.java', 'probes/FogProbe.java', 'probes/BodyProbe.java'
             }
             def gui = version == '26.1.2' ? '26.1.2/java' : 'java'
             source fabric.file("../../src/test/client/${gui}/art/arcane/automator/ClientGui.java")

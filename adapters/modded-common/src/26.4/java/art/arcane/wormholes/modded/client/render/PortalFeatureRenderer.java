@@ -46,6 +46,7 @@ public final class PortalFeatureRenderer implements AutoCloseable {
     private final Matrix4f effectsView = new Matrix4f();
     private WeatherEffectRenderer weather;
     private boolean weatherPrepared;
+    private boolean animatedModel;
 
     public void prepare(PortalScene scene, CameraRenderState camera, Frustum frustum) {
         prepare(scene, camera, true, true, frustum);
@@ -57,6 +58,7 @@ public final class PortalFeatureRenderer implements AutoCloseable {
 
     private void prepare(PortalScene scene, CameraRenderState camera, boolean entities, boolean blockEntities, Frustum frustum) {
         closeFrame();
+        animatedModel = false;
         prepareParticles(scene, camera, frustum);
         prepareWeather(scene, camera);
         PortalHighlight highlight = PortalHighlight.forSurface(scene.geometry());
@@ -182,6 +184,10 @@ public final class PortalFeatureRenderer implements AutoCloseable {
         }
     }
 
+    boolean animated() {
+        return animatedModel || particleFrame != null || weatherPrepared;
+    }
+
     boolean hasTranslucentWork() {
         return frame != null || particleFrame != null || weatherPrepared;
     }
@@ -280,6 +286,7 @@ public final class PortalFeatureRenderer implements AutoCloseable {
             if (!visible.test(state)) {
                 continue;
             }
+            animatedModel = true;
             if (environment == null) {
                 entities.submit(state, camera, state.x - eye.x, state.y - eye.y, state.z - eye.z, pose, submits);
             } else {
@@ -297,6 +304,7 @@ public final class PortalFeatureRenderer implements AutoCloseable {
         }
         BlockEntityRenderDispatcher blocks = minecraft.getBlockEntityRenderDispatcher();
         for (BlockEntityRenderState state : includeBlockEntities ? scene.blockEntities() : List.<BlockEntityRenderState>of()) {
+            animatedModel = true;
             BlockPos position = state.blockPos;
             pose.pushPose();
             if (transform != null) {

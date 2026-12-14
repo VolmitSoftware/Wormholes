@@ -10,6 +10,7 @@ import art.arcane.optics.crossing.TravellerState;
 import art.arcane.optics.crossing.TravellerTransform;
 import art.arcane.optics.frame.Frame;
 import art.arcane.optics.frame.Similarity;
+import art.arcane.optics.math.Angles;
 import art.arcane.wormholes.network.client.TravelMessage;
 import art.arcane.wormholes.transit.TransitOrientation;
 
@@ -26,7 +27,15 @@ public final class MinecraftGravityTransit {
                 rules.momentum().maxSpeed())), next);
         }
         Pose world = PoseTransform.orient(source, gravity.orientation());
-        Pose arrived = TransitOrientation.arrive(world, passage.crossing(), passage.toward(), passage.exit(), rules.orientation(),
+        Frame facing = passage.exit();
+        // Snap to the exit axis without reversing a traveller backing through a wall.
+        // Turning them around would make the same held input cross again next tick.
+        var entryNormal = passage.crossing().frame().getNormal();
+        if (rules.orientation() == OrientationRule.SNAP && !entryNormal.isVertical() && !facing.getNormal().isVertical()
+            && Angles.direction(world.yaw(), world.pitch()).dot(entryNormal.toVector()) > 1.0E-5D) {
+            facing = facing.flipNormal();
+        }
+        Pose arrived = TransitOrientation.arrive(world, passage.crossing(), passage.toward(), facing, rules.orientation(),
             !rules.rotateGravity() && rules.gravityFlip(), rules.momentum(), rules.momentum().maxSpeed());
         return new Arrival(PoseTransform.orient(arrived, next.orientation().inverse()), next);
     }

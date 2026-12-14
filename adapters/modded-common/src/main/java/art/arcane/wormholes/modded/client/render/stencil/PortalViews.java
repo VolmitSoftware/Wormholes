@@ -371,12 +371,12 @@ public final class PortalViews {
 
     private void track(Object key, PortalView.Kind kind, ClientLevel home, ClientLevel destination, ApertureDescriptor geometry,
                        Similarity toDestination, boolean recursion) {
-        track(key, kind, home, destination, PortalSurface.of(geometry), toDestination, depth(geometry, recursion));
+        current.add(retain(key, kind, home, destination, geometry, toDestination, depth(geometry, recursion)));
     }
 
     private void track(Object key, PortalView.Kind kind, ClientLevel source, ClientLevel destination, PortalSurface surface,
                        Similarity toDestination, int recursion) {
-        current.add(retain(key, kind, source, destination, surface, toDestination, recursion));
+        current.add(retain(views.get(key), key, kind, source, destination, surface, toDestination, recursion));
     }
 
     private Map<UUID, PortalView> armsByPortal() {
@@ -665,9 +665,18 @@ public final class PortalViews {
         return true;
     }
 
-    private PortalView retain(Object key, PortalView.Kind kind, ClientLevel source, ClientLevel destination, PortalSurface surface,
-                              Similarity toDestination, int recursion) {
-        PortalView view = views.get(key);
+    // Root and child keys never identify the transformed crossing surface. Retain their
+    // merged cell masks and shape meshes until the descriptor actually changes.
+    private PortalView retain(Object key, PortalView.Kind kind, ClientLevel source, ClientLevel destination,
+                              ApertureDescriptor geometry, Similarity toDestination, int recursion) {
+        PortalView previous = views.get(key);
+        PortalSurface surface = previous != null && previous.surface().geometry().equals(geometry)
+            ? previous.surface() : PortalSurface.of(geometry);
+        return retain(previous, key, kind, source, destination, surface, toDestination, recursion);
+    }
+
+    private PortalView retain(PortalView view, Object key, PortalView.Kind kind, ClientLevel source, ClientLevel destination,
+                              PortalSurface surface, Similarity toDestination, int recursion) {
         if (view == null || view.source() != source || view.destination() != destination
             || !view.surface().geometry().equals(surface.geometry()) || !view.surface().placement().equals(surface.placement())
             || view.surface().reversed() != surface.reversed() || !view.toDestination().equals(toDestination)
@@ -778,7 +787,7 @@ public final class PortalViews {
             Object key = new ChildKey(parent.key(), parent.destination().dimension().identifier().toString(),
                 world, cameraGeometry(geometry), geometry.targetIdentity(), transform);
             PortalView child = retain(key, geometry.mirror() ? PortalView.Kind.MIRROR : PortalView.Kind.ARM, parent.destination(),
-                destination, PortalSurface.of(geometry), transform, ceiling);
+                destination, geometry, transform, ceiling);
             streamKeys.put(key, portal.portalKey());
             child.coating(portal.coating());
             child.style(portal.style());

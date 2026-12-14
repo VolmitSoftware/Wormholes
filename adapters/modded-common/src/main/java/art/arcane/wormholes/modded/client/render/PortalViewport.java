@@ -1,15 +1,12 @@
 package art.arcane.wormholes.modded.client.render;
 
 import art.arcane.optics.aperture.AperturePolygon;
-import art.arcane.optics.shape.PlaneShape;
-import art.arcane.wormholes.modded.client.render.stencil.PortalLayerMath;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewSelection;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import org.joml.Matrix4dc;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
-
-import java.util.List;
 
 record PortalViewport(int x, int y, int width, int height) {
     static PortalViewport coverage(AperturePolygon aperture, Matrix4dc transform, int width, int height, boolean zeroToOne) {
@@ -17,25 +14,14 @@ record PortalViewport(int x, int y, int width, int height) {
     }
 
     static PortalViewport coverage(AperturePolygon aperture, Matrix4dc transform, int width, int height, boolean zeroToOne, int tile) {
-        double[] matrix = transform.get(new double[16]);
-        double minX = width;
-        double minY = height;
-        double maxX = 0;
-        double maxY = 0;
-        AperturePolygon.ClipDepth depth = PortalLayerMath.coverageDepth(matrix, zeroToOne);
-        for (AperturePolygon.Rectangle rectangle : covered(aperture)) {
-            for (AperturePolygon.ClipVertex vertex : aperture.project(rectangle, matrix, depth)) {
-                double screenX = (vertex.x() / vertex.w() + 1) * width * 0.5;
-                double screenY = (vertex.y() / vertex.w() + 1) * height * 0.5;
-                minX = Math.min(minX, screenX);
-                minY = Math.min(minY, screenY);
-                maxX = Math.max(maxX, screenX);
-                maxY = Math.max(maxY, screenY);
-            }
-        }
-        if (minX >= maxX || minY >= maxY) {
+        AperturePolygon.Bounds bounds = PortalViewSelection.bounds(aperture, transform, zeroToOne);
+        if (bounds == null) {
             return null;
         }
+        double minX = (bounds.minX() + 1) * width * 0.5;
+        double minY = (bounds.minY() + 1) * height * 0.5;
+        double maxX = (bounds.maxX() + 1) * width * 0.5;
+        double maxY = (bounds.maxY() + 1) * height * 0.5;
         int left = Math.max(0, (int) Math.floor(minX / tile) * tile);
         int bottom = Math.max(0, (int) Math.floor(minY / tile) * tile);
         int right = Math.min(width, (int) Math.ceil(maxX / tile) * tile);
@@ -86,13 +72,5 @@ record PortalViewport(int x, int y, int width, int height) {
         Frustum frustum = new Frustum(camera.viewRotationMatrix, croppedProjection);
         frustum.prepare(camera.pos.x, camera.pos.y, camera.pos.z);
         return frustum;
-    }
-
-    private static List<AperturePolygon.Rectangle> covered(AperturePolygon aperture) {
-        if (!aperture.hasShape()) {
-            return aperture.rectangles();
-        }
-        PlaneShape plane = aperture.planeShape();
-        return List.of(new AperturePolygon.Rectangle(0, 0, plane.columns(), plane.rows()));
     }
 }

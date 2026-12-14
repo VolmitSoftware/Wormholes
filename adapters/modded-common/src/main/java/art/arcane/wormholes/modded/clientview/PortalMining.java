@@ -123,7 +123,9 @@ final class PortalMining {
         progress += player.isCreative() ? 1 : state.getDestroyProgress(player, level, pos);
         if (progress >= 1) {
             try {
-                if (player.gameMode.destroyBlock(block) && level.getBlockState(block) != state) {
+                boolean destroyed = player.gameMode.destroyBlock(block);
+                target.update(player, block);
+                if (destroyed && level.getBlockState(block) != state) {
                     travel.sendTravel(new TravelMessage.BlockBroken(held.target(), net.minecraft.world.level.block.Block.getId(state)));
                 }
             } finally {

@@ -118,7 +118,7 @@ public final class MetalStreamedShading implements StreamedShading {
             } else {
                 LOGGER.warn("Streamed portal views draw the game's sky: this Metal Shaders build's cloud march does not fit the portal sky ({})", cloudSkyMismatch);
             }
-            for (String passthrough : List.of("wormholes:portal_composite", "wormholes:portal_composite_shape", "wormholes:portal_layer",
+            for (String passthrough : List.of("wormholes:portal_composite", "wormholes:portal_composite_shape", "wormholes:portal_layer", "wormholes:portal_direct",
                 "wormholes:portal_motion", "wormholes:portal_motion_shape", "wormholes:portal_scene_depth")) {
                 api.register(passthrough, UnaryOperator.identity(), UnaryOperator.identity(), List.of());
             }

@@ -23,17 +23,26 @@ public final class StencilPipelines {
     // The deferred parent keeps its own depth attachment while the child renders.
     // A passing aperture fragment can publish depth together with the stencil increment.
     private static final DepthStencilState MARK_DEPTH = new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, true);
+    static final RenderPipeline HISTORY = RenderPipeline.builder()
+        .withLocation(Identifier.fromNamespaceAndPath("wormholes", "pipeline/portal_stencil_history"))
+        .withVertexShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_stencil_aperture"))
+        .withFragmentShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_stencil_aperture"))
+        .withShaderDefine("PORTAL_HISTORY")
+        .withBindGroupLayout(BindGroupLayouts.PROJECTION).withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
+        .withBindGroupLayout(BindGroupLayout.builder().withUniform("Sampler0", UniformType.COMBINED_IMAGE_SAMPLER).build())
+        .withColorTargetState(ColorTargetState.DEFAULT).withDepthStencilState(MARK_DEPTH).withCull(false)
+        .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX).withPrimitiveTopology(PrimitiveTopology.QUADS).build();
     private static final RenderPipeline MARK = aperture("mark", PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION, MARK_DEPTH);
     private static final RenderPipeline MARK_SHAPED = aperture("mark_shaped", PrimitiveTopology.TRIANGLES, DefaultVertexFormat.POSITION_TEX, MARK_DEPTH);
     public static final RenderPipeline MASK = aperture("mask", PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION, TESTED);
     public static final RenderPipeline MASK_SHAPED = aperture("mask_shaped", PrimitiveTopology.TRIANGLES, DefaultVertexFormat.POSITION_TEX, TESTED);
     public static final RenderPipeline DEPTH = aperture("depth", PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION, WRITTEN);
     public static final RenderPipeline DEPTH_SHAPED = aperture("depth_shaped", PrimitiveTopology.TRIANGLES, DefaultVertexFormat.POSITION_TEX, WRITTEN);
-    public static final RenderPipeline FAR = fill("far", NO_COLOR, Optional.of(WRITTEN));
     public static final RenderPipeline CLAMP = fill("clamp", NO_COLOR, Optional.empty());
     public static final RenderPipeline CLEAR = fill("clear", ColorTargetState.DEFAULT, Optional.of(WRITTEN));
-    public static final RenderPipeline VIEW_DEPTH = viewDepth("view_depth", PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION, false);
-    public static final RenderPipeline VIEW_DEPTH_SHAPED = viewDepth("view_depth_shaped", PrimitiveTopology.TRIANGLES, DefaultVertexFormat.POSITION_TEX, true);
+    public static final RenderPipeline VIEW_DEPTH = viewDepth("view_depth", PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION, false, false);
+    public static final RenderPipeline VIEW_DEPTH_SHAPED = viewDepth("view_depth_shaped", PrimitiveTopology.TRIANGLES, DefaultVertexFormat.POSITION_TEX, true, false);
+    public static final RenderPipeline DIRECT_DEPTH = viewDepth("direct_depth", PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION, false, true);
     public static final RenderPipeline DEPTH_PUBLISH = RenderPipeline.builder().withLocation(Identifier.fromNamespaceAndPath("wormholes", "pipeline/portal_depth_publish"))
         .withVertexShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_layer"))
         .withFragmentShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_depth_publish"))
@@ -44,7 +53,7 @@ public final class StencilPipelines {
         .withVertexBinding(0, DefaultVertexFormat.POSITION).withPrimitiveTopology(PrimitiveTopology.QUADS).build();
     public static final RenderPipeline COATING = coating("coating", PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION);
     public static final RenderPipeline COATING_SHAPED = coating("coating_shaped", PrimitiveTopology.TRIANGLES, DefaultVertexFormat.POSITION_TEX);
-    public static final List<RenderPipeline> ALL = List.of(MASK, MASK_SHAPED, MARK, MARK_SHAPED, DEPTH, DEPTH_SHAPED, FAR, CLAMP, CLEAR, VIEW_DEPTH, VIEW_DEPTH_SHAPED, DEPTH_PUBLISH, COATING, COATING_SHAPED);
+    public static final List<RenderPipeline> ALL = List.of(MASK, MASK_SHAPED, MARK, MARK_SHAPED, DEPTH, DEPTH_SHAPED, CLAMP, CLEAR, VIEW_DEPTH, VIEW_DEPTH_SHAPED, DEPTH_PUBLISH, COATING, COATING_SHAPED);
 
     private StencilPipelines() {
     }
@@ -85,7 +94,7 @@ public final class StencilPipelines {
             .withVertexBinding(0, format).withPrimitiveTopology(topology).build();
     }
 
-    private static RenderPipeline viewDepth(String name, PrimitiveTopology topology, VertexFormat format, boolean shaped) {
+    private static RenderPipeline viewDepth(String name, PrimitiveTopology topology, VertexFormat format, boolean shaped, boolean direct) {
         RenderPipeline.Builder builder = RenderPipeline.builder().withLocation(Identifier.fromNamespaceAndPath("wormholes", "pipeline/portal_" + name))
             .withVertexShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_composite"))
             .withFragmentShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_view_depth"))
@@ -93,9 +102,14 @@ public final class StencilPipelines {
                 .withUniform("DynamicTransforms", UniformType.UNIFORM_BUFFER)
                 .withUniform("Sampler0", UniformType.COMBINED_IMAGE_SAMPLER).build())
             .withBindGroupLayout(BindGroupLayout.builder().withUniform("Portal", UniformType.UNIFORM_BUFFER).build())
-            .withBindGroupLayout(BindGroupLayout.builder().withUniform("ViewDepth", UniformType.UNIFORM_BUFFER).build())
+            .withBindGroupLayout(direct
+                ? BindGroupLayout.builder().withUniform("Sampler1", UniformType.COMBINED_IMAGE_SAMPLER).build()
+                : BindGroupLayout.builder().withUniform("ViewDepth", UniformType.UNIFORM_BUFFER).build())
             .withColorTargetState(NO_COLOR).withDepthStencilState(WRITTEN).withCull(false)
             .withVertexBinding(0, format).withPrimitiveTopology(topology);
+        if (direct) {
+            builder.withShaderDefine("DIRECT_DEPTH");
+        }
         if (shaped) {
             builder.withShaderDefine("PORTAL_SHAPE");
         }

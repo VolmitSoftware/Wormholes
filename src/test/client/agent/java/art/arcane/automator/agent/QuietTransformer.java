@@ -40,7 +40,7 @@ public final class QuietTransformer {
     }
 
     private enum Rule {
-        NO_OP, WINDOW_FLAGS, WINDOW_PROPERTIES, GLFW_HINT, GLFW_INPUT_MODE, GLFW_MONITOR, GLFW_CREATE_MONITOR
+        NO_OP, WINDOW_FLAGS, WINDOW_PROPERTIES, GLFW_HINT, GLFW_INPUT_MODE, GLFW_MONITOR, GLFW_CREATE
     }
 
     public static Set<String> targets() {
@@ -116,7 +116,7 @@ public final class QuietTransformer {
                 && type.returnType().equals(ConstantDescs.CD_void);
             case GLFW_MONITOR -> type.parameterCount() >= 2 && type.parameterType(1).equals(ConstantDescs.CD_long)
                 && type.returnType().equals(ConstantDescs.CD_void);
-            case GLFW_CREATE_MONITOR -> type.parameterCount() == 5 && type.parameterType(3).equals(ConstantDescs.CD_long);
+            case GLFW_CREATE -> type.parameterCount() == 5 && type.parameterType(3).equals(ConstantDescs.CD_long);
         };
         if (!valid) {
             throw new IllegalStateException(name + " does not have the shape the " + rule + " patch expects");
@@ -172,7 +172,15 @@ public final class QuietTransformer {
                         body.return_();
                         body.labelBinding(keep);
                     }
-                    case GLFW_CREATE_MONITOR -> body.lconst_0().lstore(slot(type, 3));
+                    case GLFW_CREATE -> {
+                        body.lconst_0().lstore(slot(type, 3));
+                        // GLFW defaults to a visible, focused window. A caller may reset the
+                        // defaults and never set either hint before calling the native binding.
+                        for (String hint : List.of("GLFW_VISIBLE", "GLFW_FOCUSED", "GLFW_FOCUS_ON_SHOW", "GLFW_FLOATING")) {
+                            body.loadConstant(constants.integer(hint)).iconst_0().invokestatic(ClassDesc.ofInternalName(GLFW),
+                                "glfwWindowHint", MethodTypeDesc.ofDescriptor("(II)V"));
+                        }
+                    }
                     case NO_OP -> throw new IllegalStateException("No-op methods are replaced, not guarded");
                 }
             }
@@ -264,8 +272,8 @@ public final class QuietTransformer {
         glfw.put("glfwWindowHint", Rule.GLFW_HINT);
         glfw.put("glfwSetInputMode", Rule.GLFW_INPUT_MODE);
         glfw.put("glfwSetWindowMonitor", Rule.GLFW_MONITOR);
-        glfw.put("glfwCreateWindow", Rule.GLFW_CREATE_MONITOR);
-        glfw.put("nglfwCreateWindow", Rule.GLFW_CREATE_MONITOR);
+        glfw.put("glfwCreateWindow", Rule.GLFW_CREATE);
+        glfw.put("nglfwCreateWindow", Rule.GLFW_CREATE);
         Map<String, Map<String, Rule>> rules = new LinkedHashMap<>();
         rules.put(SDL_VIDEO, Map.copyOf(video));
         rules.put(SDL_MOUSE, Map.copyOf(mouse));

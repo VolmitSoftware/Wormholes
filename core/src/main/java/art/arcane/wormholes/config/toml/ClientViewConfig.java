@@ -37,7 +37,7 @@ public class ClientViewConfig {
     public boolean viewStats = true;
     @ConfigDescription("Let modded clients draw mirror portals from their own loaded chunks, so mirror plates are never built or streamed for them.")
     public boolean clientMirror = true;
-    @ConfigDescription("Stream nested mirror and portal destination views. Native rendering supports up to three nested steps and sixteen nested views per primary view.")
+    @ConfigDescription("Stream nested mirror and portal destination views. Native rendering supports up to six reflections or three nested linked steps, with sixteen nested views per primary view.")
     public boolean clientRecursion = true;
     @ConfigDescription("Fabric, Forge and NeoForge servers only: let clients running the Wormholes mod walk through portals with no teleport, respawn or loading screen, with destination chunks and entities streamed ahead. Off keeps prepared travel.")
     public boolean seamlessTravel = true;

@@ -235,7 +235,6 @@ public final class WormholesClient {
         portalViews.clear();
         arrivals.clear();
         PortalStencilRenderer.instance().clear();
-        reflections.clear();
         detach();
         meshViews.clear();
         freshSession();
@@ -250,7 +249,6 @@ public final class WormholesClient {
         tick.effectsActive(!minecraft.isPaused() && minecraft.isWindowActive());
         ClientLevel level = minecraft.level;
         if (level == null) {
-            reflections.clear();
             if (attachedLevel != null) {
                 detach();
             }
@@ -282,6 +280,9 @@ public final class WormholesClient {
      */
     void attach(ClientLevel level) {
         if (attachedLevel != level) {
+            // The old level can render through the return portal before the next tick.
+            // Remove mirror copies while its world-visibility filter still applies.
+            reflections.clear();
             Minecraft minecraft = Minecraft.getInstance();
             ClientLevelSurface surface = new ClientLevelSurface(level, config.bulkWrite);
             tick.attach(level, surface, new ClientLevelScene(level, minecraft::getConnection));
@@ -375,6 +376,7 @@ public final class WormholesClient {
     }
 
     private void detach() {
+        reflections.clear();
         meshViews.detach();
         tick.detach();
         attachedLevel = null;

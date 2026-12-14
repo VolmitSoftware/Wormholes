@@ -58,6 +58,14 @@ public final class MetalPortalTaa {
             .insert(motion, """
                 bool whPortal = whPortalAlpha <= -2.0h;
                 float whAperture = zmax;
+                // Same-sky views use the visible surface for both motion and postprocessing.
+                if (whPortalAlpha >= -1.75h && whPortalAlpha <= -0.25h) {
+                    float rootDepth = (-float(whPortalAlpha) - 0.25) / 1.5;
+                    float sqrtDepth = rootDepth * rootDepth;
+                    zmax = sqrtDepth * sqrtDepth;
+                    z4 = float4(zmax);
+                    leafCount = 0u;
+                }
                 if (whPortal) {
                     zmax = saturate((-float(whPortalAlpha) - 2.0) / 32768.0);
                     z4 = float4(zmax);
