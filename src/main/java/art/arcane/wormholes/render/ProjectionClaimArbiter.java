@@ -58,7 +58,6 @@ import art.arcane.optics.light.LightOverlay;
 import art.arcane.optics.math.CellKeys;
 import art.arcane.optics.view.ChunkCellSet;
 import it.unimi.dsi.fastutil.HashCommon;
-import it.unimi.dsi.fastutil.Hash;
 
 public final class ProjectionClaimArbiter {
     static final String BLOCK_MAPPING_FAILURE_REASON = "RENDER_CLAIM_BLOCK_MAPPING_FAILED";
@@ -72,7 +71,7 @@ public final class ProjectionClaimArbiter {
     private final ConcurrentHashMap<UUID, ObserverClaims> observers;
     private final ConcurrentHashMap<BlockData, Integer> blockGlobalIds;
     // Each in-flight send takes exclusive ownership. Keep at most one empty
-    // batch per size class so a single edit never clears a full redraw's maps.
+    // batch per size class so a single edit never retains a full redraw's arrays.
     private final AtomicReferenceArray<BlockChangeBatch> idleBatches = new AtomicReferenceArray<>(Integer.SIZE);
     private final ProjectionWorldViewProvider viewProvider;
     private final BukkitProjectionOutput output;
@@ -646,20 +645,17 @@ public final class ProjectionClaimArbiter {
         }
     }
 
-    static void groupBySection(Long2ObjectMap<BlockData> blockChanges,
-                               Long2IntMap blockIds,
+    static void groupBySection(BlockChangeBatch changes,
                                Long2ObjectMap<List<WrapperPlayServerMultiBlockChange.EncodedBlock>> sectionsOut,
                                Long2ObjectMap<BlockData> fallbackOut) {
-        ObjectIterator<Long2ObjectMap.Entry<BlockData>> changeIterator = Long2ObjectMaps.fastIterator(blockChanges);
-        while (changeIterator.hasNext()) {
-            Long2ObjectMap.Entry<BlockData> change = changeIterator.next();
-            long key = change.getLongKey();
-            BlockData data = change.getValue();
+        for (int i = 0; i < changes.size; i++) {
+            long key = changes.keys[i];
+            BlockData data = changes.blocks[i];
             int x = CellKeys.unpackX(key);
             int y = CellKeys.unpackY(key);
             int z = CellKeys.unpackZ(key);
-            int id = blockIds.get(key);
-            if (id < 0 || (id == 0 && !ProjectionWorldView.isAir(data.getMaterial()))) {
+            int id = changes.ids[i];
+            if (id < 0) {
                 fallbackOut.put(key, data);
                 continue;
             }
@@ -708,14 +704,12 @@ public final class ProjectionClaimArbiter {
             return new ClaimUpdateResult(0, setResult.getConflicts(),
                 setResult.getWinnerChanges(), setResult.getReverts());
         }
-        int capacity = HashCommon.arraySize(expectedChanges, Hash.DEFAULT_LOAD_FACTOR);
+        int capacity = HashCommon.nextPowerOfTwo(expectedChanges);
         int bucket = Integer.numberOfTrailingZeros(capacity);
         BlockChangeBatch batch = idleBatches.getAndSet(bucket, null);
         if (batch == null) {
-            batch = new BlockChangeBatch(expectedChanges);
+            batch = new BlockChangeBatch(capacity);
         }
-        Long2ObjectMap<BlockData> blockChanges = batch.blocks;
-        Long2IntOpenHashMap blockChangeIds = batch.ids;
         try {
             if (canSend) {
                 // Packet keys arrive in hash bucket order. Avoid repeated
@@ -792,8 +786,7 @@ public final class ProjectionClaimArbiter {
                             removeSentChunkKey(observerClaims, chunkKey, key);
                             continue;
                         }
-                        blockChanges.put(key, localData);
-                        blockChangeIds.put(key, resolveGlobalId(localData));
+                        batch.add(key, localData, resolveGlobalId(localData));
                         restoringBlocks = true;
                     } else {
                         if (observerClaims.restoreWrites.remove(key) != null) {
@@ -825,32 +818,30 @@ public final class ProjectionClaimArbiter {
                             observerClaims.sentChunks.put(chunkKey, sentChunk);
                         }
                         sentChunk.keys.add(key);
-                        blockChanges.put(key, winnerData);
                         int globalId = winnerData == claimData ? claimGlobalId(winner, claimData) : resolveGlobalId(winnerData);
-                        blockChangeIds.put(key, globalId);
-                        observerClaims.blockRepair.claim(key, globalId);
+                        int outgoingId = batch.add(key, winnerData, globalId);
+                        observerClaims.blockRepair.claim(key, outgoingId);
                     }
                 }
-                if (!blockChanges.isEmpty()) {
+                if (batch.size != 0) {
                     if (restoringBlocks && chunkVisibility.tracksWriteCompletion()) {
-                        prepareRestorations(observer, observerClaims, blockChanges);
+                        prepareRestorations(observer, observerClaims, batch);
                     }
                     try {
-                        sendBlockChanges(observer, localWorld, blockChanges, blockChangeIds,
+                        sendBlockChanges(observer, localWorld, batch,
                             ClientProfileService.profileFor(observer).blockBatchLimit(), observerClaims.blockRepair);
                     } catch (RuntimeException error) {
-                        LongIterator attempted = blockChanges.keySet().iterator();
-                        while (attempted.hasNext()) {
-                            long key = attempted.nextLong();
+                        for (int i = 0; i < batch.size; i++) {
+                            long key = batch.keys[i];
                             observerClaims.restoreWrites.remove(key);
                             observerClaims.blockRepair.takeReceipt(key);
                         }
-                        retryFailedBlocks(observerClaims, blockChanges);
+                        retryFailedBlocks(observerClaims, batch);
                         observerClaims.pendingLightingKeys.addAll(setResult.getDirtyLightingKeys());
                         throw error;
                     }
                     if (restoringBlocks) {
-                        commitRestoredBlocks(observerClaims, blockChanges);
+                        commitRestoredBlocks(observerClaims, batch);
                     }
                 }
             } else {
@@ -867,21 +858,19 @@ public final class ProjectionClaimArbiter {
 
             applyLighting(observer, localWorld, observerClaims, canSend, updateLightingNow, setResult);
 
-            return new ClaimUpdateResult(blockChanges.size(), setResult.getConflicts(),
+            return new ClaimUpdateResult(batch.size, setResult.getConflicts(),
                 setResult.getWinnerChanges(), setResult.getReverts());
         } finally {
             if (capacity <= MAX_BATCH_SLOTS && !observerClaims.retired) {
-                batch.blocks.clear();
-                batch.ids.clear();
+                batch.clear();
                 idleBatches.compareAndSet(bucket, null, batch);
             }
         }
     }
 
-    private void prepareRestorations(Player observer, ObserverClaims state, Long2ObjectMap<BlockData> changes) {
-        LongIterator iterator = changes.keySet().iterator();
-        while (iterator.hasNext()) {
-            long key = iterator.nextLong();
+    private void prepareRestorations(Player observer, ObserverClaims state, BlockChangeBatch changes) {
+        for (int i = 0; i < changes.size; i++) {
+            long key = changes.keys[i];
             if (state.claimSet.getWinningClaim(key) != null) {
                 continue;
             }
@@ -915,10 +904,9 @@ public final class ProjectionClaimArbiter {
         }
     }
 
-    private static void retryFailedBlocks(ObserverClaims state, Long2ObjectMap<BlockData> changes) {
-        LongIterator keys = changes.keySet().iterator();
-        while (keys.hasNext()) {
-            long key = keys.nextLong();
+    private static void retryFailedBlocks(ObserverClaims state, BlockChangeBatch changes) {
+        for (int i = 0; i < changes.size; i++) {
+            long key = changes.keys[i];
             if (state.claimSet.getWinningClaim(key) == null) {
                 state.pendingRevertKeys.add(key);
             } else {
@@ -929,10 +917,9 @@ public final class ProjectionClaimArbiter {
         }
     }
 
-    private static void commitRestoredBlocks(ObserverClaims state, Long2ObjectMap<BlockData> changes) {
-        LongIterator keys = changes.keySet().iterator();
-        while (keys.hasNext()) {
-            long key = keys.nextLong();
+    private static void commitRestoredBlocks(ObserverClaims state, BlockChangeBatch changes) {
+        for (int i = 0; i < changes.size; i++) {
+            long key = changes.keys[i];
             if (state.claimSet.getWinningClaim(key) == null && !state.restoreWrites.containsKey(key)) {
                 state.sentBlocks.remove(key);
                 removeSentChunkKey(state, CellKeys.chunkKey(CellKeys.unpackX(key) >> 4, CellKeys.unpackZ(key) >> 4), key);
@@ -1163,13 +1150,6 @@ public final class ProjectionClaimArbiter {
         }
     }
 
-    static void sendBlockChanges(Player observer,
-                                 World localWorld,
-                                 Long2ObjectMap<BlockData> blockChanges,
-                                 Long2IntMap blockChangeIds) {
-        sendBlockChanges(observer, localWorld, blockChanges, blockChangeIds, Integer.MAX_VALUE);
-    }
-
     /** Splits one section's encoded blocks into packets of at most {@code limit} entries. */
     public static List<WrapperPlayServerMultiBlockChange.EncodedBlock[]> splitBatches(
         WrapperPlayServerMultiBlockChange.EncodedBlock[] blocks, int limit) {
@@ -1184,35 +1164,18 @@ public final class ProjectionClaimArbiter {
         return batches;
     }
 
-    static void sendBlockChanges(Player observer,
-                                 World localWorld,
-                                 Long2ObjectMap<BlockData> blockChanges,
-                                 Long2IntMap blockChangeIds,
-                                 int batchLimit) {
-        sendBlockChanges(observer, localWorld, blockChanges, blockChangeIds, batchLimit, null);
-    }
-
-    private static void sendBlockChanges(Player observer,
-                                        World localWorld,
-                                        Long2ObjectMap<BlockData> blockChanges,
-                                        Long2IntMap blockChangeIds,
-                                        int batchLimit,
-                                        ProjectionBlockUpdateRepair repair) {
-        if (blockChanges.size() == 1) {
-            ObjectIterator<Long2ObjectMap.Entry<BlockData>> singleIterator = Long2ObjectMaps.fastIterator(blockChanges);
-            while (singleIterator.hasNext()) {
-                Long2ObjectMap.Entry<BlockData> change = singleIterator.next();
-                long key = change.getLongKey();
-                sendSingleBlockChange(observer, localWorld, key, change.getValue(), blockChangeIds.get(key), repair);
-                WormholesTelemetry.countBlockChange();
-                WormholesTelemetry.countPacket();
-            }
+    static void sendBlockChanges(Player observer, World localWorld, BlockChangeBatch changes,
+                                 int batchLimit, ProjectionBlockUpdateRepair repair) {
+        if (changes.size == 1) {
+            sendSingleBlockChange(observer, localWorld, changes.keys[0], changes.blocks[0], changes.ids[0], repair);
+            WormholesTelemetry.countBlockChange();
+            WormholesTelemetry.countPacket();
             return;
         }
         Long2ObjectOpenHashMap<List<WrapperPlayServerMultiBlockChange.EncodedBlock>> sections =
             new Long2ObjectOpenHashMap<List<WrapperPlayServerMultiBlockChange.EncodedBlock>>(8);
         Long2ObjectOpenHashMap<BlockData> fallback = new Long2ObjectOpenHashMap<BlockData>(4);
-        groupBySection(blockChanges, blockChangeIds, sections, fallback);
+        groupBySection(changes, sections, fallback);
         User batchUser = sections.isEmpty() ? null : PacketEvents.getAPI().getPlayerManager().getUser(observer);
         RuntimeException batchFailure = null;
         try {
@@ -1257,7 +1220,7 @@ public final class ProjectionClaimArbiter {
         }
         for (Long2ObjectMap.Entry<BlockData> change : fallback.long2ObjectEntrySet()) {
             long key = change.getLongKey();
-            sendSingleBlockChange(observer, localWorld, key, change.getValue(), blockChangeIds.get(key), repair);
+            sendSingleBlockChange(observer, localWorld, key, change.getValue(), -1, repair);
             WormholesTelemetry.countBlockChange();
             WormholesTelemetry.countPacket();
         }
@@ -1624,14 +1587,33 @@ public final class ProjectionClaimArbiter {
     private record ObserverIdentity(UUID observerId, UUID worldId) {
     }
 
-    private static final class BlockChangeBatch {
-        private final Long2ObjectOpenHashMap<BlockData> blocks;
-        private final Long2IntOpenHashMap ids;
+    // The arbiter has already deduplicated packet keys. All remaining steps
+    // consume each change in order, including retries after a failed write.
+    static final class BlockChangeBatch {
+        private final long[] keys;
+        private final BlockData[] blocks;
+        private final int[] ids;
+        private int size;
 
-        private BlockChangeBatch(int expectedChanges) {
-            blocks = new Long2ObjectOpenHashMap<BlockData>(expectedChanges);
-            ids = new Long2IntOpenHashMap(expectedChanges);
-            ids.defaultReturnValue(-1);
+        BlockChangeBatch(int capacity) {
+            keys = new long[capacity];
+            blocks = new BlockData[capacity];
+            ids = new int[capacity];
+        }
+
+        int add(long key, BlockData block, int id) {
+            // A failed mapping can return the air ID. Use Bukkit for these
+            // cells on both packet paths and track the same ID for repairs.
+            if (id == 0 && !ProjectionWorldView.isAir(block.getMaterial())) id = -1;
+            keys[size] = key;
+            blocks[size] = block;
+            ids[size++] = id;
+            return id;
+        }
+
+        void clear() {
+            Arrays.fill(blocks, 0, size, null);
+            size = 0;
         }
     }
 

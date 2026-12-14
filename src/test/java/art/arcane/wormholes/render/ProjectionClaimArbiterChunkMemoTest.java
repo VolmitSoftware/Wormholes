@@ -469,6 +469,36 @@ public final class ProjectionClaimArbiterChunkMemoTest {
     }
 
     @Test
+    public void zeroIdForSolidBlocksFallsBackToBukkitEvenWithWriteTracking() {
+        var recorder = ProjectedEntityPacketRecorder.installWithBatchUser();
+        try {
+            for (int count : List.of(1, 2)) {
+                var locations = new ArrayList<Location>();
+                var viewer = player(locations);
+                var region = world();
+                var visibility = new ProjectionChunkVisibility() {
+                    public boolean isChunkSent(Player player, int x, int z) { return true; }
+                    public boolean tracksWriteCompletion() { return true; }
+                };
+                var arbiter = new ProjectionClaimArbiter(ignored -> availableView(region),
+                    new BukkitProjectionOutput(visibility, ignored -> List.of()));
+                BlockData solid = (BlockData) Proxy.newProxyInstance(BlockData.class.getClassLoader(),
+                    new Class<?>[]{BlockData.class}, (proxy, method, args) -> "getMaterial".equals(method.getName())
+                        ? org.bukkit.Material.STONE : defaultValue(proxy, method, args, "solid"));
+                var cells = claims(solid);
+                cells.get(CELL).setGlobalId(0);
+                if (count == 2) cells.put(packKey(-12, 70, 5), cells.get(CELL));
+                assertEquals(count, arbiter.submit(viewer, portal(), region, cells, 2, false).getBlockChanges());
+                assertEquals(count, locations.size());
+                assertTrue(recorder.sent().isEmpty());
+                arbiter.clear();
+            }
+        } finally {
+            recorder.uninstall();
+        }
+    }
+
+    @Test
     public void stagedDepartureOnlyRestoresChunksStillOnTheClient() {
         for (boolean keepOne : List.of(false, true)) {
             AtomicBoolean departed = new AtomicBoolean();

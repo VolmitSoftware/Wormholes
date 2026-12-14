@@ -55,7 +55,7 @@ public final class ProjectionBlockSectionBatchTest {
         ProjectedEntityPacketRecorder recorder = ProjectedEntityPacketRecorder.installWithBatchUser();
         try {
             ProjectionClaimArbiter.sendBlockChanges(
-                ProjectedEntityPacketRecorder.player(true), null, changes, uniformIds(changes, 42));
+                ProjectedEntityPacketRecorder.player(true), null, batch(changes, uniformIds(changes, 42)), Integer.MAX_VALUE, null);
 
             assertEquals(1, recorder.batchLookups());
             assertEquals(1, recorder.batchFlushes());
@@ -72,7 +72,7 @@ public final class ProjectionBlockSectionBatchTest {
         ProjectedEntityPacketRecorder recorder = ProjectedEntityPacketRecorder.install();
         try {
             ProjectionClaimArbiter.sendBlockChanges(
-                ProjectedEntityPacketRecorder.player(true), null, changes, uniformIds(changes, 42));
+                ProjectedEntityPacketRecorder.player(true), null, batch(changes, uniformIds(changes, 42)), Integer.MAX_VALUE, null);
 
             assertEquals(1, recorder.batchLookups());
             assertEquals(0, recorder.batchFlushes());
@@ -90,7 +90,7 @@ public final class ProjectionBlockSectionBatchTest {
             recorder.failNextSend();
 
             assertThrows(IllegalStateException.class, () -> ProjectionClaimArbiter.sendBlockChanges(
-                ProjectedEntityPacketRecorder.player(true), null, changes, uniformIds(changes, 42)));
+                ProjectedEntityPacketRecorder.player(true), null, batch(changes, uniformIds(changes, 42)), Integer.MAX_VALUE, null));
             assertEquals(1, recorder.batchLookups());
             assertEquals(1, recorder.batchFlushes());
             assertEquals(0, recorder.packetsAtLastFlush());
@@ -107,7 +107,7 @@ public final class ProjectionBlockSectionBatchTest {
         Long2ObjectOpenHashMap<BlockData> fallback = new Long2ObjectOpenHashMap<BlockData>(4);
         Long2IntOpenHashMap ids = uniformIds(changes, 42);
 
-        ProjectionClaimArbiter.groupBySection(changes, ids, sections, fallback);
+        ProjectionClaimArbiter.groupBySection(batch(changes, ids), sections, fallback);
 
         assertEquals(3, sections.size());
         assertTrue(fallback.isEmpty());
@@ -139,7 +139,7 @@ public final class ProjectionBlockSectionBatchTest {
             new Long2ObjectOpenHashMap<List<WrapperPlayServerMultiBlockChange.EncodedBlock>>(1);
         Long2ObjectOpenHashMap<BlockData> fallback = new Long2ObjectOpenHashMap<BlockData>(1);
 
-        ProjectionClaimArbiter.groupBySection(changes, uniformIds(changes, 9), sections, fallback);
+        ProjectionClaimArbiter.groupBySection(batch(changes, uniformIds(changes, 9)), sections, fallback);
 
         assertEquals(1, sections.size());
         long sectionKey = sections.long2ObjectEntrySet().iterator().next().getLongKey();
@@ -156,7 +156,7 @@ public final class ProjectionBlockSectionBatchTest {
             new Long2ObjectOpenHashMap<List<WrapperPlayServerMultiBlockChange.EncodedBlock>>(1);
         Long2ObjectOpenHashMap<BlockData> fallback = new Long2ObjectOpenHashMap<BlockData>(1);
 
-        ProjectionClaimArbiter.groupBySection(changes, uniformIds(changes, 7), sections, fallback);
+        ProjectionClaimArbiter.groupBySection(batch(changes, uniformIds(changes, 7)), sections, fallback);
 
         WrapperPlayServerMultiBlockChange.EncodedBlock encoded = sections.long2ObjectEntrySet().iterator().next().getValue().get(0);
         assertEquals(-5, encoded.getX());
@@ -177,7 +177,7 @@ public final class ProjectionBlockSectionBatchTest {
             new Long2ObjectOpenHashMap<List<WrapperPlayServerMultiBlockChange.EncodedBlock>>(2);
         Long2ObjectOpenHashMap<BlockData> fallback = new Long2ObjectOpenHashMap<BlockData>(2);
 
-        ProjectionClaimArbiter.groupBySection(changes, uniformIds(changes, 0), sections, fallback);
+        ProjectionClaimArbiter.groupBySection(batch(changes, uniformIds(changes, 0)), sections, fallback);
 
         assertEquals(1, fallback.size());
         assertTrue(fallback.containsKey(stoneKey));
@@ -194,7 +194,7 @@ public final class ProjectionBlockSectionBatchTest {
             new Long2ObjectOpenHashMap<List<WrapperPlayServerMultiBlockChange.EncodedBlock>>(1);
         Long2ObjectOpenHashMap<BlockData> fallback = new Long2ObjectOpenHashMap<BlockData>(1);
 
-        ProjectionClaimArbiter.groupBySection(changes, uniformIds(changes, -1), sections, fallback);
+        ProjectionClaimArbiter.groupBySection(batch(changes, uniformIds(changes, -1)), sections, fallback);
 
         assertTrue(sections.isEmpty());
         assertEquals(1, fallback.size());
@@ -216,12 +216,21 @@ public final class ProjectionBlockSectionBatchTest {
             new Long2ObjectOpenHashMap<List<WrapperPlayServerMultiBlockChange.EncodedBlock>>(1);
         Long2ObjectOpenHashMap<BlockData> fallback = new Long2ObjectOpenHashMap<BlockData>(1);
 
-        ProjectionClaimArbiter.groupBySection(changes, ids, sections, fallback);
+        ProjectionClaimArbiter.groupBySection(batch(changes, ids), sections, fallback);
 
         assertEquals(1, sections.size());
         assertEquals(1, sections.long2ObjectEntrySet().iterator().next().getValue().size());
         assertEquals(1, fallback.size());
         assertTrue(fallback.containsKey(failedKey));
+    }
+
+    private static ProjectionClaimArbiter.BlockChangeBatch batch(Long2ObjectOpenHashMap<BlockData> changes,
+                                                                  Long2IntOpenHashMap ids) {
+        var batch = new ProjectionClaimArbiter.BlockChangeBatch(changes.size());
+        for (var entry : changes.long2ObjectEntrySet()) {
+            batch.add(entry.getLongKey(), entry.getValue(), ids.get(entry.getLongKey()));
+        }
+        return batch;
     }
 
     private static Long2IntOpenHashMap uniformIds(Long2ObjectOpenHashMap<BlockData> changes, int id) {
