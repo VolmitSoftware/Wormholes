@@ -56,10 +56,14 @@ import art.arcane.optics.claim.BlockClaim;
 import art.arcane.optics.claim.ClaimSet;
 import art.arcane.optics.light.LightOverlay;
 import art.arcane.optics.math.CellKeys;
+import it.unimi.dsi.fastutil.HashCommon;
+import it.unimi.dsi.fastutil.Hash;
 
 public final class ProjectionClaimArbiter {
     static final String BLOCK_MAPPING_FAILURE_REASON = "RENDER_CLAIM_BLOCK_MAPPING_FAILED";
     static final int DENSE_SECTION_SORT_THRESHOLD = 128;
+    // The same 131,072-slot maps handle 65,536 through 98,304 entries.
+    private static final int MAX_BATCH_SLOTS = 1 << 17;
     private static final int RADIX_BUCKET_BITS = 8;
     private static final int RADIX_BUCKET_COUNT = 1 << RADIX_BUCKET_BITS;
     private static final int RADIX_BUCKET_MASK = RADIX_BUCKET_COUNT - 1;
@@ -683,18 +687,15 @@ public final class ProjectionClaimArbiter {
         int expectedChanges = packetKeys.size();
         boolean updateLightingNow = allowLightingUpdate || setResult.requiresImmediateLightingUpdate();
         if (expectedChanges == 0) {
-            observerClaims.pendingLightingKeys.addAll(setResult.getDirtyLightingKeys());
-            applyLighting(observer, localWorld, observerClaims, canSend, updateLightingNow);
+            applyLighting(observer, localWorld, observerClaims, canSend, updateLightingNow, setResult);
             return new ClaimUpdateResult(0, setResult.getConflicts(),
                 setResult.getWinnerChanges(), setResult.getReverts());
         }
-        int bucket = Integer.SIZE - Integer.numberOfLeadingZeros(expectedChanges - 1);
+        int capacity = HashCommon.arraySize(expectedChanges, Hash.DEFAULT_LOAD_FACTOR);
+        int bucket = Integer.numberOfTrailingZeros(capacity);
         BlockChangeBatch batch = idleBatches.getAndSet(bucket, null);
         if (batch == null) {
             batch = new BlockChangeBatch(expectedChanges);
-        } else {
-            batch.blocks.ensureCapacity(expectedChanges);
-            batch.ids.ensureCapacity(expectedChanges);
         }
         Long2ObjectMap<BlockData> blockChanges = batch.blocks;
         Long2IntOpenHashMap blockChangeIds = batch.ids;
@@ -842,13 +843,12 @@ public final class ProjectionClaimArbiter {
                 }
             }
 
-            observerClaims.pendingLightingKeys.addAll(setResult.getDirtyLightingKeys());
-            applyLighting(observer, localWorld, observerClaims, canSend, updateLightingNow);
+            applyLighting(observer, localWorld, observerClaims, canSend, updateLightingNow, setResult);
 
             return new ClaimUpdateResult(blockChanges.size(), setResult.getConflicts(),
                 setResult.getWinnerChanges(), setResult.getReverts());
         } finally {
-            if (expectedChanges <= 65_536 && !observerClaims.retired) {
+            if (capacity <= MAX_BATCH_SLOTS && !observerClaims.retired) {
                 batch.blocks.clear();
                 batch.ids.clear();
                 idleBatches.compareAndSet(bucket, null, batch);
@@ -918,8 +918,10 @@ public final class ProjectionClaimArbiter {
         }
     }
 
-    private void applyLighting(Player observer, World localWorld, ObserverClaims observerClaims, boolean canSend, boolean allowLightingUpdate) {
+    private void applyLighting(Player observer, World localWorld, ObserverClaims observerClaims,
+                               boolean canSend, boolean allowLightingUpdate, ClaimSet.Result changes) {
         if (!canSend) {
+            observerClaims.pendingLightingKeys.addAll(changes.getDirtyLightingKeys());
             return;
         }
         BedrockProfile profile = ClientProfileService.profileFor(observer);
@@ -939,6 +941,9 @@ public final class ProjectionClaimArbiter {
             observerClaims.pendingLightingKeys.clear();
             return;
         }
+        // Disabled lighting would immediately discard this entire set. Avoid
+        // retaining a full projection's worth of empty slots on every observer.
+        observerClaims.pendingLightingKeys.addAll(changes.getDirtyLightingKeys());
         if ((!allowLightingUpdate && !fullBrightEnabled)
             || (observerClaims.pendingLightingKeys.isEmpty() && !observerClaims.lighting.hasPendingUpdates())) {
             return;
