@@ -9,7 +9,6 @@ package art.arcane.wormholes.modded.client.render.sodium;
 
 import art.arcane.wormholes.modded.client.render.stencil.PortalLayer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
-import net.caffeinemc.mods.sodium.client.SodiumClientMod;
 import net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
 import net.caffeinemc.mods.sodium.client.render.chunk.UniformBufferManager;
@@ -61,8 +60,7 @@ final class SodiumLayerTerrain implements LayerContextStack.Context<SodiumTerrai
     static void collect(SodiumPortalSections internals, RenderSectionManager sections, Viewport viewport, float distance) {
         FallbackVisibleChunkCollector visible = new FallbackVisibleChunkCollector(viewport, distance, SodiumLayers.nextFrame(),
             internals.wormholes$storage(), internals.wormholes$regions(), internals.wormholes$level());
-        internals.wormholes$renderable().prepareForTraversal();
-        internals.wormholes$renderable().traverse(visible, viewport, distance, SodiumClientMod.options().performance.useSphericalRenderFog);
+        SodiumTerrainTraversal.visible(internals.wormholes$renderable(), visible, viewport, distance);
         internals.wormholes$renderLists(visible.createRenderLists(viewport));
         visible.prepareForTraversal();
         internals.wormholes$renderTree(visible);

@@ -4,6 +4,8 @@ import art.arcane.wormholes.modded.MinecraftTestBase;
 import net.caffeinemc.mods.sodium.client.render.chunk.ChunkUpdateTypes;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
 import net.caffeinemc.mods.sodium.client.render.chunk.lists.DeferredTaskList;
+import net.caffeinemc.mods.sodium.client.render.chunk.lists.TaskCollectingTree;
+import net.caffeinemc.mods.sodium.client.render.chunk.occlusion.CullType;
 import net.caffeinemc.mods.sodium.client.render.chunk.storage.QueuedSectionStorage;
 import net.caffeinemc.mods.sodium.client.render.chunk.tree.RemovableMultiForest;
 import net.caffeinemc.mods.sodium.client.render.viewport.Viewport;
@@ -34,8 +36,7 @@ public class SodiumTaskSweepTest extends MinecraftTestBase {
         RenderSection dirty = section(1, ChunkUpdateTypes.REBUILD, false);
         terrain.add(dirty);
         List<Long> rendered = new ArrayList<>();
-        terrain.renderable.prepareForTraversal();
-        terrain.renderable.traverse((x, y, z) -> rendered.add(SectionPos.asLong(x, y, z)), viewport(8.0D), DISTANCE);
+        SodiumTerrainTraversal.arrival(terrain.renderable, (x, y, z) -> rendered.add(SectionPos.asLong(x, y, z)), viewport(8.0D), DISTANCE);
         assertTrue(rendered.isEmpty());
         SodiumTaskSweep.Work work = terrain.sweep(8.0D);
         assertFalse(work.complete());
@@ -175,6 +176,27 @@ public class SodiumTaskSweepTest extends MinecraftTestBase {
         work.pending().dequeueNextSectionPos();
         work.pending().dequeueNextSectionPos();
         assertFalse(work.complete());
+    }
+
+    @Test
+    public void queueMatchesSodiumForMixedVisibleHiddenAndUnbuiltSections() {
+        Terrain terrain = new Terrain();
+        Viewport view = viewport(8.0D);
+        Viewport east = facing(8.0D, true);
+        TaskCollectingTree reference = new TaskCollectingTree(view, DISTANCE, 1, CullType.WIDE, terrain.sections.wormholes$level());
+        for (int x = -7; x <= 7; x++) {
+            RenderSection section = section(x, x % 2 == 0 ? ChunkUpdateTypes.REBUILD : ChunkUpdateTypes.INITIAL_BUILD, false);
+            when(section.isInvisible()).thenReturn(x % 3 == 0);
+            terrain.add(section);
+            reference.visit(section, east.isBoxVisible(section.getCenterX(), section.getCenterY(), section.getCenterZ()));
+        }
+        DeferredTaskList expected = reference.getPendingTaskLists();
+        DeferredTaskList actual = SodiumTaskSweep.collect(terrain.sections, view, DISTANCE, east).pending();
+        assertEquals(15, actual.size());
+        while (!expected.isEmpty()) {
+            assertEquals(expected.dequeueNextSectionPos(), actual.dequeueNextSectionPos());
+        }
+        assertTrue(actual.isEmpty());
     }
 
     private static Viewport viewport(double x) {

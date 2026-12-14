@@ -19,7 +19,6 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Vector4dc;
 
 import java.util.ArrayDeque;
-import java.util.Comparator;
 import java.util.Deque;
 
 public final class VanillaTerrainBackend implements TerrainBackend {
@@ -116,9 +115,8 @@ public final class VanillaTerrainBackend implements TerrainBackend {
                 nearby.add(section);
             }
         }
-        Comparator<SectionRenderDispatcher.RenderSection> nearest = Comparator.comparingDouble(section -> section.getBoundingBox().getCenter().distanceToSqr(camera));
-        visible.sort(nearest);
-        nearby.sort(nearest);
+        SectionOrder.sort(visible, section -> section.getBoundingBox().getCenter().distanceToSqr(camera));
+        SectionOrder.sort(nearby, section -> section.getBoundingBox().getCenter().distanceToSqr(camera));
     }
 
     private static boolean clipped(AABB bounds, Vector4dc plane) {

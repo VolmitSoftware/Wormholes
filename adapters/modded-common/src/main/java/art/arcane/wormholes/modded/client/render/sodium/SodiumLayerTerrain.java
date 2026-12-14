@@ -60,8 +60,7 @@ final class SodiumLayerTerrain implements LayerContextStack.Context<SodiumTerrai
     static void collect(SodiumPortalSections internals, RenderSectionManager sections, Viewport viewport, float distance) {
         FallbackVisibleChunkCollector visible = new FallbackVisibleChunkCollector(viewport, distance, SodiumLayers.nextFrame(),
             internals.wormholes$storage(), internals.wormholes$regions(), internals.wormholes$level());
-        internals.wormholes$renderable().prepareForTraversal();
-        internals.wormholes$renderable().traverse(visible, viewport, distance);
+        SodiumTerrainTraversal.visible(internals.wormholes$renderable(), visible, viewport, distance);
         internals.wormholes$renderLists(visible.createRenderLists(viewport));
         visible.prepareForTraversal();
         internals.wormholes$renderTree(visible);

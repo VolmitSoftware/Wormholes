@@ -71,12 +71,41 @@ public class ArrivalVisibilityTest extends MinecraftTestBase {
     }
 
     private RenderSection section(int z, boolean compiled) {
+        return section(0, 0, z, compiled);
+    }
+
+    private RenderSection section(int x, int y, int z, boolean compiled) {
         RenderSection section = mock(RenderSection.class);
-        when(section.getSectionNode()).thenReturn(SectionPos.asLong(0, 0, z));
-        when(section.getBoundingBox()).thenReturn(new AABB(0, 0, z * 16, 16, 16, z * 16 + 16));
+        when(section.getSectionNode()).thenReturn(SectionPos.asLong(x, y, z));
+        when(section.getBoundingBox()).thenReturn(new AABB(x * 16, y * 16, z * 16, x * 16 + 16, y * 16 + 16, z * 16 + 16));
         when(section.getSectionMesh()).thenReturn(compiled ? CompiledSectionMesh.EMPTY : CompiledSectionMesh.UNCOMPILED);
-        when(area.getRenderSectionAt(new BlockPos(0, 0, z * 16))).thenReturn(section);
+        when(area.getRenderSectionAt(new BlockPos(x * 16, y * 16, z * 16))).thenReturn(section);
         return section;
+    }
+
+    @Test
+    public void roundedDistanceAppliesOnlyToTheArrivingMainView() {
+        RenderSection inside = section(4, 0, -6, true);
+        RenderSection corner = section(6, 0, -6, true);
+        Frustum wide = new Frustum(new Matrix4f(), new Matrix4f().perspective(1.7F, 2.0F, 0.05F, 512));
+        wide.prepare(8, 8, 8);
+        VanillaTerrainBackend.discover(area, wide, null, camera.position(), visible, nearby);
+        assertEquals(List.of(inside), visible);
+        visible.clear();
+        VanillaTerrainBackend.discover(area, wide, new org.joml.Vector4d(0, 0, -1, 0), camera.position(), visible, nearby);
+        assertEquals(List.of(inside, corner), visible);
+    }
+
+    @Test
+    public void verticalRangeKeepsTheNearestBoundaryAboveBuildHeight() {
+        when(area.maxSectionY()).thenReturn(9);
+        RenderSection top = section(0, 9, -3, true);
+        section(0, 8, -3, true);
+        Frustum down = new Frustum(new Matrix4f().rotationX(1.4F), new Matrix4f().perspective(1.5F, 1.6F, 0.05F, 512));
+        Vec3 high = new Vec3(8, 300, 8);
+        down.prepare(high.x, high.y, high.z);
+        VanillaTerrainBackend.discover(area, down, null, high, visible, nearby);
+        assertEquals(List.of(top), visible);
     }
 
     private void cross() {

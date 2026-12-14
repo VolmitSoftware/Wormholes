@@ -26,7 +26,6 @@ import java.lang.invoke.MethodType;
 import java.lang.reflect.Constructor;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -140,7 +139,7 @@ public final class VanillaTerrainBackend implements TerrainBackend {
             }
             found.add(chunk);
         }
-        found.sort(Comparator.comparingDouble(chunk -> chunk.getBoundingBox().getCenter().distanceToSqr(camera)));
+        SectionOrder.sort(found, chunk -> chunk.getBoundingBox().getCenter().distanceToSqr(camera));
         for (ChunkRenderDispatcher.RenderChunk chunk : found) {
             Object info = cache.get(chunk);
             if (info == null) {

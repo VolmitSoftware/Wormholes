@@ -20,12 +20,12 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.state.level.ChunkLoadingRenderState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector4dc;
 
 import java.util.ArrayDeque;
-import java.util.Comparator;
 import java.util.Deque;
 import java.util.concurrent.Future;
 
@@ -179,15 +179,28 @@ public final class VanillaTerrainBackend implements TerrainBackend {
                          ObjectArrayList<SectionRenderDispatcher.RenderSection> nearby) {
         SectionPos center = area.getCameraSectionPos();
         int radius = area.getViewDistance();
+        // The main view uses the same distance limits as SectionOcclusionGraph. A portal layer may
+        // share a view area centered on another camera, so it must keep the full clipped intersection.
+        int bottom = area.minSectionY();
+        int top = area.maxSectionY();
+        SectionPos eye = plane == null ? SectionPos.of(camera) : null;
+        if (eye != null) {
+            // Outside build height vanilla seeds the graph on the closest boundary layer.
+            bottom = Math.clamp(eye.y() - radius, bottom, top);
+            top = Math.clamp(eye.y() + radius, bottom, top);
+        }
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
         for (int x = center.x() - radius; x <= center.x() + radius; x++) {
             for (int z = center.z() - radius; z <= center.z() + radius; z++) {
-                AABB column = new AABB(x << 4, area.minSectionY() << 4, z << 4,
-                    (x + 1) << 4, (area.maxSectionY() + 1) << 4, (z + 1) << 4);
+                if (eye != null && !ChunkTrackingView.isInViewDistance(eye.x(), eye.z(), radius, x, z)) {
+                    continue;
+                }
+                AABB column = new AABB(x << 4, bottom << 4, z << 4,
+                    (x + 1) << 4, (top + 1) << 4, (z + 1) << 4);
                 if (!frustum.isVisible(column) || plane != null && clipped(column, plane)) {
                     continue;
                 }
-                for (int y = area.minSectionY(); y <= area.maxSectionY(); y++) {
+                for (int y = bottom; y <= top; y++) {
                     SectionRenderDispatcher.RenderSection section = area.getRenderSectionAt(cursor.set(x << 4, y << 4, z << 4));
                     if (section == null || section.getSectionNode() != SectionPos.asLong(x, y, z)) {
                         continue;
@@ -208,9 +221,8 @@ public final class VanillaTerrainBackend implements TerrainBackend {
                 }
             }
         }
-        Comparator<SectionRenderDispatcher.RenderSection> nearest = Comparator.comparingDouble(section -> section.getBoundingBox().getCenter().distanceToSqr(camera));
-        visible.sort(nearest);
-        nearby.sort(nearest);
+        SectionOrder.sort(visible, section -> section.getBoundingBox().getCenter().distanceToSqr(camera));
+        SectionOrder.sort(nearby, section -> section.getBoundingBox().getCenter().distanceToSqr(camera));
     }
 
     private static boolean clipped(AABB bounds, Vector4dc plane) {
