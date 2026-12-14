@@ -30,6 +30,10 @@ import art.arcane.wormholes.portal.ProjectionRenderMode;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
 
 import art.arcane.wormholes.access.PortalAdmissionPolicy;
 import art.arcane.wormholes.access.PortalRole;
@@ -76,6 +80,7 @@ public final class MinecraftPortal extends Portal implements PortalSettingsTarge
     private final ApertureCells built;
     private final ApertureCells geometry = new ApertureCells();
     private final String worldKey;
+    private final ResourceKey<Level> dimensionKey;
     private final Map<String, Object> values;
     private boolean open = true;
     private DestinationPolicy meshPolicy;
@@ -87,6 +92,8 @@ public final class MinecraftPortal extends Portal implements PortalSettingsTarge
         restore(definition.state());
         built = definition.geometry();
         worldKey = definition.worldKey();
+        var dimension = worldKey == null ? null : ResourceLocation.tryParse(worldKey);
+        dimensionKey = dimension == null ? null : ResourceKey.create(Registries.DIMENSION, dimension);
         values = new LinkedHashMap<>(definition.values());
         meshPolicy = DestinationPolicy.decode(values.get("mesh.policy") instanceof String encoded ? encoded : "");
         values.putIfAbsent("access.permissionKey", PortalPermissionKey.sanitize(definition.state().name()));
@@ -224,6 +231,10 @@ public final class MinecraftPortal extends Portal implements PortalSettingsTarge
         Vec3d point = basePose().point(Math.clamp(u, 1.0E-8D, 1.0D - 1.0E-8D), Math.clamp(v, 1.0E-8D, 1.0D - 1.0E-8D));
         return shaped == null ? geometry.containsBlock(point.blockX(), point.blockY(), point.blockZ())
             : shaped.contains(point.x(), point.y(), point.z());
+    }
+
+    ResourceKey<Level> dimensionKey() {
+        return dimensionKey;
     }
 
     public String getWorldKey() {

@@ -50,6 +50,25 @@ public class MinecraftPortalDeletionTest extends MinecraftTestBase {
     public TemporaryFolder languages = new TemporaryFolder();
 
     @Test
+    public void removingOrClearingAPortalDetachesItsMovingFootprint() throws Exception {
+        Fixture f = fixture();
+        try (var registry = f.registry()) {
+            var first = create(registry, f.overworld(), 0);
+            var second = create(registry, f.end(), 0);
+            assertEquals(List.of(first), registry.nearby(f.overworld(), 0, 0));
+            assertEquals(List.of(second), registry.nearby(f.end(), 0, 0));
+            assertTrue(registry.remove(first.getId()));
+            first.setPose(second.pose());
+            assertTrue(registry.nearby(f.overworld(), 0, 0).isEmpty());
+            assertEquals(List.of(second), registry.snapshot());
+            assertEquals(1, registry.removeAll());
+            second.setPose(first.pose());
+            assertTrue(registry.nearby(f.end(), 0, 0).isEmpty());
+            assertTrue(registry.snapshot().isEmpty());
+        }
+    }
+
+    @Test
     public void crossWorldPortalsLinkedToEachOtherAreDeletedTogether() throws Exception {
         Fixture fixture = fixture();
         try (MinecraftPortalRegistry registry = fixture.registry()) {
@@ -272,6 +291,8 @@ public class MinecraftPortalDeletionTest extends MinecraftTestBase {
         WormholesModConfiguration configuration = mock(WormholesModConfiguration.class);
         when(runtime.server()).thenReturn(server);
         when(server.getAllLevels()).thenReturn(List.of(overworld, end));
+        when(server.getLevel(Level.OVERWORLD)).thenReturn(overworld);
+        when(server.getLevel(Level.END)).thenReturn(end);
         when(runtime.network()).thenReturn(network);
         when(runtime.effects()).thenReturn(mock(MinecraftPortalEffects.class));
         when(runtime.remoteRoutes()).thenReturn(mock(RemoteRoutes.class));

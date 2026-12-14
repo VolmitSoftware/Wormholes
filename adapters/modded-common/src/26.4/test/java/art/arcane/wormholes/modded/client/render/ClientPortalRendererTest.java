@@ -14,6 +14,7 @@ import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.math.Box;
 import art.arcane.optics.math.Face;
 import art.arcane.optics.shape.ShapeDescriptor;
+import art.arcane.optics.stream.EnvironmentState;
 import art.arcane.wormholes.portal.ApertureKind;
 import art.arcane.wormholes.modded.client.ClientRenderAccess;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -25,6 +26,7 @@ import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.Options;
 import net.minecraft.client.renderer.DynamicGpuData;
 import net.minecraft.client.renderer.GameRenderer;
@@ -38,6 +40,8 @@ import net.minecraft.world.phys.AABB;
 import org.joml.Matrix4d;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.joml.Vector4f;
+import org.joml.Vector4fc;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.MockedStatic;
@@ -49,6 +53,8 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Constructor;
 import java.nio.ByteOrder;
 import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalDouble;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.ArrayList;
@@ -56,11 +62,13 @@ import java.util.concurrent.ExecutorService;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.doAnswer;
@@ -1213,6 +1221,83 @@ public class ClientPortalRendererTest extends MinecraftTestBase {
         DynamicGpuData.Transform view = ClientPortalRenderer.viewTransform(camera, new Matrix4f());
         assertEquals(new Vector3f(), view.modelOffset());
         assertEquals(camera.viewRotationMatrix, view.modelView());
+    }
+
+    @Test
+    public void nestedEditRedrawsOnlyItsOwnRootAndClearsOnlyItsRectangle() throws ReflectiveOperationException {
+        Constructor<ClientPortalRenderer> constructor = ClientPortalRenderer.class.getDeclaredConstructor();
+        constructor.setAccessible(true);
+        ClientPortalRenderer renderer = constructor.newInstance();
+        CameraRenderState camera = new CameraRenderState();
+        camera.pos = Vec3.ZERO;
+        camera.viewRotationMatrix = new Matrix4f();
+        set(renderer, "rootCamera", camera);
+        set(renderer, "frameLevel", mock(ClientLevel.class));
+        set(renderer, "frameWidth", 320);
+        set(renderer, "frameHeight", 160);
+        TextureTarget scratch = mock(TextureTarget.class, RETURNS_DEEP_STUBS);
+        scratch.width = 320;
+        scratch.height = 160;
+        try {
+            for (int key = 1; key <= 4; key++) {
+                PortalScene scene = scene(key <= 2 ? 0 : key == 3 ? 1 : 3);
+                when(scene.environment()).thenReturn(mock(EnvironmentState.class));
+                renderer.replaceScene(key, scene);
+            }
+            Map<?, ?> portals = (Map<?, ?>) get(renderer, "portals");
+            Object left = portals.get(1);
+            DirectPortalCapture first = directRoot(left, 32);
+            DirectPortalCapture second = directRoot(portals.get(2), 96);
+            Method plan = ClientPortalRenderer.class.getDeclaredMethod("planDirectReuse");
+            plan.setAccessible(true);
+            assertFalse((boolean) plan.invoke(renderer));
+            for (var capture : List.of(first, second)) {
+                capture.remember(scratch, new Matrix4f(), camera, (Matrix4f) get(renderer, "frameProjection"), 0, false);
+            }
+            assertTrue((boolean) plan.invoke(renderer));
+            assertTrue(first.reuse());
+            assertTrue(second.reuse());
+            renderer.refreshScene(4, (PortalScene) get(portals.get(4), "scene"), true);
+            assertNull(first.target());
+            assertSame(scratch, second.target());
+            first.remember(scratch, new Matrix4f(), camera, (Matrix4f) get(renderer, "frameProjection"), 0, false);
+            set(portals.get(4), "sectionsVersion", 2L);
+            assertTrue((boolean) plan.invoke(renderer));
+            assertFalse(first.reuse());
+            assertTrue(second.reuse());
+
+            set(renderer, "directRoots", true);
+            set(renderer, "preserveDirect", true);
+            set(renderer, "shadingActive", true);
+            set(left, "target", scratch);
+            Method destination = ClientPortalRenderer.class.getDeclaredMethod("destinationPass", left.getClass(), Optional.class);
+            destination.setAccessible(true);
+            Optional<Vector4fc> clear = Optional.of(new Vector4f(1));
+            var color = scratch.getColorTextureView();
+            var depth = scratch.getDepthTextureView();
+            try (var passes = mockStatic(PortalPasses.class)) {
+                destination.invoke(renderer, left, clear);
+                passes.verify(() -> PortalPasses.open(any(), eq(color), eq(clear),
+                    eq(depth), eq(OptionalDouble.of(0)), eq(new RenderPass.RenderArea(32, 16, 48, 64))));
+            }
+            renderer.discardFrame();
+            assertNull(get(portals.get(2), "direct"));
+        } finally {
+            renderer.clear();
+        }
+    }
+
+    private static DirectPortalCapture directRoot(Object portal, int x) throws ReflectiveOperationException {
+        var viewport = new PortalViewport(x, 16, 48, 64);
+        var demand = Class.forName(ClientPortalRenderer.class.getName() + "$StreamDemand").getDeclaredConstructors()[0];
+        demand.setAccessible(true);
+        set(portal, "viewport", viewport);
+        set(portal, "plannedDemand", demand.newInstance(null, null, null, viewport, null));
+        set(portal, "apertureMesh", mock(PortalGpuMesh.class));
+        set(portal, "compositeUniform", mock(GpuBuffer.class));
+        var capture = new DirectPortalCapture(new PortalReprojection<>(() -> 0L));
+        set(portal, "direct", capture);
+        return capture;
     }
 
     @Test

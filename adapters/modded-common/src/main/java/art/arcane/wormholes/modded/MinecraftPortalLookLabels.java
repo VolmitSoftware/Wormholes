@@ -17,7 +17,6 @@ final class MinecraftPortalLookLabels implements AutoCloseable {
     private static final int LOOKING_SCAN_INTERVAL_TICKS = 3;
     private static final int TOOL_HOLDER_FALLBACK_INTERVAL_TICKS = 40;
     private static final int MAX_TOOL_HOLDER_VALIDATIONS_PER_SCAN = 64;
-    private static final double TOOL_PREVIEW_RANGE = 32.0D;
     private static final double LOOK_RANGE_SQUARED = 64.0D;
     private static final double LOOK_DISTANCE = 16.0D;
     private static final int LOOK_SEGMENTS = (int) Math.ceil(LOOK_DISTANCE / 0.9D);
@@ -28,9 +27,7 @@ final class MinecraftPortalLookLabels implements AutoCloseable {
     private final MinecraftPortalToolPreview preview;
     private final Map<UUID, HeldTools> held = new HashMap<>();
     private final Map<UUID, ServerPlayer> online = new HashMap<>();
-    private MinecraftPortalCandidates candidates = MinecraftPortalCandidates.EMPTY;
-    private long candidatesRevision = -1L;
-    private int portalCount;
+    private List<MinecraftPortal> registered = List.of();
     private long ticks;
     private long scanTick;
 
@@ -45,8 +42,12 @@ final class MinecraftPortalLookLabels implements AutoCloseable {
             return;
         }
         scanTick += LOOKING_SCAN_INTERVAL_TICKS;
-        refreshCandidates();
-        if (portalCount == 0) {
+        List<MinecraftPortal> portals = runtime.portals().snapshot();
+        if (registered != portals) {
+            registered = portals;
+            preview.retain(portals);
+        }
+        if (portals.isEmpty()) {
             return;
         }
         online.clear();
@@ -78,9 +79,7 @@ final class MinecraftPortalLookLabels implements AutoCloseable {
         held.clear();
         online.clear();
         preview.clear();
-        candidates = MinecraftPortalCandidates.EMPTY;
-        candidatesRevision = -1L;
-        portalCount = 0;
+        registered = List.of();
     }
 
     static boolean hasPublicLookLabel(List<MinecraftPortal> portals) {
@@ -110,18 +109,6 @@ final class MinecraftPortalLookLabels implements AutoCloseable {
         return false;
     }
 
-    private void refreshCandidates() {
-        long revision = runtime.portals().revision();
-        if (revision == candidatesRevision) {
-            return;
-        }
-        List<MinecraftPortal> portals = runtime.portals().snapshot();
-        candidates = MinecraftPortalCandidates.capture(portals, TOOL_PREVIEW_RANGE);
-        candidatesRevision = revision;
-        portalCount = portals.size();
-        preview.retain(portals);
-    }
-
     private void trackHeldTools(ServerPlayer player) {
         ItemStack main = player.getMainHandItem();
         ItemStack off = player.getOffhandItem();
@@ -146,7 +133,7 @@ final class MinecraftPortalLookLabels implements AutoCloseable {
             }
             boolean holdingPortalTool = MinecraftPortalTools.isPortalTool(player.getMainHandItem())
                 || MinecraftPortalTools.isPortalTool(player.getOffhandItem());
-            List<MinecraftPortal> nearbyPortals = candidates.near(player.level().dimension(), player.getX(), player.getZ());
+            List<MinecraftPortal> nearbyPortals = runtime.portals().nearby(player.level(), player.getX(), player.getZ());
             boolean publicLookViewer = hasPublicLookLabel(nearbyPortals);
             holders.completeValidation(admission, holdingPortalTool || publicLookViewer, scanTick);
             completed = true;

@@ -229,6 +229,8 @@ public final class PortalStencilRenderer {
     }
 
     private void renderNestedMeshes(CameraRenderState camera) {
+        // Streamed children own independent mesh revisions outside the native level callbacks.
+        history.forget();
         ClientPortalRenderer.instance().renderNested(parentStreamKey(), world.homeLevel(), camera, projection, layers.depth(), recursionCeiling());
     }
 
@@ -261,6 +263,10 @@ public final class PortalStencilRenderer {
         }
     }
 
+    public void levelChanged(Object level) {
+        history.levelChanged(level);
+    }
+
     public void renderPortals(CameraRenderState camera) {
         if (!active || deferredFrame) {
             return;
@@ -281,7 +287,9 @@ public final class PortalStencilRenderer {
         RenderTarget main = ClientRenderAccess.mainTarget(minecraft);
         boolean root = !layers.nested();
         long tick = minecraft.level.getGameTime();
-        boolean eligible = root && history.stationary(camera) && visible.size() <= layers.remainingViews() && !PortalShaderScope.shaders();
+        WormholesClient client = WormholesClient.instance();
+        boolean eligible = root && client != null && history.stationary(camera) && visible.size() <= layers.remainingViews()
+            && !PortalShaderScope.shaders();
         if (eligible) {
             for (PortalView view : visible) {
                 if (view.shaped() || !view.style().isNone() || !view.coating().isNone(view.kind() == PortalView.Kind.MIRROR)
@@ -291,12 +299,13 @@ public final class PortalStencilRenderer {
                 }
             }
         }
-        if (eligible && history.matches(main, camera, projection, visible, tick)) {
+        PortalViewSelection.Camera selection = eligible ? selectionCamera(camera) : null;
+        if (eligible && history.matches(main, camera, projection, visible, tick, selection, client.portalViews())) {
             pendingHistory = true;
             return;
         }
         if (root) {
-            history.forget();
+            history.beginCapture(eligible);
         }
 
         if (layers.claimStencilClear()) {
@@ -304,18 +313,20 @@ public final class PortalStencilRenderer {
         }
         int outer = layers.reference();
         long now = System.currentTimeMillis();
-        WormholesClient client = WormholesClient.instance();
         int subdivisions = client == null ? WormholesClientConfig.DEFAULT_PORTAL_SHAPE_SUBDIVISIONS : client.config().portalShapeSubdivisions;
         try {
             for (PortalView view : visible) {
                 if (!canEnter(view) || !layers.claimView()) {
-                    eligible = false;
+                    history.forget();
                     continue;
                 }
                 try {
+                    if (client != null && history.recording()) {
+                        history.include(view, client.portalViews());
+                    }
                     renderView(view, camera, outer, main, subdivisions);
                 } catch (RuntimeException failure) {
-                    eligible = false;
+                    history.forget();
                     view.failed(now + FAILURE_RETRY_MILLIS);
                     LOGGER.error("Unable to render the {} portal view into {}", view.kind(), view.destination().dimension().identifier(), failure);
                 }
@@ -326,8 +337,8 @@ public final class PortalStencilRenderer {
         } finally {
             PortalStencil.restore(outer);
         }
-        if (eligible) {
-            history.capture(main, camera, projection, visible, tick, selectionCamera(camera), world.animated());
+        if (root && history.recording()) {
+            history.capture(main, camera, projection, visible, tick, selection, world.animated());
         }
     }
 

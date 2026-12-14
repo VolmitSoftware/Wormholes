@@ -20,6 +20,9 @@ import art.arcane.wormholes.network.MinecraftPlayerHandoffs;
 import art.arcane.wormholes.network.MinecraftEntityTransfers;
 import art.arcane.wormholes.modded.clientview.MinecraftClientViewService;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -47,6 +50,8 @@ import java.util.stream.Stream;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -65,6 +70,120 @@ import static org.mockito.Mockito.when;
 public class MinecraftPortalRegistryTest extends MinecraftTestBase {
     @Rule
     public TemporaryFolder directory = new TemporaryFolder();
+
+    @Test
+    public void nearbyBucketsTrackPreviewCommitCancelAndDirectPlacementWithoutChangingOrder() {
+        var f = fixture();
+        try (var registry = f.registry()) {
+            var first = create(registry, f.level(), 0);
+            var initial = registry.snapshot();
+            var second = create(registry, f.level(), 512);
+            var all = registry.snapshot();
+            assertEquals(List.of(first), initial);
+            assertEquals(List.of(first, second), all);
+            var original = registry.nearby(f.level(), 512, 0);
+            assertEquals(List.of(second), original);
+            var moved = new PortalPose(second.pose().center(), second.pose().rotation(), 1, 3);
+            first.placement().preview(moved, 1);
+            assertTrue(registry.nearby(f.level(), 0, 0).isEmpty());
+            assertEquals(List.of(first, second), registry.nearby(f.level(), 512, 0));
+            assertEquals(first, registry.at(f.level(), new BlockPos(512, 64, 0)));
+            first.placement().cancel();
+            assertEquals(second, registry.at(f.level(), new BlockPos(512, 64, 0)));
+            assertEquals(first, registry.at(f.level(), new BlockPos(0, 64, 0)));
+            first.placement().preview(moved, 2);
+            first.placement().commit();
+            first.placement().preview(new PortalPose(new Vec3d(-513, 64, -385), Quaternion.IDENTITY, 1, 3), 3);
+            assertEquals(List.of(first), registry.nearby(f.level(), -513, -385));
+            first.placement().cancel();
+            assertTrue(registry.nearby(f.level(), -513, -385).isEmpty());
+            assertEquals(List.of(first, second), registry.nearby(f.level(), 512, 0));
+            first.setPose(null);
+            assertEquals(first, registry.at(f.level(), new BlockPos(0, 64, 0)));
+            assertEquals(List.of(second), original);
+            assertSame(all, registry.snapshot());
+        }
+    }
+
+    @Test
+    public void movementDoesNotRebuildUnchangedRegionsOrInspectFarAwayPortals() {
+        var f = fixture();
+        try (var registry = f.registry()) {
+            var moving = create(registry, f.level(), 0);
+            for (int i = 1; i < 64; i++) {
+                create(registry, f.level(), 256 * i);
+            }
+            var local = registry.nearby(f.level(), 0, 0);
+            var far = registry.nearby(f.level(), 256, 0);
+            var snapshot = registry.snapshot();
+            int tested = 0;
+            for (int tick = 0; tick < 100; tick++) {
+                moving.placement().preview(new PortalPose(new Vec3d(0.5 + tick * 0.1, 65.5, 0.5),
+                    Quaternion.axisAngleDegrees(Vec3d.UNIT_Y, tick), 1, 3), tick);
+                registry.placementChanged();
+                assertSame(snapshot, registry.snapshot());
+                var candidates = registry.nearby(f.level(), 0, 0);
+                tested += candidates.size();
+                assertSame(local, candidates);
+            }
+            assertEquals(100, tested);
+            assertEquals(6400, snapshot.size() * 100);
+            moving.placement().cancel();
+            moving.setPose(new PortalPose(new Vec3d(-256, 65.5, 0), Quaternion.IDENTITY, 1, 3));
+            assertSame(far, registry.nearby(f.level(), 256, 0));
+            assertEquals(List.of(moving), registry.nearby(f.level(), -256, 0));
+            verify(f.runtime().server(), never()).getAllLevels();
+        }
+    }
+
+    @Test
+    public void aTiltedCornerFarFromTheCenterRemainsPickableAtTheReachLimit() {
+        var f = fixture();
+        try (var registry = f.registry()) {
+            var portal = create(registry, f.level(), 0);
+            var player = f.actor();
+            when(player.level()).thenReturn(f.level());
+            when(f.level().clip(any(ClipContext.class))).thenReturn(BlockHitResult.miss(Vec3.ZERO, Direction.NORTH, BlockPos.ZERO));
+            for (int yaw : List.of(-135, -45, 35, 125)) {
+                var rotation = Quaternion.axisAngleDegrees(Vec3d.UNIT_Y, yaw)
+                    .multiply(Quaternion.axisAngleDegrees(Vec3d.UNIT_X, 30));
+                var pose = new PortalPose(new Vec3d(-256, 64, 384), rotation, 1024, 3);
+                portal.setPose(pose);
+                Vec3d point = pose.point(0.999, 0.15);
+                Vec3d normal = pose.normal();
+                when(player.getLookAngle()).thenReturn(new Vec3(-normal.x(), -normal.y(), -normal.z()));
+                for (double distance : List.of(15.999999, 16.000001)) {
+                    Vec3d eye = point.add(normal.multiply(distance));
+                    when(player.getEyePosition()).thenReturn(new Vec3(eye.x(), eye.y(), eye.z()));
+                    assertTrue(registry.nearby(f.level(), eye.x(), eye.z()).contains(portal));
+                    var target = PortalGrab.pick(f.runtime(), player);
+                    if (distance < 16) {
+                        assertSame(portal, target.portal());
+                        assertEquals(distance, target.hit().distance(), 1e-8);
+                    } else {
+                        assertNull(target);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    public void levelResolutionTracksUnloadAndReplacementWithoutRescanningDimensions() {
+        var f = fixture();
+        try (var registry = f.registry()) {
+            var portal = create(registry, f.level(), 0);
+            var server = f.runtime().server();
+            var replacement = mock(ServerLevel.class);
+            when(replacement.dimension()).thenReturn(Level.OVERWORLD);
+            when(server.getLevel(Level.OVERWORLD)).thenReturn(f.level(), null, replacement);
+            assertSame(f.level(), registry.resolveLevel(portal));
+            assertNull(registry.resolveLevel(portal));
+            assertSame(replacement, registry.resolveLevel(portal));
+            assertEquals(List.of(portal), registry.nearby(replacement, 0, 0));
+            verify(server, never()).getAllLevels();
+        }
+    }
 
     @Test
     public void nativeGravityAndScalePairsRequireSyncAtBothEnds() throws Exception {
@@ -689,6 +808,7 @@ public class MinecraftPortalRegistryTest extends MinecraftTestBase {
         when(runtime.configuration()).thenReturn(configuration);
         when(configuration.settings()).thenReturn(MinecraftTestSettings.defaults());
         when(server.getAllLevels()).thenReturn(List.of(level));
+        when(server.getLevel(Level.OVERWORLD)).thenReturn(level);
         when(server.getPlayerList()).thenReturn(players);
         when(players.getPlayers()).thenReturn(List.of());
         when(level.dimension()).thenReturn(Level.OVERWORLD);

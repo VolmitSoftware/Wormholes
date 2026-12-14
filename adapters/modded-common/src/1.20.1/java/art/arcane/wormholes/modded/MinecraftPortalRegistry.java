@@ -35,6 +35,7 @@ import art.arcane.optics.frame.Frame;
 import art.arcane.optics.aperture.ApertureCells;
 import art.arcane.wormholes.portal.PortalStateCodec;
 import art.arcane.wormholes.portal.PortalType;
+import art.arcane.wormholes.portal.ToolPreviewGeometry;
 import art.arcane.wormholes.portal.DimensionalPortalKind;
 import art.arcane.wormholes.portal.vanilla.EndPortalContact;
 import art.arcane.wormholes.transit.MomentumPolicy;
@@ -92,6 +93,8 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
     private final WormholesModRuntime runtime;
     private final Options options;
     private final Map<UUID, MinecraftPortal> portals = new LinkedHashMap<>();
+    private final MinecraftPortalCandidates candidates = new MinecraftPortalCandidates(ToolPreviewGeometry.PREVIEW_RANGE);
+    private List<MinecraftPortal> snapshot;
     private final Map<UUID, Arrival> arrivals = new HashMap<>();
     private final Map<UUID, Departure> pending = new HashMap<>();
     private final Map<UUID, Position> previousPositions = new HashMap<>();
@@ -118,7 +121,7 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
                     if (previous != null) {
                         throw new IllegalArgumentException("Duplicate portal " + portal.getId());
                     }
-                    revision++;
+                    registered(portal);
                 } catch (IOException | RuntimeException exception) {
                     LOGGER.error("Could not load Wormholes portal {}", path, exception);
                 }
@@ -128,7 +131,27 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
 
     public List<MinecraftPortal> snapshot() {
         runtime.requireServerThread();
-        return List.copyOf(portals.values());
+        if (snapshot == null) {
+            snapshot = List.copyOf(portals.values());
+        }
+        return snapshot;
+    }
+
+    private void registered(MinecraftPortal portal) {
+        snapshot = null;
+        candidates.update(portal);
+        portal.placement().onChange(() -> candidates.update(portal));
+        revision++;
+    }
+
+    private void clearPortals() {
+        for (MinecraftPortal portal : portals.values()) {
+            portal.placement().onChange(null);
+        }
+        candidates.clear();
+        portals.clear();
+        snapshot = null;
+        revision++;
     }
 
     void placementChanged() {
@@ -145,12 +168,16 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
         return portals.get(id);
     }
 
-    public MinecraftPortal at(ServerLevel level, BlockPos position) {
+    /** Same-dimension candidates for exact tests within the tool preview radius. */
+    List<MinecraftPortal> nearby(Level level, double x, double z) {
         runtime.requireServerThread();
-        String worldKey = level.dimension().location().toString();
-        for (MinecraftPortal portal : portals.values()) {
-            if (worldKey.equals(portal.getWorldKey()) && (portal.hasPose() ? PortalFootprint.contains(portal.pose(), position)
-                : portal.getBuiltGeometry().containsBlock(position.getX(), position.getY(), position.getZ()))) {
+        return candidates.near(level.dimension(), x, z);
+    }
+
+    public MinecraftPortal at(ServerLevel level, BlockPos position) {
+        for (MinecraftPortal portal : nearby(level, position.getX(), position.getZ())) {
+            if (portal.hasPose() ? PortalFootprint.contains(portal.pose(), position)
+                : portal.getBuiltGeometry().containsBlock(position.getX(), position.getY(), position.getZ())) {
                 return portal;
             }
         }
@@ -159,12 +186,8 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
 
     public ServerLevel resolveLevel(MinecraftPortal portal) {
         runtime.requireServerThread();
-        for (ServerLevel level : runtime.server().getAllLevels()) {
-            if (level.dimension().location().toString().equals(portal.getWorldKey())) {
-                return level;
-            }
-        }
-        return null;
+        var key = portal.dimensionKey();
+        return key == null ? null : runtime.server().getLevel(key);
     }
 
     public MinecraftPortal create(UUID owner, ServerLevel level, Collection<BlockPos> cells, PortalType type, Vec3 look) {
@@ -209,7 +232,7 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
             new Portal.State(id, geometry.getApertureCenter(), name, frame, true), geometry,
             level.dimension().location().toString(), properties));
         portals.put(id, portal);
-        revision++;
+        registered(portal);
         save(portal);
         return portal;
     }
@@ -280,6 +303,9 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
         if (removed == null) {
             return false;
         }
+        removed.placement().onChange(null);
+        candidates.remove(removed);
+        snapshot = null;
         revision++;
         MinecraftPortal counterpart = deletedCounterpart(removed);
         runtime.effects().removed(removed);
@@ -298,9 +324,8 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
 
     public int removeAll() {
         runtime.requireServerThread();
-        List<MinecraftPortal> removed = List.copyOf(portals.values());
-        portals.clear();
-        revision++;
+        List<MinecraftPortal> removed = snapshot();
+        clearPortals();
         for (MinecraftPortal portal : removed) {
             UUID id = portal.getId();
             runtime.effects().retired(portal);
@@ -725,8 +750,7 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
         observedVelocities.clear();
         arrivals.clear();
         storage.close();
-        portals.clear();
-        revision++;
+        clearPortals();
     }
 
     public CompletableFuture<Void> flushWrites() {

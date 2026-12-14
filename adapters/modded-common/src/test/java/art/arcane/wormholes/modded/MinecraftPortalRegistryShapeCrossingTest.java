@@ -143,6 +143,7 @@ public class MinecraftPortalRegistryShapeCrossingTest extends MinecraftTestBase 
         when(runtime.configuration()).thenReturn(configuration);
         when(configuration.settings()).thenReturn(MinecraftTestSettings.defaults());
         when(server.getAllLevels()).thenReturn(List.of(level));
+        when(server.getLevel(Level.OVERWORLD)).thenReturn(level);
         when(server.getPlayerList()).thenReturn(players);
         when(players.getPlayers()).thenReturn(List.of());
         when(level.dimension()).thenReturn(Level.OVERWORLD);

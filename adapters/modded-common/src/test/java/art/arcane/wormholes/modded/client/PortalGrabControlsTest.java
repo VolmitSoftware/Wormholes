@@ -98,7 +98,24 @@ public class PortalGrabControlsTest extends MinecraftTestBase {
         assertTrue(PortalGrabInput.use());
         reply(Action.IDLE);
         assertFalse(PortalGrabInput.scroll(1));
-        assertEquals(List.of(new Gesture(Action.GRAB, 0), new Gesture(Action.RELEASE, 0)), sent);
+        assertEquals(List.of(new Gesture(Action.GRAB, 0), new Gesture(Action.RELEASE_FREE, 0)), sent);
+    }
+
+    @Test
+    public void sneakingAtReleaseLocksTheGridChoiceForTheServerTick() throws Exception {
+        reply(Action.HELD);
+        assertTrue(PortalGrabInput.use());
+        when(player.isShiftKeyDown()).thenReturn(false);
+        assertEquals(List.of(new Gesture(Action.RELEASE_SNAPPED, 0)), sent);
+    }
+
+    @Test
+    public void releaseFallsBackToOriginalWireActionWithAnOlderServer() {
+        var old = new ClientViewHarness(ViewStreamCapability.ALL & ~ClientViewExtensions.PORTAL_GRAB_SNAP);
+        when(client.session()).thenReturn(old.session);
+        old.session.grab.held(true);
+        assertTrue(PortalGrabInput.use());
+        assertEquals(List.of(new Gesture(Action.RELEASE, 0)), sent);
     }
 
     @Test

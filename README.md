@@ -28,7 +28,8 @@ player can hold a given portal at a time.
 
 | While holding | Action |
 | --- | --- |
-| Look around or walk | Move the grabbed point with your crosshair |
+| Look around or walk | Move the grabbed point with your crosshair while the opening faces you |
+| Hold Shift (sneak) | Snap to the nearest wall, floor or ceiling orientation and block grid |
 | Scroll | Change distance by half a block per step |
 | Shift + scroll | Resize proportionally |
 | Alt + scroll | Yaw |
@@ -37,7 +38,13 @@ player can hold a given portal at a time.
 | Right-click | Release and save |
 | Left-click | Cancel and restore the previous placement |
 
-Rotation advances five degrees per step. Switching away from the wand,
+Release sneak after grabbing to move freely. Hold sneak through the second
+right-click to save the snapped placement. Odd block spans centre on a block,
+even spans centre on a seam. Depth and fractional spans snap to the nearest
+half block. Snapping preserves the size. Alt rotations adjust your facing by
+five degrees per step and return when you release sneak.
+
+Switching away from the wand,
 disconnecting or losing placement permission cancels the move. The original
 blocks stay in place. Configured Nexus redstone controls keep their block
 offset from the portal centre and move when you release it.

@@ -56,7 +56,7 @@ public final class MotionServerProbe implements ModInitializer {
     private static final Path PLACEMENT = Path.of("motion-probe.saved");
     private static final long CAPS = ViewStreamCapability.of(ViewStreamCapability.PLATES, ViewStreamCapability.MESH_RENDER,
         ViewStreamCapability.AFFINE_PORTALS, ViewStreamCapability.LOCAL_MESH, ViewStreamCapability.MESH_EMPTY,
-        ViewStreamCapability.BRICK_CACHE, ViewStreamCapability.DEST_LIGHT) | ClientViewExtensions.PORTAL_GRAB | ClientViewExtensions.REMOTE_VIEW
+        ViewStreamCapability.BRICK_CACHE, ViewStreamCapability.DEST_LIGHT) | ClientViewExtensions.PORTAL_GRAB | ClientViewExtensions.PORTAL_GRAB_SNAP | ClientViewExtensions.REMOTE_VIEW
         | ClientViewExtensions.SEAMLESS_TRAVEL | ClientViewExtensions.ROOT_SOURCE | ClientViewExtensions.PORTAL_USE
         | ClientViewExtensions.PORTAL_ACTION;
     private static final BlockPos TARGET = new BlockPos(12, 111, -2);
@@ -147,13 +147,31 @@ public final class MotionServerProbe implements ModInitializer {
                 case 21 -> {
                     require(runtime.tools().holding(editor.player()) && editor.held, "server and client agree on grab");
                     observer.send(Action.GRAB, 0);
+                    editor.player().setShiftKeyDown(false);
+                    editor.player().setYRot(143);
+                    editor.player().setXRot(-20);
+                }
+                case 24 -> {
+                    Vec3 look = editor.player().getLookAngle();
+                    require(source.pose().normal().dot(new Vec3d(look.x, look.y, look.z)) < -0.999999, "free grab faces editor");
+                    editor.player().setShiftKeyDown(true);
+                }
+                case 27 -> {
+                    var pose = source.pose();
+                    require(pose.normal().distance(Vec3d.UNIT_Z) < 1e-8, "sneak snaps yaw and pitch");
+                    require(pose.center().x() % 1 != 0 && pose.center().y() % 1 != 0
+                        && pose.center().x() * 2 % 1 == 0 && pose.center().y() * 2 % 1 == 0
+                        && pose.center().z() * 2 % 1 == 0, "odd aperture snaps to block centres and nearest half-depth");
+                    editor.player().setShiftKeyDown(false);
+                    editor.player().setYRot(180);
+                    editor.player().setXRot(0);
                     editor.send(Action.DISTANCE, 3);
                     editor.send(Action.SIZE, 4);
                     editor.send(Action.YAW, 3);
                     editor.send(Action.PITCH, -2);
                     editor.send(Action.ROLL, 5);
                 }
-                case 27 -> {
+                case 31 -> {
                     require(!runtime.tools().holding(observer.player()) && !observer.held, "exclusive holder");
                     require(source.hasPose(), "live preview");
                     require(Math.abs(source.pose().width() - 3 * Math.sqrt(2)) < 1e-6, "proportional resize");
@@ -163,6 +181,7 @@ public final class MotionServerProbe implements ModInitializer {
                 case 38 -> {
                     require(editor.seen(source.pose()) && observer.seen(source.pose()), "both peers saw preview");
                     editor.send(Action.CANCEL, 0);
+                    editor.player().setShiftKeyDown(true);
                 }
                 case 45 -> {
                     require(!source.hasPose() && !editor.held, "cancel restores template");
@@ -171,13 +190,15 @@ public final class MotionServerProbe implements ModInitializer {
                 }
                 case 49 -> {
                     require(editor.held, "regrab");
+                    editor.player().setShiftKeyDown(false);
                     editor.send(Action.DISTANCE, -2);
                     editor.send(Action.YAW, 7);
                 }
                 case 55 -> {
                     released = source.pose();
                     require(source.hasPose(), "second preview");
-                    editor.send(Action.RELEASE, 0);
+                    editor.send(Action.RELEASE_FREE, 0);
+                    editor.player().setShiftKeyDown(true);
                 }
                 case 65 -> {
                     require(!editor.held && released.equals(source.pose()), "release persists");

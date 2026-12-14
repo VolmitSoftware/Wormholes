@@ -49,7 +49,11 @@ public final class PortalGrabInput {
             return false;
         }
         input.useDown = true;
-        send(input.held ? Action.RELEASE : Action.GRAB, 0);
+        Action action = input.held ? Action.RELEASE : Action.GRAB;
+        if (input.held && WormholesClient.instance().session().has(ClientViewExtensions.PORTAL_GRAB_SNAP)) {
+            action = Minecraft.getInstance().player.isShiftKeyDown() ? Action.RELEASE_SNAPPED : Action.RELEASE_FREE;
+        }
+        send(action, 0);
         return true;
     }
 

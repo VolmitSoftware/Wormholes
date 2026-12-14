@@ -138,6 +138,7 @@ public final class WormholesClient {
         WormholesClient client = instance;
         if (client != null) {
             client.tick.blockChanged(level, position.getX(), position.getY(), position.getZ());
+            PortalStencilRenderer.instance().levelChanged(level);
             client.localMeshes.blockChanged(level, position);
         }
     }
@@ -145,6 +146,7 @@ public final class WormholesClient {
     public static void localChunkChanged(ClientLevel level, int x, int z) {
         WormholesClient client = instance;
         if (client != null) {
+            PortalStencilRenderer.instance().levelChanged(level);
             client.localMeshes.chunkChanged(level, x, z);
             client.seamlessTravel.residents().columnChanged(level, x, z);
         }
@@ -158,6 +160,7 @@ public final class WormholesClient {
         }
         WormholesClient client = instance;
         if (client != null) {
+            PortalStencilRenderer.instance().levelChanged(level);
             client.localMeshes.blockChanged(level, new BlockPos(x << 4, y << 4, z << 4));
         }
     }
@@ -170,6 +173,7 @@ public final class WormholesClient {
         }
         WormholesClient client = instance;
         if (client != null) {
+            PortalStencilRenderer.instance().levelChanged(level);
             client.localMeshes.blockChanged(level, position.origin());
         }
     }

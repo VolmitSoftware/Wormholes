@@ -96,7 +96,7 @@ public final class ClientViewSession {
             ViewStreamCapability.CONFIG_PHASE, ViewStreamCapability.VIEW_STATS, ViewStreamCapability.MESH_RENDER,
             ViewStreamCapability.LOCAL_MESH, ViewStreamCapability.MESH_REUSE, ViewStreamCapability.AFFINE_PORTALS, ViewStreamCapability.MESH_EMPTY,
             ViewStreamCapability.CONTENT_REACH)
-            | ClientViewExtensions.FX_EMITTERS | ClientViewExtensions.PORTAL_GRAB
+            | ClientViewExtensions.FX_EMITTERS | ClientViewExtensions.PORTAL_GRAB | ClientViewExtensions.PORTAL_GRAB_SNAP
             | ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL | ClientViewExtensions.PORTAL_USE
             | ClientViewExtensions.PORTAL_ACTION | ClientViewExtensions.PORTAL_EFFECTS | ClientViewExtensions.PORTAL_PICK
             | ClientViewExtensions.ROOT_SOURCE

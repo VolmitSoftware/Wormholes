@@ -150,6 +150,7 @@ final class ClientViewTravelTest {
         negotiate(session, GRAB);
         var travel = ClientViewTravel.of(session);
         assertFalse(travel.seamlessSelected());
+        assertFalse(travel.onExtension("observer", new Gesture(Action.RELEASE_SNAPPED, 0)));
         assertEquals(ViewStreamInbound.HANDLED, session.receive(payload, 0, payload.length));
         assertFalse(travel.onExtension("observer", new Gesture(Action.HELD, 0)));
         assertFalse(travel.onExtension("observer", new Gesture(Action.IDLE, 0)));
@@ -182,9 +183,9 @@ final class ClientViewTravelTest {
     @Test
     void aFullWheelQueuePreservesTheGrabAndPrioritizesReleaseOrCancel() throws ViewStreamProtocolException {
         var session = open();
-        negotiate(session, GRAB);
+        negotiate(session, GRAB | ClientViewExtensions.PORTAL_GRAB_SNAP);
         var travel = ClientViewTravel.of(session);
-        for (var action : List.of(Action.RELEASE, Action.CANCEL)) {
+        for (var action : List.of(Action.RELEASE, Action.RELEASE_SNAPPED, Action.RELEASE_FREE, Action.CANCEL)) {
             var first = new Gesture(Action.GRAB, 0);
             var adjust = new Gesture(Action.SIZE, 1);
             var terminal = new Gesture(action, 0);

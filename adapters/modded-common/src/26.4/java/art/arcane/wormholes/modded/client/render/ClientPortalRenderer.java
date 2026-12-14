@@ -180,9 +180,8 @@ public final class ClientPortalRenderer {
     private boolean directRoots;
     private boolean inlineDepth;
     private static final Vector4fc INLINE_DEPTH = new Vector4f(1, 1, 1, 0);
-    private final PortalReprojection<Portal> directHistory = new PortalReprojection<>();
-    private boolean reprojecting;
-    private boolean animatedViews;
+    private boolean preserveDirect;
+    private boolean animatedTree;
     private TextureTarget portalLayer;
     private TextureTarget portalViewDepth;
     private PortalGpuMesh layerMesh;
@@ -392,6 +391,12 @@ public final class ClientPortalRenderer {
             return;
         }
         boolean changed = !portal.geometry.sameSurface(scene.geometry());
+        if (resetHistory || changed) {
+            DirectPortalCapture owner = directOwner(portal);
+            if (owner != null) {
+                owner.forget();
+            }
+        }
         portal.scene = scene;
         portal.restoreSequence = 0L;
         followStyles();
@@ -678,7 +683,6 @@ public final class ClientPortalRenderer {
     }
 
     public void discardFrame() {
-        directHistory.forget();
         visible.clear();
         shaded.clear();
         buildDemand.clear();
@@ -687,6 +691,7 @@ public final class ClientPortalRenderer {
         portalViewDepth = null;
         frameLevel = null;
         for (Portal portal : portals.values()) {
+            portal.direct = null;
             portal.rendered = false;
             portal.rendering = false;
             portal.target = null;
@@ -903,16 +908,17 @@ public final class ClientPortalRenderer {
         }
         stats.gpuStart();
         tableFrame = planTable(minecraft, dimensions);
-        animatedViews = false;
+        boolean previousDirect = directRoots;
         directRoots = canDrawDirectly(minecraft, dimensions);
         inlineDepth = directRoots && MetalPortalTaa.available();
-        reprojecting = directRoots && canReproject();
-        if (!reprojecting) {
-            directHistory.forget();
+        preserveDirect = directRoots && planDirectReuse();
+        if (previousDirect && !directRoots) {
+            forgetDirect();
         }
         if (directRoots) {
             // Direct planning already selected all visible roots in draw order.
             for (Portal portal : planned) {
+                animatedTree = false;
                 renderRoot(portal, main, dimensions);
             }
         } else if (streamedViewPath != WormholesClientConfig.StreamedViewPath.MERGED) {
@@ -930,16 +936,6 @@ public final class ClientPortalRenderer {
                     }
                 }
             }
-        }
-        if (directRoots && !reprojecting && planned.equals(visible)) {
-            boolean complete = true;
-            for (Portal portal : visible) {
-                PortalViewport area = portal.viewport;
-                if (area.x() == 0 || area.y() == 0 || area.x() + area.width() >= frameWidth || area.y() + area.height() >= frameHeight) {
-                    complete = false;
-                }
-            }
-            directHistory.remember(rootCamera, frameProjection, visible, frameLevel.getGameTime(), complete, animatedViews);
         }
         stats.gpuStop();
         if (shadedMaterials != null && packFrames()) {
@@ -970,7 +966,12 @@ public final class ClientPortalRenderer {
         stats.endPhase(FramePhase.BUILDS);
         for (Portal portal : portals.values()) {
             if (!portal.rendered) {
-                releaseTarget(portal);
+                // Keep the nested uniforms and shadow map while their root is reused. The
+                // next refresh should not have to recreate every child's GPU resources.
+                DirectPortalCapture owner = preserveDirect ? directOwner(portal) : null;
+                if (owner == null || !owner.reuse()) {
+                    releaseTarget(portal);
+                }
             }
         }
         trimAliases(false);
@@ -1017,19 +1018,49 @@ public final class ClientPortalRenderer {
         return !planned.isEmpty();
     }
 
-    private boolean canReproject() {
-        if (!directHistory.matches(rootCamera, frameProjection, planned, frameLevel.getGameTime())) {
-            return false;
+    private void forgetDirect() {
+        for (Portal portal : portals.values()) {
+            portal.direct = null;
         }
-        for (Portal portal : planned) {
-            if (portal.compositeUniform == null || portal.apertureMesh == null || portal.capturedTarget == null
-                || portal.capturedTarget.getColorTexture() == null || portal.capturedTarget.width != frameWidth
-                || portal.capturedTarget.height != frameHeight || portal.capturedVersion != portal.stream().sectionsVersion
-                || portal.capturedGeometry != portal.scene.geometry()) {
-                return false;
+    }
+
+    private DirectPortalCapture directOwner(Portal portal) {
+        for (int depth = 0; portal != null && depth < PortalRenderTargets.DEPTHS; depth++) {
+            int parent = portal.geometry.parentPortalKey();
+            if (parent == 0) {
+                return portal.direct;
+            }
+            portal = portals.get(parent);
+        }
+        return null;
+    }
+
+    private boolean planDirectReuse() {
+        List<DirectPortalCapture> views = new ArrayList<>(planned.size());
+        for (Portal portal : portals.values()) {
+            if (portal.plannedDemand == null) {
+                portal.direct = null;
+                continue;
+            }
+            if (portal.direct == null) {
+                portal.direct = new DirectPortalCapture(new PortalReprojection<>());
+            } else if (portal.apertureMesh == null || portal.compositeUniform == null) {
+                portal.direct.forget();
+            }
+            portal.direct.begin(portal.plannedDemand.viewport(), portal.aperture.coverageRectangles().size() == 1);
+            views.add(portal.direct);
+        }
+        // Every stream has one owner. Aliases use the same stream, even in a recursive view.
+        for (Portal portal : portals.values()) {
+            if (!portal.active || !sourceCurrent(portal.scene, frameLevel) || portal.scene.environment() == null) {
+                continue;
+            }
+            DirectPortalCapture owner = directOwner(portal);
+            if (owner != null) {
+                owner.include(portal.key, portal.scene, portal.opening, portal.sectionsVersion, requestedRecursion(portal), reachSections);
             }
         }
-        return true;
+        return DirectPortalCapture.plan(views, rootCamera, frameProjection, frameLevel.getGameTime(), frameWidth, frameHeight);
     }
 
     /**
@@ -1456,13 +1487,11 @@ public final class ClientPortalRenderer {
                 (float) (geometry.originY() - view.pos.y), (float) (geometry.originZ() - view.pos.z));
             // The same transform maps captured scene depth to today's clip space and, in reverse,
             // maps the rotating aperture back to its captured color and depth coordinates.
-            if (!reprojecting) {
-                portal.capturedTarget = portal.target;
-                portal.capturedGeometry = geometry;
-                portal.capturedVersion = portal.stream().sectionsVersion;
-                portal.captureInverse = clippedProjection(portal, view).mul(view.viewRotationMatrix).invert();
+            if (!portal.direct.reuse()) {
+                Matrix4f inverse = clippedProjection(portal, view).mul(view.viewRotationMatrix).invert();
+                portal.direct.remember(portal.target, inverse, rootCamera, frameProjection, frameLevel.getGameTime(), animatedTree);
             }
-            Matrix4f unclipped = new Matrix4f(frameProjection).mul(view.viewRotationMatrix).mul(portal.captureInverse);
+            Matrix4f unclipped = new Matrix4f(frameProjection).mul(view.viewRotationMatrix).mul(portal.direct.inverse());
             portal.directTransform = RenderSystem.getDynamicUniforms().writeTransform(
                 new DynamicGpuData.Transform(aperture, inlineDepth ? INLINE_DEPTH : WHITE, new Vector3f(), unclipped));
             return;
@@ -2040,8 +2069,8 @@ public final class ClientPortalRenderer {
         portal.contentCamera = demand.contentCamera();
         portal.viewport = demand.viewport();
         camera = portal.contentCamera;
-        if (directRoots && reprojecting && dimensions.depth() == 0) {
-            portal.target = portal.capturedTarget;
+        if (directRoots && dimensions.depth() == 0 && portal.direct.reuse()) {
+            portal.target = portal.direct.target();
             portal.rendered = true;
             camera = portal.camera;
             return true;
@@ -2973,7 +3002,7 @@ public final class ClientPortalRenderer {
         try (PortalLightmapScope lightmap = new PortalLightmapScope(portal.environment.lightmap())) {
             stats.phase(FramePhase.FEATURES);
             features.prepare(portal.scene, camera, portal.cullFrustum);
-            animatedViews |= features.animated();
+            animatedTree |= features.animated();
             stats.endPhase(FramePhase.FEATURES);
             stats.phase(FramePhase.PASS_ENCODE);
             if (portal.skyKind == StreamedShading.SKY_NONE) {
@@ -3986,8 +4015,11 @@ public final class ClientPortalRenderer {
         PortalViewport viewport = portal.viewport;
         // A scratch target belongs to one view until it is composited. Metal can clear it at tile load
         // instead of preserving the previous view and encoding a separate partial clear.
-        if (shadingActive && clear.isPresent() && !portal.fullWorld()) {
-            if (directRoots && portal.plannedDemand != null && !visible.isEmpty()) {
+        // In a mixed frame the render area must limit the clear too. A scissor set after
+        // opening the pass cannot protect retained colour and depth from a load-time clear.
+        boolean directRoot = directRoots && portal.plannedDemand != null;
+        if (shadingActive && clear.isPresent() && !portal.fullWorld() && !(directRoot && preserveDirect)) {
+            if (directRoot && !visible.isEmpty()) {
                 // The first clear covered the whole texture, including this untouched region.
                 clear = Optional.empty();
             }
@@ -4114,7 +4146,7 @@ public final class ClientPortalRenderer {
     }
 
     private void releaseFrameTargets() {
-        directHistory.forget();
+        forgetDirect();
         if (translucentSorting != null) {
             translucentSorting.close();
             translucentSorting = null;
@@ -4372,9 +4404,9 @@ public final class ClientPortalRenderer {
     }
 
     private static void releaseTarget(Portal portal) {
-        portal.capturedTarget = null;
-        portal.capturedGeometry = null;
-        portal.captureInverse = null;
+        if (portal.direct != null) {
+            portal.direct.forget();
+        }
         if (portal.shadow != null) {
             portal.shadow.close();
             portal.shadow = null;
@@ -4833,10 +4865,7 @@ public final class ClientPortalRenderer {
         private final Matrix4f shadeTransform = new Matrix4f();
         private TextureTarget target;
         private GpuBufferSlice directTransform;
-        private TextureTarget capturedTarget;
-        private ApertureDescriptor capturedGeometry;
-        private long capturedVersion;
-        private Matrix4f captureInverse;
+        private DirectPortalCapture direct;
         private PortalEnvironmentRenderer environment;
         private PortalGpuMesh apertureMesh;
         private boolean apertureReady;

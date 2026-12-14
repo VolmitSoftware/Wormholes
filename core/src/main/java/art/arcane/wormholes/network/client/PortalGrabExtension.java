@@ -13,7 +13,14 @@ public enum PortalGrabExtension implements ViewStreamExtension<PortalGrabExtensi
     private static final int INPUT = 71;
     private static final int STATE = 72;
 
-    public enum Action { GRAB, RELEASE, CANCEL, DISTANCE, SIZE, YAW, PITCH, ROLL, HELD, IDLE }
+    // Keep existing wire ordinals for clients that predate explicit snap state.
+    public enum Action {
+        GRAB, RELEASE, CANCEL, DISTANCE, SIZE, YAW, PITCH, ROLL, HELD, IDLE, RELEASE_FREE, RELEASE_SNAPPED;
+
+        public boolean release() {
+            return this == RELEASE || this == RELEASE_FREE || this == RELEASE_SNAPPED;
+        }
+    }
 
     public record Gesture(Action action, int steps) {
         public Gesture {
@@ -38,8 +45,9 @@ public enum PortalGrabExtension implements ViewStreamExtension<PortalGrabExtensi
     @Override public Class<Gesture> type() { return Gesture.class; }
     @Override public String name(int id) { return id == INPUT ? "PORTAL_GRAB" : "PORTAL_GRAB_STATE"; }
     @Override public int id(Gesture gesture) { return gesture.reply() ? STATE : INPUT; }
-    @Override public long capabilities() { return ClientViewExtensions.PORTAL_GRAB; }
-    @Override public long requires(long capability) { return ViewStreamCapability.AFFINE_PORTALS.mask(); }
+    @Override public long capabilities() { return ClientViewExtensions.PORTAL_GRAB | ClientViewExtensions.PORTAL_GRAB_SNAP; }
+    @Override public long requires(long capability) { return capability == ClientViewExtensions.PORTAL_GRAB_SNAP
+        ? ClientViewExtensions.PORTAL_GRAB : ViewStreamCapability.AFFINE_PORTALS.mask(); }
 
     @Override
     public void encode(Gesture gesture, ViewStreamWriter out) {

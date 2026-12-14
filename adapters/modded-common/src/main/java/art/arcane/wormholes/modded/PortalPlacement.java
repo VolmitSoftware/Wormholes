@@ -15,6 +15,7 @@ final class PortalPlacement {
     private PortalPose saved;
     private PortalPose current;
     private PortalPose previous;
+    private Runnable onChange;
     private long tick = Long.MIN_VALUE;
 
     PortalPlacement(Map<String, Object> values) {
@@ -79,10 +80,22 @@ final class PortalPlacement {
         return tick;
     }
 
+    void onChange(Runnable listener) {
+        onChange = listener;
+    }
+
+    private void apply(PortalPose pose) {
+        current = pose;
+        if (onChange != null) {
+            onChange.run();
+        }
+    }
+
     void set(PortalPose pose) {
-        current = saved = pose;
+        saved = pose;
         previous = null;
         tick = Long.MIN_VALUE;
+        apply(pose);
     }
 
     void preview(PortalPose pose, long gameTime) {
@@ -93,7 +106,7 @@ final class PortalPlacement {
             previous = pose();
             tick = gameTime;
         }
-        current = pose;
+        apply(pose);
     }
 
     boolean commit() {

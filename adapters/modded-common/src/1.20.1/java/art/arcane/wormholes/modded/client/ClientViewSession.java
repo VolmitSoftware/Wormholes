@@ -107,7 +107,7 @@ public final class ClientViewSession {
                 ViewStreamCapability.VIEW_STATS, ViewStreamCapability.LOCAL_MESH,
                 ViewStreamCapability.MESH_REUSE, ViewStreamCapability.AFFINE_PORTALS, ViewStreamCapability.MESH_EMPTY,
                 ViewStreamCapability.CONTENT_REACH)
-                | ClientViewExtensions.FX_EMITTERS | ClientViewExtensions.PORTAL_GRAB;
+                | ClientViewExtensions.FX_EMITTERS | ClientViewExtensions.PORTAL_GRAB | ClientViewExtensions.PORTAL_GRAB_SNAP;
             if (uncompressedLink.getAsBoolean()) {
                 capabilities |= ViewStreamCapability.LINK_UNCOMPRESSED.mask();
             }

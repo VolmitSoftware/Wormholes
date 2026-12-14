@@ -49,6 +49,19 @@ public class PortalGrabInputTest extends MinecraftTestBase {
     }
 
     @Test
+    public void interruptedBlendStartsAtTheCurrentRenderedPose() {
+        var samples = new PortalSamples();
+        samples.accept(pose(1, 0), 0);
+        samples.accept(pose(2, 10), 1_000_000);
+        var middle = samples.render(26_000_000);
+        var end = pose(3, 15);
+        samples.accept(end, 26_000_000);
+        assertSame(middle, samples.render(26_000_000));
+        assertEquals(10, samples.render(51_000_000).apertureToSource().translation().x(), 1e-9);
+        assertSame(end, samples.render(76_000_000));
+    }
+
+    @Test
     public void revertingToOriginalGeometryClearsThePreview() throws Exception {
         ClientViewHarness h = new ClientViewHarness(ViewStreamCapability.ALL);
         int key = ClientViewHarness.PORTAL_KEY;

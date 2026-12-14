@@ -24,6 +24,9 @@ class PortalGrabExtensionTest {
         assertEquals(0L, ClientViewExtensions.CODEC.capabilities() & grab);
         assertEquals(grab, CODEC.capabilities() & grab);
         assertEquals(affine | grab, CODEC.settle(affine | grab));
+        long snap = ClientViewExtensions.PORTAL_GRAB_SNAP;
+        assertEquals(affine, CODEC.settle(affine | snap));
+        assertEquals(affine | grab | snap, CODEC.settle(affine | grab | snap));
         for (var prerequisite : ViewStreamCapability.decode(affine)) {
             assertEquals(0L, CODEC.settle((affine | grab) & ~prerequisite.mask()) & grab, prerequisite.name());
         }
@@ -33,7 +36,7 @@ class PortalGrabExtensionTest {
     void gestureWireFormatKeepsInputAndStateInOppositeDirections() throws ViewStreamProtocolException {
         for (var action : Action.values()) {
             switch (action) {
-                case GRAB, RELEASE, CANCEL -> input(new Gesture(action, 0));
+                case GRAB, RELEASE, RELEASE_SNAPPED, RELEASE_FREE, CANCEL -> input(new Gesture(action, 0));
                 case DISTANCE, SIZE, YAW, PITCH, ROLL -> {
                     for (int steps : new int[]{-8, -1, 1, 8}) {
                         input(new Gesture(action, steps));

@@ -82,13 +82,13 @@ public class MinecraftPortalGrabTest extends MinecraftTestBase {
         Vec3d eye = pose.point(0.17, 0.6).add(Vec3d.UNIT_Z.multiply(6));
         PortalPose.Hit hit = pose.pick(eye, Vec3d.UNIT_Z.negate(), 16);
         PortalGrab.Grip grip = new PortalGrab.Grip(pose, hit);
-        assertSame(pose, grip.follow(eye, Vec3d.UNIT_Z.negate()));
+        assertSame(pose, grip.follow(eye, Vec3d.UNIT_Z.negate(), 180, false));
         grip.adjust(Action.DISTANCE, 4);
         grip.adjust(Action.ROLL, -3);
         grip.adjust(Action.YAW, 2);
         grip.adjust(Action.PITCH, 1);
         grip.adjust(Action.SIZE, 8);
-        PortalPose next = grip.follow(eye, Vec3d.UNIT_X);
+        PortalPose next = grip.follow(eye, Vec3d.UNIT_X, -90, false);
         assertEquals(8, next.width(), 1e-9);
         assertEquals(12, next.height(), 1e-9);
         assertEquals(0, next.point(hit.u(), hit.v()).distance(eye.add(Vec3d.UNIT_X.multiply(8))), 1e-9);
@@ -201,7 +201,7 @@ public class MinecraftPortalGrabTest extends MinecraftTestBase {
             when(runtime.portals()).thenReturn(registry);
             when(runtime.access()).thenReturn(access);
             when(registry.resolveLevel(portal)).thenReturn(level);
-            when(registry.snapshot()).thenReturn(List.of(portal));
+            when(registry.nearby(eq(level), anyDouble(), anyDouble())).thenReturn(List.of(portal));
             when(registry.get(portal.getId())).thenReturn(portal);
             when(registry.canManage(any(), eq(portal))).thenReturn(true);
             when(level.getWorldBorder()).thenReturn(border);
@@ -233,6 +233,22 @@ public class MinecraftPortalGrabTest extends MinecraftTestBase {
     }
 
     @Test
+    public void releasingShiftAfterASnappedClickCannotUnsnapTheSavedPortal() {
+        var wand = new Wand();
+        try (var replies = mockStatic(PortalGrabChannel.class)) {
+            wand.preview();
+            when(wand.owner.getLookAngle()).thenReturn(new Vec3(.23, .17, -.95).normalize());
+            wand.handler.tick();
+            var snapped = wand.portal.pose();
+            assertEquals(1, snapped.normal().z(), 1e-10);
+            when(wand.owner.isShiftKeyDown()).thenReturn(false);
+            wand.send(Action.RELEASE_SNAPPED);
+            assertEquals(snapped, wand.portal.pose());
+            verify(wand.registry).save(wand.portal);
+        }
+    }
+
+    @Test
     public void onlyOneManagerCanHoldThePortalAndClaimDenialCancelsThePreview() {
         var wand = new Wand();
         var second = player(wand.level);
@@ -249,6 +265,7 @@ public class MinecraftPortalGrabTest extends MinecraftTestBase {
             wand.assertRolledBack();
             when(wand.access.canPlace(any())).thenReturn(true);
             wand.handler.input(second, new Gesture(Action.GRAB, 0));
+            when(second.isShiftKeyDown()).thenReturn(false);
             wand.handler.input(second, new Gesture(Action.ROLL, 2));
             wand.handler.input(second, new Gesture(Action.RELEASE, 0));
             assertTrue(wand.portal.hasPose());
@@ -299,6 +316,7 @@ public class MinecraftPortalGrabTest extends MinecraftTestBase {
             wand.send(Action.CANCEL);
             wand.handler.finish(wand.owner, false);
             assertTrue(wand.handler.holding(replacement));
+            when(replacement.isShiftKeyDown()).thenReturn(false);
             wand.handler.input(replacement, new Gesture(Action.YAW, 2));
             wand.handler.input(replacement, new Gesture(Action.RELEASE, 0));
             verify(wand.registry).save(wand.portal);
@@ -371,7 +389,7 @@ public class MinecraftPortalGrabTest extends MinecraftTestBase {
         var near = wall();
         near.setPose(new PortalPose(new Vec3d(2, 67, 3), Quaternion.IDENTITY, 4, 6));
         when(wand.registry.resolveLevel(near)).thenReturn(wand.level);
-        when(wand.registry.snapshot()).thenReturn(List.of(wand.portal, near));
+        when(wand.registry.nearby(eq(wand.level), anyDouble(), anyDouble())).thenReturn(List.of(wand.portal, near));
         try (var replies = mockStatic(PortalGrabChannel.class)) {
             assertSame(near, PortalGrab.pick(wand.runtime, wand.owner).portal());
             wand.send(Action.GRAB);
