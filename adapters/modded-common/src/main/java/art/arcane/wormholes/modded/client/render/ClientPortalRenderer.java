@@ -2181,7 +2181,7 @@ public final class ClientPortalRenderer {
         Vec3d eye = new Vec3d(camera.pos.x, camera.pos.y, camera.pos.z);
         double eyeDistance = portal.sourcePlane().signedDistance(eye);
         if ((portal.geometry.frontSide() ? eyeDistance <= 0.0D : eyeDistance >= 0.0D) || !visiblePortal(portal, eye, camera)
-            || MirrorOcclusion.hidden(portal.scene, eye, portal.bounds, dimensions.depth())) {
+            || ProjectionOcclusion.hidden(portal.scene, eye, portal.bounds, dimensions.depth())) {
             return null;
         }
         Matrix4d viewProjection = new Matrix4d(projection).mul(new Matrix4d(camera.viewRotationMatrix))

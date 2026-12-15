@@ -43,6 +43,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
@@ -312,6 +313,30 @@ public class IrisPipelinesPreloadTest extends MinecraftTestBase {
                 assertEquals(END, path.dimension());
             }
             assertEquals(0, combined.capacityMisses());
+        }
+    }
+
+    @Test
+    public void obstructedTravelViewDoesNotPrepareAnIrisPipelineOrItsChildren() {
+        try (Scene scene = new Scene()) {
+            var arm = scene.arm(0);
+            var options = scene.options(List.of(arm));
+            var chunks = mock(ClientChunkCache.class);
+            var column = mock(LevelChunk.class);
+            when(scene.source.getChunkSource()).thenReturn(chunks);
+            when(chunks.getChunkNow(anyInt(), anyInt())).thenReturn(column);
+            var stone = cachedState(Blocks.STONE);
+            var air = cachedState(Blocks.AIR);
+            var wall = new java.util.concurrent.atomic.AtomicBoolean(true);
+            when(column.getBlockState(any())).thenAnswer(call -> wall.get() && call.<BlockPos>getArgument(0).getZ() == 2
+                ? stone : air);
+            var hidden = IrisPipelines.preparation(options, scene.camera(), ignored -> {
+                throw new AssertionError("obstructed portal requested streamed children");
+            });
+            assertTrue(hidden.paths().isEmpty());
+            assertTrue(hidden.actual().isEmpty());
+            wall.set(false);
+            assertEquals(1, IrisPipelines.preparation(options, scene.camera()).actual().size());
         }
     }
 

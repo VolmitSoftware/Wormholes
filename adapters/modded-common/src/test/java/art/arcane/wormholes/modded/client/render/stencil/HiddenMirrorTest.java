@@ -6,6 +6,7 @@ import art.arcane.optics.math.Face;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.shape.ShapeDescriptor;
 import art.arcane.wormholes.modded.MinecraftTestBase;
+import art.arcane.wormholes.portal.ApertureKind;
 import net.minecraft.client.multiplayer.ClientChunkCache;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -65,9 +66,7 @@ public class HiddenMirrorTest extends MinecraftTestBase {
         blocks = p -> p.getZ() == 25 && (p.getX() != 40 || p.getY() != 71)
             ? stone : air;
         assertEquals(List.of(first), collect(mirrors, camera, 0));
-        int beforeNested = lookups;
         assertEquals(List.of(second), collect(mirrors, PortalViewSelection.through(camera, first), 1));
-        assertEquals(beforeNested, lookups);
         blocks = p -> p.getZ() == 25 ? stone : air;
         assertTrue(collect(mirrors, camera, 0).isEmpty());
     }
@@ -105,14 +104,58 @@ public class HiddenMirrorTest extends MinecraftTestBase {
     }
 
     @Test
-    public void frustumAndSideRejectionCostNoTerrainLookupsAndOrdinaryPortalsStillPrepare() {
+    public void frustumAndSideRejectionCostNoTerrainLookups() {
         var camera = facing(new Matrix4f(), false);
         PortalView offscreen = mirror(70, 70, 20, Face.N, false);
         assertTrue(collect(List.of(offscreen, second), camera, 0).isEmpty());
         assertEquals(0, lookups);
         assertEquals(0, attempts);
-        var arm = new PortalView(PortalView.Kind.ARM, "arm", level, level, first.surface(), Similarity.IDENTITY, 4);
-        assertEquals(List.of(arm), collect(List.of(arm), camera, 0));
+    }
+
+    @Test
+    public void wallsHideOrdinaryDoorsAndReverseViewsBeforeTheDestinationIsQueried() {
+        var camera = facing(new Matrix4f(), false);
+        var destination = mock(ClientLevel.class);
+        for (var kind : PortalView.Kind.values()) {
+            int type = switch (kind) {
+                case ARM -> ApertureKind.DOOR;
+                case RETURN -> ApertureKind.VANILLA_REPLACEMENT;
+                default -> ApertureKind.FRAME;
+            };
+            var geometry = new ApertureDescriptor(40, 70, 20, Face.N.ordinal(), false, 0, kind == PortalView.Kind.MIRROR,
+                3, 3, new long[]{511L}, ShapeDescriptor.FULL, 0, 0, 0, 80, 4, 0, 0, 0, 0, 0, type, 0, 0, 0L, List.of());
+            var view = new PortalView(kind, kind.name(), level, destination, PortalSurface.of(geometry), Similarity.IDENTITY, 4);
+            var views = List.of(view);
+            attempts = 0;
+            blocks = p -> p.getZ() == 25 ? stone : air;
+            assertTrue(kind.name(), collect(views, camera, 0).isEmpty());
+            assertEquals(0, attempts);
+            blocks = p -> p.getZ() == 25 && p.getY() != 71 ? stone : air;
+            assertEquals(views, collect(views, camera, 0));
+            assertEquals(1, attempts);
+        }
+        verifyNoInteractions(destination);
+    }
+
+    @Test
+    public void mirrorSkipsAHiddenReflectionButIgnoresBlocksBehindTheClipPlane() {
+        var reflected = PortalViewSelection.through(facing(new Matrix4f(), false), first);
+        // The reflected camera is at z=10.5. The view only begins at z=20.5.
+        blocks = p -> p.getZ() <= 20 ? stone : air;
+        assertEquals(List.of(second), collect(mirrors, reflected, 1));
+        blocks = p -> p.getZ() == 36 ? stone : air;
+        assertTrue(collect(mirrors, reflected, 1).isEmpty());
+        blocks = p -> p.getZ() == 36 && (p.getX() != 41 || p.getY() != 71) ? stone : air;
+        assertEquals(List.of(second), collect(mirrors, reflected, 1));
+    }
+
+    @Test
+    public void standingInTheOpeningStillPreparesItsCamera() {
+        var camera = facing(new Matrix4f(), false);
+        var close = new PortalViewSelection.Camera(new Vec3d(41.5, 71.62, 20.6), camera.view(), camera.projection(),
+            null, camera.window(), null, false);
+        blocks = p -> stone;
+        assertEquals(List.of(first), collect(List.of(first), close, 0));
         assertEquals(0, lookups);
     }
 

@@ -4,7 +4,7 @@ import art.arcane.optics.aperture.AperturePolygon;
 import art.arcane.optics.frame.Similarity;
 import art.arcane.optics.math.Box;
 import art.arcane.optics.math.Vec3d;
-import art.arcane.wormholes.modded.client.render.MirrorOcclusion;
+import art.arcane.wormholes.modded.client.render.ProjectionOcclusion;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.world.phys.AABB;
@@ -126,8 +126,15 @@ public final class PortalViewSelection {
         return new Window(bounds.minX(), bounds.minY(), bounds.maxX(), bounds.maxY()).intersect(camera.window());
     }
 
-    public static boolean hiddenMirror(PortalView view, Vec3d eye) {
-        return view.kind() == PortalView.Kind.MIRROR && MirrorOcclusion.hidden(view.source(), eye, view.surface().openingArea());
+    public static boolean hidden(PortalView view, Vec3d eye) {
+        return ProjectionOcclusion.hidden(view.source(), eye, view.surface().openingArea(), null);
+    }
+
+    private static boolean hidden(PortalView view, Camera camera, int depth) {
+        // Forecast cameras without an exit have no trustworthy near plane.
+        if (depth == 0) return camera.exit() == null && hidden(view, camera.eye());
+        return camera.exit() != null && ProjectionOcclusion.hidden(view.source(), camera.eye(),
+            view.surface().openingArea(), camera.exit());
     }
 
     private static void collect(List<PortalView> views, Options options, Camera camera, List<PortalView> selected) {
@@ -135,8 +142,7 @@ public final class PortalViewSelection {
             if (view.source() != options.level() || options.depth() >= Math.min(options.ceiling(), view.recursion())
                 || !view.surface().servesEye(camera.eye()) || view.surface().distance(camera.eye()) > options.range()
                 || !visible(view.surface(), camera)
-                // A virtual camera can sit behind solid terrain clipped by its parent's exit.
-                || options.depth() == 0 && camera.exit() == null && hiddenMirror(view, camera.eye())
+                || hidden(view, camera, options.depth())
                 || !options.available().test(view)) {
                 continue;
             }

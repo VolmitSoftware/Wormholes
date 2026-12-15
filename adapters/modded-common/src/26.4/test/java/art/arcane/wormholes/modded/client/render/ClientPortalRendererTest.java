@@ -1232,6 +1232,15 @@ public class ClientPortalRendererTest extends MinecraftTestBase {
 
     @Test
     public void streamedMirrorPlanningUsesTheCurrentTiltedBoundsWithoutHidingNestedViews() throws ReflectiveOperationException {
+        checkStreamedOcclusion(true);
+    }
+
+    @Test
+    public void streamedPortalsRespectWallsAndMovingBoundsWithoutSamplingTheParentWorldForAChild() throws ReflectiveOperationException {
+        checkStreamedOcclusion(false);
+    }
+
+    private static void checkStreamedOcclusion(boolean mirror) throws ReflectiveOperationException {
         Constructor<ClientPortalRenderer> constructor = ClientPortalRenderer.class.getDeclaredConstructor();
         constructor.setAccessible(true);
         ClientPortalRenderer renderer = constructor.newInstance();
@@ -1245,7 +1254,7 @@ public class ClientPortalRendererTest extends MinecraftTestBase {
         when(chunk.getBlockState(any())).thenAnswer(call -> call.<BlockPos>getArgument(0).getZ() == 4
             ? stone : air);
         var scene = scene();
-        var geometry = new ApertureDescriptor(0, 0, 0, Face.S.ordinal(), true, 0, true, 2, 2, new long[]{15L},
+        var geometry = new ApertureDescriptor(0, 0, 0, Face.S.ordinal(), true, 0, mirror, 2, 2, new long[]{15L},
             ShapeDescriptor.FULL, 0, 0, 0, 64, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0L, List.of());
         var env = mock(EnvironmentState.class);
         when(env.transform()).thenReturn(OpticTransform.IDENTITY);
