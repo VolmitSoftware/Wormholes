@@ -173,6 +173,18 @@ and a checksum of the selected views and camera windows. The command fails if th
 disagree. The timings cover CPU planning with synthetic loaded chunks. They exclude drawing
 the worlds, shader passes and presentation.
 
+On macOS, compare full-frame copies and the packaged bounds for six nested OpenGL layers with
+
+```sh
+src/test/client/headless/reflections/run.sh --layers candidate.jar
+```
+
+This uses an offscreen CGL framebuffer. Two moving branches share scratch textures.
+The probe checks every color, depth and stencil sample with native and scaled targets,
+overlapping openings, foreground occlusion, clipped edges and deliberately stale data.
+It counts copied pixels per attachment and the pixels inside composite scissors. These
+are workload counts for a synthetic scene. The probe runs without Minecraft or Iris.
+
 ## Prism portal walks and frame timings on macOS
 
 These tests create a graphics window. The quiet agent requests a hidden, unfocused window at creation and suppresses later show calls. Use the windowless checks above when a native window is unacceptable.

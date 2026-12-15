@@ -408,7 +408,7 @@ public final class PortalStencilRenderer {
         RenderTarget main = ClientRenderAccess.mainTarget(Minecraft.getInstance());
         int outer = layers.depth();
         Vector4fc clipPlane = outer == 0 ? null : world.clipPlane();
-        deferred.mark(outer, aperture, shaped, apertureView, projection, clipPlane);
+        deferred.mark(outer, aperture, shaped, apertureView, projection, clipPlane, null);
         int inner = layers.enter(false);
         deferred.forget(inner);
         Camera previousCamera = shadedCamera;
@@ -635,8 +635,8 @@ public final class PortalStencilRenderer {
         boolean shaped = view.shaped();
         Matrix4f aperture = apertureView(camera, view.surface());
         Vector4fc clipPlane = outer == 0 ? null : world.clipPlane();
-        deferred.mark(outer, mesh, shaped, aperture, projection, clipPlane);
         PortalViewSelection.Camera destination = PortalViewSelection.through(selectionCamera(camera), view);
+        deferred.mark(outer, mesh, shaped, aperture, projection, clipPlane, destination.window());
         RenderTarget target = main;
         if (outer == 0 && view.smallOpening(destination.window())) {
             target = deferred.scaled(main, WormholesClient.instance().config().viewResolution());

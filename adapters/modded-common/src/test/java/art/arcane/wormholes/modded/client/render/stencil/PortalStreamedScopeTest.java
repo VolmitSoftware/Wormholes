@@ -127,7 +127,7 @@ public class PortalStreamedScopeTest extends MinecraftTestBase {
             }
             assertEquals(2, layers.depth());
             assertSame(outerCamera, renderer.camera());
-            verify(deferred).mark(2, aperture, false, view, (Matrix4f) field("projection").get(renderer), null);
+            verify(deferred).mark(2, aperture, false, view, (Matrix4f) field("projection").get(renderer), null, null);
             verify(deferred).forget(3);
             if (failure) {
                 verify(deferred, never()).composite(any(), anyInt(), anyInt());

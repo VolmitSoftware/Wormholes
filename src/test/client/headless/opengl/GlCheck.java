@@ -1,3 +1,4 @@
+import art.arcane.wormholes.test.OffscreenGl;
 import art.arcane.wormholes.test.PortalShaderSources;
 import com.mojang.renderpearl.api.pipeline.SpvModule;
 import com.mojang.renderpearl.backend.opengl.GlPipelineRecompiler;
@@ -8,9 +9,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
-import org.lwjgl.opengl.GL;
-import org.lwjgl.system.MemoryStack;
-import static org.lwjgl.opengl.CGL.*;
 import static org.lwjgl.opengl.GL33C.*;
 
 /** Link packaged shaders and check the rendered image without creating a drawable window. */
@@ -28,42 +26,20 @@ public final class GlCheck {
         this.resources = resources;
     }
 
-    private static void check(int code) {
-        if (code != 0) throw new IllegalStateException("CGL " + code);
-    }
-
     public static void main(String[] args) throws Exception {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            var format = stack.callocPointer(1);
-            var context = stack.callocPointer(1);
-            check(CGLChoosePixelFormat(new int[] {kCGLPFAOpenGLProfile, kCGLOGLPVersion_3_2_Core, kCGLPFAAccelerated,
-                kCGLPFAAllowOfflineRenderers, 0}, format, new int[1]));
-            try {
-                check(CGLCreateContext(format.get(0), 0, context));
-            } finally {
-                check(CGLDestroyPixelFormat(format.get(0)));
+        OffscreenGl.run(() -> {
+            if (args.length == 0 || args.length % 3 != 0) {
+                throw new IllegalArgumentException("Expected triples of Minecraft version, client jar, Wormholes jar");
             }
-            try {
-                check(CGLSetCurrentContext(context.get(0)));
-                GL.createCapabilities();
-                System.out.println(glGetString(GL_RENDERER) + " OpenGL " + glGetString(GL_VERSION));
-                if (args.length == 0 || args.length % 3 != 0) {
-                    throw new IllegalArgumentException("Expected triples of Minecraft version, client jar, Wormholes jar");
+            for (int i = 0; i < args.length; i += 3) {
+                URL[] jars = {Path.of(args[i + 1]).toUri().toURL(), Path.of(args[i + 2]).toUri().toURL()};
+                try (var assets = new URLClassLoader(jars, null)) {
+                    GlCheck check = new GlCheck(args[i], assets);
+                    check.run();
+                    System.out.println(args[i + 2] + " linked " + check.programs + " samples " + check.samples);
                 }
-                for (int i = 0; i < args.length; i += 3) {
-                    URL[] jars = {Path.of(args[i + 1]).toUri().toURL(), Path.of(args[i + 2]).toUri().toURL()};
-                    try (var assets = new URLClassLoader(jars, null)) {
-                        GlCheck check = new GlCheck(args[i], assets);
-                        check.run();
-                        System.out.println(args[i + 2] + " linked " + check.programs + " samples " + check.samples);
-                    }
-                }
-            } finally {
-                GL.setCapabilities(null);
-                check(CGLSetCurrentContext(0));
-                check(CGLDestroyContext(context.get(0)));
             }
-        }
+        });
     }
 
     private static final Pattern BINDING = Pattern.compile("(?:layout[(]std140[)] +)?uniform +(sampler\\w+ +)?(\\w+)");

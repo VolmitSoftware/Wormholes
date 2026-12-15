@@ -41,30 +41,40 @@ final class DeferredLayers implements AutoCloseable {
     private static final Vector4fc NO_PLANE = new Vector4f();
 
     private final TextureTarget[] targets;
-    private final boolean[] captured;
+    private final LayerRegion[] captured;
+    private final LayerRegion[] marks;
     private GpuBuffer projection;
     private int readFramebuffer;
     private int drawFramebuffer;
 
     DeferredLayers(int maxDepth) {
         targets = new TextureTarget[maxDepth + 1];
-        captured = new boolean[maxDepth + 1];
+        captured = new LayerRegion[maxDepth + 1];
+        marks = new LayerRegion[maxDepth + 1];
     }
 
     void capture(RenderTarget main, int depth) {
         TextureTarget layer = target(main, depth);
+        // The root must restore the entire screen after a world pass. Deeper images
+        // can only be sampled through the stencil mark in the parent framebuffer.
+        LayerRegion area = depth == 0 ? new LayerRegion(0, 0, main.width, main.height)
+            : marks[depth - 1].sampled(targets[depth - 1].width, targets[depth - 1].height, main.width, main.height);
         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
-        encoder.copyTextureToTexture(main.getColorTexture(), layer.getColorTexture(), 0, 0, 0, 0, 0, main.width, main.height);
-        encoder.copyTextureToTexture(main.getDepthTexture(), layer.getDepthTexture(), 0, 0, 0, 0, 0, main.width, main.height);
-        captured[depth] = true;
+        encoder.copyTextureToTexture(main.getColorTexture(), layer.getColorTexture(), 0,
+            area.left(), area.bottom(), area.left(), area.bottom(), area.width(), area.height());
+        encoder.copyTextureToTexture(main.getDepthTexture(), layer.getDepthTexture(), 0,
+            area.left(), area.bottom(), area.left(), area.bottom(), area.width(), area.height());
+        captured[depth] = area;
     }
 
     void forget(int depth) {
-        captured[depth] = false;
+        captured[depth] = null;
     }
 
-    void mark(int depth, PortalGpuMesh mesh, boolean shaped, Matrix4f aperture, Matrix4fc projectionMatrix, Vector4fc clipPlane) {
+    void mark(int depth, PortalGpuMesh mesh, boolean shaped, Matrix4f aperture, Matrix4fc projectionMatrix, Vector4fc clipPlane,
+              PortalViewSelection.Window window) {
         TextureTarget layer = targets[depth];
+        marks[depth] = captured[depth].mark(window, layer.width, layer.height);
         resetStencil(depth);
         GpuBufferSlice previousProjection = RenderSystem.getProjectionMatrixBuffer();
         ProjectionType previousType = RenderSystem.getProjectionType();
@@ -73,6 +83,7 @@ final class DeferredLayers implements AutoCloseable {
         GpuBufferSlice transform = PortalPasses.transform(aperture);
         try (PortalShaderScope scope = PortalShaderScope.rendering();
              RenderPass pass = open(layer, "Wormholes deferred portal mark")) {
+            restrict(pass, depth);
             PortalStencil.mark(depth);
             pass.setPipeline(StencilPipelines.mask(shaped));
             RenderSystem.bindDefaultUniforms(pass);
@@ -86,9 +97,10 @@ final class DeferredLayers implements AutoCloseable {
     }
 
     void composite(RenderTarget main, int inner, int outer) {
-        GpuTextureView source = captured[inner] ? targets[inner].getColorTextureView() : main.getColorTextureView();
+        GpuTextureView source = captured[inner] != null ? targets[inner].getColorTextureView() : main.getColorTextureView();
         try (PortalShaderScope scope = PortalShaderScope.rendering();
              RenderPass pass = open(targets[outer], "Wormholes deferred portal composite")) {
+            restrict(pass, outer);
             PortalStencil.limit(inner);
             pass.setPipeline(RenderPipelines.TRACY_BLIT);
             RenderSystem.bindDefaultUniforms(pass);
@@ -96,7 +108,7 @@ final class DeferredLayers implements AutoCloseable {
             pass.draw(0, 3);
         } finally {
             PortalStencil.restore(0);
-            captured[inner] = false;
+            captured[inner] = null;
         }
     }
 
@@ -112,6 +124,7 @@ final class DeferredLayers implements AutoCloseable {
         GpuBufferSlice transform = PortalPasses.transform(aperture);
         try (PortalShaderScope scope = PortalShaderScope.rendering();
              RenderPass pass = open(targets[outer], "Wormholes deferred aperture coating")) {
+            restrict(pass, outer);
             PortalStencil.limit(inner);
             pass.setPipeline(StencilPipelines.coating(shaped));
             RenderSystem.bindDefaultUniforms(pass);
@@ -133,6 +146,7 @@ final class DeferredLayers implements AutoCloseable {
         GpuBufferSlice transform = PortalPasses.transform(aperture);
         try (PortalShaderScope scope = PortalShaderScope.rendering();
              RenderPass pass = open(targets[depth], "Wormholes deferred portal depth")) {
+            restrict(pass, depth);
             PortalStencil.limit(depth + 1);
             pass.setPipeline(StencilPipelines.depth(shaped));
             RenderSystem.bindDefaultUniforms(pass);
@@ -150,7 +164,7 @@ final class DeferredLayers implements AutoCloseable {
         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
         encoder.copyTextureToTexture(layer.getColorTexture(), main.getColorTexture(), 0, 0, 0, 0, 0, main.width, main.height);
         encoder.copyTextureToTexture(layer.getDepthTexture(), main.getDepthTexture(), 0, 0, 0, 0, 0, main.width, main.height);
-        captured[0] = false;
+        captured[0] = null;
     }
 
     @Override
@@ -160,7 +174,7 @@ final class DeferredLayers implements AutoCloseable {
                 targets[depth].destroyBuffers();
                 targets[depth] = null;
             }
-            captured[depth] = false;
+            captured[depth] = null;
         }
         if (projection != null) {
             projection.close();
@@ -192,11 +206,16 @@ final class DeferredLayers implements AutoCloseable {
         return layer;
     }
 
+    private void restrict(RenderPass pass, int depth) {
+        LayerRegion area = marks[depth];
+        pass.enableScissor(area.left(), area.bottom(), area.width(), area.height());
+    }
+
     private void resetStencil(int depth) {
         if (depth == 0) {
             clearStencil(targets[0]);
         } else {
-            copyStencil(targets[depth - 1], targets[depth]);
+            copyStencil(targets[depth - 1], targets[depth], marks[depth]);
         }
     }
 
@@ -208,13 +227,14 @@ final class DeferredLayers implements AutoCloseable {
         GlStateManager._glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, previous);
     }
 
-    private void copyStencil(TextureTarget source, TextureTarget destination) {
+    private void copyStencil(TextureTarget source, TextureTarget destination, LayerRegion area) {
         int previousRead = GlStateManager.getFrameBuffer(GL30C.GL_READ_FRAMEBUFFER);
         int previousDraw = GlStateManager.getFrameBuffer(GL30C.GL_DRAW_FRAMEBUFFER);
         attach(GL30C.GL_READ_FRAMEBUFFER, readFramebuffer(), source.getDepthTexture());
         attach(GL30C.GL_DRAW_FRAMEBUFFER, drawFramebuffer(), destination.getDepthTexture());
         GlStateManager._disableScissorTest();
-        GlStateManager._glBlitFrameBuffer(0, 0, source.width, source.height, 0, 0, destination.width, destination.height,
+        GlStateManager._glBlitFrameBuffer(area.left(), area.bottom(), area.right(), area.top(),
+            area.left(), area.bottom(), area.right(), area.top(),
             GL11C.GL_STENCIL_BUFFER_BIT, GL11C.GL_NEAREST);
         GlStateManager._glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, previousRead);
         GlStateManager._glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, previousDraw);

@@ -22,7 +22,7 @@ public final class PortalDepthCopy implements AutoCloseable {
         copy(source, destination, 0, 0, width, height);
     }
 
-    void copy(GpuTexture source, GpuTexture destination, int x, int y, int width, int height) {
+    public void copy(GpuTexture source, GpuTexture destination, int x, int y, int width, int height) {
         if (!copyDepthStencil(source, destination, x, y, x, y, width, height)) {
             RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(source, destination, 0, x, y, x, y, width, height);
         }
@@ -35,17 +35,22 @@ public final class PortalDepthCopy implements AutoCloseable {
             || !(source instanceof FrameBufferAttachment) || !(destination instanceof FrameBufferAttachment)) {
             return false;
         }
-        blit(source, destination, destX, destY, sourceX, sourceY, width, height, GL11C.GL_DEPTH_BUFFER_BIT | GL11C.GL_STENCIL_BUFFER_BIT);
+        blit(source, destination, destX, destY, sourceX, sourceY, width, height, width, height,
+            GL11C.GL_DEPTH_BUFFER_BIT | GL11C.GL_STENCIL_BUFFER_BIT);
         return true;
     }
 
     /** Copies only the stencil aspect between two depth-stencil textures on the OpenGL device. */
     public void copyStencil(GpuTexture source, GpuTexture destination, int width, int height) {
-        blit(source, destination, 0, 0, 0, 0, width, height, GL11C.GL_STENCIL_BUFFER_BIT);
+        blit(source, destination, 0, 0, 0, 0, width, height, source.getWidth(0), source.getHeight(0), GL11C.GL_STENCIL_BUFFER_BIT);
+    }
+
+    public void copyStencil(GpuTexture source, GpuTexture destination, int x, int y, int width, int height) {
+        blit(source, destination, x, y, x, y, width, height, width, height, GL11C.GL_STENCIL_BUFFER_BIT);
     }
 
     private void blit(GpuTexture source, GpuTexture destination, int destX, int destY, int sourceX, int sourceY, int width, int height,
-                      int mask) {
+                      int sourceWidth, int sourceHeight, int mask) {
         GlStateManager state = PortalGlState.manager();
         int previousRead = state.getFrameBuffer(GL30C.GL_READ_FRAMEBUFFER);
         int previousDraw = state.getFrameBuffer(GL30C.GL_DRAW_FRAMEBUFFER);
@@ -58,10 +63,8 @@ public final class PortalDepthCopy implements AutoCloseable {
         attach(state, GL30C.GL_READ_FRAMEBUFFER, readFramebuffer, source);
         attach(state, GL30C.GL_DRAW_FRAMEBUFFER, drawFramebuffer, destination);
         state._disableScissorTest();
-        boolean stencilOnly = mask == GL11C.GL_STENCIL_BUFFER_BIT;
-        GL30C.glBlitFramebuffer(sourceX, sourceY, sourceX + (stencilOnly ? source.getWidth(0) : width),
-            sourceY + (stencilOnly ? source.getHeight(0) : height), destX, destY, destX + width, destY + height, mask,
-            GL11C.GL_NEAREST);
+        GL30C.glBlitFramebuffer(sourceX, sourceY, sourceX + sourceWidth, sourceY + sourceHeight,
+            destX, destY, destX + width, destY + height, mask, GL11C.GL_NEAREST);
         state._glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, previousRead);
         state._glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, previousDraw);
     }
