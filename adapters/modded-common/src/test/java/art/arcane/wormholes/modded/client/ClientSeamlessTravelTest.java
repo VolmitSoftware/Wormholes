@@ -334,6 +334,33 @@ public class ClientSeamlessTravelTest extends MinecraftTestBase {
     }
 
     @Test
+    public void anAffineArmCanWarmTheLevelWithoutEverPredictingAtItsTemplate() throws ReflectiveOperationException {
+        try (var crossing = new Crossing(false)) {
+            var sample = ClientPlacedTravelTest.SAMPLE;
+            var session = crossing.client.session();
+            when(session.hasMovingSurfaces()).thenReturn(true);
+            when(session.affine(crossing.begin.sourceGeometry(), crossing.begin.sourceWorld())).thenReturn(sample);
+            assertTrue(crossing.travel.arms().isEmpty());
+            assertNull(crossing.travel.unprepared());
+            assertSame(crossing.source, crossing.scope.minecraft.level);
+            var before = ClientTravelMotion.capture(crossing.player);
+            var accept = SeamlessTravelFixtures.accept(0.0625, 32);
+            assertTrue(crossing.travel.receive(accept));
+            assertSame(crossing.nether, crossing.scope.minecraft.level);
+            verify(crossing.portalViews).crossed(null, crossing.source, crossing.nether, true);
+            crossing.scope.worlds.verify(ClientWorldLoader::forceFullSectionDiscovery);
+            assertFalse(crossing.travel.pending());
+            assertEquals(1, crossing.scope.sent.stream().filter(TravelMessage.TravelCross.class::isInstance).count());
+            Vec3d landing = new Vec3d(accept.pose().x(), accept.pose().y(), accept.pose().z());
+            Vec3d delta = sample.sourceToDestination().vector(before.previousPosition().subtract(before.position()));
+            assertEquals(0, landing.add(delta).distance(new Vec3d(crossing.player.xo, crossing.player.yo, crossing.player.zo)), 1e-9);
+            verify(crossing.player).setDeltaMovement(ClientTravelMotion.position(accept.velocity()));
+            verify(crossing.player).setYRot(accept.pose().yaw());
+            verify(crossing.player).setXRot(accept.pose().pitch());
+        }
+    }
+
+    @Test
     public void anUnclaimedServerCrossingSwapsIntoTheResidentLevelWithoutReloadingTheClient() throws ReflectiveOperationException {
         try (Crossing crossing = new Crossing(false)) {
             crossing.travel.receive(SeamlessTravelFixtures.accept(0.0D, 0.0F));
