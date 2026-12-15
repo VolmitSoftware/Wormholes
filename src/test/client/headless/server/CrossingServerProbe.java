@@ -60,7 +60,7 @@ public final class CrossingServerProbe {
     private WormholesModRuntime runtime;
     private SeamlessGameFixture fixture;
     private Opening opening;
-    private int tick, next, pause, warmup, accepted, submitted, resets;
+    private int tick, next, pause, warmup, armedAt, accepted, submitted, resets;
     private BlockPos origin;
     private CompletableFuture<Boolean> replacement;
     private TravelMessage.TravelBegin pending;
@@ -111,11 +111,12 @@ public final class CrossingServerProbe {
             }
             if (accepted == 12 || pending != null || tick < next || replacement != null) return;
             if (opening.pocket() && !openDoor(player)) return;
-            if (submitted == 0 && tick < 13 + warmup) return;
             TravelMessage.TravelBegin arm = nearest(player);
             if (arm == null) return;
             RemoteRoute route = runtime.remoteRoutes().route(player.getUUID(), arm.sourcePortal());
             if (route == null || route.handle() != arm.levelHandle()) return;
+            if (armedAt == 0) armedAt = tick;
+            if (submitted == 0 && tick < armedAt + warmup) return;
             long anchor = ChunkPos.pack(route.anchor().blockX() >> 4, route.anchor().blockZ() >> 4);
             if (route.resident() ? !route.stream().canHandOver(anchor) : !primary.contains(anchor)) return;
             if (opening == Opening.LOCAL) check(!route.resident(), "local crossing unnecessarily opened a remote level");
@@ -300,7 +301,8 @@ public final class CrossingServerProbe {
         }
         System.out.println("CROSS_SUBMIT " + tick + " " + opening + " " + submitted + " from=" + player.position()
             + " to=" + arm.world().dimension() + " resident=" + route.resident() + " sent=" + route.stream().deliveredCount()
-            + " landing=" + neighbors + "/9");
+            + " armedTicks=" + (tick - armedAt) + " landing=" + neighbors + "/9");
+        armedAt = 0;
         fixture.send(new TravelMessage.TravelCross(arm.token(), arm.generation(), 1, pose, before, after));
     }
 

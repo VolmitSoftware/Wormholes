@@ -66,7 +66,7 @@ On the disposable server, leave `motion-probe.enabled` in place and add
 | `PUBLIC` | Public pocket door and its dedicated return ticket |
 
 After the route name you can set the delay between crossings in ticks, the
-requested view distance and the warmup in ticks before the first crossing.
+requested view distance and the ticks to wait after the first route is armed.
 The defaults are zero, two and zero. Set the server view distance to at least
 the requested distance for a full-size test. Try `PERSONAL` for immediate
 reversals, `PERSONAL 23` for slower crossings, `NETHER 0 19` for a cold start
