@@ -181,9 +181,27 @@ src/test/client/headless/reflections/run.sh --layers candidate.jar
 
 This uses an offscreen CGL framebuffer. Two moving branches share scratch textures.
 The probe checks every color, depth and stencil sample with native and scaled targets,
-overlapping openings, foreground occlusion, clipped edges and deliberately stale data.
-It counts copied pixels per attachment and the pixels inside composite scissors. These
-are workload counts for a synthetic scene. The probe runs without Minecraft or Iris.
+overlapping siblings, foreground occlusion, clipped edges and deliberately stale data.
+It counts copied pixels per attachment and the pixels inside composite scissors. The
+reference propagates the full parent stencil at every depth. The optimized path clears a
+local mask for nearest sampling and retains the parent mask when linear filtering can
+sample across its edge.
+
+For a timing comparison on macOS, run
+
+```sh
+src/test/client/headless/reflections/run.sh --timing candidate.jar
+scratch=$(mktemp -d)
+swiftc -O src/test/client/headless/reflections/LeafPass.swift -o "$scratch/LeafPass"
+"$scratch/LeafPass"
+```
+
+The OpenGL probe reports median milliseconds per frame for two six-level chains, with
+a 1080p output and three inner resolutions. It alternates the two methods, waits for
+GPU completion after each batch of six frames and excludes readback. The Metal probe
+compares the HDR color and depth of separate and combined solid and translucent passes.
+It reports GPU microseconds for a single terminal reflection at three scissor sizes.
+Both probes use synthetic scenes without Minecraft, terrain, shader packs or presentation.
 
 ## Prism portal walks and frame timings on macOS
 

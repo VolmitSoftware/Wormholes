@@ -45,10 +45,6 @@ public final class PortalDepthCopy implements AutoCloseable {
         blit(source, destination, 0, 0, 0, 0, width, height, source.getWidth(0), source.getHeight(0), GL11C.GL_STENCIL_BUFFER_BIT);
     }
 
-    public void copyStencil(GpuTexture source, GpuTexture destination, int x, int y, int width, int height) {
-        blit(source, destination, x, y, x, y, width, height, width, height, GL11C.GL_STENCIL_BUFFER_BIT);
-    }
-
     private void blit(GpuTexture source, GpuTexture destination, int destX, int destY, int sourceX, int sourceY, int width, int height,
                       int sourceWidth, int sourceHeight, int mask) {
         GlStateManager state = PortalGlState.manager();

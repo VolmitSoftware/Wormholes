@@ -133,7 +133,7 @@ public class PortalStreamedScopeTest extends MinecraftTestBase {
                 verify(deferred, never()).composite(any(), anyInt(), anyInt());
             } else {
                 verify(deferred).composite(main, 3, 2);
-                verify(deferred).coat(2, 3, ApertureCoating.NONE, false, aperture, false, view, (Matrix4f) field("projection").get(renderer), null);
+                verify(deferred).coat(2, ApertureCoating.NONE, false, aperture, false, view, (Matrix4f) field("projection").get(renderer), null);
             }
             stencil.verify(() -> PortalStencil.restore(2));
         } finally {

@@ -339,7 +339,7 @@ public final class PortalStencilRenderer {
         try {
             render.run();
             deferred.composite(main, inner, outer);
-            deferred.coat(outer, inner, coating, mirror, aperture, shaped, apertureView, projection, clipPlane);
+            deferred.coat(outer, coating, mirror, aperture, shaped, apertureView, projection, clipPlane);
             deferred.writeDepth(outer, aperture, shaped, apertureView, projection, clipPlane);
         } finally {
             shadedCamera = previousCamera;
@@ -531,7 +531,7 @@ public final class PortalStencilRenderer {
             layers.exit();
         }
         deferred.composite(main, inner, outer);
-        deferred.coat(outer, inner, view.coating(), view.kind() == PortalView.Kind.MIRROR, mesh, shaped, aperture, projection, clipPlane);
+        deferred.coat(outer, view.coating(), view.kind() == PortalView.Kind.MIRROR, mesh, shaped, aperture, projection, clipPlane);
         deferred.writeDepth(outer, mesh, shaped, aperture, projection, clipPlane);
     }
 

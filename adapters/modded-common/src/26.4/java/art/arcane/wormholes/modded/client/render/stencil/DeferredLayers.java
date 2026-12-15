@@ -44,6 +44,7 @@ final class DeferredLayers implements AutoCloseable {
     private final TextureTarget[] targets;
     private final LayerRegion[] captured;
     private final LayerRegion[] marks;
+    private final int[] stencilBase;
     private TextureTarget scaled;
     private GpuBuffer projection;
     private final PortalDepthCopy depthCopy = new PortalDepthCopy();
@@ -52,6 +53,7 @@ final class DeferredLayers implements AutoCloseable {
         targets = new TextureTarget[maxDepth + 1];
         captured = new LayerRegion[maxDepth + 1];
         marks = new LayerRegion[maxDepth + 1];
+        stencilBase = new int[maxDepth + 1];
     }
 
     // Siblings finish compositing before the next camera starts. Nested views inherit the same target.
@@ -100,7 +102,8 @@ final class DeferredLayers implements AutoCloseable {
               PortalViewSelection.Window window) {
         TextureTarget layer = targets[depth];
         marks[depth] = captured[depth].mark(window, layer.width, layer.height);
-        resetStencil(depth);
+        stencilBase[depth] = depth == 0 ? resetStencil(layer, null, 0)
+            : resetStencil(layer, targets[depth - 1], stencilBase[depth - 1]);
         GpuBufferSlice previousProjection = RenderSystem.getProjectionMatrixBuffer();
         ProjectionType previousType = RenderSystem.getProjectionType();
         RenderSystem.setProjectionMatrix(projection(projectionMatrix, clipPlane == null ? NO_PLANE : clipPlane), ProjectionType.PERSPECTIVE);
@@ -108,7 +111,7 @@ final class DeferredLayers implements AutoCloseable {
         try (PortalShaderScope scope = PortalShaderScope.rendering();
              RenderPass pass = open(layer, "Wormholes deferred portal mark")) {
             restrict(pass, depth);
-            PortalStencil.mark(depth);
+            PortalStencil.mark(stencilBase[depth]);
             pass.setPipeline(PortalPasses.compiled(StencilPipelines.mark(shaped), pass));
             RenderSystem.bindDefaultUniforms(pass);
             pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(aperture));
@@ -125,11 +128,10 @@ final class DeferredLayers implements AutoCloseable {
         try (PortalShaderScope scope = PortalShaderScope.rendering();
              RenderPass pass = open(targets[outer], "Wormholes deferred portal composite")) {
             restrict(pass, outer);
-            PortalStencil.limit(inner);
+            PortalStencil.limit(stencilBase[outer] + 1);
             pass.setPipeline(PortalPasses.compiled(RenderPipelines.TRACY_BLIT, pass));
             RenderSystem.bindDefaultUniforms(pass);
-            pass.setUniform("InSampler", source, RenderSystem.getSamplerCache().getClampToEdge(
-                main.width == targets[outer].width && main.height == targets[outer].height ? FilterMode.NEAREST : FilterMode.LINEAR));
+            pass.setUniform("InSampler", source, RenderSystem.getSamplerCache().getClampToEdge(sampling(main, targets[outer])));
             pass.draw(3, 1, 0, 0);
         } finally {
             PortalStencil.restore(0);
@@ -137,7 +139,7 @@ final class DeferredLayers implements AutoCloseable {
         }
     }
 
-    void coat(int outer, int inner, ApertureCoating coating, boolean mirror, PortalGpuMesh mesh, boolean shaped, Matrix4f aperture, Matrix4fc projectionMatrix,
+    void coat(int outer, ApertureCoating coating, boolean mirror, PortalGpuMesh mesh, boolean shaped, Matrix4f aperture, Matrix4fc projectionMatrix,
               Vector4fc clipPlane) {
         if (coating.isNone(mirror)) {
             return;
@@ -149,7 +151,7 @@ final class DeferredLayers implements AutoCloseable {
         try (PortalShaderScope scope = PortalShaderScope.rendering();
              RenderPass pass = open(targets[outer], "Wormholes deferred aperture coating")) {
             restrict(pass, outer);
-            PortalStencil.limit(inner);
+            PortalStencil.limit(stencilBase[outer] + 1);
             pass.setPipeline(PortalPasses.compiled(StencilPipelines.coating(shaped), pass));
             RenderSystem.bindDefaultUniforms(pass);
             pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(aperture));
@@ -211,25 +213,20 @@ final class DeferredLayers implements AutoCloseable {
         pass.enableScissor(area.left(), area.bottom(), area.width(), area.height());
     }
 
-    private void resetStencil(int depth) {
-        if (depth == 0) {
-            clearStencil(targets[0]);
-        } else {
-            copyStencil(targets[depth - 1], targets[depth], marks[depth]);
-        }
+    private static FilterMode sampling(RenderTarget source, RenderTarget destination) {
+        return source.width == destination.width && source.height == destination.height ? FilterMode.NEAREST : FilterMode.LINEAR;
     }
 
-    private static void clearStencil(TextureTarget target) {
-        RenderSystem.getDevice().createCommandEncoder().clearStencilTexture(target.getDepthTexture(), (byte) 0);
-    }
-
-    private void copyStencil(TextureTarget source, TextureTarget destination, LayerRegion area) {
-        if (source.width == destination.width && source.height == destination.height) {
-            depthCopy.copyStencil(source.getDepthTexture(), destination.getDepthTexture(), area.left(), area.bottom(), area.width(), area.height());
-        } else {
-            // Keep the exact full-frame nearest texel mapping across different target sizes.
-            depthCopy.copyStencil(source.getDepthTexture(), destination.getDepthTexture(), destination.width, destination.height);
+    int resetStencil(RenderTarget layer, RenderTarget parent, int parentBase) {
+        if (parent == null || sampling(layer, parent) == FilterMode.NEAREST) {
+            // With nearest sampling the parent already masks this exact pixel when compositing.
+            RenderSystem.getDevice().createCommandEncoder().clearStencilTexture(layer.getDepthTexture(), (byte) 0);
+            return 0;
         }
+        // Linear filtering can read across the parent's edge. Keep its mask
+        // on this transition, with the backend's full nearest texel mapping.
+        depthCopy.copyStencil(parent.getDepthTexture(), layer.getDepthTexture(), layer.width, layer.height);
+        return parentBase + 1;
     }
 
     private GpuBufferSlice projection(Matrix4fc matrix, Vector4fc clipPlane) {
