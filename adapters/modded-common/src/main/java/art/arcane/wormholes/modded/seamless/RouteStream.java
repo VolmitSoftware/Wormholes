@@ -258,26 +258,32 @@ public final class RouteStream {
      * waiting for light is passed over rather than holding back the ready columns behind it.
      */
     public LongList plan(int chunkBudget, LongPredicate sendable) {
+        return plan(chunkBudget, sendable, false);
+    }
+
+    LongList plan(int chunkBudget, LongPredicate sendable, boolean landing) {
         if (chunkBudget <= 0) {
             return LongList.of();
         }
         LongArrayList selected = null;
         LongList keys = retained.keys();
+        // The stable ring order starts with the centre and its eight immediate neighbours.
+        int end = landing ? Math.min(9, keys.size()) : keys.size();
         // Only skip past first deliveries. Edits can affect any retained column, including the
         // prefix. Columns waiting on generation, lighting or the byte budget must be retried.
-        while (firstUnsent < keys.size()) {
+        while (firstUnsent < end) {
             long key = keys.getLong(firstUnsent);
             if (!present(key) && needs(key)) {
                 break;
             }
             firstUnsent++;
         }
-        if (firstUnsent == keys.size() && dirty.size() == 1) {
+        if (!landing && firstUnsent == end && dirty.size() == 1) {
             long key = dirty.iterator().nextLong();
             return needs(key) && sendable.test(key) ? LongList.of(key) : LongList.of();
         }
         int start = dirty.isEmpty() ? firstUnsent : 0;
-        for (int index = start; index < keys.size() && (selected == null || selected.size() < chunkBudget); index++) {
+        for (int index = start; index < end && (selected == null || selected.size() < chunkBudget); index++) {
             long key = keys.getLong(index);
             if (!needs(key) || !sendable.test(key)) {
                 continue;

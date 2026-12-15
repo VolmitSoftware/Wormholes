@@ -1,0 +1,157 @@
+package art.arcane.wormholes.modded.seamless;
+
+import art.arcane.optics.math.Vec3d;
+import art.arcane.wormholes.modded.MinecraftTestBase;
+import art.arcane.wormholes.network.client.RemoteViewOptions;
+import net.minecraft.world.level.ChunkPos;
+import org.junit.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.Assert.*;
+
+public class RouteDeliveryTest extends MinecraftTestBase {
+    private final List<Integer> handles = new ArrayList<>();
+    private final List<Long> columns = new ArrayList<>();
+    private int delay;
+    private int size = 1024;
+    private int lights;
+    private final RouteDelivery delivery = new RouteDelivery(new RouteDelivery.Sender() {
+        public boolean ready(RemoteRoute route, long key) {
+            return delay != route.handle();
+        }
+
+        public boolean ticking(RemoteRoute route, long key) {
+            return true;
+        }
+
+        public int column(RemoteRoute route, long key) {
+            handles.add(route.handle());
+            columns.add(key);
+            return size;
+        }
+
+        public int light(RemoteRoute route, long key, RouteStream.LightSections sections) {
+            lights++;
+            return size;
+        }
+    });
+
+    private static RemoteRoute route(int handle) {
+        return new RemoteRoute(new RemoteRoute.Key(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()), null,
+            new Vec3d(-16, 90, -33), new RouteWindow(-1, -3, 12), handle);
+    }
+
+    private void send(long tick, RemoteViewOptions options, List<RemoteRoute> all, RemoteRoute... ranked) {
+        handles.clear();
+        columns.clear();
+        delivery.begin(options);
+        for (RemoteRoute route : ranked) delivery.include(route);
+        delivery.send(all, tick);
+        assertTrue(handles.size() <= options.chunksPerTick());
+    }
+
+    @Test
+    public void aLaterPortalGetsItsLandingBeforeBulkOrLingeringViews() {
+        var lingering = route(1);
+        lingering.lingerUntil(52);
+        var first = route(2);
+        var near = route(3);
+        var all = List.of(lingering, first, near);
+        send(0, RemoteViewOptions.DEFAULT, all, near, first);
+        assertEquals(8, columns.size());
+        assertEquals(ChunkPos.pack(-1, -3), columns.getFirst().longValue());
+        assertTrue(handles.stream().allMatch(handle -> handle == 3));
+        send(1, RemoteViewOptions.DEFAULT, all, near, first);
+        assertEquals(3, handles.getFirst().intValue());
+        assertEquals(2, handles.get(1).intValue());
+        assertEquals(9, near.stream().deliveredCount());
+        assertEquals(0, lingering.stream().deliveredCount());
+        for (int i = 0; i < 9; i++) assertTrue(near.stream().live(near.window().keys().getLong(i)));
+        // Backing out changes priority immediately and keeps both sets of previous receipts.
+        send(2, RemoteViewOptions.DEFAULT, all, first, near);
+        assertEquals(2, handles.getFirst().intValue());
+        assertTrue(first.stream().deliveredCount() >= 9);
+        assertTrue(near.stream().deliveredCount() >= 9);
+        assertEquals(2, first.handle());
+        assertEquals(3, near.handle());
+    }
+
+    @Test
+    public void unreadyLandingDoesNotBlockOtherViewsAndComesFirstWhenReady() {
+        var slow = route(4);
+        var ready = route(1);
+        var all = List.of(ready, slow);
+        delay = slow.handle();
+        send(1, RemoteViewOptions.DEFAULT, all, slow, ready);
+        assertEquals(8, ready.stream().deliveredCount());
+        assertEquals(0, slow.stream().deliveredCount());
+        delay = 0;
+        send(2, RemoteViewOptions.DEFAULT, all, slow, ready);
+        assertEquals(4, handles.getFirst().intValue());
+        assertEquals(8, slow.stream().deliveredCount());
+    }
+
+    @Test
+    public void lightAndBulkShareTheAcknowledgedLimitAcrossBothPasses() {
+        var near = route(1);
+        var far = route(2);
+        var all = List.of(near, far);
+        near.stream().ack(1);
+        far.stream().ack(2);
+        long center = near.window().keys().getLong(0);
+        near.stream().markDelivered(center);
+        near.stream().lightChanged(center, false, true, 2);
+        send(1, RemoteViewOptions.DEFAULT, all, near, near, far, route(0));
+        assertEquals(List.of(1, 2, 2), handles);
+        assertEquals(0, lights);
+        for (long key : near.window().keys()) {
+            if (key != center) near.stream().markDelivered(key);
+        }
+        send(2, RemoteViewOptions.DEFAULT, all, far, near);
+        assertEquals(List.of(2, 2), handles);
+        assertEquals(1, lights);
+    }
+
+    @Test
+    public void byteExhaustionLeavesEveryUnsentColumnEligible() {
+        var first = route(2);
+        var second = route(3);
+        var all = List.of(first, second);
+        size = RemoteViewOptions.DEFAULT.bytesPerTick();
+        for (int tick = 0; tick < 18; tick++) {
+            send(tick, RemoteViewOptions.DEFAULT, all, first, second);
+            assertEquals(1, handles.size());
+            assertEquals(tick < 9 ? 2 : 3, handles.getFirst().intValue());
+            assertEquals(tick + 1, first.stream().deliveredCount() + second.stream().deliveredCount());
+        }
+    }
+
+    @Test
+    public void fourActivePortalsShareASingleColumnBudgetOnceTheLandingAreasAreReady() {
+        var all = List.of(route(1), route(2), route(3), route(4));
+        RemoteViewOptions one = new RemoteViewOptions(true, 4, 1, 32768);
+        for (int tick = 0; tick < 76; tick++) {
+            send(tick, one, all, all.toArray(RemoteRoute[]::new));
+            assertEquals(1, handles.size());
+        }
+        for (RemoteRoute route : all) assertEquals(19, route.stream().deliveredCount());
+    }
+
+    @Test
+    public void idleActiveViewsLeaveRoomForAReversalAndFailedColumnsNeverBecomeResident() {
+        var first = route(3);
+        var back = route(1);
+        back.lingerUntil(30);
+        for (long key : first.window().keys()) first.stream().markDelivered(key);
+        send(0, RemoteViewOptions.DEFAULT, List.of(back, first), first);
+        assertEquals(8, back.stream().deliveredCount());
+        back.lingerUntil(Long.MAX_VALUE);
+        size = RoutedSends.FAILED;
+        send(1, RemoteViewOptions.DEFAULT, List.of(back, first), back, first);
+        assertEquals(8, back.stream().deliveredCount());
+        for (long key : columns) assertFalse(back.stream().canHandOver(key));
+    }
+}

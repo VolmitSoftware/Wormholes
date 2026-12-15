@@ -32,7 +32,6 @@ import net.minecraft.network.protocol.game.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundForgetLevelChunkPacket;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
-import net.minecraft.network.protocol.game.ClientboundLightUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundSetChunkCacheCenterPacket;
 import org.apache.commons.lang3.mutable.MutableObject;
 import net.minecraft.core.SectionPos;
@@ -198,6 +197,7 @@ public final class RemoteRoutes implements AutoCloseable {
         int residents = ranked.size();
         ranked.addAll(rank(nearby, MAX_NEAR_ROUTES));
         expire(state, ranked, tick);
+        state.delivery.begin(config);
         for (int index = 0; index < ranked.size(); index++) {
             Candidate candidate = ranked.get(index);
             Vec3d arrival = arrival(candidate.source(), candidate.destination(), feet);
@@ -209,7 +209,7 @@ public final class RemoteRoutes implements AutoCloseable {
             if (route == null) {
                 RouteWindow window = new RouteWindow(centerX, centerZ, radius);
                 RouteWindow retained = radius == full ? window : new RouteWindow(centerX, centerZ, full);
-                open(state, player, candidate, window, retained, tick, near);
+                state.delivery.include(open(state, player, candidate, window, retained, tick, near));
                 continue;
             }
             route.anchor(anchor(candidate.destination()));
@@ -233,15 +233,16 @@ public final class RemoteRoutes implements AutoCloseable {
             } else if (!near && !route.resident()) {
                 promote(state, route);
             }
+            state.delivery.include(route);
         }
         straddle(player, ranked);
-        Budget budget = new Budget(config.chunksPerTick(), config.bytesPerTick());
         for (int index = 0; index < state.routes.size(); index++) {
             RemoteRoute route = state.routes.get(index);
             if (route.resident()) {
-                stream(state, route, budget, tick);
+                prepare(state, route, tick);
             }
         }
+        state.delivery.send(state.routes, tick);
     }
 
     public RemoteRoute route(UUID player, UUID source) {
@@ -622,10 +623,10 @@ public final class RemoteRoutes implements AutoCloseable {
         return false;
     }
 
-    private void open(PlayerRoutes state, ServerPlayer player, Candidate candidate, RouteWindow window, RouteWindow retained, long tick, boolean near) {
+    private RemoteRoute open(PlayerRoutes state, ServerPlayer player, Candidate candidate, RouteWindow window, RouteWindow retained, long tick, boolean near) {
         int handle = near ? 0 : state.handles.nextClearBit(1);
         if (handle > TravelMessage.MAX_LEVEL_HANDLE) {
-            return;
+            return null;
         }
         RemoteRoute route = new RemoteRoute(candidate.key(player.getUUID()), candidate.level(), anchor(candidate.destination()), window, handle);
         route.viewer(new RemoteViewerConnection(player, route, state.sends));
@@ -635,6 +636,7 @@ public final class RemoteRoutes implements AutoCloseable {
             state.handles.set(handle);
             index(route);
         }
+        return route;
     }
 
     private void promote(PlayerRoutes state, RemoteRoute route) {
@@ -690,7 +692,7 @@ public final class RemoteRoutes implements AutoCloseable {
         route.close();
     }
 
-    private void stream(PlayerRoutes state, RemoteRoute route, Budget budget, long tick) {
+    private void prepare(PlayerRoutes state, RemoteRoute route, long tick) {
         ServerLevel level = route.level();
         RouteWindow window = route.window();
         if (!route.opened()) {
@@ -711,37 +713,10 @@ public final class RemoteRoutes implements AutoCloseable {
             }
         }
         retain(route, window);
-        if (budget.chunks <= 0 || budget.bytes <= 0) {
-            return;
-        }
-        LongList plan = route.stream().plan(route.stream().chunkBudget(budget.chunks),
-            key -> level.getChunkSource().getChunkNow(ChunkPos.getX(key), ChunkPos.getZ(key)) != null);
-        for (int index = 0; index < plan.size() && budget.chunks > 0 && budget.bytes > 0; index++) {
-            long key = plan.getLong(index);
-            LevelChunk chunk = level.getChunkSource().getChunkNow(ChunkPos.getX(key), ChunkPos.getZ(key));
-            int bytes = state.sends.send(route, new ClientboundLevelChunkWithLightPacket(chunk, level.getLightEngine(), null, null));
-            if (bytes == RoutedSends.FAILED) {
-                route.stream().failed(key);
-                continue;
-            }
-            route.stream().markDelivered(key);
-            route.stream().live(key, ticking(level, key));
-            route.viewersDirty();
-            budget.chunks--;
-            budget.bytes -= Math.max(1, bytes);
-        }
-        LongList lights = route.stream().lightPlan(route.stream().chunkBudget(budget.chunks), key -> level.getChunkSource().getChunkNow(ChunkPos.getX(key), ChunkPos.getZ(key)) != null);
-        for (int index = 0; index < lights.size() && budget.chunks > 0 && budget.bytes > 0; index++) {
-            long key = lights.getLong(index);
-            RouteStream.LightSections sections = route.stream().takeLight(key);
-            int bytes = state.sends.send(route, new ClientboundLightUpdatePacket(new ChunkPos(key), level.getLightEngine(), sections.sky(), sections.block()));
-            if (bytes == RoutedSends.FAILED) {
-                route.stream().failed(key);
-                continue;
-            }
-            budget.chunks--;
-            budget.bytes -= Math.max(1, bytes);
-        }
+    }
+
+    static boolean sendable(ServerLevel level, RouteStream stream, long key) {
+        return level.getChunkSource().getChunkNow(ChunkPos.getX(key), ChunkPos.getZ(key)) != null;
     }
 
     private void retain(RemoteRoute route, RouteWindow window) {
@@ -1042,22 +1017,13 @@ public final class RemoteRoutes implements AutoCloseable {
         }
     }
 
-    private static final class Budget {
-        private int chunks;
-        private int bytes;
-
-        private Budget(int chunks, int bytes) {
-            this.chunks = chunks;
-            this.bytes = bytes;
-        }
-    }
-
     private record ArrivalHold(ServerLevel level, long key) {
     }
 
     private static final class PlayerRoutes {
         private final ClientViewTravel<?> travel;
         private final RoutedSends sends;
+        private final RouteDelivery delivery;
         private final List<RemoteRoute> routes = new ArrayList<>(4);
         private final BitSet handles = new BitSet(TravelMessage.MAX_LEVEL_HANDLE + 1);
         private final HandoverLeases<ChunkLease> handover = new HandoverLeases<>(ChunkLease::close);
@@ -1067,12 +1033,13 @@ public final class RemoteRoutes implements AutoCloseable {
         private PlayerRoutes(ClientViewTravel<?> travel, RoutedSends sends) {
             this.travel = travel;
             this.sends = sends;
+            this.delivery = new RouteDelivery(new RouteDelivery.Packets(sends));
         }
 
         private RemoteRoute find(UUID player, Candidate candidate) {
             for (int index = 0; index < routes.size(); index++) {
                 RemoteRoute route = routes.get(index);
-                if (route.playerId().equals(player) && route.sourceId().equals(candidate.source().getId())
+                if (route.level() == candidate.level() && route.playerId().equals(player) && route.sourceId().equals(candidate.source().getId())
                     && route.destinationId().equals(candidate.destination().getId())) {
                     return route;
                 }
