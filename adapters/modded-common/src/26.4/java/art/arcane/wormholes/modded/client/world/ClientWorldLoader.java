@@ -501,10 +501,15 @@ public final class ClientWorldLoader {
     }
 
     public static void endFrame() {
+        // Vanilla has already ended the current renderer. It can have been a preview earlier
+        // in this frame, before a crossing installed it as the main renderer.
+        WorldRenderer main = WORLD_RENDERER_MAP.get(mainLevel);
         for (WorldRenderer world : WORLD_RENDERER_MAP.values()) {
             if (world.rendered) {
                 world.rendered = false;
-                world.renderer.endFrame();
+                if (world != main) {
+                    world.renderer.endFrame();
+                }
             }
         }
     }

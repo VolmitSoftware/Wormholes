@@ -30,11 +30,56 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 public class ClientArrivalRendererTransactionTest extends MinecraftTestBase {
+    @Test
+    public void preparingThenCrossingInOneFrameEndsEachRendererOnceEvenOnReversal() throws Exception {
+        var first = mock(ClientLevel.class);
+        var second = mock(ClientLevel.class);
+        var source = world(renderer(), extractor());
+        var destination = world(renderer(), extractor());
+        var other = world(renderer(), extractor());
+        Map<ClientLevel, ClientWorldLoader.WorldRenderer> worlds = map("WORLD_RENDERER_MAP");
+        var previousWorlds = new IdentityHashMap<>(worlds);
+        Field main = ClientWorldLoader.class.getDeclaredField("mainLevel");
+        main.setAccessible(true);
+        Object previousMain = main.get(null);
+        try {
+            worlds.clear();
+            worlds.put(first, source);
+            worlds.put(second, destination);
+            worlds.put(mock(ClientLevel.class), other);
+            main.set(null, first);
+            destination.rendered();
+            other.rendered();
+            main.set(null, second);
+            // Vanilla calls endFrame on the newly installed renderer immediately before the hook.
+            destination.renderer().endFrame();
+            ClientWorldLoader.endFrame();
+            verify(destination.renderer()).endFrame();
+            verify(other.renderer()).endFrame();
+            verify(source.renderer(), never()).endFrame();
+
+            source.rendered();
+            destination.rendered();
+            main.set(null, first);
+            source.renderer().endFrame();
+            ClientWorldLoader.endFrame();
+            ClientWorldLoader.endFrame();
+            verify(source.renderer()).endFrame();
+            verify(destination.renderer(), times(2)).endFrame();
+            verify(other.renderer()).endFrame();
+        } finally {
+            worlds.clear();
+            worlds.putAll(previousWorlds);
+            main.set(null, previousMain);
+        }
+    }
+
     @Test
     public void arrivalTerrainBuildsInsideItsOwnRendererScope() throws Exception {
         Minecraft minecraft = mock(Minecraft.class, withSettings().extraInterfaces(ClientWorldMinecraftAccess.class));
