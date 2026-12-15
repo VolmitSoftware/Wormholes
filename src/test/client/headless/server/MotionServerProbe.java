@@ -31,6 +31,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -411,17 +412,39 @@ public final class MotionServerProbe implements ModInitializer {
     }
 
     public static void serializeOutbound(MinecraftGameTestPlayer connection, MinecraftServer server) {
-        // EmbeddedChannel considers every thread its event loop. Serialize the
-        // asynchronous view stream with vanilla packets and the tick's drain.
+        // EmbeddedChannel treats every thread as its event loop. Minecraft can defer a nested
+        // server.execute but run a later write inline, so drain one FIFO for all writes and flushes.
         connection.channel().pipeline().addLast(new ChannelOutboundHandlerAdapter() {
+            private final ConcurrentLinkedQueue<Runnable> pending = new ConcurrentLinkedQueue<>();
+            private boolean draining;
+
             @Override
             public void write(ChannelHandlerContext context, Object message, ChannelPromise promise) {
-                server.execute(() -> context.write(message, promise));
+                submit(() -> context.write(message, promise));
             }
 
             @Override
             public void flush(ChannelHandlerContext context) {
-                server.execute(context::flush);
+                submit(context::flush);
+            }
+
+            private void submit(Runnable task) {
+                pending.add(task);
+                if (server.isSameThread()) {
+                    drain();
+                } else {
+                    server.execute(this::drain);
+                }
+            }
+
+            private void drain() {
+                if (draining) return;
+                draining = true;
+                try {
+                    for (Runnable task; (task = pending.poll()) != null; ) task.run();
+                } finally {
+                    draining = false;
+                }
             }
         });
     }
