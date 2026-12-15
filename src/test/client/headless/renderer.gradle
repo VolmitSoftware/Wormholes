@@ -3,8 +3,8 @@
 gradle.projectsEvaluated {
     def project = gradle.rootProject
     if (project.projectDir.name != 'fabric') return
-    def output = project.file(project.property('voxyScratch'))
-    project.tasks.register('voxyClasspath') {
+    def output = project.file(project.property('rendererScratch'))
+    project.tasks.register('rendererClasspath') {
         doLast {
             def mockito = project.configurations.testRuntimeClasspath.filter {
                 it.name.startsWith('mockito-') || it.name.startsWith('byte-buddy') || it.name.startsWith('objenesis-')

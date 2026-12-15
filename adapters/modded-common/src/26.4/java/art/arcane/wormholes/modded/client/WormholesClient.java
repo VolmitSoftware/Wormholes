@@ -5,6 +5,7 @@ import art.arcane.wormholes.WormholesBuild;
 import art.arcane.wormholes.modded.client.menu.ClientMenus;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
 import art.arcane.wormholes.modded.client.render.PortalFrameStats;
+import art.arcane.wormholes.modded.client.render.stencil.PortalBackends;
 import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalViews;
 
@@ -239,6 +240,7 @@ public final class WormholesClient {
         portalViews.clear();
         arrivals.clear();
         PortalStencilRenderer.instance().clear();
+        PortalBackends.terrain().disconnected();
         detach();
         meshViews.clear();
         freshSession();

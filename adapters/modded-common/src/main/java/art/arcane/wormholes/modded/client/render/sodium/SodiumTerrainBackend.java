@@ -1,13 +1,30 @@
 package art.arcane.wormholes.modded.client.render.sodium;
 
+import art.arcane.wormholes.modded.client.render.WormholesRenderers;
 import art.arcane.wormholes.modded.client.render.stencil.PortalBackends;
 import art.arcane.wormholes.modded.client.render.stencil.PortalLayer;
 import art.arcane.wormholes.modded.client.render.stencil.TerrainBackend;
+import org.lwjgl.system.Platform;
 
 public final class SodiumTerrainBackend implements TerrainBackend {
     public static final SodiumTerrainBackend INSTANCE = new SodiumTerrainBackend();
 
+    private boolean usedForPortals;
+
     private SodiumTerrainBackend() {
+    }
+
+    public boolean skipInPlaceCompaction() {
+        return usedForPortals && Platform.get() == Platform.MACOSX && WormholesRenderers.openGl();
+    }
+
+    void markPortalUse() {
+        usedForPortals = true;
+    }
+
+    @Override
+    public void disconnected() {
+        usedForPortals = false;
     }
 
     static boolean shaderTerrain() {
@@ -32,6 +49,7 @@ public final class SodiumTerrainBackend implements TerrainBackend {
 
     @Override
     public void beginLayer(PortalLayer layer) {
+        markPortalUse();
         if (needsLayer(layer.shared(), shaderTerrain())) {
             SodiumLayers.begin(layer);
         }

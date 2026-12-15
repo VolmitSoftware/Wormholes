@@ -14,9 +14,9 @@ trap 'rm -rf "$scratch"' EXIT
 mods="$(realpath "$2"):$(realpath "$3"):$(realpath "$4")"
 export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Djava.awt.headless=true -Dapple.awt.UIElement=true"
 cd "$probe/../../../../.."
-./gradlew --offline -p adapters/fabric -PminecraftVersion="$1" -PvoxyScratch="$scratch" -I "$probe/compile.gradle" :voxyClasspath
+./gradlew --offline -p adapters/fabric -PminecraftVersion="$1" -PrendererScratch="$scratch" -I "$probe/../renderer.gradle" :rendererClasspath
 cd "$scratch"
 jdk="$(cat javaHome)"
 cp="$mods:$(cat classpath)"
-"$jdk/bin/javac" -proc:none -cp "$cp" -d . "$probe"/*.java
+"$jdk/bin/javac" -proc:none -cp "$cp" -d . "$probe/../RendererMixinProbe.java" "$probe"/*.java
 "$jdk/bin/java" -cp ".:$cp" VoxyProbe

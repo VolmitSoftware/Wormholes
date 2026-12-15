@@ -26,6 +26,7 @@ public final class SodiumSectionDiscovery {
     }
 
     public static void request(LevelRenderer renderer) {
+        SodiumTerrainBackend.INSTANCE.markPortalUse();
         ((SodiumPortalRenderer) ((LevelRendererExtension) renderer).sodium$getWorldRenderer()).wormholes$discoveryArmed(true);
     }
 
@@ -44,6 +45,7 @@ public final class SodiumSectionDiscovery {
     }
 
     private static void prepareArrival(LevelRenderer renderer, Vec3 camera, Frustum facing, boolean fullColumns) {
+        SodiumTerrainBackend.INSTANCE.markPortalUse();
         boolean previous = presenting;
         presenting = true;
         try {

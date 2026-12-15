@@ -8,4 +8,7 @@ public interface TerrainBackend {
     void beginLayer(PortalLayer layer);
 
     void endLayer(PortalLayer layer);
+
+    default void disconnected() {
+    }
 }

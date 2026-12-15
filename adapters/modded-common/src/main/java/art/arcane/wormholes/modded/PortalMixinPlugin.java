@@ -38,6 +38,11 @@ public final class PortalMixinPlugin implements IMixinConfigPlugin {
         if (name.startsWith("Metal")) {
             return WormholesRenderers.installed(WormholesRenderers.METAL_SHADERS);
         }
+        if (name.equals("SodiumPortalDefragMixin")) {
+            // Sodium moved the arena from gl to gpu. Older releases have neither class.
+            return WormholesRenderers.installed(WormholesRenderers.SODIUM)
+                && getClass().getClassLoader().getResource(targetClassName.replace('.', '/') + ".class") != null;
+        }
         if (name.startsWith("Sodium")) {
             return WormholesRenderers.installed(WormholesRenderers.SODIUM);
         }
