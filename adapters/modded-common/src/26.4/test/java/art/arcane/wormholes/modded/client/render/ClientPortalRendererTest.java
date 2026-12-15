@@ -1316,8 +1316,27 @@ public class ClientPortalRendererTest extends MinecraftTestBase {
                     Object demand = select.invoke(null, portal, camera, new Matrix4d(), projection, null,
                         size.newInstance(1920, 1080, depth), (BooleanSupplier) () -> true, false, null);
                     assertEquals("depth=" + depth + " z=" + z, depth == 1 || z > 4, demand != null);
+                    if (depth == 0 && z == 0) {
+                        clearInvocations(chunk);
+                        // A failed direct plan can fall back to a regular render and then a mesh warmup.
+                        assertNull(select.invoke(null, portal, camera, new Matrix4d(), projection, null,
+                            size.newInstance(1920, 1080, 0), (BooleanSupplier) () -> true, false, null));
+                        verifyNoInteractions(chunk);
+                        // A different eye in the same frame cannot inherit the original obstruction.
+                        camera.pos = new Vec3(1, 1, 3);
+                        assertTrue(select.invoke(null, portal, camera, new Matrix4d(), projection, null,
+                            size.newInstance(1920, 1080, 0), (BooleanSupplier) () -> true, false, null) != null);
+                        camera.pos = new Vec3(1, 1, 8);
+                    }
                 }
             }
+            Method reset = ClientPortalRenderer.class.getDeclaredMethod("resetProjection", portal.getClass());
+            reset.setAccessible(true);
+            reset.invoke(null, portal);
+            doAnswer(call -> air).when(chunk).getBlockState(any());
+            assertTrue("removing the wall must reveal the opening without eye movement",
+                select.invoke(null, portal, camera, new Matrix4d(), projection, null,
+                    size.newInstance(1920, 1080, 0), (BooleanSupplier) () -> true, false, null) != null);
         } finally {
             renderer.clear();
         }

@@ -710,6 +710,7 @@ public final class ClientPortalRenderer {
 
     private static void resetProjection(Portal portal) {
         portal.advanceOpening();
+        portal.blockedEye = null;
         portal.rendered = false;
         portal.rendering = false;
         portal.target = null;
@@ -1683,6 +1684,9 @@ public final class ClientPortalRenderer {
                 }
                 try {
                     portal.updateAffine();
+                    if (root == minecraft.level && eye.equals(portal.blockedEye)) {
+                        continue;
+                    }
                     if (arrival != null && warm(portal, StreamedViewWarmup.carried(rootCamera, arrival, carriers.get(root)), dimensions, false)) {
                         continue;
                     }
@@ -3087,10 +3091,18 @@ public final class ClientPortalRenderer {
                                             boolean measure, ApertureCoverage parentCoverage) {
         portal.updateAffine();
         CameraRenderState camera = transformedCamera(root, toRoot, projection);
+        // Direct selection, the fallback renderer and residency can ask about the same
+        // opening. A wall blocks every lens at this eye, only for this frame and pose.
+        if (dimensions.depth() == 0 && camera.pos.equals(portal.blockedEye)) {
+            return null;
+        }
         Vec3d eye = new Vec3d(camera.pos.x, camera.pos.y, camera.pos.z);
         double eyeDistance = portal.sourcePlane().signedDistance(eye);
-        if ((portal.geometry.frontSide() ? eyeDistance <= 0.0D : eyeDistance >= 0.0D) || !visiblePortal(portal, eye, camera)
-            || ProjectionOcclusion.hidden(portal.scene, eye, portal.bounds, dimensions.depth())) {
+        if ((portal.geometry.frontSide() ? eyeDistance <= 0.0D : eyeDistance >= 0.0D) || !visiblePortal(portal, eye, camera)) {
+            return null;
+        }
+        if (ProjectionOcclusion.hidden(portal.scene, eye, portal.bounds, dimensions.depth())) {
+            portal.blockedEye = camera.pos;
             return null;
         }
         Matrix4d viewProjection = new Matrix4d(projection).mul(new Matrix4d(camera.viewRotationMatrix))
@@ -4796,6 +4808,7 @@ public final class ClientPortalRenderer {
         private AperturePolygon aperture;
         private AffinePortalSurface affine;
         private AABB bounds;
+        private Vec3 blockedEye;
         private final Long2ObjectOpenHashMap<Section> sections;
         private final LongLinkedOpenHashSet dirty = new LongLinkedOpenHashSet();
         /** Dirty sections that had a mesh when marked, changed ones first; a section evicted since moves to {@link #firstBuilds} when met. */
@@ -4964,6 +4977,7 @@ public final class ClientPortalRenderer {
                 parentClip.close();
                 parentClip = null;
             }
+            blockedEye = null;
             AffinePortalSurface previous = affine;
             affine = sample == null ? null : new AffinePortalSurface(sample, previous, geometry);
             if (affine == null || !affine.sameShape(previous)) {
@@ -4977,6 +4991,7 @@ public final class ClientPortalRenderer {
         }
 
         private void updateGeometry() {
+            blockedEye = null;
             geometry = scene.geometry();
             placed = PortalSurface.of(geometry);
             aperture = placed.aperture();
