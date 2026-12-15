@@ -6,7 +6,7 @@ import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.mixin.SeamlessEntityAccess;
 import art.arcane.wormholes.modded.mixin.SeamlessPlayerAccess;
 import art.arcane.wormholes.network.client.TravelMessage;
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSets;
 import net.minecraft.network.protocol.game.ClientboundChangeDifficultyPacket;
 import net.minecraft.network.protocol.game.ClientboundGameEventPacket;
 import net.minecraft.network.protocol.game.ClientboundInitializeBorderPacket;
@@ -32,7 +32,7 @@ public final class MinecraftSeamlessMove implements SeamlessMove.Steps {
     private final Context context;
     private final ServerLevel origin;
     private TrackingView departedView = TrackingView.EMPTY;
-    private LongOpenHashSet departedPending = new LongOpenHashSet();
+    private HeldChunks.Departure departed;
     private Vec3 departedPosition;
     private boolean returnAdopted;
     private boolean handedOver;
@@ -85,14 +85,7 @@ public final class MinecraftSeamlessMove implements SeamlessMove.Steps {
     public void departView() {
         ServerPlayer player = context.player();
         departedView = TrackingView.of(player);
-        LongOpenHashSet pending = new LongOpenHashSet();
-        departedView.forEach(position -> {
-            long key = position.toLong();
-            if (!RemoteRoutes.ticking(origin, key)) {
-                pending.add(key);
-            }
-        });
-        departedPending = pending;
+        departed = ((HeldChunkSender) player).wormholesHeldChunks().depart(LongSets.EMPTY_SET);
         departedPosition = player.position();
     }
 
@@ -108,7 +101,7 @@ public final class MinecraftSeamlessMove implements SeamlessMove.Steps {
     public void handOver() {
         ServerPlayer player = context.player();
         returnAdopted = context.runtime().remoteRoutes().handOver(player, new RemoteRoutes.HandOver(context.forward(), origin,
-            departedView, departedPending, context.back()), context.tick());
+            departedView, departed, context.back()), context.tick());
         handedOver = context.forward() != null && context.forward().resident();
     }
 

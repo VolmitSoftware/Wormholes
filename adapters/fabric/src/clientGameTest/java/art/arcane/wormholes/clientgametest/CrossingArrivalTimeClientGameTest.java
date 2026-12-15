@@ -35,15 +35,9 @@ import java.util.UUID;
 import static art.arcane.wormholes.clientgametest.NativeClientViewAssertions.runtime;
 
 /**
- * How long an Overworld-to-Nether crossing takes to settle on this renderer: the player walks through a portal pair and
- * back, twice, and after each level switch the fixture counts, tick by tick, the chunk columns the client holds within
- * the server's tracking disc of its render distance, and the sections the world renderer has built, until every column
- * has arrived or a timeout passes. The run log carries one `[arrival-time]` line per crossing with the columns held
- * before and at the switch, samples of columns and built sections over the following ticks, the tick every column was
- * in, the server's view of the player's chunk tracking, and the first-person pose before and after the switch (the
- * position and look the client kept across it, and the server's view of them a tick later). The player must arrive in
- * the right level and the held terrain must build; the column count is reported, not gated: a return to the departed
- * level is known to leave a ring of columns between the route window's disc and its square unsent.
+ * Walk through a Nether portal and back twice. Record the pose, server tracking, client columns and rendered
+ * sections around each level switch. At the end of the observation period the client must hold the entire
+ * tracking disc, including its outer margin, without having to walk into another chunk to trigger delivery.
  */
 public final class CrossingArrivalTimeClientGameTest implements FabricClientGameTest {
     private static final Logger LOGGER = LoggerFactory.getLogger("WormholesClientGameTest");
@@ -127,7 +121,7 @@ public final class CrossingArrivalTimeClientGameTest implements FabricClientGame
             return String.format("%.3f %.3f %.3f yaw=%.2f pitch=%.2f", player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot());
         });
         int terrainTicks = -1;
-        int columnsTicks = -1;
+        int columnsTicks = columnsAtSwitch[0] == columnsAtSwitch[1] ? 0 : -1;
         int ticks = 0;
         int[] columns = columnsAtSwitch;
         StringBuilder samples = new StringBuilder();
@@ -157,6 +151,9 @@ public final class CrossingArrivalTimeClientGameTest implements FabricClientGame
         if (!inArrival) {
             failures.add(label + ": the player is not in " + arrival.identifier());
         }
+        if (columns[0] != columns[1]) {
+            failures.add(label + " still missing " + (columns[1] - columns[0]) + " of " + columns[1] + " columns after " + ticks + " ticks");
+        }
         if (terrainTicks < 0) {
             failures.add(label + ": the arrival terrain was still building after " + TIMEOUT_TICKS + " ticks");
         }
@@ -183,8 +180,9 @@ public final class CrossingArrivalTimeClientGameTest implements FabricClientGame
         int radius = minecraft.options.getEffectiveRenderDistance();
         int held = 0;
         int total = 0;
-        for (int x = -radius; x <= radius; x++) {
-            for (int z = -radius; z <= radius; z++) {
+        int extent = radius + 1;
+        for (int x = -extent; x <= extent; x++) {
+            for (int z = -extent; z <= extent; z++) {
                 if (!ChunkTrackingView.isWithinDistance(centerX, centerZ, radius, centerX + x, centerZ + z, true)) {
                     continue;
                 }

@@ -7,7 +7,6 @@ import art.arcane.wormholes.modded.mixin.SeamlessChunkSenderAccess;
 import art.arcane.wormholes.modded.mixin.SeamlessEntityAccess;
 import art.arcane.wormholes.modded.mixin.SeamlessPlayerAccess;
 import art.arcane.wormholes.network.client.TravelMessage;
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.network.protocol.game.ClientboundChangeDifficultyPacket;
 import net.minecraft.network.protocol.game.ClientboundGameEventPacket;
 import net.minecraft.network.protocol.game.ClientboundInitializeBorderPacket;
@@ -35,7 +34,7 @@ public final class MinecraftSeamlessMove implements SeamlessMove.Steps {
     private final Context context;
     private final ServerLevel origin;
     private ChunkTrackingView departedView = ChunkTrackingView.EMPTY;
-    private LongOpenHashSet departedPending = new LongOpenHashSet();
+    private HeldChunks.Departure departed;
     private Vec3 departedPosition;
     private boolean returnAdopted;
 
@@ -87,7 +86,8 @@ public final class MinecraftSeamlessMove implements SeamlessMove.Steps {
     public void departView() {
         ServerPlayer player = context.player();
         departedView = player.getChunkTrackingView();
-        departedPending = new LongOpenHashSet(((SeamlessChunkSenderAccess) player.connection.chunkSender).wormholesPendingChunks());
+        var sender = player.connection.chunkSender;
+        departed = ((HeldChunkSender) sender).wormholesHeldChunks().depart(((SeamlessChunkSenderAccess) sender).wormholesPendingChunks());
         departedPosition = player.position();
     }
 
@@ -104,7 +104,7 @@ public final class MinecraftSeamlessMove implements SeamlessMove.Steps {
         ServerPlayer player = context.player();
         ((SeamlessChunkSenderAccess) player.connection.chunkSender).wormholesPendingChunks().clear();
         returnAdopted = context.runtime().remoteRoutes().handOver(player, new RemoteRoutes.HandOver(context.forward(), origin,
-            departedView, departedPending, context.back()), context.tick());
+            departedView, departed, context.back()), context.tick());
     }
 
     @Override

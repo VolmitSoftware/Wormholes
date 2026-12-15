@@ -25,6 +25,7 @@ import art.arcane.wormholes.modded.MinecraftScaleAccess;
 import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.gravity.MinecraftGravityTransit;
 import art.arcane.wormholes.modded.mixin.SeamlessListenerAccess;
+import art.arcane.wormholes.modded.seamless.HeldChunkSender;
 import art.arcane.wormholes.modded.seamless.MinecraftSeamlessMove;
 import art.arcane.wormholes.modded.seamless.RemoteRoute;
 import art.arcane.wormholes.modded.seamless.RemoteRoutes;
@@ -627,8 +628,10 @@ final class MinecraftSeamlessTravel {
     static boolean residentArrival(RemoteRoute route, ServerPlayer player, Vec3d arrival) {
         int chunkX = arrival.blockX() >> 4;
         int chunkZ = arrival.blockZ() >> 4;
-        return route.resident() ? route.stream().canHandOver(ChunkPos.pack(chunkX, chunkZ))
-            : player.level().getChunkSource().chunkMap.isChunkTracked(player, chunkX, chunkZ);
+        long key = ChunkPos.pack(chunkX, chunkZ);
+        return route.resident() ? route.stream().canHandOver(key)
+            : player.getChunkTrackingView().contains(chunkX, chunkZ)
+                && ((HeldChunkSender) player.connection.chunkSender).wormholesHeldChunks().delivered(key);
     }
 
     private void arm(ClientViewTravel<MinecraftClientViewPeer> travel, ServerPlayer player) {

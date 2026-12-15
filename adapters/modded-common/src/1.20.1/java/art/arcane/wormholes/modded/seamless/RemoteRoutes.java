@@ -22,9 +22,7 @@ import art.arcane.wormholes.network.client.TravelMessage;
 import art.arcane.wormholes.render.client.session.ClientViewTravel;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
-import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongList;
-import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.objects.ObjectIterator;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import net.minecraft.network.protocol.Packet;
@@ -872,7 +870,7 @@ public final class RemoteRoutes implements AutoCloseable {
         handOver.departedView().forEach(position -> {
             if (levelChanged || !view.contains(position.x, position.z)) {
                 events.chunkUnwatched(new SeamlessMove.ChunkLeave(player, handOver.origin(), position,
-                    !handOver.departedPending().contains(position.toLong())));
+                    handOver.departed().sent().contains(position.toLong())));
             }
         });
     }
@@ -900,23 +898,11 @@ public final class RemoteRoutes implements AutoCloseable {
         if (returned == null) {
             return null;
         }
-        LongArrayList adopted = new LongArrayList();
-        LongArrayList leased = new LongArrayList();
-        handOver.departedView().forEach(position -> {
-            long key = position.toLong();
-            if (!handOver.departedPending().contains(key)) {
-                adopted.add(key);
-                if (window.contains(key)) {
-                    leased.add(CellKeys.chunkKey(position.x, position.z));
-                }
-            }
-        });
-        for (int index = 0; index < adopted.size(); index++) {
-            returned.stream().adopt(adopted.getLong(index), tick);
-        }
-        ChunkLease[] leases = runtime.leases().retain(returned.level(), MinecraftProjectionWorldView.worldId(returned.level()), leased.toLongArray());
+        long[] leased = returned.adoptColumns(handOver.departed(),
+            key -> handOver.departedView().contains(ChunkPos.getX(key), ChunkPos.getZ(key)), tick);
+        ChunkLease[] leases = runtime.leases().retain(returned.level(), MinecraftProjectionWorldView.worldId(returned.level()), leased);
         for (int index = 0; index < leases.length; index++) {
-            long chunk = leased.getLong(index);
+            long chunk = leased[index];
             returned.leases().put(ChunkPos.asLong(CellKeys.chunkX(chunk), CellKeys.chunkZ(chunk)), leases[index]);
         }
         PlayerRoutes state = players.get(player.getUUID());
@@ -1013,11 +999,11 @@ public final class RemoteRoutes implements AutoCloseable {
         }
     }
 
-    public record HandOver(RemoteRoute forward, ServerLevel origin, TrackingView departedView, LongSet departedPending, Return back) {
+    public record HandOver(RemoteRoute forward, ServerLevel origin, TrackingView departedView, HeldChunks.Departure departed, Return back) {
         public HandOver {
             Objects.requireNonNull(origin, "origin");
             Objects.requireNonNull(departedView, "departedView");
-            Objects.requireNonNull(departedPending, "departedPending");
+            Objects.requireNonNull(departed, "departed");
         }
     }
 

@@ -21,10 +21,12 @@ import art.arcane.wormholes.modded.MinecraftPortal;
 import art.arcane.wormholes.modded.MinecraftPortalRegistry;
 import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.mixin.SeamlessListenerAccess;
+import art.arcane.wormholes.modded.seamless.HeldChunkSender;
 import art.arcane.wormholes.modded.seamless.MinecraftSeamlessMove;
 import art.arcane.wormholes.modded.seamless.RemoteRoute;
 import art.arcane.wormholes.modded.seamless.RemoteRoutes;
 import art.arcane.wormholes.modded.seamless.StraddleCollision;
+import art.arcane.wormholes.modded.seamless.TrackingView;
 import art.arcane.wormholes.network.MinecraftGatewayPolicies;
 import art.arcane.wormholes.network.client.TravelMessage;
 import art.arcane.wormholes.nexus.NetworkMember;
@@ -299,8 +301,10 @@ final class MinecraftSeamlessTravel {
     static boolean residentArrival(RemoteRoute route, ServerPlayer player, Vec3d arrival) {
         int chunkX = arrival.blockX() >> 4;
         int chunkZ = arrival.blockZ() >> 4;
-        return route.resident() ? route.stream().canHandOver(ChunkPos.asLong(chunkX, chunkZ))
-            : player.serverLevel().getChunkSource().chunkMap.getPlayers(new ChunkPos(chunkX, chunkZ), false).contains(player);
+        long key = ChunkPos.asLong(chunkX, chunkZ);
+        return route.resident() ? route.stream().canHandOver(key)
+            : TrackingView.of(player).contains(chunkX, chunkZ)
+                && ((HeldChunkSender) player).wormholesHeldChunks().delivered(key);
     }
 
     private void arm(ClientViewTravel<MinecraftClientViewPeer> travel, ServerPlayer player) {

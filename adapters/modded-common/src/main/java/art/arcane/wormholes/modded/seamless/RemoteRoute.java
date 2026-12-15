@@ -1,13 +1,18 @@
 package art.arcane.wormholes.modded.seamless;
 
+import art.arcane.optics.math.CellKeys;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.plate.ChunkLease;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongIterator;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
 
+import java.util.Arrays;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.LongPredicate;
 
 public final class RemoteRoute {
     private static final int DIRTY_VIEWER_INTERVAL_TICKS = 2;
@@ -133,6 +138,27 @@ public final class RemoteRoute {
 
     public Long2ObjectOpenHashMap<ChunkLease> leases() {
         return leases;
+    }
+
+    /** Adopt only transmitted columns. Return Optics lease keys for the ones inside the new window. */
+    long[] adoptColumns(HeldChunks.Departure departed, LongPredicate tracked, long tick) {
+        long[] keys = new long[departed.sent().size()];
+        int count = 0;
+        LongIterator sent = departed.sent().iterator();
+        while (sent.hasNext()) {
+            long key = sent.nextLong();
+            if (!tracked.test(key)) {
+                continue;
+            }
+            stream.adopt(key, tick);
+            if (departed.refresh().contains(key)) {
+                stream.changed(key);
+            }
+            if (window().contains(key)) {
+                keys[count++] = CellKeys.chunkKey(ChunkPos.getX(key), ChunkPos.getZ(key));
+            }
+        }
+        return count == keys.length ? keys : Arrays.copyOf(keys, count);
     }
 
     // Leases inside an unchanged window are never released individually.

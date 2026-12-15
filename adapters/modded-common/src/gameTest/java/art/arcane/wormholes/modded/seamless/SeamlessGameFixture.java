@@ -40,6 +40,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 final class SeamlessGameFixture implements AutoCloseable {
     static final long CLIENT_CAPS = ViewStreamCapability.MESH_RENDER.mask() | ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL
@@ -50,7 +51,7 @@ final class SeamlessGameFixture implements AutoCloseable {
     private final ProtocolInfo<ClientGamePacketListener> protocol;
     private final List<MinecraftPortal> portals = new ArrayList<>();
     private final Map<ServerLevel, Map<BlockPos, BlockState>> physical = new HashMap<>();
-    private final Map<Integer, List<TravelMessage.RoutedPacket>> fragments = new HashMap<>();
+    private final Map<PacketKey, List<TravelMessage.RoutedPacket>> fragments = new HashMap<>();
     private final List<TravelMessage> travel = new ArrayList<>();
     private final List<Object> vanilla = new ArrayList<>();
     private final List<Routed> routed = new ArrayList<>();
@@ -140,14 +141,20 @@ final class SeamlessGameFixture implements AutoCloseable {
     }
 
     void pump() {
+        pump(ignored -> {});
+    }
+
+    /** Observe decoded vanilla, travel and reassembled routed packets in wire order. */
+    void pump(Consumer<Object> observer) {
         for (Object packet : player.drainPackets()) {
             ViewStreamMessage message = frame(packet, caps);
             if (message instanceof ViewStreamMessage.Extension extension && extension.payload() instanceof TravelMessage travelMessage) {
-                receive(travelMessage);
+                receive(travelMessage, observer);
             } else if (message instanceof ViewStreamMessage.SessionReset) {
                 resets++;
             } else if (message == null) {
                 vanilla.add(packet);
+                observer.accept(packet);
             }
         }
     }
@@ -244,16 +251,20 @@ final class SeamlessGameFixture implements AutoCloseable {
         }
     }
 
-    private void receive(TravelMessage message) {
+    private void receive(TravelMessage message, Consumer<Object> observer) {
         travel.add(message);
         if (!(message instanceof TravelMessage.RoutedPacket fragment)) {
+            observer.accept(message);
             return;
         }
-        List<TravelMessage.RoutedPacket> parts = fragments.computeIfAbsent(fragment.sequence(), ignored -> new ArrayList<>());
+        PacketKey key = new PacketKey(fragment.levelHandle(), fragment.sequence());
+        List<TravelMessage.RoutedPacket> parts = fragments.computeIfAbsent(key, ignored -> new ArrayList<>());
         parts.add(fragment);
         if (parts.size() == fragment.fragmentCount()) {
-            fragments.remove(fragment.sequence());
-            routed.add(new Routed(fragment.levelHandle(), RoutedPackets.decode(protocol, RoutedPackets.join(parts))));
+            fragments.remove(key);
+            Routed packet = new Routed(fragment.levelHandle(), RoutedPackets.decode(protocol, RoutedPackets.join(parts)));
+            routed.add(packet);
+            observer.accept(packet);
         }
     }
 
@@ -287,6 +298,9 @@ final class SeamlessGameFixture implements AutoCloseable {
         } catch (ViewStreamProtocolException failure) {
             throw new IllegalStateException("Seamless test player could not decode a ClientView frame", failure);
         }
+    }
+
+    private record PacketKey(int handle, int sequence) {
     }
 
     record Routed(int handle, Packet<? super ClientGamePacketListener> packet) {

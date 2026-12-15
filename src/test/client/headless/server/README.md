@@ -58,17 +58,28 @@ On the disposable server, leave `motion-probe.enabled` in place and add
 
 | Value | Route |
 | --- | --- |
-| `NEAR` | Local link 32 blocks apart |
+| `LOCAL` | Link eight blocks apart within the same chunk, without a remote level |
+| `NEAR` | Link 32 blocks apart, with overlapping views |
 | `LINKED` | Distant link 400 blocks apart |
 | `NETHER` | Vanilla obsidian frame converted to a managed Nether portal |
 | `PERSONAL` | Personal pocket door on a chunk boundary |
 | `PUBLIC` | Public pocket door and its dedicated return ticket |
 
-An optional second word sets the number of ticks to wait after each acceptance.
-Run `PERSONAL` for immediate reversals and `PERSONAL 23` for slower crossings.
-The probe opens a closed door before attempting the next crossing. It uses the
-server's actual travel offers and packet handlers and checks twelve consecutive
-acceptances against the projected positions. A reset, respawn, position
-correction or return to the wrong location fails the run. Require
-`MOTION_RESULT PASS restart` for each route. Remove the extra marker after
-shutdown to use the original moving-portal scenario again.
+After the route name you can set the delay between crossings in ticks, the
+requested view distance and the warmup in ticks before the first crossing.
+The defaults are zero, two and zero. Set the server view distance to at least
+the requested distance for a full-size test. Try `PERSONAL` for immediate
+reversals, `PERSONAL 23` for slower crossings, `NETHER 0 19` for a cold start
+and `NETHER 0 19 40` to allow two seconds of preparation at 20 TPS.
+
+The probe opens closed doors and submits twelve crossings through the packet
+handlers. It keeps a separate record of full chunk and forget packets for each
+level, swaps caches at each acceptance and checks every column the route
+claims to have delivered. Each `CROSS_SUBMIT` reports how many of the nine
+columns around the landing have arrived. The centre must already be present.
+After the final crossing, the player stays still. The entire tracking view
+must arrive within 400 ticks of the final delay. Require `CROSS_TERRAIN` with
+`missing=0` and `MOTION_RESULT PASS restart`. A stream reset, respawn, position
+correction, incorrectly predicted arrival or wrong return location also fails
+the run. Remove the extra marker after shutdown to use the original
+moving-portal scenario again.

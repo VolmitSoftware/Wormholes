@@ -49,6 +49,13 @@ public abstract class SeamlessChunkMapMixin {
         }
     }
 
+    @Inject(method = "updatePlayerStatus", at = @At("RETURN"))
+    private void wormholesClearDepartedChunks(ServerPlayer player, boolean added, CallbackInfo callback) {
+        if (!added && !moving(player)) {
+            ((HeldChunkSender) player).wormholesHeldChunks().clear();
+        }
+    }
+
     @Inject(method = "playerLoadedChunk", at = @At("HEAD"), cancellable = true)
     private void wormholesSkipHeldChunks(ServerPlayer player, MutableObject<ClientboundLevelChunkWithLightPacket> packet, LevelChunk chunk,
                                          CallbackInfo callback) {

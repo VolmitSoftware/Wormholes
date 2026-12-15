@@ -13,12 +13,16 @@ import art.arcane.wormholes.modded.MotionServerProbe;
 import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.network.client.TravelMessage;
 import art.arcane.wormholes.portal.ApertureKind;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.protocol.game.ClientboundForgetLevelChunkPacket;
+import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -43,7 +47,7 @@ import java.util.concurrent.CompletableFuture;
 public final class CrossingServerProbe {
     private static final Path ENABLE = Path.of("crossing-probe.enabled");
     private enum Opening {
-        NEAR, LINKED, NETHER, PERSONAL, PUBLIC;
+        NEAR, LINKED, NETHER, PERSONAL, PUBLIC, LOCAL;
 
         boolean pocket() {
             return this == PERSONAL || this == PUBLIC;
@@ -51,10 +55,12 @@ public final class CrossingServerProbe {
     }
 
     private final Map<UUID, TravelMessage.TravelBegin> arms = new HashMap<>();
+    private final Map<Integer, LongOpenHashSet> remote = new HashMap<>();
+    private LongOpenHashSet primary = new LongOpenHashSet();
     private WormholesModRuntime runtime;
     private SeamlessGameFixture fixture;
     private Opening opening;
-    private int tick, next, pause, accepted, submitted, resets;
+    private int tick, next, pause, warmup, accepted, submitted, resets;
     private BlockPos origin;
     private CompletableFuture<Boolean> replacement;
     private TravelMessage.TravelBegin pending;
@@ -75,9 +81,9 @@ public final class CrossingServerProbe {
                 setup(server);
                 return;
             }
-            fixture.pump();
+            fixture.pump(this::receive);
             ServerPlayer player = fixture.player();
-            if (tick > next + 400) throw new AssertionError("No crossing at " + player.position() + " in "
+            if (tick > next + 400 + (submitted == 0 ? warmup : 0)) throw new AssertionError("No crossing at " + player.position() + " in "
                 + player.level().dimension() + ", arms=" + arms.size() + " pending=" + pending);
             if (replacement != null && replacement.isDone()) {
                 check(replacement.join(), "managed Nether replacement failed");
@@ -99,17 +105,20 @@ public final class CrossingServerProbe {
                 if (message instanceof TravelMessage.TravelAccept accept) landed(accept);
             }
             fixture.forget();
-            if (accepted == 12 && tick > next) {
+            if (accepted == 12 && tick > next && completeView(player)) {
                 finish("PASS restart");
                 return;
             }
             if (accepted == 12 || pending != null || tick < next || replacement != null) return;
             if (opening.pocket() && !openDoor(player)) return;
+            if (submitted == 0 && tick < 13 + warmup) return;
             TravelMessage.TravelBegin arm = nearest(player);
             if (arm == null) return;
             RemoteRoute route = runtime.remoteRoutes().route(player.getUUID(), arm.sourcePortal());
             if (route == null || route.handle() != arm.levelHandle()) return;
-            if (route.resident() && !route.stream().canHandOver(ChunkPos.pack(route.anchor().blockX() >> 4, route.anchor().blockZ() >> 4))) return;
+            long anchor = ChunkPos.pack(route.anchor().blockX() >> 4, route.anchor().blockZ() >> 4);
+            if (route.resident() ? !route.stream().canHandOver(anchor) : !primary.contains(anchor)) return;
+            if (opening == Opening.LOCAL) check(!route.resident(), "local crossing unnecessarily opened a remote level");
             cross(player, arm, route);
         } catch (Throwable failure) {
             failure.printStackTrace();
@@ -117,16 +126,62 @@ public final class CrossingServerProbe {
         }
     }
 
+    // A queued chunk is not a received chunk. Observe the packets independently of
+    // the server's tracking state and swap the two caches on each accepted handover.
+    private void receive(Object packet) {
+        if (packet instanceof TravelMessage.TravelAccept accept && accept.levelHandle() != 0) {
+            LongOpenHashSet arrived = remote.put(accept.levelHandle(), primary);
+            check(arrived != null, "arrival without a remote cache");
+            primary = arrived;
+        } else if (packet instanceof TravelMessage.RemoteLevelOpen open) {
+            remote.computeIfAbsent(open.levelHandle(), ignored -> new LongOpenHashSet());
+        } else if (packet instanceof TravelMessage.RemoteLevelClose close) {
+            remote.remove(close.levelHandle());
+        } else if (packet instanceof SeamlessGameFixture.Routed routed) {
+            LongOpenHashSet columns = remote.get(routed.handle());
+            check(columns != null, "unopened level " + routed.handle());
+            receive(columns, routed.packet());
+        } else {
+            receive(primary, packet);
+        }
+    }
+
+    private static void receive(LongOpenHashSet columns, Object packet) {
+        if (packet instanceof ClientboundLevelChunkWithLightPacket full) {
+            columns.add(ChunkPos.pack(full.x(), full.z()));
+        } else if (packet instanceof ClientboundForgetLevelChunkPacket forget) {
+            columns.remove(forget.pos().pack());
+        }
+    }
+
+    private boolean completeView(ServerPlayer player) {
+        LongOpenHashSet view = new LongOpenHashSet();
+        player.getChunkTrackingView().forEach(pos -> view.add(pos.pack()));
+        check(view.contains(player.chunkPosition().pack()), "empty arrival view");
+        int total = view.size();
+        view.removeAll(primary);
+        if (tick == next + 1 || view.isEmpty() || tick == next + 400) {
+            System.out.println("CROSS_TERRAIN " + opening + " ticks=" + (tick - next + pause) + " columns=" + total + " missing=" + view.size());
+        }
+        return view.isEmpty();
+    }
+
     private void setup(MinecraftServer server) throws Exception {
         String[] parameters = Files.readString(ENABLE).strip().split("\\s+");
         opening = Opening.valueOf(parameters[0]);
         pause = parameters.length > 1 ? Integer.parseInt(parameters[1]) : 0;
-        check(parameters.length <= 2 && pause >= 0, "expected a route and an optional nonnegative tick delay");
+        int radius = parameters.length > 2 ? Integer.parseInt(parameters[2]) : 2;
+        warmup = parameters.length > 3 ? Integer.parseInt(parameters[3]) : 0;
+        check(parameters.length <= 4 && pause >= 0 && radius >= 2 && radius <= 32 && warmup >= 0,
+            "expected route [delay [view distance [warmup]]]");
         runtime = WormholesModRuntime.forServer(server);
         ServerLevel level = server.overworld();
         fixture = SeamlessGameFixture.connect(runtime, level, "Check" + opening);
         MotionServerProbe.serializeOutbound(fixture.connection(), server);
         ServerPlayer player = fixture.player();
+        ClientInformation info = player.clientInformation();
+        player.updateOptions(new ClientInformation(info.language(), radius, info.chatVisibility(), info.chatColors(),
+            info.modelCustomisation(), info.mainHand(), info.textFilteringEnabled(), info.allowsListing(), info.particleStatus()));
         runtime.access().register((actor, node) -> actor == player ? MinecraftAccessService.Decision.ALLOW : MinecraftAccessService.Decision.UNSET);
         player.setGameMode(GameType.CREATIVE);
         origin = new BlockPos(64 + 160 * opening.ordinal(), 90, 128);
@@ -141,9 +196,10 @@ public final class CrossingServerProbe {
         check(fixture.connection().acknowledgePosition(), "acknowledge initial position");
         level.getChunkSource().move(player);
         switch (opening) {
-            case LINKED, NEAR -> {
+            case LINKED, NEAR, LOCAL -> {
                 var source = fixture.portal(level, origin);
-                var exit = fixture.portal(level, origin.offset(opening == Opening.LINKED ? 400 : 32, 0, 0));
+                int distance = opening == Opening.LINKED ? 400 : opening == Opening.NEAR ? 32 : 8;
+                var exit = fixture.portal(level, origin.offset(distance, 0, 0));
                 check(fixture.link(source, exit) && fixture.link(exit, source), "link portals");
                 fixture.stand(source, -0.3);
             }
@@ -219,14 +275,32 @@ public final class CrossingServerProbe {
         Vec3d after = eye.subtract(normal.multiply(0.2));
         var pose = new TravelMessage.TravelPose(after.x(), after.y() - player.getEyeHeight(), after.z(), player.getYRot(), player.getXRot());
         check(Double.isFinite(geometry.crossingFraction(before, after)), "valid eye segment");
+        if (route.resident()) {
+            LongOpenHashSet columns = remote.get(route.handle());
+            check(columns != null, "no cache for prepared handle " + route.handle());
+            long matches = columns.longStream().filter(route.stream()::present).count();
+            check(matches == route.stream().deliveredCount(), opening + " crossing " + (submitted + 1)
+                + " counted " + (route.stream().deliveredCount() - matches) + " unsent columns as present");
+        }
         if (submitted++ == 0) resets = fixture.resets();
         pending = arm;
         if (opening.pocket() && accepted % 2 == 0) {
             binding = opening == Opening.PUBLIC ? PocketBinding.publicDoor(arm.sourcePortal()) : PocketBinding.personal(player.getUUID());
         }
         predicted = arm.sourceToDestination().point(new Vec3d(pose.x(), pose.y(), pose.z()));
+        int centerX = predicted.blockX() >> 4;
+        int centerZ = predicted.blockZ() >> 4;
+        LongOpenHashSet arrival = route.resident() ? remote.get(route.handle()) : primary;
+        check(arrival.contains(ChunkPos.pack(centerX, centerZ)), "crossing into an unsent landing");
+        int neighbors = 0;
+        for (int x = centerX - 1; x <= centerX + 1; x++) {
+            for (int z = centerZ - 1; z <= centerZ + 1; z++) {
+                if (arrival.contains(ChunkPos.pack(x, z))) neighbors++;
+            }
+        }
         System.out.println("CROSS_SUBMIT " + tick + " " + opening + " " + submitted + " from=" + player.position()
-            + " to=" + arm.world().dimension() + " resident=" + route.resident() + " sent=" + route.stream().deliveredCount());
+            + " to=" + arm.world().dimension() + " resident=" + route.resident() + " sent=" + route.stream().deliveredCount()
+            + " landing=" + neighbors + "/9");
         fixture.send(new TravelMessage.TravelCross(arm.token(), arm.generation(), 1, pose, before, after));
     }
 

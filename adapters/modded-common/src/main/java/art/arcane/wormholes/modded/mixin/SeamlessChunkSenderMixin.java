@@ -12,6 +12,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ThreadedLevelLightEngine;
 import net.minecraft.server.network.PlayerChunkSender;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.LevelChunk;
 import org.spongepowered.asm.mixin.Final;
@@ -37,6 +38,12 @@ public abstract class SeamlessChunkSenderMixin implements HeldChunkSender {
     @Override
     public HeldChunks wormholesHeldChunks() {
         return wormholes$held;
+    }
+
+    @Inject(method = "sendChunk", at = @At("RETURN"))
+    private static void wormholesRecordSentChunk(ServerGamePacketListenerImpl connection, ServerLevel level, LevelChunk chunk,
+                                                 CallbackInfo callback) {
+        ((HeldChunkSender) connection.chunkSender).wormholesHeldChunks().sent(chunk.getPos().pack());
     }
 
     @Inject(method = "dropChunk", at = @At("HEAD"))

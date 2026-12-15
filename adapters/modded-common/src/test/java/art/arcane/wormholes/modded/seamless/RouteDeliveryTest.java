@@ -1,8 +1,10 @@
 package art.arcane.wormholes.modded.seamless;
 
+import art.arcane.optics.math.CellKeys;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.modded.MinecraftTestBase;
 import art.arcane.wormholes.network.client.RemoteViewOptions;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.world.level.ChunkPos;
 import org.junit.Test;
 
@@ -153,5 +155,39 @@ public class RouteDeliveryTest extends MinecraftTestBase {
         send(1, RemoteViewOptions.DEFAULT, List.of(back, first), back, first);
         assertEquals(8, back.stream().deliveredCount());
         for (long key : columns) assertFalse(back.stream().canHandOver(key));
+    }
+
+    @Test
+    public void returnLeasesOnlyTrackedTransmissionsAndPlansMissingOrStaleTerrain() {
+        var route = route(1);
+        var held = new HeldChunks();
+        long landing = ChunkPos.pack(-1, -3);
+        long current = ChunkPos.pack(-2, -3);
+        long dropped = ChunkPos.pack(-2, -2);
+        long missing = ChunkPos.pack(-1, -2);
+        long outside = ChunkPos.pack(45, 56);
+        held.holdStale(landing, 10L);
+        held.hold(current, 11L);
+        held.sent(dropped);
+        held.sent(outside);
+
+        long[] leaseKeys = route.adoptColumns(held.depart(LongSet.of()), key -> key != dropped, 1L);
+        assertEquals(LongSet.of(CellKeys.chunkKey(-1, -3), CellKeys.chunkKey(-2, -3)), LongSet.of(leaseKeys));
+        assertTrue(route.stream().present(landing));
+        assertTrue(route.stream().canHandOver(landing));
+        assertFalse(route.stream().delivered(landing));
+        assertTrue(route.stream().delivered(current));
+        assertTrue(route.stream().delivered(outside));
+        assertFalse(route.stream().present(dropped));
+        assertFalse(route.stream().present(missing));
+
+        send(2L, new RemoteViewOptions(true, 1, 10, 192 * 1024), List.of(route), route);
+        assertTrue(columns.contains(landing));
+        assertTrue(columns.contains(missing));
+        assertTrue(columns.contains(dropped));
+        assertFalse(columns.contains(current));
+        assertFalse(columns.contains(outside));
+        assertTrue(route.stream().delivered(landing));
+        assertTrue(route.stream().forgets(1L + RouteStream.FORGET_HYSTERESIS_TICKS).contains(outside));
     }
 }
