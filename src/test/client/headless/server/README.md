@@ -76,7 +76,10 @@ The probe opens closed doors and submits twelve crossings through the packet
 handlers. It keeps a separate record of full chunk and forget packets for each
 level, swaps caches at each acceptance and checks every column the route
 claims to have delivered. Each `CROSS_SUBMIT` reports how many of the nine
-columns around the landing have arrived. The centre must already be present.
+columns around the landing have arrived, how many the server has loaded or
+can send, and the offset from the route centre. The landing must already be
+present. For a remote destination, `CROSS_ACCEPT` measures the same nine
+columns at the exact point the client receives permission to switch levels.
 After the final crossing, the player stays still. The entire tracking view
 must arrive within 400 ticks of the final delay. Require `CROSS_TERRAIN` with
 `missing=0` and `MOTION_RESULT PASS restart`. A stream reset, respawn, position

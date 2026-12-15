@@ -134,6 +134,15 @@ public final class CrossingServerProbe {
             LongOpenHashSet arrived = remote.put(accept.levelHandle(), primary);
             check(arrived != null, "arrival without a remote cache");
             primary = arrived;
+            int centerX = (int) Math.floor(accept.pose().x()) >> 4;
+            int centerZ = (int) Math.floor(accept.pose().z()) >> 4;
+            int neighbors = 0;
+            for (int x = centerX - 1; x <= centerX + 1; x++) {
+                for (int z = centerZ - 1; z <= centerZ + 1; z++) {
+                    if (primary.contains(ChunkPos.pack(x, z))) neighbors++;
+                }
+            }
+            System.out.println("CROSS_ACCEPT " + tick + " " + opening + " " + submitted + " landing=" + neighbors + "/9");
         } else if (packet instanceof TravelMessage.RemoteLevelOpen open) {
             remote.computeIfAbsent(open.levelHandle(), ignored -> new LongOpenHashSet());
         } else if (packet instanceof TravelMessage.RemoteLevelClose close) {
@@ -294,14 +303,22 @@ public final class CrossingServerProbe {
         LongOpenHashSet arrival = route.resident() ? remote.get(route.handle()) : primary;
         check(arrival.contains(ChunkPos.pack(centerX, centerZ)), "crossing into an unsent landing");
         int neighbors = 0;
+        int loaded = 0;
+        int sendable = 0;
+        var source = route.level().getChunkSource();
         for (int x = centerX - 1; x <= centerX + 1; x++) {
             for (int z = centerZ - 1; z <= centerZ + 1; z++) {
-                if (arrival.contains(ChunkPos.pack(x, z))) neighbors++;
+                long key = ChunkPos.pack(x, z);
+                if (arrival.contains(key)) neighbors++;
+                if (source.getChunkNow(x, z) != null) loaded++;
+                if (source.chunkMap.getChunkToSend(key) != null) sendable++;
             }
         }
         System.out.println("CROSS_SUBMIT " + tick + " " + opening + " " + submitted + " from=" + player.position()
             + " to=" + arm.world().dimension() + " resident=" + route.resident() + " sent=" + route.stream().deliveredCount()
-            + " armedTicks=" + (tick - armedAt) + " landing=" + neighbors + "/9");
+            + " armedTicks=" + (tick - armedAt) + " landing=" + neighbors + "/9"
+            + " loaded=" + loaded + " ready=" + sendable + " centerOffset=" + (centerX - route.window().centerX())
+            + "," + (centerZ - route.window().centerZ()));
         armedAt = 0;
         fixture.send(new TravelMessage.TravelCross(arm.token(), arm.generation(), 1, pose, before, after));
     }
