@@ -150,13 +150,7 @@ public final class PortalStencilRenderer {
     }
 
     public boolean claims(ApertureDescriptor geometry) {
-        PortalSurface surface = PortalSurface.of(geometry);
-        for (PortalView view : claimed) {
-            if (view.surface().sameOpening(surface)) {
-                return true;
-            }
-        }
-        return false;
+        return PortalSurface.claimed(claimed, geometry);
     }
 
     public boolean claimsChild(int streamKey) {

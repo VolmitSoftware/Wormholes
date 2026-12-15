@@ -73,7 +73,6 @@ import org.joml.Matrix4fc;
 import org.joml.Matrix4d;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
-import org.joml.Vector4d;
 import org.joml.Quaternionf;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
@@ -119,6 +118,7 @@ public final class ClientPortalRenderer {
     static final int BUILD_SLOTS = MESH_WORKERS * 2;
     private static final ClientPortalRenderer INSTANCE = new ClientPortalRenderer();
     private final Int2ObjectOpenHashMap<Portal> portals = new Int2ObjectOpenHashMap<>();
+    private final PortalChildren<Portal> children = new PortalChildren<>(portals.values(), p -> p.geometry.parentPortalKey());
     private final ExecutorService compiler = Executors.newFixedThreadPool(MESH_WORKERS, Thread.ofPlatform().daemon()
         .priority(Thread.NORM_PRIORITY - 1).name("Wormholes portal mesher ", 1).factory());
     private final LongArrayList selectionMoved = new LongArrayList();
@@ -280,6 +280,7 @@ public final class ClientPortalRenderer {
     public void replaceScene(int portalKey, PortalScene scene) {
         remove(portalKey);
         portals.put(portalKey, new Portal(portalKey, scene));
+        children.invalidate();
         followStyles();
     }
 
@@ -290,6 +291,7 @@ public final class ClientPortalRenderer {
             return;
         }
         boolean changed = !portal.geometry.sameSurface(scene.geometry());
+        if (portal.geometry.parentPortalKey() != scene.geometry().parentPortalKey()) children.invalidate();
         portal.scene = scene;
         portal.restoreSequence = 0L;
         followStyles();
@@ -316,6 +318,7 @@ public final class ClientPortalRenderer {
     public void remove(int portalKey) {
         Portal removed = portals.remove(portalKey);
         if (removed != null) {
+            children.invalidate();
             removed.active = false;
             release(removed);
             followStyles();
@@ -400,6 +403,7 @@ public final class ClientPortalRenderer {
             release(portal);
         }
         portals.clear();
+        children.invalidate();
         anyStyled = false;
         clearRetainedMeshes();
         finishBuilds();
@@ -762,8 +766,8 @@ public final class ClientPortalRenderer {
         if (dimensions.depth() >= Math.min(ceiling, PortalRenderTargets.DEPTHS) || cameras.size() == budget) {
             return;
         }
-        for (Portal portal : portals.values()) {
-            if (portal.scene.geometry().parentPortalKey() != parent || !portal.active || !sourceCurrent(portal.scene, frameLevel)
+        for (Portal portal : children.of(parent)) {
+            if (!portal.active || !sourceCurrent(portal.scene, frameLevel)
                 || portal.scene.environment() == null || !streamedGeometry(portal)) {
                 continue;
             }
@@ -791,7 +795,7 @@ public final class ClientPortalRenderer {
         if (parent == null || !sourceCurrent(parent.scene, home) || depth >= ceiling || pipelines == null) {
             return false;
         }
-        for (Portal portal : portals.values()) {
+        for (Portal portal : children.of(parentKey)) {
             if (streamedChild(portal.scene.geometry(), parentKey, depth, ceiling,
                 PortalStencilRenderer.instance().claimsChild(portal.key)) && portal.active && sourceCurrent(portal.scene, home)
                 && portal.scene.environment() != null) {
@@ -857,7 +861,7 @@ public final class ClientPortalRenderer {
         RenderTarget main = ClientRenderAccess.mainTarget(Minecraft.getInstance());
         GpuBufferSlice outerProjection = RenderSystem.getProjectionMatrixBuffer();
         ProjectionType outerType = RenderSystem.getProjectionType();
-        for (Portal portal : portals.values()) {
+        for (Portal portal : children.of(parentKey)) {
             if (!streamedChild(portal.scene.geometry(), parentKey, dimensions.depth(), recursionCeiling,
                 PortalStencilRenderer.instance().claimsChild(portal.key))) {
                 continue;
@@ -893,10 +897,8 @@ public final class ClientPortalRenderer {
         if (depth + 1 >= PortalRenderTargets.DEPTHS) {
             return;
         }
-        for (Portal child : portals.values()) {
-            if (child.scene.geometry().parentPortalKey() == portal.key) {
-                resetBranch(child, depth + 1);
-            }
+        for (Portal child : children.of(portal.key)) {
+            resetBranch(child, depth + 1);
         }
     }
 
@@ -951,16 +953,13 @@ public final class ClientPortalRenderer {
         int previousCeiling = recursionCeiling;
         recursionCeiling = branchCeiling(previousCeiling, dimensions.depth(), portal.scene.geometry().recursionDepth());
         try {
-            if (dimensions.depth() + 1 >= recursionCeiling) {
+            if (dimensions.depth() + 1 >= recursionCeiling || children.of(portal.key).isEmpty()) {
                 return;
             }
             Matrix4d childSpace = new Matrix4d(portal.contentToRoot)
                 .mul(PortalProjection.destinationToSource(portal.scene.environment().transform()));
             boolean captured = false;
-            for (Portal child : portals.values()) {
-                if (child.scene.geometry().parentPortalKey() != portal.key) {
-                    continue;
-                }
+            for (Portal child : children.of(portal.key)) {
                 if (renderTree(child, childSpace, childViewport(portal, dimensions), childDimensions(dimensions))) {
                     if (!captured) {
                         stencil.captureShadedLayer();
@@ -1251,30 +1250,17 @@ public final class ClientPortalRenderer {
         pass.setUniform("DynamicTransforms", transform);
         GpuBuffer clip = portal.compositeUniform;
         if (parent != null) {
-            if (portal.parentClip != null && (portal.parentClipGeometry != parent.scene.geometry()
-                || portal.parentClipAffine != parent.scene.affine()
-                || !portal.parentClipToRoot.equals(parent.toRoot)
+            PortalParentClip plane = portal.clipTo(parent, parent.toRoot, portal.toRoot);
+            if (portal.parentClip != null && (portal.uploadedClip != plane
                 || portal.parentClipWidth != parent.target.width || portal.parentClipHeight != parent.target.height)) {
                 portal.parentClip.close();
                 portal.parentClip = null;
             }
             if (portal.parentClip == null) {
-                portal.parentClipGeometry = parent.scene.geometry();
-                portal.parentClipAffine = parent.scene.affine();
-                portal.parentClipToRoot.set(parent.toRoot);
+                portal.uploadedClip = plane;
                 portal.parentClipWidth = parent.target.width;
                 portal.parentClipHeight = parent.target.height;
-                AperturePolygon.Plane plane = parent.sourcePlane();
-                float side = parent.scene.geometry().frontSide() ? 1 : -1;
-                Matrix4d childToParent = new Matrix4d(parent.toRoot).invert().mul(portal.toRoot);
-                if (portal.affine != null) {
-                    childToParent.mul(portal.affine.meshToSource());
-                }
-                Vector4d transformed = childToParent.transpose().transform(new Vector4d(plane.x(), plane.y(), plane.z(), plane.offset()));
-                double offset = portal.affine == null ? transformed.w + transformed.x * portal.scene.geometry().originX()
-                    + transformed.y * portal.scene.geometry().originY() + transformed.z * portal.scene.geometry().originZ() : transformed.w;
-                portal.parentClip = uniform(new Vector4f(side * (float) transformed.x, side * (float) transformed.y,
-                    side * (float) transformed.z, side * (float) offset), new PortalViewport(0, 0, parent.target.width, parent.target.height));
+                portal.parentClip = uniform(plane.uniform(), new PortalViewport(0, 0, parent.target.width, parent.target.height));
             }
             clip = portal.parentClip;
         }
@@ -1962,7 +1948,7 @@ public final class ClientPortalRenderer {
                                        CameraRenderState root, Matrix4d toRoot, Matrix4f projection, PortalViewport parentViewport,
                                        StreamSelection selection, List<IrisMeshCamera> cameras) {
         BooleanSupplier clipDepth = selection.camera()::zeroToOne;
-        for (Portal portal : portals.values()) {
+        for (Portal portal : children.of(parentKey)) {
             if (!streamedChild(portal.scene.geometry(), parentKey, depth, ceiling, nativeChildren.contains(portal.key))
                 || !portal.active || !sourceCurrent(portal.scene, home) || portal.scene.environment() == null || !streamedGeometry(portal)) {
                 continue;
@@ -2225,10 +2211,15 @@ public final class ClientPortalRenderer {
         int previousCeiling = recursionCeiling;
         recursionCeiling = branchCeiling(previousCeiling, dimensions.depth(), portal.scene.geometry().recursionDepth());
         try {
+            if (dimensions.depth() + 1 >= recursionCeiling || children.of(portal.key).isEmpty()) return;
             Matrix4d childSpace = new Matrix4d(portal.contentToRoot)
                 .mul(PortalProjection.destinationToSource(portal.scene.environment().transform()));
-            for (Portal child : portals.values()) {
-                if (child.scene.geometry().parentPortalKey() == portal.key && renderTree(child, childSpace, childViewport(portal, dimensions),
+            for (Portal child : children.of(portal.key)) {
+                if (!child.active || child.scene.environment() == null || child.scene.sourceExpired()
+                    || child.clipTo(portal, portal.toRoot, childSpace).hidden()) {
+                    continue;
+                }
+                if (renderTree(child, childSpace, childViewport(portal, dimensions),
                     childDimensions(dimensions))) {
                     prepareComposite(child);
                     try (RenderPass pass = destinationPass(portal, Optional.empty())) {
@@ -2997,9 +2988,8 @@ public final class ClientPortalRenderer {
         private GpuBuffer parentClip;
         private int parentClipWidth;
         private int parentClipHeight;
-        private ApertureDescriptor parentClipGeometry;
-        private ViewStreamMessage.PortalAffine parentClipAffine;
-        private final Matrix4d parentClipToRoot = new Matrix4d();
+        private PortalParentClip clip;
+        private PortalParentClip uploadedClip;
         private PortalViewport viewport;
         private int uniformWidth;
         private int uniformHeight;
@@ -3090,6 +3080,13 @@ public final class ClientPortalRenderer {
                 : PortalViewSelection.beyondExit(affine.localAperture(), affine.meshToSource(), camera);
         }
 
+        private PortalParentClip clipTo(Portal parent, Matrix4d parentSpace, Matrix4d childSpace) {
+            updateAffine();
+            clip = PortalParentClip.resolve(clip, parent.sourcePlane(), parent.geometry.frontSide(), parentSpace, childSpace,
+                geometry, renderAperture(), affine);
+            return clip;
+        }
+
         private AperturePolygon renderAperture() {
             return affine == null ? aperture : affine.localAperture();
         }
@@ -3133,7 +3130,7 @@ public final class ClientPortalRenderer {
         private void updateGeometry() {
             geometry = scene.geometry();
             placed = PortalSurface.of(geometry);
-            aperture = AperturePolygon.from(geometry);
+            aperture = placed.aperture();
             Vec3d min = aperture.point(0, 0);
             Vec3d max = aperture.point(scene.geometry().apertureWidth(), scene.geometry().apertureHeight());
             bounds = new AABB(min.x(), min.y(), min.z(), max.x(), max.y(), max.z()).inflate(0.01);

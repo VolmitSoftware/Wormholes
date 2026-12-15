@@ -199,6 +199,20 @@ public final class PortalSurface {
         return planePoint.distance(other.planePoint) < COINCIDENT_BLOCKS && servedNormal.dot(other.servedNormal) > COINCIDENT_ALIGNMENT;
     }
 
+    static boolean claimed(List<PortalView> views, ApertureDescriptor geometry) {
+        if (views.isEmpty()) return false;
+        // A native mirror normally retains the very descriptor the stream is asking about.
+        for (PortalView view : views) {
+            PortalSurface surface = view.surface();
+            if (surface.geometry == geometry && surface.placement == Similarity.IDENTITY && !surface.reversed) return true;
+        }
+        PortalSurface requested = of(geometry);
+        for (PortalView view : views) {
+            if (view.surface().sameOpening(requested)) return true;
+        }
+        return false;
+    }
+
     public boolean sameOpening(PortalSurface other) {
         if (this == other) {
             return true;

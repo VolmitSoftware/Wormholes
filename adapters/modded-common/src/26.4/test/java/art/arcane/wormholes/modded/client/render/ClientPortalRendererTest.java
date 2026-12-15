@@ -1231,6 +1231,35 @@ public class ClientPortalRendererTest extends MinecraftTestBase {
     }
 
     @Test
+    public void branchIndexTracksOutOfOrderArrivalReparentReplacementAndRemoval() throws ReflectiveOperationException {
+        var renderer = ClientPortalRenderer.instance();
+        renderer.clear();
+        var children = (PortalChildren<?>) get(renderer, "children");
+        var streams = (Map<?, ?>) get(renderer, "portals");
+        try {
+            renderer.replaceScene(10, scene(1));
+            assertEquals(List.of(streams.get(10)), children.of(1));
+            renderer.replaceScene(1, scene());
+            renderer.replaceScene(2, scene());
+            renderer.replaceScene(11, scene(10));
+            assertEquals(List.of(streams.get(11)), children.of(10));
+            renderer.refreshScene(10, scene(2), true);
+            assertTrue(children.of(1).isEmpty());
+            assertEquals(List.of(streams.get(10)), children.of(2));
+            Object previous = streams.get(10);
+            renderer.replaceScene(10, scene(2));
+            assertFalse(children.of(2).contains(previous));
+            assertEquals(List.of(streams.get(10)), children.of(2));
+            renderer.remove(10);
+            assertTrue(children.of(2).isEmpty());
+            assertEquals(List.of(streams.get(11)), children.of(10));
+        } finally {
+            renderer.clear();
+        }
+        assertTrue(children.of(10).isEmpty());
+    }
+
+    @Test
     public void streamedMirrorPlanningUsesTheCurrentTiltedBoundsWithoutHidingNestedViews() throws ReflectiveOperationException {
         checkStreamedOcclusion(true);
     }
