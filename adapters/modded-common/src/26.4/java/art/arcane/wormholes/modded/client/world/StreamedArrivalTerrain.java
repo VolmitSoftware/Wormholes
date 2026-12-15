@@ -112,13 +112,23 @@ final class StreamedArrivalTerrain {
         SectionPos eye = grid.centerSectionPos();
         // Reuse only completed columns. Missing columns, pending lighting and cancelled worker jobs
         // must be revisited even when the world hasn't signalled another edit.
-        long current = updates instanceof ArrivalTerrainUpdates tracker ? tracker.wormholes$terrainRevision() : revision + 1;
+        var tracker = updates instanceof ArrivalTerrainUpdates tracked ? tracked : null;
+        long current = tracker == null ? revision + 1 : tracker.wormholes$terrainRevision();
         if (area != lastArea) {
             order = columns(grid.radius());
         }
-        if (area != lastArea || updates != lastUpdates || !eye.equals(center) || revision != current) {
+        if (area != lastArea || updates != lastUpdates || !eye.equals(center) || tracker == null || current < revision) {
             ready.clear();
             copies = null;
+        } else if (revision != current) {
+            // An edit also invalidates any cached neighbour copies for still-pending builds.
+            copies = null;
+            for (int slot = ready.nextSetBit(0); slot >= 0; slot = ready.nextSetBit(slot + 1)) {
+                long offset = order[slot];
+                if (!tracker.wormholes$columnUnchanged(eye.x() + ChunkPos.getX(offset), eye.z() + ChunkPos.getZ(offset), revision)) {
+                    ready.clear(slot);
+                }
+            }
         }
         lastArea = area;
         lastUpdates = updates;

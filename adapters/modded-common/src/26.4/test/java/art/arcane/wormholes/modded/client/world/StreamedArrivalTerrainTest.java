@@ -31,6 +31,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
@@ -150,6 +151,36 @@ public class StreamedArrivalTerrainTest extends MinecraftTestBase {
             when(((ArrivalTerrainUpdates) updates).wormholes$terrainRevision()).thenReturn(1L);
             terrain.prepare(game.level, renderer, updates, game.player.getEyePosition());
             verify(section).compileAsync(any());
+        }
+    }
+
+    @Test
+    public void aLocalEditRevisitsTheChangedColumnWithoutWalkingSettledNeighbors() {
+        var dispatcher = mock(SectionRenderDispatcher.class);
+        var grid = new RotatingSectionStorage<RenderSection>(2, 5, 5, (index, node) -> new OfflineSection(dispatcher, index, node));
+        grid.repositionCenter(center);
+        var area = game.levelRenderer.viewArea();
+        when(area.getSections()).thenReturn(grid);
+        when(blocks.hasOnlyAir()).thenReturn(true);
+        var tracker = (ArrivalTerrainUpdates) updates;
+        for (int x = center.x() - 2; x <= center.x() + 2; x++) {
+            for (int z = center.z() - 2; z <= center.z() + 2; z++) {
+                when(chunks.getChunk(x, z, FULL, false)).thenReturn(column);
+                when(updates.getDirtyState(SectionPos.asLong(x, center.y(), z))).thenReturn(state);
+                when(tracker.wormholes$columnUnchanged(x, z, 0L)).thenReturn(x != center.x() || z != center.z());
+            }
+        }
+        terrain.rebuild(game.level, area, updates, Integer.MAX_VALUE);
+        verify(chunks, times(25)).getChunk(anyInt(), anyInt(), eq(FULL), eq(false));
+        when(tracker.wormholes$terrainRevision()).thenReturn(1L);
+        when(state.isDirty()).thenReturn(true);
+        when(blocks.hasOnlyAir()).thenReturn(false);
+        when(updates.hasAllNeighbors(game.level, center.asLong())).thenReturn(true);
+        try (var regions = mockConstruction(RenderRegionCache.class)) {
+            terrain.rebuild(game.level, area, updates, Integer.MAX_VALUE);
+            assertTrue(grid.getValue(center.asLong()).hasCompileTaskScheduled());
+            verify(chunks, times(26)).getChunk(anyInt(), anyInt(), eq(FULL), eq(false));
+            verify(regions.constructed().getFirst()).createRegion(game.level, center.asLong());
         }
     }
 

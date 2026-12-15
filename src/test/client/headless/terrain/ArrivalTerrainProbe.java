@@ -19,10 +19,22 @@ public final class ArrivalTerrainProbe {
             state.getClass().getMethod("setNotDirty").invoke(state);
             dirty.invoke(tracker, -17, 4, 33, player);
             if (!(boolean) state.getClass().getMethod("isDirty").invoke(state)
+                || tracker.wormholes$columnUnchanged(-17, 33, initial)
+                || !tracker.wormholes$columnUnchanged(-18, 33, initial)
                 || tracker.wormholes$terrainRevision() != ++initial) {
                 throw new AssertionError("Missed tracker edit, player=" + player);
             }
         }
-        System.out.println("Arrival terrain tracker passed world and player edits");
+        long before = initial;
+        for (int i = 0; i < 4096; i++) {
+            dirty.invoke(tracker, -17 + i * 32, 4, 33 - i * 32, (i & 1) != 0);
+        }
+        long now = tracker.wormholes$terrainRevision();
+        if (now - before != 4096 || tracker.wormholes$columnUnchanged(-17, 33, before)
+            || tracker.wormholes$columnUnchanged(-17 + 4095 * 32, 33 - 4095 * 32, now - 1)
+            || !tracker.wormholes$columnUnchanged(-17, 33, now) || !tracker.wormholes$columnUnchanged(-18, 33, before)) {
+            throw new AssertionError("Incorrect column state after repeated coordinate aliases");
+        }
+        System.out.println("Arrival terrain tracker passed world and player edits and 4096 column aliases");
     }
 }
