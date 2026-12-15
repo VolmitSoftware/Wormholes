@@ -135,6 +135,11 @@ public final class ClientArrivalPreparation {
             return;
         }
         try {
+            // A completed snapshot is immutable. A renderer reload or late light work can invalidate it.
+            if (current.readiness == ArrivalMessage.Readiness.RENDER && current.level.isLightUpdateQueueEmpty()
+                && !current.level.getChunkSource().getLightEngine().hasLightWork() && current.renderer.ready()) {
+                return;
+            }
             withLevel(current.level, () -> {
                 current.level.pollLightUpdates();
                 current.level.getChunkSource().getLightEngine().runLightUpdates();
@@ -506,6 +511,7 @@ public final class ClientArrivalPreparation {
         private final Terrain renderer;
         private final long deadline;
         private ArrivalMessage.Readiness readiness;
+        private long snapshotBytes = -1L;
         private ArrivalMessage.Commit commit;
         private boolean terrainMoved;
         private boolean respawning;
@@ -526,7 +532,14 @@ public final class ClientArrivalPreparation {
         }
 
         private long bytes() {
-            return RENDER_RESERVE_BYTES + buffer.bytes() + backend.estimate(level) * 2L + renderer.bytes();
+            if (snapshotBytes < 0L) {
+                long bytes = RENDER_RESERVE_BYTES + buffer.bytes() + backend.estimate(level) * 2L;
+                if (readiness == null) {
+                    return bytes + renderer.bytes();
+                }
+                snapshotBytes = bytes;
+            }
+            return snapshotBytes + renderer.bytes();
         }
     }
 }
