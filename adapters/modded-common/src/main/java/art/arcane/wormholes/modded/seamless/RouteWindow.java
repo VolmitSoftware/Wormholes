@@ -3,6 +3,7 @@ package art.arcane.wormholes.modded.seamless;
 import art.arcane.wormholes.network.client.TravelMessage;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongList;
+import it.unimi.dsi.fastutil.longs.LongLists;
 import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.world.level.ChunkPos;
 
@@ -13,7 +14,7 @@ public final class RouteWindow {
     private final int centerX;
     private final int centerZ;
     private final int radius;
-    private final LongList ordered;
+    private LongList ordered;
 
     public RouteWindow(int centerX, int centerZ, int radius) {
         if (radius < 1 || radius > MAX_RADIUS) {
@@ -22,7 +23,6 @@ public final class RouteWindow {
         this.centerX = centerX;
         this.centerZ = centerZ;
         this.radius = radius;
-        this.ordered = order(centerX, centerZ, radius);
     }
 
     public int centerX() {
@@ -76,6 +76,10 @@ public final class RouteWindow {
     }
 
     public LongList keys() {
+        // A vanilla-tracked destination often needs only the shape, never a send order.
+        if (ordered == null) {
+            ordered = order(centerX, centerZ, radius);
+        }
         return ordered;
     }
 
@@ -92,6 +96,15 @@ public final class RouteWindow {
     }
 
     public boolean within(ChunkTrackingView view) {
+        if (view instanceof ChunkTrackingView.Positioned positioned) {
+            if (positioned.center().x() == centerX && positioned.center().z() == centerZ) {
+                return positioned.viewDistance() >= radius;
+            }
+            if (positioned.viewDistance() <= radius) {
+                return false;
+            }
+        }
+        LongList ordered = keys();
         for (int index = 0; index < ordered.size(); index++) {
             long key = ordered.getLong(index);
             if (!view.contains(ChunkPos.getX(key), ChunkPos.getZ(key))) {
@@ -106,16 +119,15 @@ public final class RouteWindow {
         LongArrayList keys = new LongArrayList((extent * 2 + 1) * (extent * 2 + 1));
         for (int ring = 0; ring <= extent; ring++) {
             for (int offsetX = -ring; offsetX <= ring; offsetX++) {
-                for (int offsetZ = -ring; offsetZ <= ring; offsetZ++) {
-                    if (Math.max(Math.abs(offsetX), Math.abs(offsetZ)) != ring) {
-                        continue;
-                    }
+                // Visit the perimeter in the same X-major order, skipping the already visited interior.
+                int step = Math.abs(offsetX) == ring ? 1 : 2 * ring;
+                for (int offsetZ = -ring; offsetZ <= ring; offsetZ += step) {
                     if (ChunkTrackingView.isWithinDistance(centerX, centerZ, radius, centerX + offsetX, centerZ + offsetZ, true)) {
                         keys.add(ChunkPos.pack(centerX + offsetX, centerZ + offsetZ));
                     }
                 }
             }
         }
-        return LongList.of(keys.toLongArray());
+        return LongLists.unmodifiable(keys);
     }
 }

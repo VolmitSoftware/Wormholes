@@ -195,6 +195,7 @@ public final class RemoteRoutes implements AutoCloseable {
             }
         }
         List<Candidate> ranked = rank(far, config.routes());
+        int residents = ranked.size();
         ranked.addAll(rank(nearby, MAX_NEAR_ROUTES));
         expire(state, ranked, tick);
         for (int index = 0; index < ranked.size(); index++) {
@@ -204,16 +205,21 @@ public final class RemoteRoutes implements AutoCloseable {
             int centerZ = (int) Math.floor(arrival.z()) >> 4;
             int radius = radius(full, candidate.distance());
             RemoteRoute route = state.find(player.getUUID(), candidate);
-            RouteWindow retained = new RouteWindow(centerX, centerZ, full);
+            boolean near = index >= residents;
             if (route == null) {
                 RouteWindow window = new RouteWindow(centerX, centerZ, radius);
-                open(state, player, candidate, window, retained, tick, candidate.level() == player.level() && window.within(TrackingView.of(player)));
+                RouteWindow retained = radius == full ? window : new RouteWindow(centerX, centerZ, full);
+                open(state, player, candidate, window, retained, tick, near);
                 continue;
             }
             route.anchor(anchor(candidate.destination()));
-            if (!route.window().matches(centerX, centerZ, radius) || !route.stream().retained().sameShape(retained)) {
+            RouteWindow retained = route.stream().retained();
+            if (!route.window().matches(centerX, centerZ, radius) || !retained.matches(centerX, centerZ, full)) {
                 boolean moved = route.window().centerX() != centerX || route.window().centerZ() != centerZ;
-                route.stream().window(new RouteWindow(centerX, centerZ, radius), retained, tick);
+                if (!retained.matches(centerX, centerZ, full)) {
+                    retained = new RouteWindow(centerX, centerZ, full);
+                }
+                route.stream().window(radius == full ? retained : new RouteWindow(centerX, centerZ, radius), retained, tick);
                 releaseOutside(route);
                 route.viewersDirty();
                 if (moved && route.opened()) {
@@ -222,7 +228,6 @@ public final class RemoteRoutes implements AutoCloseable {
                     state.sends.send(route, new ClientboundSetChunkCacheCenterPacket(centerX, centerZ));
                 }
             }
-            boolean near = candidate.level() == player.level() && route.window().within(TrackingView.of(player));
             if (near && route.resident()) {
                 demote(state, route);
             } else if (!near && !route.resident()) {
@@ -743,7 +748,8 @@ public final class RemoteRoutes implements AutoCloseable {
         int requests = 0;
         LongList keys = window.keys();
         UUID worldId = null;
-        for (int index = 0; index < keys.size() && requests < MAX_LEASES_PER_TICK; index++) {
+        int index = route.leaseStart(window);
+        for (; index < keys.size() && requests < MAX_LEASES_PER_TICK; index++) {
             long key = keys.getLong(index);
             if (route.leases().containsKey(key)) {
                 continue;
@@ -754,6 +760,7 @@ public final class RemoteRoutes implements AutoCloseable {
             route.leases().put(key, runtime.leases().retain(route.level(), worldId, ChunkPos.getX(key), ChunkPos.getZ(key)));
             requests++;
         }
+        route.leasedThrough(window, index);
     }
 
     static boolean ticking(ServerLevel level, long key) {
@@ -779,6 +786,7 @@ public final class RemoteRoutes implements AutoCloseable {
             lease.close();
         }
         route.leases().clear();
+        route.leasedThrough(null, 0);
     }
 
     private void evaluate(ServerLevel level, Int2ObjectMap<?> entityMap, RemoteRoute route, ServerPlayer player, RoutedSends sends) {

@@ -20,6 +20,8 @@ public final class RemoteRoute {
     private final RouteStream stream;
     private final IntOpenHashSet paired = new IntOpenHashSet();
     private Long2ObjectOpenHashMap<ChunkLease> leases = new Long2ObjectOpenHashMap<>();
+    private RouteWindow leasedWindow;
+    private int leaseCursor;
     private int handle;
     private int sequence;
     private boolean opened;
@@ -133,10 +135,21 @@ public final class RemoteRoute {
         return leases;
     }
 
+    // Leases inside an unchanged window are never released individually.
+    int leaseStart(RouteWindow window) {
+        return leasedWindow == window ? leaseCursor : 0;
+    }
+
+    void leasedThrough(RouteWindow window, int index) {
+        leasedWindow = window;
+        leaseCursor = index;
+    }
+
     /** Hands the route's leases to the caller, leaving the route with none. */
     public Long2ObjectOpenHashMap<ChunkLease> takeLeases() {
         Long2ObjectOpenHashMap<ChunkLease> taken = leases;
         leases = new Long2ObjectOpenHashMap<>();
+        leasedThrough(null, 0);
         return taken;
     }
 

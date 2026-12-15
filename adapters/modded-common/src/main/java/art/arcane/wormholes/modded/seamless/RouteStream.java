@@ -32,6 +32,7 @@ public final class RouteStream {
     private RouteWindow retained;
     private int hint = TravelMessage.MAX_CHUNKS_PER_TICK_HINT;
     private long version;
+    private int firstUnsent;
 
     public RouteStream(RouteWindow window) {
         this.window = Objects.requireNonNull(window, "window");
@@ -55,6 +56,7 @@ public final class RouteStream {
         if (next.centerX() != keep.centerX() || next.centerZ() != keep.centerZ() || next.radius() > keep.radius()) {
             throw new IllegalArgumentException("Route window " + next.radius() + " is not inside its retained window " + keep.radius());
         }
+        firstUnsent = 0;
         window = next;
         retained = keep;
         failed.removeIf((long key) -> !keep.contains(key));
@@ -156,7 +158,9 @@ public final class RouteStream {
 
     public boolean changed(long key) {
         live.remove(key);
-        failed.remove(key);
+        if (failed.remove(key)) {
+            firstUnsent = 0;
+        }
         light.remove(key);
         if (!delivered.containsKey(key) || !dirty.add(key)) {
             return false;
@@ -184,8 +188,12 @@ public final class RouteStream {
 
     /** The nearest delivered columns with changed light sections that can be sent now, up to the budget. */
     public LongList lightPlan(int chunkBudget, LongPredicate sendable) {
-        if (light.isEmpty()) {
+        if (chunkBudget <= 0 || light.isEmpty()) {
             return LongList.of();
+        }
+        if (light.size() == 1) {
+            long key = light.keySet().iterator().nextLong();
+            return sendable.test(key) ? LongList.of(key) : LongList.of();
         }
         LongArrayList selected = null;
         LongList keys = retained.keys();
@@ -219,6 +227,9 @@ public final class RouteStream {
     }
 
     public LongList forgets(long tick) {
+        if (leaving.isEmpty()) {
+            return LongList.of();
+        }
         LongArrayList forgotten = null;
         ObjectIterator<Long2LongMap.Entry> iterator = leaving.long2LongEntrySet().iterator();
         while (iterator.hasNext()) {
@@ -247,9 +258,26 @@ public final class RouteStream {
      * waiting for light is passed over rather than holding back the ready columns behind it.
      */
     public LongList plan(int chunkBudget, LongPredicate sendable) {
+        if (chunkBudget <= 0) {
+            return LongList.of();
+        }
         LongArrayList selected = null;
         LongList keys = retained.keys();
-        for (int index = 0; index < keys.size() && (selected == null || selected.size() < chunkBudget); index++) {
+        // Only skip past first deliveries. Edits can affect any retained column, including the
+        // prefix. Columns waiting on generation, lighting or the byte budget must be retried.
+        while (firstUnsent < keys.size()) {
+            long key = keys.getLong(firstUnsent);
+            if (!present(key) && needs(key)) {
+                break;
+            }
+            firstUnsent++;
+        }
+        if (firstUnsent == keys.size() && dirty.size() == 1) {
+            long key = dirty.iterator().nextLong();
+            return needs(key) && sendable.test(key) ? LongList.of(key) : LongList.of();
+        }
+        int start = dirty.isEmpty() ? firstUnsent : 0;
+        for (int index = start; index < keys.size() && (selected == null || selected.size() < chunkBudget); index++) {
             long key = keys.getLong(index);
             if (!needs(key) || !sendable.test(key)) {
                 continue;
@@ -271,6 +299,7 @@ public final class RouteStream {
     }
 
     public void clear() {
+        firstUnsent = 0;
         version++;
         delivered.clear();
         dirty.clear();
