@@ -777,6 +777,7 @@ public final class ClientSeamlessTravel {
         ClientLevel target = arm == null ? null : residents.level(arm.levelHandle());
         if (target != null && target != minecraft.level) {
             prepareSwap();
+            ResidentLighting.prepare(residents, target);
             var sample = ClientPlacedTravel.sample(arm);
             if (sample != null) {
                 var facing = ClientPlacedTravel.facing(sample, arm, MinecraftGravity.frame(player), camera.yRot(), camera.xRot());

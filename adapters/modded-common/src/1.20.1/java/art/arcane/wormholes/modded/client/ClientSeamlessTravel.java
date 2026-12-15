@@ -718,6 +718,7 @@ public final class ClientSeamlessTravel {
         TravelMessage.TravelBegin arm = nearestResident(minecraft.level, player);
         ClientLevel target = arm == null ? null : residents.level(arm.levelHandle());
         if (target != null && target != minecraft.level) {
+            ResidentLighting.prepare(residents, target);
             var sample = ClientPlacedTravel.sample(arm);
             Vec3 point = sample == null ? ClientTravelMotion.point(arm.sourceToDestination(), camera.getPosition())
                 : ClientPlacedTravel.camera(sample, camera.getPosition());

@@ -58,6 +58,7 @@ List<String> forgeCoveredClientTestClasses = [
     'art.arcane.wormholes.modded.client.ResidentLevelsOpenCloseTest',
     'art.arcane.wormholes.modded.client.ResidentLevelsClientWorldTest',
     'art.arcane.wormholes.modded.client.ResidentLevelsRoutingTest',
+    'art.arcane.wormholes.modded.client.ResidentLightingTest',
     'art.arcane.wormholes.modded.client.ResidentLevelsMemoryBudgetTest',
     'art.arcane.wormholes.modded.client.StraddleClientTest',
     'art.arcane.wormholes.modded.seamless.RemoteViewerPairingTest',
