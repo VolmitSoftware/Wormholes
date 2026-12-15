@@ -43,8 +43,13 @@ abstract class RendererMixinProbe extends FabricLauncherBase {
     }
 
     /** Keep nested classes and package-private collaborators in the same loader as the patched class. */
-    static ClassLoader transformFamily(String target, String prefix, String family) throws Exception {
-        byte[] transformed = transform(target, prefix);
+    static ClassLoader transformFamily(String target, String prefix, String family, String... related) throws Exception {
+        IMixinTransformer transformer = boot(prefix);
+        var transformed = new HashMap<String, byte[]>();
+        transformed.put(target, transform(target, transformer));
+        for (String name : related) {
+            transformed.put(name, transform(name, transformer));
+        }
         return new ClassLoader(RendererMixinProbe.class.getClassLoader()) {
             @Override
             protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
@@ -53,7 +58,8 @@ abstract class RendererMixinProbe extends FabricLauncherBase {
                     Class<?> cls = findLoadedClass(name);
                     if (cls == null) {
                         try {
-                            byte[] bytes = name.equals(target) ? transformed : RendererMixinProbe.bytes(name);
+                            byte[] bytes = transformed.get(name);
+                            if (bytes == null) bytes = RendererMixinProbe.bytes(name);
                             if (bytes == null) throw new ClassNotFoundException(name);
                             cls = defineClass(name, bytes, 0, bytes.length);
                         } catch (Exception failure) {
@@ -68,6 +74,10 @@ abstract class RendererMixinProbe extends FabricLauncherBase {
     }
 
     static byte[] transform(String target, String prefix) throws Exception {
+        return transform(target, boot(prefix));
+    }
+
+    private static IMixinTransformer boot(String prefix) {
         ClassLoader loader = RendererMixinProbe.class.getClassLoader();
         setProperties(new HashMap<>());
         setLauncher((FabricLauncher) Proxy.newProxyInstance(loader, new Class<?>[]{FabricLauncher.class},
@@ -84,7 +94,10 @@ abstract class RendererMixinProbe extends FabricLauncherBase {
         MixinExtrasBootstrap.init();
         Mixins.addConfiguration(CONFIG);
         finishMixinBootstrapping();
-        var transformer = (IMixinTransformer) MixinEnvironment.getCurrentEnvironment().getActiveTransformer();
+        return (IMixinTransformer) MixinEnvironment.getCurrentEnvironment().getActiveTransformer();
+    }
+
+    private static byte[] transform(String target, IMixinTransformer transformer) throws Exception {
         byte[] input = bytes(target);
         if (input == null) throw new AssertionError("Missing target " + target);
         byte[] output = transformer.transformClassBytes(target, target, input);

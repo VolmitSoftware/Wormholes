@@ -15,5 +15,6 @@ cd "$probe/../../../../.."
 cd "$scratch"
 jdk="$(cat javaHome)"
 cp="$mod:$(cat classpath)"
-"$jdk/bin/javac" -proc:none -cp "$cp" -d . "$probe/../RendererMixinProbe.java" "$probe/ArrivalTerrainProbe.java"
+"$jdk/bin/javac" -proc:none -cp "$cp" -d . "$probe/../RendererMixinProbe.java" "$probe"/*.java
 "$jdk/bin/java" -cp ".:$cp" ArrivalTerrainProbe
+"$jdk/bin/java" -cp ".:$cp" ArrivalColumnProbe
