@@ -17,15 +17,19 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
+import org.joml.Vector4d;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -106,6 +110,58 @@ public class ArrivalVisibilityTest extends MinecraftTestBase {
         down.prepare(high.x, high.y, high.z);
         VanillaTerrainBackend.discover(area, down, null, high, visible, nearby);
         assertEquals(List.of(top), visible);
+    }
+
+    @Test
+    public void clippedBandsMatchIndividualSectionsAcrossVerticalViewsAndPartialHeightBands() {
+        when(area.getViewDistance()).thenReturn(3);
+        when(area.minSectionY()).thenReturn(-5);
+        when(area.maxSectionY()).thenReturn(5);
+        Vec3 eye = new Vec3(7.25, 2.125, 12.75);
+        List<RenderSection> all = new ArrayList<>();
+        for (int x = -1; x <= 1; x++) {
+            for (int z = -2; z <= 1; z++) {
+                for (int y = -5; y <= 5; y++) {
+                    all.add(section(x, y, z, true));
+                }
+            }
+        }
+        // Keep the positive corner of each box on this side of a tilted portal's plane.
+        var plane = new Vector4d(1, -0.75, 0.25, -8);
+        for (float pitch : new float[]{-1.56f, -0.4f, 0, 0.8f, 1.56f}) {
+            for (boolean mirror : new boolean[]{true, false}) {
+                var view = new Matrix4f().rotationXYZ(pitch, -0.37f, 0.43f).scale(mirror ? -1 : 1, 1, 1);
+                var clip = new Frustum(view, new Matrix4f().perspective(1.2f, 1.6f, 0.05f, 512));
+                clip.prepare(eye.x, eye.y, eye.z);
+                List<RenderSection> expected = all.stream().filter(section -> {
+                    var box = section.getBoundingBox();
+                    return clip.isVisible(box) && box.maxX - 0.75 * box.minY + 0.25 * box.maxZ >= 8;
+                }).sorted(Comparator.comparingDouble(section -> section.getBoundingBox().getCenter().distanceToSqr(eye))).toList();
+                assertTrue(!expected.isEmpty() && expected.size() < all.size());
+                visible.clear();
+                nearby.clear();
+                VanillaTerrainBackend.discover(area, clip, plane, eye, visible, nearby);
+                assertEquals(expected, visible);
+                assertEquals(expected.stream().filter(section -> section.getBoundingBox().distanceToSqr(eye) <= 32 * 32).toList(), nearby);
+            }
+        }
+    }
+
+    @Test
+    public void aCustomFrustumCanRejectAnIndividualSectionWithinAnOtherwiseVisibleBand() {
+        when(area.minSectionY()).thenReturn(-2);
+        when(area.maxSectionY()).thenReturn(1);
+        when(area.getViewDistance()).thenReturn(2);
+        var accepted = section(0, -1, -1, true);
+        var rejected = section(0, 0, -1, true);
+        var custom = new Frustum(frustum) {
+            @Override
+            public boolean isVisible(AABB box) {
+                return box != rejected.getBoundingBox();
+            }
+        };
+        VanillaTerrainBackend.discover(area, custom, null, camera.position(), visible, nearby);
+        assertEquals(List.of(accepted), visible);
     }
 
     private void cross() {

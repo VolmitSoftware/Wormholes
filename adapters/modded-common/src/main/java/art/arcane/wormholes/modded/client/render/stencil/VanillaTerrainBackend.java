@@ -21,8 +21,10 @@ import net.minecraft.client.renderer.state.level.ChunkLoadingRenderState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ChunkTrackingView;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.joml.FrustumIntersection;
 import org.joml.Vector4dc;
 
 import java.util.ArrayDeque;
@@ -31,6 +33,7 @@ import java.util.concurrent.Future;
 
 public final class VanillaTerrainBackend implements TerrainBackend {
     public static final VanillaTerrainBackend INSTANCE = new VanillaTerrainBackend();
+    private static final int BAND_HEIGHT = 4;
     private static final double NEARBY_BLOCKS = 32.0D;
 
     private final Deque<LayerPreparation> layers = new ArrayDeque<>();
@@ -195,34 +198,56 @@ public final class VanillaTerrainBackend implements TerrainBackend {
                 if (eye != null && !ChunkTrackingView.isInViewDistance(eye.x(), eye.z(), radius, x, z)) {
                     continue;
                 }
-                AABB column = new AABB(x << 4, bottom << 4, z << 4,
-                    (x + 1) << 4, (top + 1) << 4, (z + 1) << 4);
+                int minX = x << 4;
+                int minZ = z << 4;
+                AABB column = new AABB(minX, bottom << 4, minZ, minX + 16, (top + 1) << 4, minZ + 16);
                 if (!frustum.isVisible(column) || plane != null && clipped(column, plane)) {
                     continue;
                 }
-                for (int y = bottom; y <= top; y++) {
-                    SectionRenderDispatcher.RenderSection section = area.getRenderSectionAt(cursor.set(x << 4, y << 4, z << 4));
-                    if (section == null || section.getSectionNode() != SectionPos.asLong(x, y, z)) {
+                // Most columns only intersect part of the view. Reject whole bands before looking up
+                // their sections, but keep each modded frustum's own per-section visibility test.
+                for (int low = bottom; low <= top; low += BAND_HEIGHT) {
+                    int high = Math.min(top, low + BAND_HEIGHT - 1);
+                    int hit = band(frustum, plane, minX, low << 4, minZ, (high + 1) << 4);
+                    boolean inside = hit == FrustumIntersection.INSIDE;
+                    if (!inside && hit != FrustumIntersection.INTERSECT) {
                         continue;
                     }
-                    AABB bounds = section.getBoundingBox();
-                    if (!frustum.isVisible(bounds) || plane != null && clipped(bounds, plane)) {
-                        continue;
-                    }
-                    boolean near = bounds.distanceToSqr(camera) <= NEARBY_BLOCKS * NEARBY_BLOCKS;
-                    // During handoff, don't enqueue a whole frustum of cold builds ahead of vanilla's occlusion result.
-                    if (plane == null && !near && section.getSectionMesh() == CompiledSectionMesh.UNCOMPILED) {
-                        continue;
-                    }
-                    visible.add(section);
-                    if (near) {
-                        nearby.add(section);
+                    for (int y = low; y <= high; y++) {
+                        SectionRenderDispatcher.RenderSection section = area.getRenderSectionAt(cursor.set(minX, y << 4, minZ));
+                        if (section == null || section.getSectionNode() != SectionPos.asLong(x, y, z)) {
+                            continue;
+                        }
+                        AABB bounds = section.getBoundingBox();
+                        if ((!inside && !frustum.isVisible(bounds)) || (plane != null && clipped(bounds, plane))) {
+                            continue;
+                        }
+                        boolean near = bounds.distanceToSqr(camera) <= NEARBY_BLOCKS * NEARBY_BLOCKS;
+                        // During handoff, don't enqueue a whole frustum of cold builds ahead of vanilla's occlusion result.
+                        if (plane == null && !near && section.getSectionMesh() == CompiledSectionMesh.UNCOMPILED) {
+                            continue;
+                        }
+                        visible.add(section);
+                        if (near) {
+                            nearby.add(section);
+                        }
                     }
                 }
             }
         }
         SectionOrder.sort(visible, section -> section.getBoundingBox().getCenter().distanceToSqr(camera));
         SectionOrder.sort(nearby, section -> section.getBoundingBox().getCenter().distanceToSqr(camera));
+    }
+
+    private static int band(Frustum frustum, Vector4dc plane, int x, int bottom, int z, int top) {
+        if (plane != null && clipped(new AABB(x, bottom, z, x + 16, top, z + 16), plane)) {
+            return FrustumIntersection.OUTSIDE;
+        }
+        if (frustum.getClass() != Frustum.class) {
+            return FrustumIntersection.INTERSECT;
+        }
+        // Minecraft takes an inclusive block box and adds one to each maximum before testing.
+        return frustum.cubeInFrustum(new BoundingBox(x, bottom, z, x + 15, top - 1, z + 15));
     }
 
     private static boolean clipped(AABB bounds, Vector4dc plane) {
