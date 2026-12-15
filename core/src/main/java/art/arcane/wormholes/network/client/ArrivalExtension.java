@@ -66,6 +66,11 @@ public final class ArrivalExtension implements ViewStreamExtension<ArrivalMessag
     }
 
     @Override
+    public boolean supportsFramedWrites() {
+        return true;
+    }
+
+    @Override
     public void encode(ArrivalMessage message, ViewStreamWriter out) throws ViewStreamProtocolException {
         uuid(out, message.token());
         out.i64(message.revision());

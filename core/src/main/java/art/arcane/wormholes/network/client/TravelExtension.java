@@ -113,6 +113,11 @@ public final class TravelExtension implements ViewStreamExtension<TravelMessage>
     }
 
     @Override
+    public boolean supportsFramedWrites() {
+        return true;
+    }
+
+    @Override
     public void encode(TravelMessage message, ViewStreamWriter out) throws ViewStreamProtocolException {
         switch (message) {
             case TravelMessage.TravelBegin begin -> {
