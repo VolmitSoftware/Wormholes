@@ -14,6 +14,7 @@ import art.arcane.wormholes.Wormholes;
 import art.arcane.wormholes.chunk.BukkitChunkLeaseProvider;
 import art.arcane.wormholes.chunk.presend.ChunkPreSendSettings;
 import art.arcane.wormholes.network.client.ArrivalMessage;
+import art.arcane.wormholes.network.client.ArrivalMessage.Chunk.Fragment;
 import art.arcane.wormholes.network.client.ArrivalPreparedState;
 import art.arcane.wormholes.network.client.TravelMessage;
 import art.arcane.wormholes.render.clientview.BukkitClientView;
@@ -308,17 +309,16 @@ public final class BukkitArrivalPreparation {
 
     private boolean sendColumn(Stage stage, ChunkPosition position, Column payload) {
         while (stage.fragment < payload.fragments.length) {
-            byte[] fragment = payload.fragments[stage.fragment];
+            Fragment fragment = payload.fragments[stage.fragment];
             long started = nanos.getAsLong();
-            if (!claimSend(stage, started, fragment.length)) {
+            if (!claimSend(stage, started, fragment.length())) {
                 if (stage.closed.get()) return false;
                 if (!FoliaScheduler.runEntity(plugin, stage.player, () -> resume(stage), 1L, () -> forget(stage))) {
                     forget(stage);
                 }
                 return false;
             }
-            ArrivalMessage.Chunk message = new ArrivalMessage.Chunk(stage.token, 1, position.x(), position.z(),
-                stage.fragment, payload.fragments.length, payload.length, fragment);
+            ArrivalMessage.Chunk message = new ArrivalMessage.Chunk(stage.token, 1, position.x(), position.z(), fragment);
             boolean sent = views.sendArrival(stage.player, message);
             finishSend(started);
             if (!sent || stage.closed.get()) {
@@ -718,16 +718,9 @@ public final class BukkitArrivalPreparation {
 
     private record Destination(UUID worldId, int centerX, int centerZ) {}
 
-    // Split once at capture. Message construction still copies each fragment for the individual sink.
-    private record Column(int length, byte[][] fragments) {
+    private record Column(int length, Fragment[] fragments) {
         static Column split(byte[] payload) {
-            int size = ArrivalMessage.FRAGMENT_BYTES;
-            if (payload.length <= size) return new Column(payload.length, new byte[][]{payload});
-            byte[][] fragments = new byte[Math.ceilDiv(payload.length, size)][];
-            for (int i = 0; i < fragments.length; i++) {
-                fragments[i] = Arrays.copyOfRange(payload, i * size, Math.min(payload.length, (i + 1) * size));
-            }
-            return new Column(payload.length, fragments);
+            return new Column(payload.length, Fragment.split(payload));
         }
     }
 

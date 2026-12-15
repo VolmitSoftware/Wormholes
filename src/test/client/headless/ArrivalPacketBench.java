@@ -29,6 +29,7 @@ public final class ArrivalPacketBench {
     private static void measure(int length, boolean plugin) throws Exception {
         byte[] payload = new byte[length];
         for (int i = 0; i < length; i++) payload[i] = (byte) (31 * i + 11);
+        var shared = plugin ? ArrivalMessage.Chunk.Fragment.split(payload)[0] : null;
         int repeats = Math.max(256, Math.min(131072, (16 << 20) / length));
         long[] times = new long[17];
         long[] sizes = new long[times.length];
@@ -39,7 +40,7 @@ public final class ArrivalPacketBench {
             long start = System.nanoTime();
             for (int i = 0; i < repeats; i++) {
                 if (plugin) {
-                    var chunk = new ArrivalMessage.Chunk(TOKEN, 1, 32, 0, 0, 1, length, payload);
+                    var chunk = new ArrivalMessage.Chunk(TOKEN, 1, 32, 0, shared);
                     byte[] frame = CODEC.encodeS2C(ArrivalExtension.INSTANCE.wrap(chunk), i, 0);
                     total += frame[frame.length - 1] + frame.length;
                 } else {

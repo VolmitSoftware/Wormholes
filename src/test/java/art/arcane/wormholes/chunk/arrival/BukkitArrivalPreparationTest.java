@@ -40,6 +40,7 @@ import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -493,10 +494,13 @@ final class BukkitArrivalPreparationTest {
             fixture.chunkSize(bytes);
             Map<Player, Integer> received = new IdentityHashMap<>();
             Map<Player, Integer> perTick = new IdentityHashMap<>();
+            var fragments = new ArrivalMessage.Chunk.Fragment[25 * 3];
             doAnswer(call -> {
                 Player viewer = call.getArgument(0);
                 ArrivalMessage.Chunk chunk = call.getArgument(1);
                 int index = received.merge(viewer, 1, Integer::sum) - 1;
+                if (fragments[index] == null) fragments[index] = chunk.fragment();
+                assertSame(fragments[index], chunk.fragment());
                 assertEquals(index % 3, chunk.fragmentIndex());
                 assertEquals(3, chunk.fragmentCount());
                 assertEquals(bytes, chunk.totalBytes());

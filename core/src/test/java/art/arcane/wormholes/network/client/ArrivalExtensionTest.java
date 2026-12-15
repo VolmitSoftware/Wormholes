@@ -5,6 +5,7 @@ import art.arcane.optics.stream.ViewStreamMessage;
 import art.arcane.optics.stream.ViewStreamProtocolException;
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
@@ -37,6 +38,39 @@ public class ArrivalExtensionTest {
         assertArrayEquals(new byte[]{3, 7, 12}, ((ArrivalMessage.Chunk) decoded.payload()).payload());
         assertThrows(IllegalArgumentException.class, () -> new ArrivalMessage.Chunk(token, 1, 12, -24, 0, 1,
             ArrivalMessage.MAX_CHUNK_BYTES + 1, new byte[]{1}));
+    }
+
+    @Test
+    public void eachReaderKeepsItsOwnEnvelopeAndCanNeverMutateTheSharedSnapshot() throws Exception {
+        int size = ArrivalMessage.FRAGMENT_BYTES;
+        for (int bytes : new int[]{1, size - 1, size, size + 1, 2 * size, ArrivalMessage.MAX_CHUNK_BYTES}) {
+            var source = new byte[bytes];
+            new java.util.Random(bytes).nextBytes(source);
+            var saved = source.clone();
+            var fragments = ArrivalMessage.Chunk.Fragment.split(source);
+            Arrays.fill(source, (byte) 0);
+            for (int i = 0; i < fragments.length; i++) {
+                var first = new ArrivalMessage.Chunk(token, 1, -11, 15, fragments[i]);
+                var second = new ArrivalMessage.Chunk(new UUID(bytes, i), 2, -11, 15, fragments[i]);
+                Arrays.fill(first.payload(), (byte) 1);
+                var expected = Arrays.copyOfRange(saved, i * size, Math.min(bytes, (i + 1) * size));
+                assertEquals(expected.length, fragments[i].length());
+                for (var packet : List.of(first, second)) {
+                    var frame = codec.encodeS2C(ArrivalExtension.INSTANCE.wrap(packet), 2, 0);
+                    var copy = (ViewStreamMessage.Extension) codec.decodeS2C(frame, ClientViewExtensions.ARRIVAL_PREPARATION).message();
+                    var received = (ArrivalMessage.Chunk) copy.payload();
+                    assertEquals(packet.token(), received.token());
+                    assertEquals(packet.revision(), received.revision());
+                    assertEquals(i, received.fragmentIndex());
+                    assertEquals(fragments.length, received.fragmentCount());
+                    assertEquals(bytes, received.totalBytes());
+                    assertArrayEquals(expected, received.payload());
+                }
+            }
+        }
+        assertThrows(IllegalArgumentException.class, () -> ArrivalMessage.Chunk.Fragment.split(new byte[0]));
+        assertThrows(IllegalArgumentException.class,
+            () -> ArrivalMessage.Chunk.Fragment.split(new byte[ArrivalMessage.MAX_CHUNK_BYTES + 1]));
     }
 
     @Test

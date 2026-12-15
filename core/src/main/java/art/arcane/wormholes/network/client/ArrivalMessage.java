@@ -1,5 +1,6 @@
 package art.arcane.wormholes.network.client;
 
+import java.util.Arrays;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -71,38 +72,85 @@ public sealed interface ArrivalMessage {
         }
     }
 
-    record Chunk(UUID token, long revision, int x, int z, int fragmentIndex, int fragmentCount, int totalBytes,
-                 byte[] payload) implements ArrivalMessage {
+    /** Only the envelope belongs to a viewer. A captured fragment can be reused for every reader. */
+    record Chunk(UUID token, long revision, int x, int z, Fragment fragment) implements ArrivalMessage {
         public Chunk {
             identity(token, revision);
-            Objects.requireNonNull(payload, "payload");
-            if (Math.abs((long) x) > 1_875_000 || Math.abs((long) z) > 1_875_000
-                || totalBytes < 1 || totalBytes > MAX_CHUNK_BYTES
-                || fragmentCount != (totalBytes + FRAGMENT_BYTES - 1) / FRAGMENT_BYTES
-                || fragmentIndex < 0 || fragmentIndex >= fragmentCount
-                || payload.length != Math.min(FRAGMENT_BYTES, totalBytes - fragmentIndex * FRAGMENT_BYTES)) {
-                throw new IllegalArgumentException("Invalid arrival chunk fragment");
+            Objects.requireNonNull(fragment, "fragment");
+            if (Math.abs((long) x) > 1_875_000 || Math.abs((long) z) > 1_875_000) {
+                throw new IllegalArgumentException("Invalid arrival chunk position");
             }
-            payload = payload.clone();
+        }
+
+        public Chunk(UUID token, long revision, int x, int z, int fragmentIndex, int fragmentCount, int totalBytes, byte[] payload) {
+            this(token, revision, x, z, new Fragment(fragmentIndex, fragmentCount, totalBytes, payload, 0, payload.length));
+        }
+
+        public int fragmentIndex() {
+            return fragment.index;
+        }
+
+        public int fragmentCount() {
+            return fragment.count;
+        }
+
+        public int totalBytes() {
+            return fragment.totalBytes;
         }
 
         void writePayload(ViewStreamWriter out) {
-            out.u16(payload.length);
-            out.bytes(payload);
+            out.u16(fragment.length());
+            out.bytes(fragment.payload);
         }
 
         void copyPayloadTo(byte[] destination) {
-            System.arraycopy(payload, 0, destination, fragmentIndex * FRAGMENT_BYTES, payload.length);
+            System.arraycopy(fragment.payload, 0, destination, fragment.index * FRAGMENT_BYTES, fragment.length());
         }
 
-        @Override
         public byte[] payload() {
-            return payload.clone();
+            return fragment.payload.clone();
         }
 
         @Override
         public int id() {
             return CHUNK;
+        }
+
+        public static final class Fragment {
+            private final int index;
+            private final int count;
+            private final int totalBytes;
+            private final byte[] payload;
+
+            private Fragment(int index, int count, int totalBytes, byte[] source, int offset, int length) {
+                if (totalBytes < 1 || totalBytes > MAX_CHUNK_BYTES
+                    || count != (totalBytes + FRAGMENT_BYTES - 1) / FRAGMENT_BYTES
+                    || index < 0 || index >= count || length != Math.min(FRAGMENT_BYTES, totalBytes - index * FRAGMENT_BYTES)) {
+                    throw new IllegalArgumentException("Invalid arrival chunk fragment");
+                }
+                this.index = index;
+                this.count = count;
+                this.totalBytes = totalBytes;
+                this.payload = Arrays.copyOfRange(source, offset, offset + length);
+            }
+
+            public static Fragment[] split(byte[] column) {
+                if (column.length < 1 || column.length > MAX_CHUNK_BYTES) {
+                    throw new IllegalArgumentException("Invalid arrival chunk size " + column.length);
+                }
+                int count = (column.length + FRAGMENT_BYTES - 1) / FRAGMENT_BYTES;
+                Fragment[] fragments = new Fragment[count];
+                for (int i = 0; i < count; i++) {
+                    int offset = i * FRAGMENT_BYTES;
+                    int length = Math.min(FRAGMENT_BYTES, column.length - offset);
+                    fragments[i] = new Fragment(i, count, column.length, column, offset, length);
+                }
+                return fragments;
+            }
+
+            public int length() {
+                return payload.length;
+            }
         }
     }
 
