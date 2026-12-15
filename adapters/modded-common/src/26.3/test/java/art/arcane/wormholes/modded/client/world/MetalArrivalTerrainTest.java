@@ -10,6 +10,7 @@ import net.minecraft.client.renderer.chunk.RenderRegionCache;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection;
 import net.minecraft.core.SectionPos;
+import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.phys.Vec3;
 import org.junit.Before;
 import org.junit.Test;
@@ -22,6 +23,7 @@ public class MetalArrivalTerrainTest extends MinecraftTestBase {
     private final SectionPos head = SectionPos.of(eye);
     private final SectionPos floor = SectionPos.of(eye.subtract(0, 2, 0));
     private final ClientLevel level = mock(ClientLevel.class);
+    private final LevelLightEngine light = mock(LevelLightEngine.class);
     private final LevelRenderer renderer = mock(LevelRenderer.class);
     private final SectionRenderDispatcher dispatcher = mock(SectionRenderDispatcher.class);
     private final ViewArea area = mock(ViewArea.class);
@@ -32,6 +34,8 @@ public class MetalArrivalTerrainTest extends MinecraftTestBase {
         when(renderer.viewArea()).thenReturn(area);
         when(renderer.sectionRenderDispatcher()).thenReturn(dispatcher);
         when(level.hasChunk(head.x(), head.z())).thenReturn(true);
+        when(level.getLightEngine()).thenReturn(light);
+        when(light.lightOnInColumn(anyLong())).thenReturn(true);
     }
 
     private RenderSection section(SectionPos pos, boolean lit) {
@@ -43,6 +47,37 @@ public class MetalArrivalTerrainTest extends MinecraftTestBase {
         when(updates.getDirtyState(pos.asLong())).thenReturn(state);
         when(updates.hasAllNeighbors(level, pos.asLong())).thenReturn(lit);
         return result;
+    }
+
+    @Test
+    public void aFreshViewRequiresTheCenterColumnAndItsLightEvenWithEightReadyNeighbours() {
+        RenderSection room = section(head, true);
+        when(updates.getDirtyState(head.asLong()).isDirty()).thenReturn(true);
+        when(level.hasChunk(head.x(), head.z())).thenReturn(false, true);
+        when(light.lightOnInColumn(SectionPos.getZeroNode(head.asLong()))).thenReturn(false, true);
+        var arrival = new MetalArrivalTerrain();
+        try (var regions = mockConstruction(RenderRegionCache.class)) {
+            arrival.prepare(level, renderer, updates, eye, 1);
+            arrival.prepare(level, renderer, updates, eye, 2);
+            verify(room, never()).compileAsync(any());
+            verify(updates.getDirtyState(head.asLong()), never()).setNotDirty();
+            arrival.prepare(level, renderer, updates, eye, 3);
+            verify(room).compileAsync(any());
+        }
+    }
+
+    @Test
+    public void aTrackerSwapWithinATickRescansTheLanding() {
+        RenderSection room = section(head, true);
+        var replacement = mock(SectionUpdateTracker.class);
+        when(replacement.getDirtyState(head.asLong())).thenReturn(mock(SectionUpdateTracker.SectionDirtyState.class));
+        when(replacement.hasAllNeighbors(level, head.asLong())).thenReturn(true);
+        var arrival = new MetalArrivalTerrain();
+        try (var regions = mockConstruction(RenderRegionCache.class)) {
+            arrival.prepare(level, renderer, updates, eye, 1);
+            arrival.prepare(level, renderer, replacement, eye, 1);
+            verify(room, times(2)).compileAsync(any());
+        }
     }
 
     @Test

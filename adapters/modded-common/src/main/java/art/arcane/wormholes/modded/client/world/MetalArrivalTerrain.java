@@ -15,17 +15,20 @@ final class MetalArrivalTerrain {
     private int lastTick;
     private SectionPos center;
     private ViewArea area;
+    private SectionUpdateTracker tracker;
 
     void prepare(ClientLevel level, LevelRenderer renderer, SectionUpdateTracker updates, Vec3 eye, int tick) {
         ViewArea view = renderer.viewArea();
         SectionRenderDispatcher dispatcher = renderer.sectionRenderDispatcher();
         if (view == null || dispatcher == null || updates == null) {
+            area = null;
             return;
         }
         SectionPos next = SectionPos.of(eye);
-        if (view != area || tick != lastTick || !next.equals(center)) {
-            boolean fresh = view != area;
+        boolean fresh = view != area || updates != tracker;
+        if (fresh || tick != lastTick || !next.equals(center)) {
             area = view;
+            tracker = updates;
             lastTick = tick;
             center = next;
             position(view, dispatcher, updates, eye);
@@ -40,7 +43,7 @@ final class MetalArrivalTerrain {
                 }
                 var state = updates.getDirtyState(node);
                 if (state == null || !state.isDirty() && (!fresh || section.getSectionMesh() != CompiledSectionMesh.UNCOMPILED)
-                    || !updates.hasAllNeighbors(level, node)) {
+                    || !level.hasChunk(pos.x(), pos.z()) || !lit(level, updates, node)) {
                     continue;
                 }
                 section.compileAsync(regions.createRegion(level, node));
@@ -71,12 +74,16 @@ final class MetalArrivalTerrain {
             var state = updates.getDirtyState(pos.asLong());
             if (state != null) {
                 section.compileSync(regions.createRegion(level, pos.asLong()));
-                if (updates.hasAllNeighbors(level, pos.asLong())) {
+                if (lit(level, updates, pos.asLong())) {
                     state.setNotDirty();
                 }
             }
         }
         upload(dispatcher);
+    }
+
+    private static boolean lit(ClientLevel level, SectionUpdateTracker updates, long node) {
+        return level.getLightEngine().lightOnInColumn(SectionPos.getZeroNode(node)) && updates.hasAllNeighbors(level, node);
     }
 
     private static void position(ViewArea area, SectionRenderDispatcher dispatcher, SectionUpdateTracker updates, Vec3 eye) {
