@@ -171,6 +171,11 @@ public final class ClientWorldLoader {
         mainLevel = destination;
     }
 
+    static boolean compiling(SectionRenderDispatcher.RenderSection section, boolean submitted) {
+        // Earlier renderers cancel the previous compile on resubmission and expose no task status.
+        return submitted;
+    }
+
     public static void retainArrivalGeometry(ClientLevel level) {
         ArrivalExtractorAccess access = (ArrivalExtractorAccess) worldRenderer(level).extractor;
         access.wormholes$arrivalGeometryReset(false);

@@ -17,30 +17,25 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ViewArea;
 import net.minecraft.client.renderer.chunk.ChunkRenderDispatcher;
 import net.minecraft.client.renderer.chunk.RenderRegionCache;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
 /** Compiles the terrain of a prepared arrival level in its own renderer ahead of the crossing. */
 public final class PreparedTerrainRenderer implements ClientArrivalPreparation.Terrain {
     private static final boolean SODIUM = WormholesRenderers.installed(WormholesRenderers.SODIUM);
     private static final boolean IRIS = WormholesRenderers.installed(WormholesRenderers.IRIS);
-    private static final int BUILDS_PER_TICK = 4;
 
     private final ClientLevel level;
     private final Vec3 camera;
     private final int centerX;
     private final int centerZ;
     private final int renderRadius;
-    private final List<Long> required = new ArrayList<>();
-    private final Set<Long> submitted = new HashSet<>();
+    private final PreparedSections required = new PreparedSections();
     private boolean initialized;
     private long allocated;
 
@@ -56,10 +51,7 @@ public final class PreparedTerrainRenderer implements ClientArrivalPreparation.T
     public void prepare() {
         if (!initialized) {
             collectSections();
-            if (!SODIUM) {
-                viewArea().repositionCamera(camera.x, camera.z);
-                dispatcher().setCamera(camera);
-            }
+            required.order(SectionPos.of(camera));
             initialized = true;
         }
         if (SODIUM) {
@@ -68,23 +60,27 @@ public final class PreparedTerrainRenderer implements ClientArrivalPreparation.T
             return;
         }
         ChunkRenderDispatcher dispatcher = dispatcher();
+        var area = viewArea();
+        if (area == null || dispatcher == null) {
+            return;
+        }
+        if (!required.bound(area)) {
+            area.repositionCamera(camera.x, camera.z);
+            dispatcher.setCamera(camera);
+        }
         RenderRegionCache regions = new RenderRegionCache();
-        int scheduled = 0;
-        for (long section : required) {
-            if (submitted.contains(section)) {
-                continue;
-            }
-            ChunkRenderDispatcher.RenderChunk render = section(section);
+        required.submit(area, dispatcher.getFreeBufferCount(), dispatcher.getToBatchCount(), (section, origin, submitted) -> {
+            ChunkRenderDispatcher.RenderChunk render = section(origin);
             if (render == null) {
                 throw new IllegalStateException("Prepared arrival section is outside the renderer view area");
             }
+            if (render.getCompiledChunk() != ChunkRenderDispatcher.CompiledChunk.UNCOMPILED || submitted && !render.isDirty()) {
+                return false;
+            }
             render.rebuildChunkAsync(dispatcher, regions);
             render.setNotDirty();
-            submitted.add(section);
-            if (++scheduled == BUILDS_PER_TICK) {
-                break;
-            }
-        }
+            return true;
+        });
         dispatcher.uploadAllPendingUploads();
         allocated = vanillaBytes();
         ClientWorldLoader.worldRenderer(level).rendered();
@@ -96,14 +92,14 @@ public final class PreparedTerrainRenderer implements ClientArrivalPreparation.T
             return false;
         }
         if (SODIUM) {
-            return SodiumArrivalTerrain.ready(renderer(), required);
+            return SodiumArrivalTerrain.ready(renderer(), required.nodes());
         }
         ChunkRenderDispatcher dispatcher = renderer().getChunkRenderDispatcher();
-        if (viewArea() == null || dispatcher == null || !dispatcher.isQueueEmpty() || submitted.size() != required.size()) {
+        if (viewArea() == null || dispatcher == null || !dispatcher.isQueueEmpty() || !required.submitted(viewArea())) {
             return false;
         }
-        for (long section : required) {
-            ChunkRenderDispatcher.RenderChunk render = section(section);
+        for (int i = 0; i < required.nodes().size(); i++) {
+            ChunkRenderDispatcher.RenderChunk render = section(required.origin(i));
             if (render == null || render.getCompiledChunk() == ChunkRenderDispatcher.CompiledChunk.UNCOMPILED) {
                 return false;
             }
@@ -148,9 +144,9 @@ public final class PreparedTerrainRenderer implements ClientArrivalPreparation.T
         return renderer().getChunkRenderDispatcher();
     }
 
-    private ChunkRenderDispatcher.RenderChunk section(long section) {
-        ChunkRenderDispatcher.RenderChunk render = ((PreparedViewAreaAccess) viewArea()).wormholes$section(SectionPos.of(section).origin());
-        return render != null && render.getOrigin().equals(SectionPos.of(section).origin()) ? render : null;
+    private ChunkRenderDispatcher.RenderChunk section(BlockPos origin) {
+        ChunkRenderDispatcher.RenderChunk render = ((PreparedViewAreaAccess) viewArea()).wormholes$section(origin);
+        return render != null && render.getOrigin().equals(origin) ? render : null;
     }
 
     private void collectSections() {
@@ -171,8 +167,8 @@ public final class PreparedTerrainRenderer implements ClientArrivalPreparation.T
 
     private long vanillaBytes() {
         long bytes = 0L;
-        for (long section : required) {
-            ChunkRenderDispatcher.RenderChunk render = section(section);
+        for (int i = 0; i < required.nodes().size(); i++) {
+            ChunkRenderDispatcher.RenderChunk render = section(required.origin(i));
             if (render == null || render.getCompiledChunk() == ChunkRenderDispatcher.CompiledChunk.UNCOMPILED) {
                 continue;
             }

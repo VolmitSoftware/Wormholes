@@ -19,26 +19,21 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
-import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
 public final class PreparedTerrainRenderer {
-    private static final boolean SODIUM = WormholesRenderers.installed(WormholesRenderers.SODIUM);
-    private static final boolean IRIS = WormholesRenderers.installed(WormholesRenderers.IRIS);
-    private static final int BUILDS_PER_TICK = 4;
+    private final boolean sodium = WormholesRenderers.installed(WormholesRenderers.SODIUM);
+    private final boolean iris = WormholesRenderers.installed(WormholesRenderers.IRIS);
 
     private final ClientLevel level;
     private final Vec3 camera;
     private final int centerX;
     private final int centerZ;
     private final int renderRadius;
-    private final List<Long> required = new ArrayList<>();
-    private final Set<Long> submitted = new HashSet<>();
+    private final PreparedSections required = new PreparedSections();
     private boolean initialized;
     private long allocated;
 
@@ -53,36 +48,44 @@ public final class PreparedTerrainRenderer {
     public void prepare() {
         if (!initialized) {
             collectSections();
+            required.order(SectionPos.of(camera));
             Minecraft minecraft = Minecraft.getInstance();
             renderer().invalidateCompiledGeometry(level, minecraft.options, minecraft.gameRenderer.mainCamera(), minecraft.getBlockColors());
-            renderer().viewArea().repositionCamera(SectionPos.of(camera));
-            renderer().sectionRenderDispatcher().setCameraPosition(camera);
-            ClientWorldLoader.retainArrivalGeometry(level);
+            if (sodium) {
+                renderer().viewArea().repositionCamera(SectionPos.of(camera));
+                renderer().sectionRenderDispatcher().setCameraPosition(camera);
+                ClientWorldLoader.retainArrivalGeometry(level);
+            }
             initialized = true;
         }
-        if (SODIUM) {
+        if (sodium) {
             ClientWorldLoader.prepareArrivalTerrain(level, camera);
             allocated = SodiumArrivalTerrain.bytes(renderer());
             return;
         }
         LevelRenderer renderer = renderer();
         SectionRenderDispatcher dispatcher = renderer.sectionRenderDispatcher();
+        var area = renderer.viewArea();
+        if (area == null || dispatcher == null) {
+            return;
+        }
+        if (!required.bound(area)) {
+            area.repositionCamera(SectionPos.of(camera));
+            dispatcher.setCameraPosition(camera);
+            ClientWorldLoader.retainArrivalGeometry(level);
+        }
         RenderRegionCache regions = new RenderRegionCache();
-        int scheduled = 0;
-        for (long section : required) {
-            if (submitted.contains(section)) {
-                continue;
-            }
-            SectionRenderDispatcher.RenderSection render = renderer.viewArea().getRenderSectionAt(SectionPos.of(section).origin());
+        required.submit(area, dispatcher.getFreeBufferCount(), dispatcher.getCompileQueueSize(), (section, origin, submitted) -> {
+            var render = area.getRenderSectionAt(origin);
             if (render == null || render.getSectionNode() != section) {
                 throw new IllegalStateException("Prepared arrival section is outside the renderer view area");
             }
-            render.compileAsync(regions.createRegion(level, section));
-            submitted.add(section);
-            if (++scheduled == BUILDS_PER_TICK) {
-                break;
+            if (ClientWorldLoader.compiling(render, submitted) || render.getSectionMesh() != CompiledSectionMesh.UNCOMPILED) {
+                return false;
             }
-        }
+            render.compileAsync(regions.createRegion(level, section));
+            return true;
+        });
         dispatcher.lock();
         try {
             dispatcher.uploadTerrainBuffersToGpu();
@@ -94,19 +97,20 @@ public final class PreparedTerrainRenderer {
     }
 
     public boolean ready() {
-        if (!initialized || IRIS && !IrisPipelines.arrivalReady(level)) {
+        if (!initialized || iris && !IrisPipelines.arrivalReady(level)) {
             return false;
         }
-        if (SODIUM) {
-            return SodiumArrivalTerrain.ready(renderer(), required);
+        if (sodium) {
+            return SodiumArrivalTerrain.ready(renderer(), required.nodes());
         }
         LevelRenderer renderer = renderer();
         if (renderer.viewArea() == null || renderer.sectionRenderDispatcher() == null
-            || !renderer.sectionRenderDispatcher().isQueueEmpty() || submitted.size() != required.size()) {
+            || !renderer.sectionRenderDispatcher().isQueueEmpty() || !required.submitted(renderer.viewArea())) {
             return false;
         }
-        for (long section : required) {
-            SectionRenderDispatcher.RenderSection render = renderer.viewArea().getRenderSectionAt(SectionPos.of(section).origin());
+        for (int i = 0; i < required.nodes().size(); i++) {
+            long section = required.nodes().getLong(i);
+            SectionRenderDispatcher.RenderSection render = renderer.viewArea().getRenderSectionAt(required.origin(i));
             if (render == null || render.getSectionNode() != section || !uploaded(render.getSectionMesh())) {
                 return false;
             }
@@ -122,13 +126,13 @@ public final class PreparedTerrainRenderer {
         if (!ready()) {
             throw new IllegalStateException("Arrival renderer is still building terrain");
         }
-        if (SODIUM) {
+        if (sodium) {
             SodiumArrivalTerrain.rebind(renderer(), target);
         }
     }
 
     public void adoptChunks(ClientLevel target) {
-        if (SODIUM) {
+        if (sodium) {
             SodiumArrivalTerrain.adoptChunks(renderer(), target);
         }
     }
@@ -175,8 +179,8 @@ public final class PreparedTerrainRenderer {
     private long vanillaBytes(LevelRenderer renderer) {
         long bytes = 0L;
         Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (long section : required) {
-            BlockPos origin = SectionPos.of(section).origin();
+        for (int i = 0; i < required.nodes().size(); i++) {
+            BlockPos origin = required.origin(i);
             SectionRenderDispatcher.RenderSection render = renderer.viewArea().getRenderSectionAt(origin);
             if (render == null || !uploaded(render.getSectionMesh())) {
                 continue;

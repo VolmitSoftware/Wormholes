@@ -193,6 +193,10 @@ public final class ClientWorldLoader {
         mainLevel = destination;
     }
 
+    static boolean compiling(SectionRenderDispatcher.RenderSection section, boolean submitted) {
+        return section.hasCompileTaskScheduled();
+    }
+
     public static void retainArrivalGeometry(ClientLevel level) {
         ArrivalExtractorAccess access = (ArrivalExtractorAccess) worldRenderer(level).extractor;
         access.wormholes$arrivalGeometryReset(false);
