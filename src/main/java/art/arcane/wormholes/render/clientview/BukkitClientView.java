@@ -533,12 +533,12 @@ public final class BukkitClientView implements ClientViewRouting {
 
         @Override
         public void onReset(ClientViewObserver peer) {
-            BukkitArrivalPreparation.disconnected(peer.id());
+            BukkitArrivalPreparation.disconnected(peer.player());
         }
 
         @Override
         public void onClose(ClientViewObserver peer) {
-            BukkitArrivalPreparation.disconnected(peer.id());
+            BukkitArrivalPreparation.disconnected(peer.player());
         }
 
         @Override

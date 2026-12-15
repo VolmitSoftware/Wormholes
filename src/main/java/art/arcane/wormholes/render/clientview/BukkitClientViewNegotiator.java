@@ -152,7 +152,7 @@ public final class BukkitClientViewNegotiator implements Listener, PluginMessage
     public void on(PlayerQuitEvent event) {
         Player player = event.getPlayer();
         BukkitChunkPreSendProvider.disconnected(player);
-        BukkitArrivalPreparation.disconnected(player.getUniqueId());
+        BukkitArrivalPreparation.disconnected(player);
         ClientViewObserver observer = view.observer(player.getUniqueId());
         if (observer != null && observer.player() == player) {
             view.forget(player.getUniqueId(), observer);

@@ -1,6 +1,7 @@
 package art.arcane.wormholes.chunk.arrival;
 
 import art.arcane.optics.plate.ChunkLease;
+import art.arcane.optics.view.WorldChangeFilter;
 import art.arcane.optics.view.WorldChangeTracker;
 import art.arcane.volmlib.nativelib.NativeAdapters;
 import art.arcane.volmlib.nativelib.chunk.ChunkPacketAccess;
@@ -23,53 +24,65 @@ import org.bukkit.plugin.Plugin;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 import java.util.logging.Level;
 
 public final class BukkitArrivalPreparation {
     private static final int RADIUS = 2;
     private static final int LIFETIME_TICKS = 100;
     private static final int WAIT_TICKS = 10;
-    private static final int MAX_PLAYERS = 32;
+    private static final int MAX_DESTINATIONS = 32;
     private static final int BYTES_PER_TICK = 192 * 1024;
-    private static final int GLOBAL_BYTES_PER_TICK = 1024 * 1024;
-    private static final long PLAYER_BYTES = 8L * 1024 * 1024;
+    private static final int BASE_BYTES_PER_TICK = 1024 * 1024;
+    private static final int MAX_BYTES_PER_TICK = 8 * 1024 * 1024;
+    private static final long TICK_NANOS = 50_000_000L;
+    private static final long SNAPSHOT_BYTES = 8L * 1024 * 1024;
     private static final long GLOBAL_BYTES = 64L * 1024 * 1024;
     private static volatile BukkitArrivalPreparation active;
 
+    private final LongSupplier nanos;
     private final Plugin plugin;
     private final BukkitClientView views;
     private final ChunkPacketAccess packets;
     private final ConcurrentHashMap<UUID, Stage> stages = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, Long> rejectedUntil = new ConcurrentHashMap<>();
-    private final AtomicLong retainedBytes = new AtomicLong();
-    private final Semaphore capacity = new Semaphore(MAX_PLAYERS);
+    private final Map<Destination, Snapshot> snapshots = new HashMap<>();
+    private int openSnapshots;
+    private long retainedBytes;
     private boolean capturing;
     private long captureWindow;
     private long captureNanos;
-    private long sendWindow;
+    private long sendWindow = Long.MIN_VALUE;
     private int sentBytes;
+    private long sendNanos;
     private volatile boolean stopping;
 
-    private BukkitArrivalPreparation(Plugin plugin, BukkitClientView views, ChunkPacketAccess packets) {
+    private BukkitArrivalPreparation(Plugin plugin, BukkitClientView views, ChunkPacketAccess packets, LongSupplier nanos) {
+        this.nanos = nanos;
         this.plugin = plugin;
         this.views = views;
         this.packets = packets;
     }
 
     public static void install(Plugin plugin, BukkitClientView views) {
+        install(plugin, views, System::nanoTime);
+    }
+
+    static void install(Plugin plugin, BukkitClientView views, LongSupplier nanos) {
         shutdown();
         Optional<ChunkPacketAccess> packets = NativeAdapters.find(ChunkPacketAccess.class);
         if (packets.isPresent() && packets.get().snapshotSupported()) {
-            active = new BukkitArrivalPreparation(plugin, views, packets.get());
+            active = new BukkitArrivalPreparation(plugin, views, packets.get(), nanos);
         }
     }
 
@@ -77,11 +90,13 @@ public final class BukkitArrivalPreparation {
         BukkitArrivalPreparation service = active;
         active = null;
         if (service != null) {
-            service.stopping = true;
-            for (Stage stage : service.stages.values()) {
-                service.release(stage);
+            List<Stage> readers;
+            synchronized (service) {
+                service.stopping = true;
+                readers = List.copyOf(service.stages.values());
+                service.stages.clear();
             }
-            service.stages.clear();
+            for (Stage stage : readers) service.release(stage);
             service.rejectedUntil.clear();
         }
     }
@@ -98,7 +113,7 @@ public final class BukkitArrivalPreparation {
     public static boolean claimed(Player player) {
         BukkitArrivalPreparation service = active;
         Stage stage = service == null || player == null ? null : service.stages.get(player.getUniqueId());
-        return stage != null && stage.claimed && !stage.closed.get() && System.currentTimeMillis() < stage.deadline;
+        return stage != null && stage.player == player && stage.claimed && !stage.closed.get() && System.currentTimeMillis() < stage.deadline;
     }
 
     public static Attempt claimForTeleport(Player player, Location destination) {
@@ -107,13 +122,13 @@ public final class BukkitArrivalPreparation {
             return Attempt.EMPTY;
         }
         Stage stage = service.stages.get(player.getUniqueId());
-        if (stage == null) {
+        if (stage == null || player != stage.player) {
             return Attempt.EMPTY;
         }
-        if (service.stopping || !player.isOnline() || !service.views.arrivalReceiver(player)
-            || !ChunkPreSendSettings.active().enabled() || stage.closed.get() || !stage.matches(destination)
+        if (service.stopping || !player.isOnline() || !service.views.arrivalReceiver(player) || service.transformersPresent()
+            || !ChunkPreSendSettings.active().usable() || stage.closed.get() || !stage.matches(destination)
             || stage.state == null || !stage.state.renderReady(System.currentTimeMillis()) || service.dirty(stage)) {
-            service.cancel(stage, true);
+            service.cancel(stage);
             return Attempt.EMPTY;
         }
         stage.claimed = true;
@@ -128,13 +143,24 @@ public final class BukkitArrivalPreparation {
         }
         service.begin(player, destination.clone(), true);
         Stage stage = service.stages.get(player.getUniqueId());
-        if (stage == null) {
+        if (stage == null || stage.player != player || !stage.matches(destination) || !stage.claimed) {
             continuation.accept(Attempt.EMPTY);
             return;
         }
         Attempt attempt = new Attempt(service, stage, destination.clone());
         attempt.departureWorld = player.getWorld();
         attempt.await(continuation, retired, WAIT_TICKS);
+    }
+
+    /** A late close from a previous login must not invalidate the replacement session. */
+    public static void disconnected(Player player) {
+        BukkitArrivalPreparation service = active;
+        if (service == null || player == null) return;
+        UUID id = player.getUniqueId();
+        Stage stage = service.stages.get(id);
+        if (stage != null && stage.player != player) return;
+        if (stage != null) service.forget(stage);
+        service.rejectedUntil.remove(id);
     }
 
     public static void disconnected(UUID playerId) {
@@ -152,56 +178,51 @@ public final class BukkitArrivalPreparation {
         }
         service.onPlayer(player, () -> {
             Stage stage = service.stages.get(player.getUniqueId());
-            if (stage == null || stage.state == null || stage.closed.get()
+            if (stage == null || stage.player != player || stage.state == null || stage.closed.get()
                 || !stage.token.equals(ready.token()) || ready.revision() != 1) {
                 return;
             }
             stage.state.ready(ready);
             if (ready.readiness() == ArrivalMessage.Readiness.REJECTED) {
                 service.rejectedUntil.put(player.getUniqueId(), System.currentTimeMillis() + 5000);
-                service.cancel(player.getUniqueId(), true);
+                service.cancel(stage);
             }
         }, () -> { });
     }
 
     private void begin(Player player, Location destination, boolean claimed) {
         UUID id = player.getUniqueId();
-        if (!ChunkPreSendSettings.active().enabled()) {
-            cancel(id, true);
-            return;
-        }
-        if (stopping || !player.isOnline() || !views.arrivalReceiver(player)
-            || rejectedUntil.getOrDefault(id, 0L) > System.currentTimeMillis() || transformersPresent()) {
-            return;
-        }
         Stage existing = stages.get(id);
-        if (existing != null && existing.claimed && !claimed && !existing.closed.get()
+        if (stopping || !ChunkPreSendSettings.active().usable() || !player.isOnline() || !views.arrivalReceiver(player)
+            || rejectedUntil.getOrDefault(id, 0L) > System.currentTimeMillis() || !validTarget(destination) || transformersPresent()) {
+            if (existing != null && existing.player == player) cancel(existing);
+            return;
+        }
+        if (existing != null && existing.player == player && existing.claimed && !claimed && !existing.closed.get()
             && System.currentTimeMillis() < existing.deadline) {
             return;
         }
-        if (existing != null && existing.matches(destination) && !existing.closed.get()
+        if (existing != null && existing.player == player && existing.matches(destination) && !existing.closed.get()
             && System.currentTimeMillis() < existing.deadline && !dirty(existing)) {
             existing.claimed |= claimed;
             return;
         }
-        cancel(id, true);
-        if (!capacity.tryAcquire()) {
+        if (existing != null) cancel(existing);
+        World world = destination.getWorld();
+        Stage stage = attach(player, id, destination, world, world.getUID(), claimed);
+        if (stage == null) {
             return;
         }
-        WorldChangeTracker changes = Wormholes.projectionChangeTracker;
-        Stage stage = new Stage(player, destination, changes);
-        stage.claimed = claimed;
-        stages.put(id, stage);
         if (stopping) {
             forget(stage);
             return;
         }
-        if (!FoliaScheduler.runEntity(plugin, player, () -> expire(stage), LIFETIME_TICKS,
+        if (!FoliaScheduler.runEntity(plugin, player, () -> cancel(stage), stage.lifetimeTicks(),
             () -> forget(stage))) {
             forget(stage);
             return;
         }
-        captureNext(stage);
+        deliver(stage);
     }
 
     private boolean transformersPresent() {
@@ -219,189 +240,277 @@ public final class BukkitArrivalPreparation {
         return false;
     }
 
-    private void captureNext(Stage stage) {
-        if (stage.closed.get() || stopping || stage.captureIndex >= stage.positions.size()) {
+    // A snapshot owns terrain and leases. Delivery progress and pose belong to the individual player.
+    private synchronized Stage attach(Player player, UUID id, Location target, World world, UUID worldId, boolean claimed) {
+        WorldChangeTracker tracker = Wormholes.projectionChangeTracker;
+        if (stopping || tracker == null || stages.containsKey(id)) {
+            return null;
+        }
+        Destination key = new Destination(worldId, target.getBlockX() >> 4, target.getBlockZ() >> 4);
+        Snapshot snapshot = snapshots.get(key);
+        long now = System.currentTimeMillis();
+        if (snapshot == null || snapshot.world != world || snapshot.dirty(now)) {
+            if (openSnapshots >= MAX_DESTINATIONS) {
+                return null;
+            }
+            snapshot = new Snapshot(key, world, tracker, now);
+            snapshots.put(key, snapshot);
+            openSnapshots++;
+        }
+        Stage stage = new Stage(player, id, target, snapshot, claimed, now);
+        snapshot.readers.add(stage);
+        stages.put(id, stage);
+        return stage;
+    }
+
+    /** Called on the reader's entity thread. A slow reader never blocks another reader's next capture. */
+    private void deliver(Stage stage) {
+        Snapshot snapshot = stage.snapshot;
+        while (stage.index < snapshot.positions.size()) {
+            if (stage.closed.get() || stopping) {
+                return;
+            }
+            if (!ChunkPreSendSettings.active().usable() || !stage.player.isOnline()
+                || !views.arrivalReceiver(stage.player) || dirty(stage)) {
+                cancel(stage);
+                return;
+            }
+            ChunkPosition position = snapshot.positions.get(stage.index);
+            Column payload;
+            synchronized (this) {
+                if (stage.closed.get() || snapshot.closed) {
+                    return;
+                }
+                payload = snapshot.chunks[stage.index];
+                if (payload == null) {
+                    snapshot.waiting.add(stage);
+                    if (snapshot.loading) {
+                        return;
+                    }
+                    snapshot.loading = true;
+                }
+            }
+            if (payload == null) {
+                load(snapshot, position);
+                return;
+            }
+            if (stage.state == null && !prepareReader(stage)) {
+                cancel(stage);
+                return;
+            }
+            if (!sendColumn(stage, position, payload)) return;
+            stage.state.sent(position.x(), position.z());
+            stage.fragment = 0;
+            stage.index++;
+        }
+    }
+
+    private boolean sendColumn(Stage stage, ChunkPosition position, Column payload) {
+        while (stage.fragment < payload.fragments.length) {
+            byte[] fragment = payload.fragments[stage.fragment];
+            long started = nanos.getAsLong();
+            if (!claimSend(stage, started, fragment.length)) {
+                if (stage.closed.get()) return false;
+                if (!FoliaScheduler.runEntity(plugin, stage.player, () -> resume(stage), 1L, () -> forget(stage))) {
+                    forget(stage);
+                }
+                return false;
+            }
+            ArrivalMessage.Chunk message = new ArrivalMessage.Chunk(stage.token, 1, position.x(), position.z(),
+                stage.fragment, payload.fragments.length, payload.length, fragment);
+            boolean sent = views.sendArrival(stage.player, message);
+            finishSend(started);
+            if (!sent || stage.closed.get()) {
+                cancel(stage);
+                return false;
+            }
+            stage.fragment++;
+        }
+        return true;
+    }
+
+    private void resume(Stage stage) {
+        if (stage.closed.get()) return;
+        if (transformersPresent()) {
+            cancel(stage);
             return;
         }
-        ChunkPosition position = stage.positions.get(stage.captureIndex);
-        ChunkLease lease = BukkitChunkLeaseProvider.registry().retain(stage.world, stage.worldId, position.x(), position.z());
-        synchronized (stage.leases) {
-            if (stage.closed.get()) {
-                lease.close();
-                return;
+        deliver(stage);
+    }
+
+    private boolean prepareReader(Stage stage) {
+        Snapshot snapshot = stage.snapshot;
+        ChunkWorldContext context = snapshot.context;
+        ArrivalMessage.Prepare prepare = new ArrivalMessage.Prepare(stage.token, 1, snapshot.key.worldId(), snapshot.travelWorld,
+            pose(stage.destination), RADIUS, snapshot.fingerprint, context.gameTime(), context.clockTime(), context.rain(),
+            context.thunder(), stage.lifetimeTicks());
+        stage.state = new ArrivalPreparedState(prepare, stage.created);
+        return views.sendArrival(stage.player, prepare);
+    }
+
+    private void load(Snapshot snapshot, ChunkPosition position) {
+        ChunkLease lease;
+        try {
+            lease = BukkitChunkLeaseProvider.registry().retain(snapshot.world, snapshot.key.worldId(), position.x(), position.z());
+        } catch (RuntimeException failure) {
+            fail(snapshot, failure, false);
+            return;
+        }
+        boolean retained;
+        synchronized (this) {
+            retained = !snapshot.closed;
+            if (retained) {
+                snapshot.leases.add(lease);
             }
-            stage.leases.add(lease);
+        }
+        if (!retained) {
+            lease.close();
+            return;
         }
         lease.ready().whenComplete((loaded, failure) -> {
-            if (stage.closed.get()) {
+            if (snapshot.closed) {
                 return;
             }
-            if (failure != null) {
-                fail(stage, failure);
-            } else if (!Boolean.TRUE.equals(loaded)) {
-                cancelAsync(stage);
-            } else if (FoliaScheduler.isOwnedByCurrentRegion(stage.world, position.x(), position.z())) {
-                capture(stage, position);
-            } else if (!FoliaScheduler.runRegion(plugin, stage.world, position.x(), position.z(),
-                () -> capture(stage, position), 1L)) {
-                cancelAsync(stage);
+            if (failure != null || !Boolean.TRUE.equals(loaded)) {
+                fail(snapshot, failure, false);
+            } else if (FoliaScheduler.isOwnedByCurrentRegion(snapshot.world, position.x(), position.z())) {
+                capture(snapshot, position);
+            } else {
+                scheduleCapture(snapshot, position);
             }
         });
     }
 
-    private void capture(Stage stage, ChunkPosition position) {
-        if (stage.closed.get() || stopping) {
-            return;
-        }
-        if (!claimCapture()) {
-            if (!FoliaScheduler.runRegion(plugin, stage.world, position.x(), position.z(), () -> capture(stage, position), 1L)) {
-                cancelAsync(stage);
-            }
-            return;
-        }
-        long started = System.nanoTime();
-        CapturedChunk captured;
-        try {
-            Optional<ChunkWorldContext> context = packets.context(stage.world);
-            Optional<String> fingerprint = packets.registryFingerprint(stage.world);
-            Optional<ChunkPacketSnapshot> snapshot = packets.snapshot(stage.world, position);
-            if (context.isEmpty() || fingerprint.isEmpty() || snapshot.isEmpty()) {
-                rejectedUntil.put(stage.playerId, System.currentTimeMillis() + 5000);
-                cancelAsync(stage);
-                return;
-            }
-            byte[] payload = snapshot.get().payload();
-            if (stage.totalBytes + payload.length > PLAYER_BYTES) {
-                cancelAsync(stage);
-                return;
-            }
-            Payload retained = new Payload(payload);
-            if (retainedBytes.addAndGet(payload.length) > GLOBAL_BYTES) {
-                retained.close();
-                cancelAsync(stage);
-                return;
-            }
-            stage.pending.set(retained);
-            if (stage.closed.get()) {
-                stage.pending.compareAndSet(retained, null);
-                retained.close();
-                return;
-            }
-            stage.totalBytes += payload.length;
-            stage.captureIndex++;
-            captured = new CapturedChunk(context.get(), fingerprint.get(), retained);
-        } catch (RuntimeException failure) {
-            fail(stage, failure);
-            return;
-        } finally {
-            finishCapture(System.nanoTime() - started);
-        }
-        if (!onPlayer(stage.player, () -> sendChunk(stage, captured.context(), captured.fingerprint(), position, captured.payload(), 0),
-            () -> forget(stage))) {
-            forget(stage);
+    private void scheduleCapture(Snapshot snapshot, ChunkPosition position) {
+        if (!FoliaScheduler.runRegion(plugin, snapshot.world, position.x(), position.z(), () -> capture(snapshot, position), 1L)) {
+            fail(snapshot, null, false);
         }
     }
 
-    private void sendChunk(Stage stage, ChunkWorldContext context, String fingerprint, ChunkPosition position, Payload retained, int offset) {
-        byte[] payload = retained.bytes;
-        if (stage.closed.get() || !ChunkPreSendSettings.active().enabled() || !stage.player.isOnline()
-            || !views.arrivalReceiver(stage.player) || dirty(stage)) {
-            retained.close();
-            cancel(stage, true);
+    private void capture(Snapshot snapshot, ChunkPosition position) {
+        if (snapshot.closed || stopping) {
             return;
         }
-        if (stage.state == null) {
-            TravelMessage.TravelWorld world = new TravelMessage.TravelWorld(context.dimension(), context.dimensionType(), context.seed(),
-                context.debug(), context.flat(), context.seaLevel(), context.minY(), context.height());
-            ArrivalMessage.Prepare prepare = new ArrivalMessage.Prepare(stage.token, 1, stage.worldId, world, pose(stage.destination),
-                RADIUS, fingerprint, context.gameTime(), context.clockTime(), context.rain(), context.thunder(), LIFETIME_TICKS);
-            stage.state = new ArrivalPreparedState(prepare, stage.created);
-            if (!views.sendArrival(stage.player, prepare)) {
-                retained.close();
-                cancel(stage, true);
+        if (!ChunkPreSendSettings.active().usable() || snapshot.dirty(System.currentTimeMillis()) || transformersPresent()) {
+            fail(snapshot, null, false);
+            return;
+        }
+        if (!claimCapture()) {
+            scheduleCapture(snapshot, position);
+            return;
+        }
+        long started = nanos.getAsLong();
+        Column payload;
+        try {
+            if (snapshot.context == null) {
+                snapshot.context = packets.context(snapshot.world).orElse(null);
+                snapshot.fingerprint = packets.registryFingerprint(snapshot.world).orElse(null);
+                if (snapshot.context == null || snapshot.fingerprint == null || !snapshot.fingerprint.matches("[0-9a-f]{64}")) {
+                    fail(snapshot, null, true);
+                    return;
+                }
+                ChunkWorldContext context = snapshot.context;
+                snapshot.travelWorld = new TravelMessage.TravelWorld(context.dimension(), context.dimensionType(), context.seed(),
+                    context.debug(), context.flat(), context.seaLevel(), context.minY(), context.height());
+            }
+            ChunkPacketSnapshot chunk = packets.snapshot(snapshot.world, position).orElse(null);
+            if (chunk == null || !position.equals(chunk.position())) {
+                fail(snapshot, null, true);
                 return;
             }
+            payload = Column.split(chunk.payload());
+        } catch (RuntimeException failure) {
+            fail(snapshot, failure, false);
+            return;
+        } finally {
+            finishCapture(nanos.getAsLong() - started);
         }
-        int count = (payload.length + ArrivalMessage.FRAGMENT_BYTES - 1) / ArrivalMessage.FRAGMENT_BYTES;
-        while (offset < payload.length) {
-            int end = Math.min(payload.length, offset + ArrivalMessage.FRAGMENT_BYTES);
-            if (!claimSend(stage, end - offset)) {
-                break;
-            }
-            ArrivalMessage.Chunk message = new ArrivalMessage.Chunk(stage.token, 1, position.x(), position.z(),
-                offset / ArrivalMessage.FRAGMENT_BYTES, count, payload.length, Arrays.copyOfRange(payload, offset, end));
-            if (!views.sendArrival(stage.player, message)) {
-                retained.close();
-                cancel(stage, true);
+
+        List<Stage> waiting = null;
+        synchronized (this) {
+            if (snapshot.closed) {
                 return;
             }
-            offset = end;
+            if (snapshot.bytes + payload.length <= SNAPSHOT_BYTES && retainedBytes + payload.length <= GLOBAL_BYTES) {
+                snapshot.chunks[snapshot.captured++] = payload;
+                snapshot.bytes += payload.length;
+                retainedBytes += payload.length;
+                snapshot.loading = false;
+                waiting = List.copyOf(snapshot.waiting);
+                snapshot.waiting.clear();
+            }
         }
-        if (offset < payload.length) {
-            int next = offset;
-            if (!FoliaScheduler.runEntity(plugin, stage.player, () -> sendChunk(stage, context, fingerprint, position, retained, next), 1L,
-                () -> forget(stage))) {
+        if (waiting == null) {
+            fail(snapshot, null, false);
+            return;
+        }
+        // Never invoke region schedulers or a player's packet sink while holding the snapshot lock.
+        for (Stage stage : waiting) {
+            if (!stage.closed.get() && !onPlayer(stage.player, () -> deliver(stage), () -> forget(stage))) {
                 forget(stage);
             }
-            return;
         }
-        retained.close();
-        stage.pending.compareAndSet(retained, null);
-        stage.state.sent(position.x(), position.z());
-        captureNext(stage);
     }
 
     private void commit(Stage stage, Location destination) {
         if (stages.get(stage.playerId) != stage || stage.closed.get()) {
             return;
         }
-        if (!ChunkPreSendSettings.active().enabled()) {
-            cancel(stage, true);
-            return;
-        }
         World world = destination.getWorld();
-        if (world == null || stage.state == null || !stage.state.commit(world.getUID(), pose(destination),
+        if (!ChunkPreSendSettings.active().usable() || world == null || !stage.matches(destination) || !stage.player.isOnline() || !views.arrivalReceiver(stage.player)
+            || transformersPresent() || stage.state == null || !stage.state.commit(world.getUID(), pose(destination),
             System.currentTimeMillis(), dirty(stage)) || !views.sendArrival(stage.player,
             new ArrivalMessage.Commit(stage.token, 1, pose(destination)))) {
-            cancel(stage, true);
+            cancel(stage);
         }
     }
 
     private boolean dirty(Stage stage) {
-        WorldChangeTracker changes = Wormholes.projectionChangeTracker;
-        return changes == null || changes != stage.tracker || stage.worldVersion < 0 || changes.dirtySince(stage.worldId,
-            stage.centerX - RADIUS, stage.centerZ - RADIUS, stage.centerX + RADIUS, stage.centerZ + RADIUS, stage.worldVersion);
+        return stage.snapshot.dirty(System.currentTimeMillis());
     }
 
     private synchronized boolean claimCapture() {
-        long window = System.nanoTime() / 50_000_000L;
+        long window = nanos.getAsLong() / TICK_NANOS;
         if (window != captureWindow) {
             captureWindow = window;
             captureNanos = 0;
         }
-        if (capturing || captureNanos >= 2_000_000L) {
+        if (capturing || captureNanos >= ChunkPreSendSettings.active().budgetNanos()) {
             return false;
         }
         capturing = true;
         return true;
     }
 
-    private synchronized boolean claimSend(Stage stage, int bytes) {
-        long window = System.nanoTime() / 50_000_000L;
+    // Allow two full fragments per viewer for a crowd only while the packet sink is keeping up.
+    // Stop at the configured CPU budget even if spare bandwidth remains. Each viewer resumes independently.
+    private synchronized boolean claimSend(Stage stage, long started, int bytes) {
+        long window = started / TICK_NANOS;
+        // A Folia reader may have sampled the clock just before another region began the next tick.
+        if (window < sendWindow || stage.closed.get()) return false;
         if (window != sendWindow) {
             sendWindow = window;
             sentBytes = 0;
+            sendNanos = 0;
         }
         if (stage.sendWindow != window) {
             stage.sendWindow = window;
             stage.sentBytes = 0;
         }
-        if (sentBytes + bytes > GLOBAL_BYTES_PER_TICK || stage.sentBytes + bytes > BYTES_PER_TICK) {
+        int readers = Math.max(1, stages.size());
+        int share = Math.max(2 * ArrivalMessage.FRAGMENT_BYTES, BASE_BYTES_PER_TICK / readers);
+        long limit = Math.min(MAX_BYTES_PER_TICK, Math.max(BASE_BYTES_PER_TICK, (long) readers * share));
+        if (sendNanos >= ChunkPreSendSettings.active().budgetNanos()
+            || sentBytes + bytes > limit || stage.sentBytes + bytes > Math.min(share, BYTES_PER_TICK)) {
             return false;
         }
         sentBytes += bytes;
         stage.sentBytes += bytes;
         return true;
+    }
+
+    private synchronized void finishSend(long started) {
+        if (sendWindow == started / TICK_NANOS) sendNanos += nanos.getAsLong() - started;
     }
 
     private synchronized void finishCapture(long nanos) {
@@ -417,44 +526,37 @@ public final class BukkitArrivalPreparation {
         return FoliaScheduler.runEntity(plugin, player, task, 0L, retired);
     }
 
-    private void expire(Stage stage) {
-        if (stages.get(stage.playerId) == stage) {
-            cancel(stage, true);
-        }
-    }
-
     private void cancelAsync(Stage stage) {
-        if (!onPlayer(stage.player, () -> {
-            if (stages.get(stage.playerId) == stage) {
-                cancel(stage, true);
-            }
-        }, () -> forget(stage))) {
+        if (!onPlayer(stage.player, () -> cancel(stage), () -> forget(stage))) {
             forget(stage);
         }
     }
 
-    private void fail(Stage stage, Throwable failure) {
-        plugin.getLogger().log(Level.WARNING, "Unable to prepare arrival terrain in world " + stage.worldId, failure);
-        cancelAsync(stage);
-    }
-
-    private void cancel(UUID playerId, boolean notify) {
-        Stage stage = stages.remove(playerId);
-        if (stage == null) {
-            return;
-        }
-        if (notify && stage.player.isOnline()) {
-            views.sendArrival(stage.player, new ArrivalMessage.Cancel(stage.token, 1));
-        }
-        release(stage);
-    }
-
-    private void cancel(Stage stage, boolean notify) {
-        if (stages.remove(stage.playerId, stage)) {
-            if (notify && stage.player.isOnline()) {
-                views.sendArrival(stage.player, new ArrivalMessage.Cancel(stage.token, 1));
+    private void fail(Snapshot snapshot, Throwable failure, boolean unsupported) {
+        List<Stage> readers;
+        synchronized (this) {
+            if (snapshot.closed || snapshot.failed) {
+                return;
             }
-            release(stage);
+            snapshot.failed = true;
+            readers = List.copyOf(snapshot.readers);
+        }
+        if (failure != null) {
+            plugin.getLogger().log(Level.WARNING, "Unable to prepare arrival terrain in world " + snapshot.key.worldId(), failure);
+        }
+        for (Stage reader : readers) {
+            if (unsupported && stages.get(reader.playerId) == reader) {
+                rejectedUntil.put(reader.playerId, System.currentTimeMillis() + 5000);
+            }
+            cancelAsync(reader);
+        }
+    }
+
+    private void cancel(Stage stage) {
+        if (!stages.remove(stage.playerId, stage)) return;
+        release(stage);
+        if (stage.player.isOnline()) {
+            views.sendArrival(stage.player, new ArrivalMessage.Cancel(stage.token, 1));
         }
     }
 
@@ -474,17 +576,38 @@ public final class BukkitArrivalPreparation {
         if (!stage.closed.compareAndSet(false, true)) {
             return;
         }
-        capacity.release();
-        Payload retained = stage.pending.getAndSet(null);
-        if (retained != null) {
-            retained.close();
-        }
-        synchronized (stage.leases) {
-            for (ChunkLease lease : stage.leases) {
-                lease.close();
+        Snapshot snapshot = stage.snapshot;
+        synchronized (this) {
+            snapshot.waiting.remove(stage);
+            snapshot.readers.remove(stage);
+            if (!snapshot.readers.isEmpty()) {
+                return;
             }
-            stage.leases.clear();
+            snapshot.closed = true;
+            snapshots.remove(snapshot.key, snapshot);
+            openSnapshots--;
+            retainedBytes -= snapshot.bytes;
+            Arrays.fill(snapshot.chunks, null);
         }
+        for (ChunkLease lease : snapshot.leases) {
+            try {
+                lease.close();
+            } catch (RuntimeException failure) {
+                plugin.getLogger().log(Level.WARNING, "Unable to release arrival terrain in world " + snapshot.key.worldId(), failure);
+            }
+        }
+        snapshot.leases.clear();
+    }
+
+    private static boolean validTarget(Location target) {
+        try {
+            pose(target);
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
+        // Even the outer columns must fit the chunk coordinates permitted by ArrivalMessage.
+        return Math.abs(target.getBlockX() >> 4) <= 1_875_000 - RADIUS
+            && Math.abs(target.getBlockZ() >> 4) <= 1_875_000 - RADIUS;
     }
 
     private static TravelMessage.TravelPose pose(Location location) {
@@ -543,8 +666,8 @@ public final class BukkitArrivalPreparation {
                 resume(continuation);
                 return;
             }
-            if (remaining == 0 || !ChunkPreSendSettings.active().enabled() || service.dirty(stage)) {
-                service.cancel(stage, true);
+            if (remaining == 0 || !ChunkPreSendSettings.active().usable() || service.dirty(stage)) {
+                service.cancel(stage);
                 resume(continuation);
                 return;
             }
@@ -570,69 +693,110 @@ public final class BukkitArrivalPreparation {
 
     }
 
-    private final class Payload implements AutoCloseable {
-        private final byte[] bytes;
-        private final AtomicBoolean closed = new AtomicBoolean();
+    private record Destination(UUID worldId, int centerX, int centerZ) {}
 
-        private Payload(byte[] bytes) {
-            this.bytes = bytes;
-        }
-
-        @Override
-        public void close() {
-            if (closed.compareAndSet(false, true)) {
-                retainedBytes.addAndGet(-bytes.length);
+    // Split once at capture. Message construction still copies each fragment for the individual sink.
+    private record Column(int length, byte[][] fragments) {
+        static Column split(byte[] payload) {
+            int size = ArrivalMessage.FRAGMENT_BYTES;
+            if (payload.length <= size) return new Column(payload.length, new byte[][]{payload});
+            byte[][] fragments = new byte[Math.ceilDiv(payload.length, size)][];
+            for (int i = 0; i < fragments.length; i++) {
+                fragments[i] = Arrays.copyOfRange(payload, i * size, Math.min(payload.length, (i + 1) * size));
             }
+            return new Column(payload.length, fragments);
         }
     }
 
-    private record CapturedChunk(ChunkWorldContext context, String fingerprint, Payload payload) {}
+    private static final class Snapshot {
+        private static final WorldChangeFilter ALL = new WorldChangeFilter() {
+            public boolean affectsBlock(int x, int y, int z) { return true; }
+            public boolean affectsColumn(int x, int z) { return true; }
+        };
+        private final Destination key;
+        private final World world;
+        private final WorldChangeTracker tracker;
+        private final long deadline;
+        private final List<ChunkPosition> positions = new ArrayList<>();
+        private final List<ChunkLease> leases = new ArrayList<>();
+        private final Set<Stage> readers = new LinkedHashSet<>();
+        private final Set<Stage> waiting = new LinkedHashSet<>();
+        private final Column[] chunks;
+        private long version;
+        private volatile boolean closed;
+        private volatile boolean failed;
+        private ChunkWorldContext context;
+        private TravelMessage.TravelWorld travelWorld;
+        private String fingerprint;
+        private boolean loading;
+        private long bytes;
+        private int captured;
+
+        private Snapshot(Destination key, World world, WorldChangeTracker tracker, long now) {
+            this.key = key;
+            this.world = world;
+            this.tracker = tracker;
+            version = tracker.currentVersion();
+            deadline = now + LIFETIME_TICKS * 50L;
+            for (int z = -RADIUS; z <= RADIUS; z++) {
+                for (int x = -RADIUS; x <= RADIUS; x++) {
+                    positions.add(new ChunkPosition(key.centerX() + x, key.centerZ() + z));
+                }
+            }
+            positions.sort(Comparator.comparingInt(pos -> Math.abs(pos.x() - key.centerX()) + Math.abs(pos.z() - key.centerZ())));
+            chunks = new Column[positions.size()];
+        }
+
+        // The change log also fences a world unload, even if the world is reloaded with the same UUID.
+        private synchronized boolean dirty(long now) {
+            if (closed || failed || now >= deadline || tracker != Wormholes.projectionChangeTracker) {
+                return true;
+            }
+            if (version != tracker.currentVersion()) {
+                long next = tracker.unaffectedThrough(key.worldId(), key.centerX() - RADIUS, key.centerZ() - RADIUS,
+                    key.centerX() + RADIUS, key.centerZ() + RADIUS, version, ALL);
+                if (next == WorldChangeTracker.AFFECTED) {
+                    return true;
+                }
+                version = next;
+            }
+            return false;
+        }
+    }
 
     private static final class Stage {
         private final UUID token = UUID.randomUUID();
         private final Player player;
         private final UUID playerId;
-        private final World world;
-        private final UUID worldId;
         private final Location destination;
-        private final int centerX;
-        private final int centerZ;
-        private final long worldVersion;
-        private final WorldChangeTracker tracker;
-        private final long created = System.currentTimeMillis();
-        private final long deadline = created + LIFETIME_TICKS * 50L;
+        private final Snapshot snapshot;
+        private final long created;
+        private final long deadline;
         private final AtomicBoolean closed = new AtomicBoolean();
-        private final AtomicReference<Payload> pending = new AtomicReference<>();
-        private final List<ChunkLease> leases = new ArrayList<>((RADIUS * 2 + 1) * (RADIUS * 2 + 1));
-        private final List<ChunkPosition> positions = new ArrayList<>((RADIUS * 2 + 1) * (RADIUS * 2 + 1));
         private volatile ArrivalPreparedState state;
         private volatile boolean claimed;
-        private int captureIndex;
-        private long totalBytes;
+        private int index;
+        private int fragment;
         private long sendWindow;
         private int sentBytes;
 
-        private Stage(Player player, Location destination, WorldChangeTracker tracker) {
+        private Stage(Player player, UUID id, Location destination, Snapshot snapshot, boolean claimed, long now) {
             this.player = player;
-            this.playerId = player.getUniqueId();
+            this.playerId = id;
             this.destination = destination;
-            this.world = destination.getWorld();
-            this.worldId = world.getUID();
-            this.centerX = destination.getBlockX() >> 4;
-            this.centerZ = destination.getBlockZ() >> 4;
-            this.tracker = tracker;
-            this.worldVersion = tracker == null ? -1 : tracker.currentVersion();
-            for (int z = -RADIUS; z <= RADIUS; z++) {
-                for (int x = -RADIUS; x <= RADIUS; x++) {
-                    positions.add(new ChunkPosition(centerX + x, centerZ + z));
-                }
-            }
-            positions.sort(Comparator.comparingInt(position -> Math.abs(position.x() - centerX) + Math.abs(position.z() - centerZ)));
+            this.snapshot = snapshot;
+            this.claimed = claimed;
+            this.created = now;
+            this.deadline = snapshot.deadline;
+        }
+
+        private int lifetimeTicks() {
+            return (int) Math.clamp(Math.ceilDiv(deadline - created, 50L), 1L, LIFETIME_TICKS);
         }
 
         private boolean matches(Location target) {
-            return target.getWorld() == world && (target.getBlockX() >> 4) == centerX && (target.getBlockZ() >> 4) == centerZ
-                && Math.abs(target.getY() - destination.getY()) <= 8;
+            return validTarget(target) && target.getWorld() == snapshot.world && (target.getBlockX() >> 4) == snapshot.key.centerX()
+                && (target.getBlockZ() >> 4) == snapshot.key.centerZ() && Math.abs(target.getY() - destination.getY()) <= 8;
         }
     }
 }
