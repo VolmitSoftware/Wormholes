@@ -1,6 +1,7 @@
 package art.arcane.wormholes.modded;
 
 import art.arcane.optics.crossing.ArrivalMomentum;
+import art.arcane.optics.crossing.ArrivalOrientation;
 import art.arcane.optics.crossing.GravityFrame;
 import art.arcane.optics.crossing.PlaneCrossing;
 import art.arcane.optics.crossing.Pose;
@@ -64,15 +65,8 @@ record PlacedPortalTravel(PortalMotion entry, PortalMotion exit, Affine toward) 
         Vec3d relative = departure.velocity().subtract(entry.velocity(departure.position(), 1));
         Vec3d velocity = toward.vector(relative).add(exit.velocity(feet, 1));
         velocity = ArrivalMomentum.apply(velocity, rules.momentum(), rules.momentum().maxSpeed());
-        Vec3d direction = before.toWorld(Angles.direction(departure.yaw(), departure.pitch()));
-        Vec3d normal = exit.end().normal();
-        Vec3d look = switch (rules.orientation()) {
-            case FRAME -> toward.vector(direction);
-            case LOOK -> direction;
-            case SNAP -> normal.multiply(crossing.frontSide() ? -1 : 1);
-            case MIRROR -> Angles.reflect(toward.vector(direction), normal);
-        };
-        Angles.Look rotation = Angles.Look.of(after.toLocal(look.normalize()));
+        var rotation = ArrivalOrientation.transfer(toward, exit.end().normal(), crossing.frontSide(), rules.orientation(),
+            before, after, new Angles.Look(departure.yaw(), departure.pitch()));
         float yaw = Angles.unwrap(rotation.yaw(), departure.yaw());
         float delta = yaw - departure.yaw();
         return new Pose(feet, feet, feet, velocity, yaw, rotation.pitch(), yaw, rotation.pitch(),

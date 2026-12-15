@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
+import art.arcane.optics.stream.ViewStreamCapability;
 import art.arcane.optics.stream.ViewStreamHooks;
 import art.arcane.optics.stream.ViewStreamMessage;
 import art.arcane.optics.stream.ViewStreamSession;
@@ -54,6 +55,10 @@ public final class ClientViewTravel<P> implements ViewStreamHooks<P> {
 
     public boolean seamlessSelected() {
         return remoteViewSelected() && (session.caps() & ClientViewExtensions.SEAMLESS_TRAVEL) != 0L;
+    }
+
+    public boolean placedTravelSelected() {
+        return seamlessSelected() && ViewStreamCapability.AFFINE_PORTALS.in(session.caps());
     }
 
     public void drainAcks(Consumer<TravelMessage.RemoteViewAck> consumer) {

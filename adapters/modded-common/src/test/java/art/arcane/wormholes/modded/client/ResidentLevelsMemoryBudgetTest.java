@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -75,6 +76,63 @@ public class ResidentLevelsMemoryBudgetTest extends MinecraftTestBase {
             assertFalse(residents.resident(other));
             assertFalse(residents.resident(current));
             scope.worlds.verify(() -> ClientWorldLoader.forget(open), never());
+        }
+    }
+
+    @Test
+    public void returnHandoffKeepsLoadedTerrainEvenWhenTheIdleCacheIsFull() {
+        for (boolean sameDimension : new boolean[] {true, false}) {
+            ClientLevel source = ResidentTestFixtures.level(ResidentTestFixtures.OVERWORLD);
+            try (var scope = new ResidentLevelsOpenCloseTest.Scope(source)) {
+                var residents = new ResidentLevels(scope.sent::add, 1L);
+                var world = sameDimension ? ResidentTestFixtures.OVERWORLD : ResidentTestFixtures.NETHER;
+                var target = residents.open(ResidentTestFixtures.open(3, world, 900, 900));
+                columns(source, 4, 2);
+                ResidentTestFixtures.loaded(source, 1, 1);
+                scope.minecraft.level = target;
+                residents.retire(source, 3);
+                residents.open(ResidentTestFixtures.open(7, world, 500, 500));
+                assertSame(source, residents.open(ResidentTestFixtures.open(3, ResidentTestFixtures.OVERWORLD, 1, 1)));
+                scope.worlds.verify(() -> ClientWorldLoader.forget(source), never());
+                residents.close(new TravelMessage.RemoteLevelClose(3));
+                assertFalse(residents.resident(source));
+                scope.worlds.verify(() -> ClientWorldLoader.forget(source));
+            }
+        }
+    }
+
+    @Test
+    public void closeWithoutReturnReleasesTheDepartureTerrain() {
+        ClientLevel source = ResidentTestFixtures.level(ResidentTestFixtures.OVERWORLD);
+        try (var scope = new ResidentLevelsOpenCloseTest.Scope(source)) {
+            var residents = new ResidentLevels(scope.sent::add, 1L);
+            var target = residents.open(ResidentTestFixtures.open(3, ResidentTestFixtures.NETHER, 0, 0));
+            columns(source, 2, 1);
+            scope.minecraft.level = target;
+            residents.retire(source, 3);
+            scope.worlds.verify(() -> ClientWorldLoader.forget(source), never());
+            residents.close(new TravelMessage.RemoteLevelClose(3));
+            assertFalse(residents.resident(source));
+            scope.worlds.verify(() -> ClientWorldLoader.forget(source));
+        }
+    }
+
+    @Test
+    public void stalledReturnEventuallyReleasesTheBudgetReservation() {
+        ClientLevel source = ResidentTestFixtures.level(ResidentTestFixtures.OVERWORLD);
+        try (var scope = new ResidentLevelsOpenCloseTest.Scope(source)) {
+            var residents = new ResidentLevels(scope.sent::add, 1L);
+            var target = residents.open(ResidentTestFixtures.open(3, ResidentTestFixtures.NETHER, 0, 0));
+            columns(source, 1, 1);
+            scope.minecraft.level = target;
+            residents.retire(source, 3);
+            residents.tick();
+            assertTrue(residents.resident(source));
+            for (int i = 0; i < 40; i++) {
+                residents.tick();
+            }
+            assertFalse(residents.resident(source));
+            scope.worlds.verify(() -> ClientWorldLoader.forget(source));
         }
     }
 

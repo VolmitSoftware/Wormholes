@@ -177,10 +177,14 @@ final class ResidentLevel {
         if (!ClientArrivalPreparation.matchesWorld(open.world(), world)) {
             return false;
         }
+        var chunks = level.getChunkSource();
+        if (chunks.getChunk(open.center().x(), open.center().z(), FULL, false) != null) {
+            return true;
+        }
         int radius = open.viewRadius();
         for (int dz = -radius; dz <= radius; dz++) {
             for (int dx = -radius; dx <= radius; dx++) {
-                if (level.getChunkSource().getChunk(open.center().x() + dx, open.center().z() + dz, FULL, false) != null) {
+                if ((dx != 0 || dz != 0) && chunks.getChunk(open.center().x() + dx, open.center().z() + dz, FULL, false) != null) {
                     return true;
                 }
             }

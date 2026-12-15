@@ -33,9 +33,12 @@ From the Wormholes checkout, build the production mod and test mod together.
    shutdown. Keep the same instance, including `motion-probe.saved`, and
    start it again. Require `MOTION_RESULT PASS restart`. This checks the
    persisted pose, 60 stationary placement and mining cycles, wrong-target
-   rejection, chest inventory transfers and crossing. The view stream must
-   reset exactly once for the Nether crossing and stay active for the
-   same-world crossing. Allow at least 568 server ticks after startup.
+   rejection and chest inventory transfers. Both routes must accept 12
+   consecutive crossings one tick apart, with the matching world and affine
+   transform at each acceptance. Require zero view resets and zero corrective
+   teleports. The Nether run also replays a delayed chunk readiness callback.
+   The delivered column must stay out of the pending queue. Allow at least
+   568 server ticks after startup.
 5. Treat any `MOTION_RESULT FAIL` or missing result as a failure. After
    shutdown, remove the disposable instance and its world.
 

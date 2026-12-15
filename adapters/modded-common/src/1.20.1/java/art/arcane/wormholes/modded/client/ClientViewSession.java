@@ -524,11 +524,12 @@ public final class ClientViewSession {
         return !affinePortals.isEmpty();
     }
 
-    ViewStreamMessage.PortalAffine affine(ApertureDescriptor surface) {
+    ViewStreamMessage.PortalAffine affine(ApertureDescriptor surface, String sourceWorld) {
         if (!affinePortals.isEmpty()) {
             for (var entry : affinePortals.int2ObjectEntrySet()) {
                 var portal = portals.get(entry.getIntKey());
-                if (portal != null && !portal.nested() && SeamlessCrossCheck.sameSurface(surface, portal.geometry())) {
+                if (portal != null && !portal.nested() && SeamlessCrossCheck.sameSurface(surface, portal.geometry())
+                    && sourceWorld.equals(rootSourceWorld(entry.getIntKey()))) {
                     return entry.getValue().latest();
                 }
             }

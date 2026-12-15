@@ -296,6 +296,29 @@ final class MinecraftSeamlessTravel {
         return false;
     }
 
+    /** Called only after the server has detected the crossing and resolved the exact affine landing.
+     * No prediction, grace period or client-supplied position is involved. */
+    boolean preparePlaced(MinecraftClientViewPeer peer, ServerPlayer player, MinecraftPortal source, MinecraftPortal destination,
+                          ServerLevel level, Vec3d feet) {
+        Traveler traveler = travelers.get(player.getUUID());
+        if (traveler == null || traveler.flight != null || player.isPassenger() || !player.getPassengers().isEmpty()
+            || !PortalTransforms.moved(source, destination)) {
+            return false;
+        }
+        Arm arm = traveler.arms.get(source.getId());
+        RemoteRoute route = runtime.remoteRoutes().route(player.getUUID(), source.getId());
+        if (arm == null || route == null || arm.source() != source || arm.destination() != destination
+            || arm.world() != level || route.level() != level || route.handle() != arm.handle()
+            || !route.destinationId().equals(destination.getId()) || !arm.geometryMatches(source, destination)
+            || peer.portals().projectionDestination(source) != destination || peer.portals().routeIdentity(source) != arm.identity()
+            || !armedWith(arm.begin().rules(), arm.begin().scale(), rules(peer, source), MinecraftPortalRegistry.travelScale(source, destination))
+            || !residentArrival(route, player, feet)) {
+            return false;
+        }
+        traveler.flight = new Flight(arm, null, null, runtime.server().getTickCount());
+        return true;
+    }
+
     boolean armed(UUID player, UUID source) {
         return armedGeometry(player, source) != null;
     }
@@ -453,6 +476,9 @@ final class MinecraftSeamlessTravel {
         }
         Arm landed = landed(traveler, player);
         if (landed != null && landed.source() == portal && returnLanded(peer, player, landed)) {
+            if (PortalTransforms.moved(landed.source(), landed.destination())) {
+                return placedReturnEye(landed.source(), landed.destination(), landed.front(), eye(player), true);
+            }
             return arrivalEye(landed.begin().sourceToDestination().inverse(), landed.source(), landed.front(), eye(player));
         }
         return null;
@@ -469,11 +495,26 @@ final class MinecraftSeamlessTravel {
      * far from the aperture as before.
      */
     static Vec3d returnEye(Similarity toward, MinecraftPortal source, boolean front, MinecraftPortal arrival, Vec3d eye) {
+        if (PortalTransforms.moved(source, arrival)) {
+            return placedReturnEye(source, arrival, front, eye, false);
+        }
         Face normal = source.getFrame().getNormal();
         double side = front ? 1.0D : -1.0D;
         Vec3d entry = source.getOrigin().add(new Vec3d(normal.x() * side, normal.y() * side, normal.z() * side));
         Vec3d carried = toward.point(entry);
         return arrivalEye(toward, arrival, !MinecraftClientViewPortalAccess.front(carried.x(), carried.y(), carried.z(), arrival), eye);
+    }
+
+    // A placed link maps the entry normal onto the exit normal. Use its live plane even when
+    // only one endpoint moved. The travel arm's block-aligned transform describes the old site.
+    static Vec3d placedReturnEye(MinecraftPortal source, MinecraftPortal arrival, boolean front, Vec3d eye, boolean returning) {
+        var toward = MinecraftPortalRegistry.affineToward(source, arrival);
+        var end = returning ? source.pose() : arrival.pose();
+        Vec3d carried = (returning ? toward.inverse() : toward).point(eye);
+        double distance = end.signedDistance(carried);
+        double magnitude = Math.max(Math.abs(distance), PLANE_SIDE_NUDGE);
+        double placed = (returning ? front : !front) ? magnitude : -magnitude;
+        return carried.add(end.normal().multiply(placed - distance));
     }
 
     /** {@code eye} carried through {@code toward}, placed on the {@code arrivalFront} side of {@code arrival} at the same distance. */

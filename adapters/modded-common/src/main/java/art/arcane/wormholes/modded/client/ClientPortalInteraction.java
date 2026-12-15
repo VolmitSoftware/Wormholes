@@ -68,13 +68,13 @@ public final class ClientPortalInteraction {
         var barriers = new ArrayList<ViewPick.Opening<TravelMessage.TravelBegin>>();
         for (ClientPortal portal : session.portals().values()) {
             if (!portal.nested() && session.matchesSource(portal.portalKey(), game.level)
-                && !travel.hasSurface(portal.geometry())) {
+                && !travel.hasSurface(portal.geometry(), session.rootSourceWorld(portal.portalKey()))) {
                 barriers.add(ViewPick.Opening.<TravelMessage.TravelBegin>readOnly(new UUID(0, portal.portalKey()),
                     portal.geometryRevision(), portal.geometry()).withAffine(session.affine(portal.portalKey())));
             }
         }
         PortalPick.Aim result = PortalPick.aim(player, travel.interactionArms(), this::level, barriers, fluid,
-            arm -> session.affine(arm.sourceGeometry()));
+            arm -> session.affine(arm.sourceGeometry(), arm.sourceWorld()));
         if (result.target() != null) {
             var source = result.target().portal().sourceGeometry();
             for (var portal : session.portals().values()) {
@@ -183,7 +183,7 @@ public final class ClientPortalInteraction {
             return;
         }
         if (audible) {
-            var sample = WormholesClient.instance().session().affine(arm.sourceGeometry());
+            var sample = ClientPlacedTravel.sample(arm);
             var center = new Vec3d(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
             var point = sample == null ? arm.sourceToDestination().inverse().point(center)
                 : sample.sourceToDestination().inverse().point(center);

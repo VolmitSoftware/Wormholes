@@ -116,6 +116,29 @@ final class MinecraftSeamlessTravel {
         return false;
     }
 
+    /** Called only after the server has detected the crossing and resolved the exact affine landing.
+     * No prediction, grace period or client-supplied position is involved. */
+    boolean preparePlaced(MinecraftClientViewPeer peer, ServerPlayer player, MinecraftPortal source, MinecraftPortal destination,
+                          ServerLevel level, Vec3d feet) {
+        Traveler traveler = travelers.get(player.getUUID());
+        if (traveler == null || traveler.flight != null || player.isPassenger() || !player.getPassengers().isEmpty()
+            || !PortalTransforms.moved(source, destination)) {
+            return false;
+        }
+        Arm arm = traveler.arms.get(source.getId());
+        RemoteRoute route = runtime.remoteRoutes().route(player.getUUID(), source.getId());
+        if (arm == null || route == null || arm.source() != source || arm.destination() != destination
+            || arm.world() != level || route.level() != level || route.handle() != arm.handle()
+            || !route.destinationId().equals(destination.getId()) || !arm.geometryMatches(source, destination)
+            || peer.portals().projectionDestination(source) != destination || peer.portals().routeIdentity(source) != arm.identity()
+            || !armedWith(arm.begin().rules(), arm.begin().scale(), rules(peer, source), MinecraftPortalRegistry.travelScale(source, destination))
+            || !residentArrival(route, player, feet)) {
+            return false;
+        }
+        traveler.flight = new Flight(arm, null, null, runtime.server().getTickCount());
+        return true;
+    }
+
     boolean armed(UUID player, UUID source) {
         return armedGeometry(player, source) != null;
     }

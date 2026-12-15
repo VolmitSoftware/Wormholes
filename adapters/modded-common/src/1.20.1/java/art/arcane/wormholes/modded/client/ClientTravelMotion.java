@@ -11,6 +11,7 @@ import art.arcane.optics.frame.OpticTransform;
 import art.arcane.optics.frame.Similarity;
 import art.arcane.optics.math.Angles;
 import art.arcane.optics.math.Vec3d;
+import art.arcane.optics.transform.Affine;
 import art.arcane.wormholes.network.client.TravelMessage;
 import art.arcane.wormholes.transit.TransitOrientation;
 import net.minecraft.client.player.LocalPlayer;
@@ -115,6 +116,13 @@ final class ClientTravelMotion {
             return new Carry(yBob + to.yaw() - from.yaw(), xBob + to.pitch() - from.pitch(),
                 yBobO + to.previousYaw() - from.previousYaw(), xBobO + to.previousPitch() - from.previousPitch(),
                 toward.point(cloak), toward.point(previousCloak));
+        }
+
+        Carry moved(Pose from, Pose to, Affine toward) {
+            return new Carry(yBob + to.yaw() - from.yaw(), xBob + to.pitch() - from.pitch(),
+                yBobO + to.previousYaw() - from.previousYaw(), xBobO + to.previousPitch() - from.previousPitch(),
+                to.position().add(toward.vector(cloak.subtract(from.position()))),
+                to.position().add(toward.vector(previousCloak.subtract(from.position()))));
         }
 
         void restore(LocalPlayer player) {

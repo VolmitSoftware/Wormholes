@@ -4,6 +4,7 @@ import art.arcane.optics.aperture.ApertureCoating;
 import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.portal.PortalPose;
+import art.arcane.optics.transform.Affine;
 import art.arcane.optics.transform.Quaternion;
 import art.arcane.optics.stream.ViewStreamCapability;
 import art.arcane.optics.stream.ViewStreamLimits;
@@ -98,6 +99,24 @@ public class ClientViewRootSourceTest extends MinecraftTestBase {
     private static void show(ClientViewSession session, ClientViewSession.Sink sink, int key, String world) throws Exception {
         session.handle(new ViewStreamMessage.Portal(key, key, ClientViewHarness.geometry(), ApertureCoating.NONE, ViewStyle.NONE), sink);
         source(session, sink, key, key, world);
+    }
+
+    @Test
+    public void coincidentSurfacesInDifferentWorldsHaveIndependentTravelTransforms() throws Exception {
+        var session = session(ViewStreamCapability.ALL);
+        var sink = mock(ClientViewSession.Sink.class);
+        show(session, sink, 7, "minecraft:overworld");
+        show(session, sink, 9, "minecraft:the_nether");
+        var geometry = ClientViewHarness.geometry();
+        for (int key : new int[] {7, 9}) {
+            session.handle(new ViewStreamMessage.PortalAffine(key, 1, Affine.translation(key, 0, 0), Affine.IDENTITY, geometry.shape()), sink);
+        }
+        assertEquals(7, session.affine(geometry, "minecraft:overworld").portalKey());
+        assertEquals(9, session.affine(geometry, "minecraft:the_nether").portalKey());
+        assertNull(session.affine(geometry, "minecraft:the_end"));
+        session.handle(new ViewStreamMessage.PortalDrop(7), sink);
+        assertNull(session.affine(geometry, "minecraft:overworld"));
+        assertEquals(9, session.affine(geometry, "minecraft:the_nether").portalKey());
     }
 
     @Test

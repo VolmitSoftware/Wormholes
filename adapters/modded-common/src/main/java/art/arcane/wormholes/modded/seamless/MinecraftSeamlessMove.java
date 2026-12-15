@@ -194,7 +194,8 @@ public final class MinecraftSeamlessMove implements SeamlessMove.Steps {
     }
 
     static boolean straddles(RemoteRoutes.Return back, boolean adopted) {
-        return back != null && adopted && back.traversable() && !back.source().getDimensionalKind().isManagedEndPortal();
+        return back != null && adopted && back.traversable() && !back.source().hasPose() && !back.destination().hasPose()
+            && !back.source().getDimensionalKind().isManagedEndPortal();
     }
 
     public record Context(WormholesModRuntime runtime, ServerPlayer player, ServerLevel destination, PositionMoveRotation pose,

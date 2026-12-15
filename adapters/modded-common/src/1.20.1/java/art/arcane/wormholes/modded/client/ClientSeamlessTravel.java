@@ -157,7 +157,7 @@ public final class ClientSeamlessTravel {
     public Collection<TravelMessage.TravelBegin> arms() {
         var client = WormholesClient.instance();
         if (client != null && client.session().hasMovingSurfaces()) {
-            return arms.values().stream().filter(arm -> client.session().affine(arm.sourceGeometry()) == null).toList();
+            return arms.values().stream().filter(arm -> client.session().affine(arm.sourceGeometry(), arm.sourceWorld()) == null).toList();
         }
         return interactionArms();
     }
@@ -482,7 +482,7 @@ public final class ClientSeamlessTravel {
         Crossing next = pending.peekFirst();
         residents.crossing(next == null || next.source() == next.target() ? null : next.source());
         if (crossing.source() != crossing.target()) {
-            residents.retire(crossing.source());
+            residents.retire(crossing.source(), accept.levelHandle());
         }
         WormholesClient client = WormholesClient.instance();
         if (client != null) {
@@ -529,25 +529,35 @@ public final class ClientSeamlessTravel {
             return;
         }
         Pose before = ClientTravelMotion.capture(player);
-        Pose mapped = arm == null ? before : ClientTravelMotion.arrive(arm, before, before.position(), sourceGravity(arm, accept.gravity()));
-        TravelMessage.TravelPose pose = accept.pose();
-        Vec3d offset = new Vec3d(pose.x() - mapped.position().x(), pose.y() - mapped.position().y(), pose.z() - mapped.position().z());
-        Pose moved = mapped.moved(offset).withVelocity(accept.velocity());
-        Pose placed = lookMatches(pose, moved) ? moved
-            : ClientTravelMotion.turned(moved, Angles.unwrap(pose.yaw() - moved.yaw(), 0.0F), pose.pitch() - moved.pitch());
-        ClientTravelMotion.Carry carried = arm == null ? ClientTravelMotion.carry(player)
-            : ClientTravelMotion.carry(player).moved(before, placed, arm.sourceToDestination());
+        var sample = ClientPlacedTravel.sample(arm);
+        Pose placed;
+        ClientTravelMotion.Carry carried;
+        if (sample != null) {
+            placed = ClientPlacedTravel.accepted(sample, before, accept);
+            carried = ClientTravelMotion.carry(player).moved(before, placed, sample.sourceToDestination());
+        } else {
+            Pose mapped = arm == null ? before : ClientTravelMotion.arrive(arm, before, before.position(), sourceGravity(arm, accept.gravity()));
+            TravelMessage.TravelPose pose = accept.pose();
+            Vec3d offset = new Vec3d(pose.x() - mapped.position().x(), pose.y() - mapped.position().y(), pose.z() - mapped.position().z());
+            Pose moved = mapped.moved(offset).withVelocity(accept.velocity());
+            placed = lookMatches(pose, moved) ? moved
+                : ClientTravelMotion.turned(moved, Angles.unwrap(pose.yaw() - moved.yaw(), 0.0F), pose.pitch() - moved.pitch());
+            carried = arm == null ? ClientTravelMotion.carry(player)
+                : ClientTravelMotion.carry(player).moved(before, placed, arm.sourceToDestination());
+        }
         authoritativeTraveller(player, accept);
         if (arm != null && arm.rules().rotateGravity()) {
             cameraRoll.cancel();
         }
         if (arm != null && !arm.rules().rotateGravity() && MinecraftGravity.frame(player).equals(GravityFrame.WORLD)) {
-            cameraRoll.start(ClientTravelMotion.roll(arm, before, before.position()), rollSeconds(), System.currentTimeMillis());
+            float roll = sample == null ? ClientTravelMotion.roll(arm, before, before.position())
+                : ClientPlacedTravel.facing(sample, arm, GravityFrame.WORLD, before.yaw(), before.pitch()).roll();
+            cameraRoll.start(roll, rollSeconds(), System.currentTimeMillis());
         }
         Vec3d eye = ClientTravelMotion.vector(player.getEyePosition());
         if (target != source) {
             ClientLevelSwitch.activate(target, placed, carried);
-            residents.retire(source);
+            residents.retire(source, accept.levelHandle());
         } else {
             ClientTravelMotion.apply(player, placed);
             carried.restore(player);
@@ -556,7 +566,8 @@ public final class ClientSeamlessTravel {
             before.position().x(), before.position().y(), before.position().z(), before.yaw(), before.pitch()), eye, eye));
         ClientWorldLoader.forceFullSectionDiscovery();
         previousEye = null;
-        crossedView(arm, source, target);
+        // An axis-aligned return surface at the old template would flash in the arrival frame.
+        crossedView(sample == null ? arm : null, source, target);
         LOGGER.debug("Crossing seamless {} -> {} by the server{}", arm == null ? source.dimension().location() : arm.sourceWorld(),
             target.dimension().location(), accept.dimensionChanged() ? " (resident " + accept.levelHandle() + ")" : "");
         WormholesClient client = WormholesClient.instance();
@@ -683,11 +694,13 @@ public final class ClientSeamlessTravel {
         double nearestDistance = Double.POSITIVE_INFINITY;
         String dimension = current.dimension().location().toString();
         Vec3 eye = player.getEyePosition();
-        for (TravelMessage.TravelBegin arm : arms()) {
-            if (!arm.resident() || !arm.sourceWorld().equals(dimension)) {
+        for (TravelMessage.TravelBegin arm : arms.values()) {
+            if (!arm.resident() || !arm.sourceWorld().equals(dimension) || residents.level(arm.levelHandle()) == null) {
                 continue;
             }
-            double distance = Math.abs(arm.sourceGeometry().signedDistance(eye.x, eye.y, eye.z));
+            var sample = ClientPlacedTravel.sample(arm);
+            double distance = sample != null ? ClientPlacedTravel.distance(sample, eye)
+                : Math.abs(arm.sourceGeometry().signedDistance(eye.x, eye.y, eye.z));
             if (distance < nearestDistance) {
                 nearest = arm;
                 nearestDistance = distance;
@@ -705,7 +718,10 @@ public final class ClientSeamlessTravel {
         TravelMessage.TravelBegin arm = nearestResident(minecraft.level, player);
         ClientLevel target = arm == null ? null : residents.level(arm.levelHandle());
         if (target != null && target != minecraft.level) {
-            ClientWorldLoader.prepareArrivalTerrain(target, ClientTravelMotion.point(arm.sourceToDestination(), camera.getPosition()), false);
+            var sample = ClientPlacedTravel.sample(arm);
+            Vec3 point = sample == null ? ClientTravelMotion.point(arm.sourceToDestination(), camera.getPosition())
+                : ClientPlacedTravel.camera(sample, camera.getPosition());
+            ClientWorldLoader.prepareArrivalTerrain(target, point, false);
         }
     }
 

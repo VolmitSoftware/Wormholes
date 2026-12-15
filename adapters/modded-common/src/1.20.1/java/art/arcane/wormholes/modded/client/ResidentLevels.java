@@ -39,6 +39,9 @@ public final class ResidentLevels {
     private final IntOpenHashSet reopening = new IntOpenHashSet();
     private final ClientParticleLevels particles = new ClientParticleLevels();
     private ClientLevel crossingSource;
+    private ResidentLevel returning;
+    private int returnHandle;
+    private int returnTicks;
     private Routing routing;
     private long clock;
     private LongSupplier otherMemory = () -> 0L;
@@ -52,15 +55,17 @@ public final class ResidentLevels {
         if (Minecraft.getInstance().level == null) {
             return null;
         }
+        ResidentLevel departed = takeReturn(open.levelHandle());
         ResidentLevel bound = handles.get(open.levelHandle());
-        if (bound != null && bound.world().equals(open.world()) && bound.level() != activeLevel()) {
+        if (departed == null && bound != null && bound.world().equals(open.world()) && bound.level() != activeLevel()) {
             bound.bind(open, ++clock);
             return bound.level();
         }
         if (bound != null) {
             unbind(bound);
         }
-        ResidentLevel resident = reusable(open);
+        ResidentLevel resident = departed != null && !departed.bound() && departed.level() != activeLevel()
+            && departed.level() != crossingSource && departed.overlaps(open) ? departed : reusable(open);
         if (resident == null) {
             resident = new ResidentLevel(PreparedLevels.create(open.world(), open.environment(), open.center()), open.world());
             levels.add(resident);
@@ -76,16 +81,20 @@ public final class ResidentLevels {
     }
 
     public ClientLevel close(TravelMessage.RemoteLevelClose close) {
+        ResidentLevel departed = takeReturn(close.levelHandle());
         ResidentLevel resident = handles.get(close.levelHandle());
         if (resident == null) {
+            if (departed != null) {
+                enforceBudget();
+            }
             return null;
         }
         unbind(resident);
         if (resident.level() == activeLevel()) {
             levels.remove(resident);
-            return resident.level();
+        } else {
+            ResidentLevel.discardEntities(resident.level());
         }
-        ResidentLevel.discardEntities(resident.level());
         enforceBudget();
         return resident.level();
     }
@@ -159,6 +168,10 @@ public final class ResidentLevels {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.getConnection() == null || routing != null) {
             return;
+        }
+        if (returning != null && --returnTicks <= 0) {
+            returning = null;
+            enforceBudget();
         }
         ClientLevel active = minecraft.level;
         for (int index = 0; index < levels.size(); index++) {
@@ -275,6 +288,7 @@ public final class ResidentLevels {
         reopening.clear();
         particles.clear();
         crossingSource = null;
+        returning = null;
     }
 
     ClientParticleLevels particles() {
@@ -282,20 +296,38 @@ public final class ResidentLevels {
     }
 
     public void retire(ClientLevel level) {
-        ResidentLevel existing = find(level);
-        if (existing != null) {
-            existing.touch(++clock);
-            enforceBudget();
-            return;
+        retire(level, 0);
+    }
+
+    // The server sends TravelAccept, then rebinds its handle to the world just left.
+    // It adopts the columns already here and will not resend them on the way back.
+    void retire(ClientLevel level, int handle) {
+        ResidentLevel resident = find(level);
+        if (resident == null) {
+            TravelMessage.TravelWorld world = ((ClientTravelWorld) level).wormholes$travelWorld();
+            if (world == null) {
+                return;
+            }
+            resident = new ResidentLevel(level, world);
+            levels.add(resident);
         }
-        TravelMessage.TravelWorld world = ((ClientTravelWorld) level).wormholes$travelWorld();
-        if (world == null) {
-            return;
-        }
-        ResidentLevel resident = new ResidentLevel(level, world);
         resident.touch(++clock);
-        levels.add(resident);
-        enforceBudget();
+        if (handle > 0 && !resident.bound()) {
+            returning = resident;
+            returnHandle = handle;
+            returnTicks = 40; // Bound the hold if a peer never opens or closes its return route.
+        } else {
+            enforceBudget();
+        }
+    }
+
+    private ResidentLevel takeReturn(int handle) {
+        if (returning == null || handle != returnHandle) {
+            return null;
+        }
+        ResidentLevel departed = returning;
+        returning = null;
+        return departed;
     }
 
     private void apply(ResidentLevel resident, ClientPacketListener connection, Packet<? super ClientGamePacketListener> packet) {
@@ -363,7 +395,7 @@ public final class ResidentLevels {
         ClientLevel active = activeLevel();
         ResidentLevel best = null;
         for (ResidentLevel resident : levels) {
-            if (resident.bound() || resident.level() == active || resident.level() == crossingSource || !resident.overlaps(open)) {
+            if (resident == returning || resident.bound() || resident.level() == active || resident.level() == crossingSource || !resident.overlaps(open)) {
                 continue;
             }
             if (best == null || resident.used() > best.used()) {
@@ -397,7 +429,7 @@ public final class ResidentLevels {
         while (total > available) {
             ResidentLevel oldest = null;
             for (ResidentLevel resident : levels) {
-                if (resident.bound() || resident.level() == active || resident.level() == crossingSource) {
+                if (resident == returning || resident.bound() || resident.level() == active || resident.level() == crossingSource) {
                     continue;
                 }
                 if (oldest == null || resident.used() < oldest.used()) {

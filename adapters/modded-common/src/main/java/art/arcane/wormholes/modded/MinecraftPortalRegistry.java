@@ -851,12 +851,14 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
         ChunkLease lease = runtime.leases().retain(targetLevel,
             UUID.nameUUIDFromBytes(destination.getWorldKey().getBytes(StandardCharsets.UTF_8)),
             target.blockX() >> 4, target.blockZ() >> 4);
-        boolean predicted = passage.placed() == null && entity instanceof ServerPlayer player && runtime.clientViews().crossing(player.getUUID());
-        TravelMessage.TravelBegin attempted = predicted ? runtime.clientViews().preparation(entity.getUUID()).orElse(null) : null;
+        boolean prepared = entity instanceof ServerPlayer player && (passage.placed() == null
+            ? runtime.clientViews().crossing(player.getUUID())
+            : runtime.clientViews().preparePlaced(player, source, destination, targetLevel, target));
+        TravelMessage.TravelBegin attempted = prepared ? runtime.clientViews().preparation(entity.getUUID()).orElse(null) : null;
         Departure departure = new Departure(lease, entity.level(), entity.position(), System.currentTimeMillis() + 30_000L);
         pending.put(entity.getUUID(), departure);
-        Flight flight = new Flight(entity, source, destination, crossing, targetLevel, passage, target, departure, predicted, attempted);
-        if (predicted && entity instanceof ServerPlayer player && entity.getPassengers().isEmpty() && runtime.clientViews().seamlessCrossing(player)
+        Flight flight = new Flight(entity, source, destination, crossing, targetLevel, passage, target, departure, prepared, attempted);
+        if (prepared && entity instanceof ServerPlayer player && entity.getPassengers().isEmpty() && runtime.clientViews().seamlessCrossing(player)
             && targetLevel.getChunkSource().getChunkNow(target.blockX() >> 4, target.blockZ() >> 4) != null) {
             land(flight, Boolean.TRUE, null);
             return;
@@ -879,16 +881,16 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
                 || runtime.doors().travelling(entity.getUUID()) || pending.get(entity.getUUID()) != departure || entity.level() != departure.level()
                 || entity.position().distanceToSqr(departure.point()) > 1.0D
                 || departure.expiresAt() <= System.currentTimeMillis() || !admit(entity, source, destination)
-                || !screenRules(entity, source) || flight.predicted() && !runtime.clientViews().crossing(entity.getUUID(), flight.attempted())
+                || !screenRules(entity, source) || flight.prepared() && !runtime.clientViews().crossing(entity.getUUID(), flight.attempted())
                 || !flight.passage().matches(source, destination)
-                || (flight.predicted() || flight.passage().placed() != null) && !flight.targetLevel().noCollision(entity, arrivalBounds(flight))) {
+                || (flight.prepared() || flight.passage().placed() != null) && !flight.targetLevel().noCollision(entity, arrivalBounds(flight))) {
                 return;
             }
-            arrive(entity, destination, flight.crossing(), flight.targetLevel(), flight.passage(), source, flight.predicted());
+            arrive(entity, destination, flight.crossing(), flight.targetLevel(), flight.passage(), source, flight.prepared());
         } catch (RuntimeException exception) {
             LOGGER.error("Wormholes traversal failed from {} to {} for {}", source.getId(), destination.getId(), entity.getUUID(), exception);
         } finally {
-            if (flight.predicted()) {
+            if (flight.prepared()) {
                 for (Entity member : entity.getSelfAndPassengers().toList()) {
                     if (member instanceof ServerPlayer player) {
                         runtime.clientViews().cancelPreparation(player, flight.attempted());
@@ -955,7 +957,7 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
     }
 
     private void arrive(Entity entity, MinecraftPortal destination, PlaneCrossing crossing, ServerLevel targetLevel,
-                        Passage passage, MinecraftPortal source, boolean predicted) {
+                        Passage passage, MinecraftPortal source, boolean prepared) {
         TransitConfig config = runtime.configuration().settings().getTransit();
         TravelMessage.ArrivalRules rules = arrivalRules(source);
         GravityFrame gravity = MinecraftGravity.frame(entity);
@@ -981,7 +983,7 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
         TravelMessage.TravelPose pose = new TravelMessage.TravelPose(target.x(), target.y(), target.z(), landed.yaw(), landed.pitch());
         List<Double> departureScales = new ArrayList<>(rig.size());
         List<GravityFrame> departureGravity = new ArrayList<>(rig.size());
-        boolean seamlessCrossing = predicted && rig.size() == 1 && entity instanceof ServerPlayer traveler
+        boolean seamlessCrossing = prepared && rig.size() == 1 && entity instanceof ServerPlayer traveler
             && runtime.clientViews().seamlessCrossing(traveler);
         MinecraftClientViewService.SeamlessTicket seamless = null;
         try {
@@ -1018,7 +1020,7 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
                         rollback(preSend);
                         return;
                     }
-                } else if (member instanceof ServerPlayer && predicted) {
+                } else if (member instanceof ServerPlayer && prepared) {
                     failRules(rig);
                     refund(payments);
                     rollback(preSend);
@@ -1216,7 +1218,7 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
     }
 
     private record Flight(Entity entity, MinecraftPortal source, MinecraftPortal destination, PlaneCrossing crossing, ServerLevel targetLevel,
-                          Passage passage, Vec3d target, Departure departure, boolean predicted, TravelMessage.TravelBegin attempted) {
+                          Passage passage, Vec3d target, Departure departure, boolean prepared, TravelMessage.TravelBegin attempted) {
     }
 
     public record Passage(Similarity toward, ScaleRule rule, SizeRatio ratio, PlacedPortalTravel placed) {

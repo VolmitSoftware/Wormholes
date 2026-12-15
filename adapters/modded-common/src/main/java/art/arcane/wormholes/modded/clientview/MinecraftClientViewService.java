@@ -330,6 +330,13 @@ public final class MinecraftClientViewService implements AutoCloseable {
         return seamlessTravel.menus.inRange(player, level, pos);
     }
 
+    /** A placed portal is crossed by the server. A compatible client can still keep its prepared renderer. */
+    public boolean preparePlaced(ServerPlayer player, MinecraftPortal source, MinecraftPortal destination, ServerLevel level, Vec3d feet) {
+        ClientViewTravel<MinecraftClientViewPeer> travel = travel(player.getUUID());
+        return travel != null && travel.placedTravelSelected()
+            && seamlessTravel.preparePlaced(travel.player(), player, source, destination, level, feet);
+    }
+
     public boolean deferTravel(UUID traveler, UUID source) {
         ClientViewTravel<MinecraftClientViewPeer> travel = travel(traveler);
         if (travel == null || !travel.seamlessSelected()) {

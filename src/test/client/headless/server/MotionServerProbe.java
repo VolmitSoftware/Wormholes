@@ -9,13 +9,16 @@ import art.arcane.optics.stream.ViewStreamLimits;
 import art.arcane.optics.stream.ViewStreamMessage;
 import art.arcane.wormholes.modded.clientview.ClientViewPayload;
 import art.arcane.wormholes.modded.clientview.PortalPick;
+import art.arcane.wormholes.modded.mixin.SeamlessChunkMapAccess;
 import art.arcane.wormholes.network.client.ClientViewExtensions;
 import art.arcane.wormholes.network.client.PortalGrabExtension.Action;
 import art.arcane.wormholes.network.client.PortalGrabExtension;
+import art.arcane.wormholes.network.client.RootSource;
 import art.arcane.wormholes.network.client.TravelExtension;
 import art.arcane.wormholes.network.client.TravelMessage;
 import art.arcane.wormholes.nexus.FrameIo;
 import art.arcane.wormholes.portal.PortalType;
+import art.arcane.wormholes.render.client.session.SeamlessCrossCheck;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
@@ -34,17 +37,21 @@ import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ChunkHolder;
+import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
@@ -62,10 +69,15 @@ public final class MotionServerProbe implements ModInitializer {
     private static final BlockPos TARGET = new BlockPos(12, 111, -2);
     private static final int CYCLES = 60;
     private static final int CYCLE_TICKS = 8;
+    private static final int CROSSINGS = 12;
     private static final int CROSSING_TICK = CYCLES * CYCLE_TICKS + 70;
     private boolean restarted;
     private boolean crossDimension;
-    private boolean dimensionReset;
+    private int resets;
+    private int corrections;
+    private int accepts;
+    private Vec3d crossingEye;
+    private UUID crossingPortal;
     private int tick;
     private boolean done;
     private WormholesModRuntime runtime;
@@ -259,6 +271,10 @@ public final class MotionServerProbe implements ModInitializer {
         var level = destination();
         var front = TARGET.south();
         int cycleTicks = CYCLES * CYCLE_TICKS;
+        if (tick >= CROSSING_TICK) {
+            reverse(player);
+            return;
+        }
         if (tick < 36) return;
         if (tick < 36 + cycleTicks) {
             int round = (tick - 36) / CYCLE_TICKS;
@@ -326,18 +342,40 @@ public final class MotionServerProbe implements ModInitializer {
                 level.removeBlock(TARGET, false);
                 aim(0.35);
             }
-            case 70 -> {
-                require(player.getX() < 4, "approach stays local");
-                var point = source.pose().center().subtract(source.pose().normal().multiply(0.35));
-                player.setPos(point.x(), point.y() - player.getEyeHeight(), point.z());
-            }
-            case 88 -> {
-                require(player.level() == destination() && Math.abs(player.getX() - 12.5) < 1, "crossing reaches linked exit");
-                require(dimensionReset == crossDimension, "dimension reset matches the crossing");
-                editor.connection.acknowledgePosition();
-                pass("restart");
-            }
         }
+    }
+
+    private void reverse(ServerPlayer player) throws ReflectiveOperationException {
+        int pass = tick - CROSSING_TICK;
+        boolean forward = pass % 2 == 0;
+        var exit = runtime.portals().get(source.getDestinationId());
+        var entry = forward ? source : exit;
+        require(player.level() == (forward ? runtime.server().overworld() : destination())
+            && Math.abs(player.getX() - entry.pose().center().x()) < 1, "at the expected opening after " + pass + " crossings");
+        require(accepts == pass && resets == 0 && corrections == 0,
+            "prepared crossings=" + pass + " accepted=" + accepts + " resets=" + resets + " corrections=" + corrections);
+        if (pass == CROSSINGS) {
+            pass("restart");
+            return;
+        }
+        if (crossDimension && pass == 3) {
+            // A chunk can become sendable before the main-thread readiness callback runs.
+            // Deliver that callback after the route's delivered column changed hands.
+            ChunkMap map = player.level().getChunkSource().chunkMap;
+            long column = ChunkPos.pack(player.getBlockX() >> 4, player.getBlockZ() >> 4);
+            ChunkHolder holder = ((SeamlessChunkMapAccess) map).wormholesVisibleChunk(column);
+            LevelChunk ready = map.getChunkToSend(column);
+            require(holder != null && ready != null && !player.connection.chunkSender.isPending(column),
+                "arrival column is already on the client");
+            var notify = ChunkMap.class.getDeclaredMethod("onChunkReadyToSend", ChunkHolder.class, LevelChunk.class);
+            notify.setAccessible(true);
+            notify.invoke(map, holder, ready);
+            require(!player.connection.chunkSender.isPending(column), "late chunk readiness preserves the handed-over column");
+        }
+        // Back through the opening without changing the view direction or acknowledging a vanilla teleport.
+        crossingPortal = entry.getId();
+        crossingEye = entry.pose().center().add(entry.pose().normal().multiply(forward ? -0.35 : 0.35));
+        player.setPos(crossingEye.x(), crossingEye.y() - player.getEyeHeight(), crossingEye.z());
     }
 
     private MinecraftPortal wall(ServerLevel level, int center) {
@@ -374,6 +412,9 @@ public final class MotionServerProbe implements ModInitializer {
     private final class Peer {
         final MinecraftGameTestPlayer connection;
         final Map<Integer, ViewStreamMessage.PortalAffine> samples = new HashMap<>();
+        final Map<Integer, ViewStreamMessage.Portal> surfaces = new HashMap<>();
+        final Map<Integer, RootSource> roots = new HashMap<>();
+        final Map<UUID, TravelMessage.TravelBegin> routes = new HashMap<>();
         TravelMessage.TravelBegin arm;
         int meshBegins;
         int acknowledged;
@@ -428,7 +469,7 @@ public final class MotionServerProbe implements ModInitializer {
         }
 
         void drain() throws Exception {
-            connection.acknowledgePosition();
+            if (connection.acknowledgePosition() && restarted && tick > CROSSING_TICK) corrections++;
             for (Object message : connection.drainPackets()) {
                 if (!(message instanceof ClientboundCustomPayloadPacket packet) || !(packet.payload() instanceof ClientViewPayload payload)) continue;
                 var frame = CODEC.decodeS2C(payload.data(), CAPS);
@@ -450,20 +491,49 @@ public final class MotionServerProbe implements ModInitializer {
                         else stale++;
                     }
                     case ViewStreamMessage.Extension extension -> {
-                        if (extension.payload() instanceof TravelMessage.TravelBegin route && route.sourcePortal().equals(source.getId())) {
-                            arm = route;
+                        if (extension.payload() instanceof RootSource root) roots.put(root.portalKey(), root);
+                        if (extension.payload() instanceof TravelMessage.TravelBegin route) {
+                            routes.put(route.token(), route);
+                            if (route.sourcePortal().equals(source.getId())) arm = route;
+                        }
+                        if (extension.payload() instanceof TravelMessage.TravelCancel cancel) routes.remove(cancel.token());
+                        if (extension.payload() instanceof TravelMessage.TravelAccept accept) {
+                            var prepared = routes.get(accept.token());
+                            require(restarted && tick > CROSSING_TICK && prepared != null && prepared.sourcePortal().equals(crossingPortal)
+                                && prepared.generation() == accept.generation() && prepared.levelHandle() == accept.levelHandle(),
+                                "arrival uses the armed destination");
+                            require(accept.dimensionChanged() == crossDimension && (!crossDimension || accept.levelHandle() > 0),
+                                "crossing changes level only at the dimension boundary");
+                            require(surfaces.values().stream().anyMatch(surface -> {
+                                RootSource root = roots.get(surface.portalKey());
+                                return root != null && root.geometryRevision() == surface.geometryRevision()
+                                    && root.sourceWorld().equals(prepared.sourceWorld())
+                                    && surface.geometry().parentPortalKey() == 0 && samples.containsKey(surface.portalKey())
+                                    && SeamlessCrossCheck.sameSurface(prepared.sourceGeometry(), surface.geometry());
+                            }), "the client has the matching affine transform when the crossing arrives");
+                            accepts++;
+                            Vec3d eye = crossingEye;
+                            request(new TravelMessage.TravelCross(accept.token(), accept.generation(), 1,
+                                new TravelMessage.TravelPose(eye.x(), eye.y() - player().getEyeHeight(), eye.z(), 0, 0), eye, eye));
                         }
                         if (extension.payload() instanceof PortalGrabExtension.Gesture reply) held = reply.action() == Action.HELD;
                     }
                     case ViewStreamMessage.PortalAffine sample -> samples.put(sample.portalKey(), sample);
-                    case ViewStreamMessage.Portal portal -> samples.remove(portal.portalKey());
-                    case ViewStreamMessage.PortalDrop drop -> samples.remove(drop.portalKey());
+                    case ViewStreamMessage.Portal portal -> {
+                        surfaces.put(portal.portalKey(), portal);
+                        samples.remove(portal.portalKey());
+                    }
+                    case ViewStreamMessage.PortalDrop drop -> {
+                        samples.remove(drop.portalKey());
+                        surfaces.remove(drop.portalKey());
+                        roots.remove(drop.portalKey());
+                    }
                     case ViewStreamMessage.SessionReset reset -> {
-                        require(crossDimension && restarted && tick > CROSSING_TICK && !dimensionReset
-                            && reset.reason() == ViewStreamMessage.ResetReason.DIMENSION && player().level() == destination(),
-                            "single dimension reset after crossing");
-                        dimensionReset = true;
+                        resets++;
                         samples.clear();
+                        surfaces.clear();
+                        roots.clear();
+                        routes.clear();
                         arm = null;
                     }
                     default -> { }
