@@ -85,6 +85,7 @@ public final class VanillaTerrainBackend implements TerrainBackend {
         private final ViewArea area;
         private Future<?> previous;
         private Future<?> incoming;
+        private boolean retriedEmptyGraph;
 
         Arrival(ViewArea area, Future<?> previous) {
             this.area = area;
@@ -107,16 +108,45 @@ public final class VanillaTerrainBackend implements TerrainBackend {
                 }
             }
             if (incoming != null && incoming.isDone()) {
-                if (incoming.state() == Future.State.SUCCESS) {
+                boolean completed = incoming.state() == Future.State.SUCCESS;
+                if (completed) {
                     graph.addSectionsInFrustum(frustum, renderer.visibleSections(), renderer.nearbyVisibleSections());
-                    return false;
+                    if (retriedEmptyGraph || !keepPreparedTerrain(renderer, frustum, camera.position())) {
+                        return false;
+                    }
+                    retriedEmptyGraph = true;
                 }
                 previous = incoming;
                 incoming = null;
                 graph.invalidate();
+                if (completed) {
+                    return true;
+                }
             }
             discover(area, new Frustum(frustum).offsetToFullyIncludeCameraCube(8), null, camera.position(),
                 renderer.visibleSections(), renderer.nearbyVisibleSections());
+            return true;
+        }
+
+        // A successful graph can predate the first uploads. Retain vanilla's cold build requests
+        // and bridge one more discovery only if the resident view already has terrain to draw.
+        private boolean keepPreparedTerrain(LevelRenderer renderer, Frustum frustum, Vec3 camera) {
+            var visible = renderer.visibleSections();
+            for (var section : visible) {
+                if (section.getSectionMesh().hasRenderableLayers()) {
+                    return false;
+                }
+            }
+            var prepared = new ObjectArrayList<SectionRenderDispatcher.RenderSection>();
+            var nearby = new ObjectArrayList<SectionRenderDispatcher.RenderSection>();
+            discover(area, new Frustum(frustum).offsetToFullyIncludeCameraCube(8), null, camera, prepared, nearby);
+            prepared.removeIf(section -> !section.getSectionMesh().hasRenderableLayers());
+            if (prepared.isEmpty()) {
+                return false;
+            }
+            nearby.removeIf(section -> !section.getSectionMesh().hasRenderableLayers());
+            visible.addAll(prepared);
+            renderer.nearbyVisibleSections().addAll(nearby);
             return true;
         }
     }

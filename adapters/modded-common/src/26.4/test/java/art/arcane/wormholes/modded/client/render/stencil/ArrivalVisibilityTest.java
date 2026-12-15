@@ -210,6 +210,100 @@ public class ArrivalVisibilityTest extends MinecraftTestBase {
         verify(graph).addSectionsInFrustum(frustum, visible, nearby);
     }
 
+    private RenderSection drawable(int z) {
+        var section = section(z, true);
+        var mesh = mock(CompiledSectionMesh.class);
+        when(mesh.hasRenderableLayers()).thenReturn(true);
+        when(section.getSectionMesh()).thenReturn(mesh);
+        return section;
+    }
+
+    @Test
+    public void completedGraphWithOnlyColdSectionsKeepsPreparedTerrainDuringOneRetry() {
+        var pending = section(0, false);
+        var ready = drawable(-1);
+        var distant = drawable(-4);
+        doAnswer(call -> {
+            visible.add(pending);
+            nearby.add(pending);
+            return null;
+        }).when(graph).addSectionsInFrustum(any(), any(), any());
+        cross();
+        job = CompletableFuture.completedFuture(null);
+        terrain.discoverSections(renderer, camera);
+        assertEquals(List.of(pending, ready, distant), visible);
+        assertEquals(List.of(pending, ready), nearby);
+        verify(graph, times(2)).invalidate();
+        // Re-polling the task that missed the uploads cannot end the recovery.
+        terrain.discoverSections(renderer, camera);
+        assertEquals(List.of(pending, ready, distant), visible);
+        verify(graph).addSectionsInFrustum(any(), any(), any());
+        job = CompletableFuture.completedFuture(null);
+        terrain.discoverSections(renderer, camera);
+        terrain.discoverSections(renderer, camera);
+        assertEquals(List.of(pending), visible);
+        assertEquals(List.of(pending), nearby);
+        verify(graph, times(2)).invalidate();
+        verify(graph, times(2)).addSectionsInFrustum(any(), any(), any());
+    }
+
+    @Test
+    public void aVoidViewAndAnUncompiledColumnDoNotCauseRepeatedDiscovery() {
+        var cold = section(-1, false);
+        section(-2, true);
+        doAnswer(call -> {
+            visible.add(cold);
+            nearby.add(cold);
+            return null;
+        }).when(graph).addSectionsInFrustum(any(), any(), any());
+        cross();
+        job = CompletableFuture.completedFuture(null);
+        terrain.discoverSections(renderer, camera);
+        terrain.discoverSections(renderer, camera);
+        assertEquals(List.of(cold), visible);
+        assertEquals(List.of(cold), nearby);
+        verify(graph).invalidate();
+        verify(graph).addSectionsInFrustum(any(), any(), any());
+    }
+
+    @Test
+    public void theFirstDrawableGraphTakesOverWithoutAddingOccludedTerrain() {
+        var visibleSection = drawable(-1);
+        drawable(-2);
+        doAnswer(call -> {
+            visible.add(visibleSection);
+            nearby.add(visibleSection);
+            return null;
+        }).when(graph).addSectionsInFrustum(any(), any(), any());
+        cross();
+        job = CompletableFuture.completedFuture(null);
+        terrain.discoverSections(renderer, camera);
+        terrain.discoverSections(renderer, camera);
+        assertEquals(List.of(visibleSection), visible);
+        assertEquals(List.of(visibleSection), nearby);
+        verify(graph).invalidate();
+        verify(graph).addSectionsInFrustum(any(), any(), any());
+        verify(area, never()).getCameraSectionPos();
+    }
+
+    @Test
+    public void aReversalDuringTheEmptyGraphRetryCannotInstallTheOldJob() {
+        var prepared = drawable(-1);
+        cross();
+        job = CompletableFuture.completedFuture(null);
+        terrain.discoverSections(renderer, camera);
+        assertEquals(List.of(prepared), visible);
+        var retry = new CompletableFuture<Void>();
+        job = retry;
+        terrain.discoverSections(renderer, camera);
+        cross();
+        retry.complete(null);
+        terrain.discoverSections(renderer, camera);
+        assertEquals(List.of(prepared), visible);
+        verify(graph).addSectionsInFrustum(any(), any(), any());
+        verify(graph, times(3)).invalidate();
+    }
+
     @Test
     public void failedDiscoveryRetriesWithoutDroppingTerrain() {
         RenderSection ready = section(-1, true);
