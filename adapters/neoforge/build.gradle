@@ -78,6 +78,7 @@ List<String> clientTestClasses = [
     'art.arcane.wormholes.modded.client.render.stencil.ArrivalVisibilityTest',
     'art.arcane.wormholes.modded.client.render.stencil.LayerResourcesTest',
     'art.arcane.wormholes.modded.client.world.ClientArrivalRendererTransactionTest',
+    'art.arcane.wormholes.modded.client.PreparedArrivalIdleTest',
     'art.arcane.wormholes.modded.client.world.PreparedTerrainTest',
     'art.arcane.wormholes.modded.client.world.StreamedArrivalTerrainTest'
 ]
