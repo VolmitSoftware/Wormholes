@@ -27,17 +27,18 @@ abstract class RendererMixinProbe extends FabricLauncherBase {
         }
     }
 
-    private static InputStream resource(String name, String prefix) throws Exception {
+    private static InputStream resource(String name, String packagedConfig, List<String> prefixes) throws Exception {
         ClassLoader loader = RendererMixinProbe.class.getClassLoader();
         if (!CONFIG.equals(name)) {
             return loader.getResourceAsStream(name);
         }
-        try (var in = loader.getResourceAsStream("wormholes.mixins.json")) {
+        try (var in = loader.getResourceAsStream(packagedConfig)) {
+            if (in == null) throw new AssertionError("Missing mixin configuration " + packagedConfig);
             var config = JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject();
             config.remove("mixins");
             JsonArray client = config.getAsJsonArray("client");
-            client.asList().removeIf(entry -> !entry.getAsString().startsWith(prefix));
-            if (client.isEmpty()) throw new AssertionError("Missing packaged hook " + prefix);
+            client.asList().removeIf(entry -> prefixes.stream().noneMatch(entry.getAsString()::startsWith));
+            if (client.isEmpty()) throw new AssertionError("Missing packaged hooks " + prefixes);
             return new ByteArrayInputStream(config.toString().getBytes(StandardCharsets.UTF_8));
         }
     }
@@ -78,12 +79,16 @@ abstract class RendererMixinProbe extends FabricLauncherBase {
     }
 
     private static IMixinTransformer boot(String prefix) {
+        return boot("wormholes.mixins.json", List.of(prefix));
+    }
+
+    static IMixinTransformer boot(String packagedConfig, List<String> prefixes) {
         ClassLoader loader = RendererMixinProbe.class.getClassLoader();
         setProperties(new HashMap<>());
         setLauncher((FabricLauncher) Proxy.newProxyInstance(loader, new Class<?>[]{FabricLauncher.class},
             (proxy, method, params) -> switch (method.getName()) {
                 case "getClassByteArray" -> bytes((String) params[0]);
-                case "getResourceAsStream" -> resource((String) params[0], prefix);
+                case "getResourceAsStream" -> resource((String) params[0], packagedConfig, prefixes);
                 case "getTargetClassLoader" -> loader;
                 case "getEnvironmentType" -> EnvType.CLIENT;
                 case "isDevelopment", "isClassLoaded" -> false;
@@ -97,7 +102,7 @@ abstract class RendererMixinProbe extends FabricLauncherBase {
         return (IMixinTransformer) MixinEnvironment.getCurrentEnvironment().getActiveTransformer();
     }
 
-    private static byte[] transform(String target, IMixinTransformer transformer) throws Exception {
+    static byte[] transform(String target, IMixinTransformer transformer) throws Exception {
         byte[] input = bytes(target);
         if (input == null) throw new AssertionError("Missing target " + target);
         byte[] output = transformer.transformClassBytes(target, target, input);

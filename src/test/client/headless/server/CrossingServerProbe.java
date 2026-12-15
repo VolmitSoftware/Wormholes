@@ -185,6 +185,10 @@ public final class CrossingServerProbe {
         warmup = parameters.length > 3 ? Integer.parseInt(parameters[3]) : 0;
         check(parameters.length <= 4 && pause >= 0 && radius >= 2 && radius <= 32 && warmup >= 0,
             "expected route [delay [view distance [warmup]]]");
+        int serverRadius = server.getPlayerList().getViewDistance();
+        check(serverRadius >= radius, "server view distance " + serverRadius + " is below requested " + radius);
+        System.out.println("CROSS_SETUP " + opening + " radius=" + radius + " serverRadius=" + serverRadius
+            + " pause=" + pause + " warmup=" + warmup);
         runtime = WormholesModRuntime.forServer(server);
         ServerLevel level = server.overworld();
         fixture = SeamlessGameFixture.connect(runtime, level, "Check" + opening);

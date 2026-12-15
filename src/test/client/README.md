@@ -141,6 +141,14 @@ These controls operate real client UI. They do not insert synthetic chat message
 
 ## Windowless projection checks
 
+To check the portal wand against a packaged mod, run
+`src/test/client/headless/controls/run.sh fabric-26.4 /path/to/minecraft-client.jar /path/to/Wormholes.jar`.
+Use the matching loader and version for each target. Supply the intermediary
+Minecraft jar for Fabric 1.20.1 and the official development jar for Forge 1.20.1.
+The probe applies the packaged mixins to the keyboard, mouse, game and level
+renderer classes. It checks both attack handlers, use, tick, Shift, wheel input
+and the outline calls without starting Minecraft.
+
 Run the following from the repository root with Java 25 and the Prism 26.4 libraries cached locally.
 
 ```sh

@@ -70,8 +70,9 @@ On the disposable server, leave `motion-probe.enabled` in place and add
 
 After the route name you can set the delay between crossings in ticks, the
 requested view distance and the ticks to wait after the first route is armed.
-The defaults are zero, two and zero. Set the server view distance to at least
-the requested distance for a full-size test. Try `PERSONAL` for immediate
+The defaults are zero, two and zero. The probe checks that the server view
+distance is at least the requested distance and records both in `CROSS_SETUP`.
+Try `PERSONAL` for immediate
 reversals, `PERSONAL 23` for slower crossings, `NETHER 0 19` for a cold start
 and `NETHER 0 19 40` to allow two seconds of preparation at 20 TPS.
 
@@ -80,7 +81,9 @@ handlers. It keeps a separate record of full chunk and forget packets for each
 level, swaps caches at each acceptance and checks every column the route
 claims to have delivered. Each `CROSS_SUBMIT` reports how many of the nine
 columns around the landing have arrived, how many the server has loaded or
-can send, and the offset from the route centre. The landing must already be
+can send, and the offset from the route centre. `returnAllowed` records whether
+the route permits a return. `reverseReady` checks for a usable inverse route
+at submission time, before the server replies. The landing must already be
 present. For a remote destination, `CROSS_ACCEPT` measures the same nine
 columns at the exact point the client receives permission to switch levels.
 After the final crossing, the player stays still. The entire tracking view
