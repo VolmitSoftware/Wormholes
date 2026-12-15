@@ -19,6 +19,9 @@ import art.arcane.wormholes.portal.ApertureKind;
 import art.arcane.wormholes.modded.client.ClientRenderAccess;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.blaze3d.pipeline.PipelineCache;
+import com.mojang.blaze3d.ProjectionType;
+import net.minecraft.client.renderer.fog.FogData;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
@@ -1337,6 +1340,100 @@ public class ClientPortalRendererTest extends MinecraftTestBase {
             assertTrue("removing the wall must reveal the opening without eye movement",
                 select.invoke(null, portal, camera, new Matrix4d(), projection, null,
                     size.newInstance(1920, 1080, 0), (BooleanSupplier) () -> true, false, null) != null);
+        } finally {
+            renderer.clear();
+        }
+    }
+
+    @Test
+    public void terminalMirrorKeepsFeaturesCloudsAndGlassInOnePassAndSplitsBeforeRefraction() throws ReflectiveOperationException {
+        checkMirrorPasses(true, false, false);
+        checkMirrorPasses(false, false, false);
+        checkMirrorPasses(true, true, false);
+        checkMirrorPasses(true, true, true);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void checkMirrorPasses(boolean metal, boolean terrain, boolean water) throws ReflectiveOperationException {
+        var constructor = ClientPortalRenderer.class.getDeclaredConstructor();
+        constructor.setAccessible(true);
+        var renderer = constructor.newInstance();
+        var scene = scene();
+        var geometry = new ApertureDescriptor(0, 0, 0, Face.S.ordinal(), true, 0, true, 2, 2, new long[]{15L},
+            ShapeDescriptor.FULL, 0, 0, 0, 64, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0L, List.of());
+        when(scene.geometry()).thenReturn(geometry);
+        renderer.replaceScene(1, scene);
+        Object portal = ((Map<?, ?>) get(renderer, "portals")).get(1);
+        var camera = new CameraRenderState();
+        camera.pos = new Vec3(1, 1, 6);
+        camera.viewRotationMatrix = new Matrix4f();
+        var target = mock(TextureTarget.class, RETURNS_DEEP_STUBS);
+        var env = mock(PortalEnvironmentRenderer.class);
+        var fog = new FogData();
+        fog.color = new Vector4f();
+        when(env.fogData()).thenReturn(fog);
+        when(env.clouds()).thenReturn(true);
+        var features = mock(PortalFeatureRenderer.class);
+        when(features.hasTranslucentWork()).thenReturn(metal);
+        var shading = mock(StreamedShading.class);
+        when(shading.shadesWater()).thenReturn(water);
+        var targets = mock(PortalRenderTargets.class, RETURNS_DEEP_STUBS);
+        set(renderer, "camera", camera);
+        set(renderer, "targets", targets);
+        set(renderer, "shadingActive", metal);
+        set(renderer, "shading", shading);
+        set(renderer, "pipelines", mock(PortalPipelines.class));
+        set(renderer, "layerMesh", mock(PortalGpuMesh.class));
+        set(portal, "contentCamera", camera);
+        set(portal, "target", target);
+        set(portal, "environment", env);
+        set(portal, "skyKind", metal ? StreamedShading.SKY_OVERWORLD : StreamedShading.SKY_NONE);
+        set(portal, "viewport", new PortalViewport(5, 9, 72, 91));
+        ((Matrix4f) get(renderer, "frameProjection")).setPerspective(1.2f, 1.6f, 200, .05f, true);
+        var mesh = mock(PortalGpuMesh.class);
+        if (terrain) {
+            Object section = orderingSection(0L);
+            var layers = (EnumMap<ChunkSectionLayer, PortalGpuMesh>) get(section, "layers");
+            layers.clear();
+            layers.put(ChunkSectionLayer.TRANSLUCENT, mesh);
+            ((List<Object>) get(portal, "drawSections")).add(section);
+        }
+        var dims = Class.forName(ClientPortalRenderer.class.getName() + "$RenderDimensions");
+        var size = dims.getDeclaredConstructor(int.class, int.class, int.class);
+        size.setAccessible(true);
+        var draw = ClientPortalRenderer.class.getDeclaredMethod("drawDestination", portal.getClass(), dims,
+            PortalFeatureRenderer.class, PipelineCache.class, PipelineCache.class, ProjectionType.class);
+        draw.setAccessible(true);
+        var pass = mock(RenderPass.class);
+        var copy = mock(RenderPass.class);
+        var after = mock(RenderPass.class);
+        var game = mock(Minecraft.class, RETURNS_DEEP_STUBS);
+        try (var api = mockStatic(RenderSystem.class, RETURNS_DEEP_STUBS);
+             var client = mockStatic(Minecraft.class);
+             var passes = mockStatic(PortalPasses.class)) {
+            client.when(Minecraft::getInstance).thenReturn(game);
+            passes.when(() -> PortalPasses.open(any(), any(), any(), any(), any())).thenReturn(pass);
+            passes.when(() -> PortalPasses.open(any(), any(), any(), any(), any(), any())).thenReturn(metal ? copy : pass, after);
+            draw.invoke(renderer, portal, size.newInstance(1920, 1080, 0), features, null, null, ProjectionType.PERSPECTIVE);
+
+            var order = org.mockito.Mockito.inOrder(features, shading, mesh, env, pass, copy, after);
+            order.verify(features).executeSolid(pass);
+            if (water) {
+                order.verify(pass).close();
+                order.verify(shading).captureScene();
+                order.verify(copy).close();
+            } else {
+                verify(shading, never()).captureScene();
+                verifyNoInteractions(copy, after);
+            }
+            var last = water ? after : pass;
+            if (terrain) order.verify(mesh).draw(last);
+            order.verify(features).executeTranslucent(last);
+            if (metal) verify(env, never()).renderClouds(any());
+            else order.verify(env).renderClouds(last);
+            order.verify(last).close();
+            verify(targets).projection(0);
+            verify(env).fogBuffer();
         } finally {
             renderer.clear();
         }

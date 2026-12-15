@@ -1237,6 +1237,22 @@ public final class ClientPortalRenderer {
             : PortalPasses.transform(affineApertureView(portal));
     }
 
+    /** The child already resolved its clip plane before drawing. Upload it before opening the parent pass. */
+    private static void prepareParentClip(Portal portal, Portal parent) {
+        PortalParentClip plane = portal.clip;
+        if (portal.parentClip != null && (portal.uploadedClip != plane
+            || portal.parentClipWidth != parent.target.width || portal.parentClipHeight != parent.target.height)) {
+            portal.parentClip.close();
+            portal.parentClip = null;
+        }
+        if (portal.parentClip == null) {
+            portal.uploadedClip = plane;
+            portal.parentClipWidth = parent.target.width;
+            portal.parentClipHeight = parent.target.height;
+            portal.parentClip = uniform(plane.uniform(), new PortalViewport(0, 0, parent.target.width, parent.target.height));
+        }
+    }
+
     private void composite(Portal portal, Portal parent, RenderPass pass) {
         boolean surface = surfaceDrawn(portal);
         if (portal.target == null && !surface || portal.apertureMesh == null) {
@@ -1248,22 +1264,7 @@ public final class ClientPortalRenderer {
         RenderSystem.bindDefaultUniforms(pass);
         GpuBufferSlice transform = portal.compositeTransform;
         pass.setUniform("DynamicTransforms", transform);
-        GpuBuffer clip = portal.compositeUniform;
-        if (parent != null) {
-            PortalParentClip plane = portal.clipTo(parent, parent.toRoot, portal.toRoot);
-            if (portal.parentClip != null && (portal.uploadedClip != plane
-                || portal.parentClipWidth != parent.target.width || portal.parentClipHeight != parent.target.height)) {
-                portal.parentClip.close();
-                portal.parentClip = null;
-            }
-            if (portal.parentClip == null) {
-                portal.uploadedClip = plane;
-                portal.parentClipWidth = parent.target.width;
-                portal.parentClipHeight = parent.target.height;
-                portal.parentClip = uniform(plane.uniform(), new PortalViewport(0, 0, parent.target.width, parent.target.height));
-            }
-            clip = portal.parentClip;
-        }
+        GpuBuffer clip = parent == null ? portal.compositeUniform : portal.parentClip;
         pass.setUniform("Portal", clip);
         if (surface) {
             portal.surface.bind(pass);
@@ -1899,13 +1900,16 @@ public final class ClientPortalRenderer {
         try (PortalLightmapScope lightmap = new PortalLightmapScope(portal.environment.lightmap())) {
             features.prepare(portal.scene, camera, portal.cullFrustum);
             clearDestinationSky(portal, dimensions, projectionType);
-            Matrix4f clippedProjection = clippedProjection(portal);
-            RenderSystem.setProjectionMatrix(targets.projection(dimensions.depth()).getBuffer(clippedProjection), projectionType);
+            GpuBufferSlice projection = targets.projection(dimensions.depth()).getBuffer(clippedProjection(portal));
+            RenderSystem.setProjectionMatrix(projection, projectionType);
             RenderSystem.setShaderFog(portal.environment.fogBuffer());
             drawDestinationSolid(portal, features);
-            drawNestedDestinations(portal, dimensions);
-            RenderSystem.setProjectionMatrix(targets.projection(dimensions.depth()).getBuffer(clippedProjection), projectionType);
-            RenderSystem.setShaderFog(portal.environment.fogBuffer());
+            int ceiling = branchCeiling(recursionCeiling, dimensions.depth(), portal.geometry.recursionDepth());
+            if (dimensions.depth() + 1 < ceiling && !children.of(portal.key).isEmpty()) {
+                drawNestedDestinations(portal, dimensions, ceiling);
+                RenderSystem.setProjectionMatrix(projection, projectionType);
+                RenderSystem.setShaderFog(portal.environment.fogBuffer());
+            }
             drawDestinationTranslucent(portal, features);
         } finally {
             clearTerrainTransforms(portal);
@@ -2207,11 +2211,10 @@ public final class ClientPortalRenderer {
         }
     }
 
-    private void drawNestedDestinations(Portal portal, RenderDimensions dimensions) {
+    private void drawNestedDestinations(Portal portal, RenderDimensions dimensions, int ceiling) {
         int previousCeiling = recursionCeiling;
-        recursionCeiling = branchCeiling(previousCeiling, dimensions.depth(), portal.scene.geometry().recursionDepth());
+        recursionCeiling = ceiling;
         try {
-            if (dimensions.depth() + 1 >= recursionCeiling || children.of(portal.key).isEmpty()) return;
             Matrix4d childSpace = new Matrix4d(portal.contentToRoot)
                 .mul(PortalProjection.destinationToSource(portal.scene.environment().transform()));
             for (Portal child : children.of(portal.key)) {
@@ -2222,6 +2225,7 @@ public final class ClientPortalRenderer {
                 if (renderTree(child, childSpace, childViewport(portal, dimensions),
                     childDimensions(dimensions))) {
                     prepareComposite(child);
+                    prepareParentClip(child, portal);
                     try (RenderPass pass = destinationPass(portal, Optional.empty())) {
                         composite(child, portal, pass);
                     }

@@ -1396,6 +1396,23 @@ public final class ClientPortalRenderer {
         return result;
     }
 
+    /** The child already resolved its clip plane before drawing. Upload it before opening the parent pass. */
+    private static void prepareParentClip(Portal portal, Portal parent) {
+        PortalParentClip plane = portal.clip;
+        if (portal.parentClip != null && (portal.uploadedClip != plane
+            || portal.parentClipWidth != parent.target.width || portal.parentClipHeight != parent.target.height)) {
+            portal.parentClip.close();
+            portal.parentClip = null;
+        }
+        if (portal.parentClip == null) {
+            portal.uploadedClip = plane;
+            portal.parentClipWidth = parent.target.width;
+            portal.parentClipHeight = parent.target.height;
+            portal.parentClip = uniform(plane.uniform(), new PortalViewport(0, 0, parent.target.width, parent.target.height),
+                StreamedShading.SHADE_VANILLA, 1.0f);
+        }
+    }
+
     private void composite(Portal portal, Portal parent, RenderPass pass, GpuBufferSlice motion) {
         boolean surface = surfaceDrawn(portal);
         if (portal.target == null && !surface || portal.apertureMesh == null) {
@@ -1410,23 +1427,7 @@ public final class ClientPortalRenderer {
             ? transform(portal.scene.geometry().originX(), portal.scene.geometry().originY(), portal.scene.geometry().originZ())
             : RenderSystem.getDynamicUniforms().writeTransform(affineApertureView(portal));
         pass.setUniform("DynamicTransforms", transform);
-        GpuBuffer clip = portal.compositeUniform;
-        if (parent != null) {
-            PortalParentClip plane = portal.clipTo(parent, parent.toRoot, portal.toRoot);
-            if (portal.parentClip != null && (portal.uploadedClip != plane
-                || portal.parentClipWidth != parent.target.width || portal.parentClipHeight != parent.target.height)) {
-                portal.parentClip.close();
-                portal.parentClip = null;
-            }
-            if (portal.parentClip == null) {
-                portal.uploadedClip = plane;
-                portal.parentClipWidth = parent.target.width;
-                portal.parentClipHeight = parent.target.height;
-                portal.parentClip = uniform(plane.uniform(), new PortalViewport(0, 0, parent.target.width, parent.target.height),
-                    StreamedShading.SHADE_VANILLA, 1.0f);
-            }
-            clip = portal.parentClip;
-        }
+        GpuBuffer clip = parent == null ? portal.compositeUniform : portal.parentClip;
         pass.setUniform("Portal", clip);
         if (surface) {
             portal.surface.bind(pass);
@@ -2079,14 +2080,7 @@ public final class ClientPortalRenderer {
             if (portal.skyKind == StreamedShading.SKY_NONE) {
                 clearDestinationSky(portal, dimensions, projectionType);
             }
-            Matrix4f clippedProjection = clippedProjection(portal);
-            RenderSystem.setProjectionMatrix(targets.projection(dimensions.depth()).getBuffer(clippedProjection), projectionType);
-            RenderSystem.setShaderFog(portal.environment.fogBuffer());
-            drawDestinationSolid(portal, features);
-            drawNestedDestinations(portal, dimensions, featurePipelines, previousPipelines);
-            RenderSystem.setProjectionMatrix(targets.projection(dimensions.depth()).getBuffer(clippedProjection), projectionType);
-            RenderSystem.setShaderFog(portal.environment.fogBuffer());
-            drawDestinationTranslucent(portal, features, clippedProjection);
+            drawDestination(portal, dimensions, features, featurePipelines, previousPipelines, projectionType);
         } finally {
             try {
                 features.closeFrame();
@@ -2578,8 +2572,22 @@ public final class ClientPortalRenderer {
             side * (float) plane.signedDistance(new Vec3d(view.pos.x, view.pos.y, view.pos.z)));
     }
 
-    private void drawDestinationSolid(Portal portal, PortalFeatureRenderer features) {
+    private void drawDestination(Portal portal, RenderDimensions dimensions, PortalFeatureRenderer features,
+                                 PipelineCache featurePipelines, PipelineCache previousPipelines, ProjectionType projectionType) {
+        Matrix4f clippedProjection = clippedProjection(portal);
+        GpuBufferSlice projection = targets.projection(dimensions.depth()).getBuffer(clippedProjection);
+        RenderSystem.setProjectionMatrix(projection, projectionType);
+        RenderSystem.setShaderFog(portal.environment.fogBuffer());
+
+        int ceiling = branchCeiling(recursionCeiling, dimensions.depth(), requestedRecursion(portal));
+        boolean nested = dimensions.depth() + 1 < ceiling && (!portal.geometry.mirror() || !children.of(portal.key).isEmpty());
         boolean shadedSky = portal.skyKind != StreamedShading.SKY_NONE;
+        boolean terrain = drawsLayer(portal, ChunkSectionLayer.TRANSLUCENT);
+        boolean translucent = terrain || features.hasTranslucentWork() || !shadedSky && portal.environment.clouds();
+        boolean water = terrain && shadingActive && shading.shadesWater();
+        // At the end of a branch keep the tile open for particles, glass and weather.
+        // Refraction must first sample the opaque scene, including any nested views.
+        boolean split = nested || water;
         try (RenderPass pass = destinationPass(portal, shadedSky ? Optional.of(portal.environment.fogData().color) : Optional.empty())) {
             if (drawsLayer(portal, ChunkSectionLayer.SOLID)) {
                 drawTerrain(portal, ChunkSectionLayer.SOLID, pass);
@@ -2591,6 +2599,24 @@ public final class ClientPortalRenderer {
                 drawSky(pass, portal);
             }
             features.executeSolid(pass);
+            if (translucent && !split) {
+                drawDestinationTranslucent(portal, features, pass, terrain);
+            }
+        }
+        if (nested) {
+            drawNestedDestinations(portal, dimensions, ceiling, featurePipelines, previousPipelines);
+        }
+        if (translucent && split) {
+            if (nested) {
+                RenderSystem.setProjectionMatrix(projection, projectionType);
+                RenderSystem.setShaderFog(portal.environment.fogBuffer());
+            }
+            if (water) {
+                captureScene(portal, clippedProjection);
+            }
+            try (RenderPass pass = destinationPass(portal, Optional.empty())) {
+                drawDestinationTranslucent(portal, features, pass, terrain);
+            }
         }
     }
 
@@ -2599,11 +2625,11 @@ public final class ClientPortalRenderer {
      * its own environment on the way (its lightmap renders into an 8-bit texture) and chooses its own feature pipelines,
      * so the parent's pipeline cache, whose pipelines target the view's colour format, steps aside while the child renders.
      */
-    private void drawNestedDestinations(Portal portal, RenderDimensions dimensions, PipelineCache featurePipelines, PipelineCache previousPipelines) {
+    private void drawNestedDestinations(Portal portal, RenderDimensions dimensions, int ceiling, PipelineCache featurePipelines,
+                                        PipelineCache previousPipelines) {
         int previousCeiling = recursionCeiling;
-        recursionCeiling = branchCeiling(previousCeiling, dimensions.depth(), requestedRecursion(portal));
+        recursionCeiling = ceiling;
         try {
-            if (dimensions.depth() + 1 >= recursionCeiling || portal.geometry.mirror() && children.of(portal.key).isEmpty()) return;
             Matrix4d childSpace = new Matrix4d(portal.contentToRoot)
                 .mul(PortalProjection.destinationToSource(portal.scene.environment().transform()));
             boolean sharedDrawn = false;
@@ -2624,6 +2650,7 @@ public final class ClientPortalRenderer {
                     }
                 }
                 if (drawn) {
+                    prepareParentClip(child, portal);
                     try (RenderPass pass = destinationPass(portal, Optional.empty())) {
                         composite(child, portal, pass, null);
                     }
@@ -2729,22 +2756,13 @@ public final class ClientPortalRenderer {
         }
     }
 
-    private void drawDestinationTranslucent(Portal portal, PortalFeatureRenderer features, Matrix4fc clippedProjection) {
-        boolean terrain = drawsLayer(portal, ChunkSectionLayer.TRANSLUCENT);
-        if (!terrain && !features.hasTranslucentWork() && !portal.environment.clouds()) {
-            return;
+    private void drawDestinationTranslucent(Portal portal, PortalFeatureRenderer features, RenderPass pass, boolean terrain) {
+        if (terrain) {
+            drawTerrain(portal, ChunkSectionLayer.TRANSLUCENT, pass);
         }
-        if (terrain && shadingActive && shading.shadesWater()) {
-            captureScene(portal, clippedProjection);
-        }
-        try (RenderPass pass = destinationPass(portal, Optional.empty())) {
-            if (terrain) {
-                drawTerrain(portal, ChunkSectionLayer.TRANSLUCENT, pass);
-            }
-            features.executeTranslucent(pass);
-            if (portal.skyKind == StreamedShading.SKY_NONE) {
-                portal.environment.renderClouds(pass);
-            }
+        features.executeTranslucent(pass);
+        if (portal.skyKind == StreamedShading.SKY_NONE) {
+            portal.environment.renderClouds(pass);
         }
     }
 
