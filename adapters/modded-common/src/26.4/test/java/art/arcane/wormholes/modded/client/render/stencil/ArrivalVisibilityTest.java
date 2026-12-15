@@ -4,16 +4,19 @@ import art.arcane.wormholes.modded.MinecraftTestBase;
 import art.arcane.wormholes.modded.mixin.client.ClientWorldOcclusionAccess;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.SectionOcclusionGraph;
 import net.minecraft.client.renderer.ViewArea;
 import net.minecraft.client.renderer.chunk.CompiledSectionMesh;
+import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.state.level.ChunkLoadingRenderState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -25,14 +28,18 @@ import org.junit.Test;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -302,6 +309,71 @@ public class ArrivalVisibilityTest extends MinecraftTestBase {
         assertEquals(List.of(prepared), visible);
         verify(graph).addSectionsInFrustum(any(), any(), any());
         verify(graph, times(3)).invalidate();
+    }
+
+    @Test
+    public void vanillaWorkerBeforeTheFirstChunkAnnouncementCannotBlankAnUploadedSection() throws Exception {
+        // Use the game's real worker, rotating view area and octree. Only the GPU buffer pool is absent.
+        var game = mock(Minecraft.class);
+        when(game.isSameThread()).thenReturn(true);
+        var dispatcher = mock(SectionRenderDispatcher.class);
+        var lock = SectionRenderDispatcher.class.getDeclaredField("copyLock");
+        lock.setAccessible(true);
+        lock.set(dispatcher, new ReentrantLock());
+        var buffers = SectionRenderDispatcher.class.getDeclaredField("chunkUberBuffers");
+        buffers.setAccessible(true);
+        buffers.set(dispatcher, Map.of());
+        var worker = new WorkerGraph();
+        try (var access = mockStatic(Minecraft.class)) {
+            access.when(Minecraft::getInstance).thenReturn(game);
+            var grid = new ViewArea(dispatcher, 0, 15, 0, 0, 3, worker);
+            grid.repositionCamera(SectionPos.of(0, 0, 0));
+            worker.waitAndReset(grid);
+            when(renderer.viewArea()).thenReturn(grid);
+            when(renderer.sectionOcclusionGraph()).thenReturn(worker);
+            var state = new CameraRenderState();
+            state.pos = camera.position();
+            state.blockPos = BlockPos.containing(state.pos);
+            state.cullFrustum = frustum;
+            var loading = new ChunkLoadingRenderState();
+            terrain.arrive(renderer, state, 70, loading);
+            var first = worker.wormholes$fullUpdateTask();
+            first.get(10, TimeUnit.SECONDS);
+            assertTrue(worker.expectedChunks().contains(ChunkPos.pack(0, 0)));
+            var section = grid.getRenderSectionAt(state.blockPos);
+            var mesh = mock(CompiledSectionMesh.class);
+            when(mesh.hasRenderableLayers()).thenReturn(true);
+            section.sectionMesh.set(mesh);
+            worker.addSectionsInFrustum(frustum, visible, nearby);
+            assertTrue(visible.isEmpty());
+            terrain.discoverSections(renderer, camera);
+            assertEquals(List.of(section), visible);
+            loading.addedLoadedChunks.add(ChunkPos.pack(0, 0));
+            worker.update(state, 70, loading);
+            var retry = worker.wormholes$fullUpdateTask();
+            assertTrue(first != retry);
+            retry.get(10, TimeUnit.SECONDS);
+            terrain.discoverSections(renderer, camera);
+            assertEquals(List.of(section), visible);
+            visible.clear();
+            terrain.discoverSections(renderer, camera);
+            assertTrue("vanilla owns the list after handoff", visible.isEmpty());
+        } finally {
+            worker.waitAndReset(null);
+        }
+    }
+
+    private static final class WorkerGraph extends SectionOcclusionGraph implements ClientWorldOcclusionAccess {
+        @Override
+        public Future<?> wormholes$fullUpdateTask() {
+            try {
+                var task = SectionOcclusionGraph.class.getDeclaredField("fullUpdateTask");
+                task.setAccessible(true);
+                return (Future<?>) task.get(this);
+            } catch (ReflectiveOperationException failure) {
+                throw new AssertionError(failure);
+            }
+        }
     }
 
     @Test
