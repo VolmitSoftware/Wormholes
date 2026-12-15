@@ -29,10 +29,10 @@ public final class ArrivalPacketBench {
     private static void measure(int length, boolean plugin) throws Exception {
         byte[] payload = new byte[length];
         for (int i = 0; i < length; i++) payload[i] = (byte) (31 * i + 11);
-        int repeats = Math.max(64, Math.min(32768, (4 << 20) / length));
-        long[] times = new long[9];
+        int repeats = Math.max(256, Math.min(131072, (16 << 20) / length));
+        long[] times = new long[17];
         long[] sizes = new long[times.length];
-        for (int sample = -5; sample < times.length; sample++) {
+        for (int sample = -16; sample < times.length; sample++) {
             var decoder = new RoutedPacketDecoder();
             long total = 0;
             long allocated = THREAD.getCurrentThreadAllocatedBytes();
@@ -67,6 +67,6 @@ public final class ArrivalPacketBench {
         Arrays.sort(times);
         Arrays.sort(sizes);
         System.out.printf("%s payload=%d allocated=%d ns=%d checksum=%d%n",
-            plugin ? "arrivalEncode" : "routeRoundTrip", length, sizes[4], times[4], checksum);
+            plugin ? "arrivalEncode" : "routeRoundTrip", length, sizes[sizes.length / 2], times[times.length / 2], checksum);
     }
 }
