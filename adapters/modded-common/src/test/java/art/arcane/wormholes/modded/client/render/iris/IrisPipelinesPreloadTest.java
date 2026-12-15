@@ -330,8 +330,10 @@ public class IrisPipelinesPreloadTest extends MinecraftTestBase {
             when(scene.source.getChunkSource()).thenReturn(chunks);
             when(chunks.getChunkNow(0, 0)).thenReturn(column);
             var wall = new java.util.concurrent.atomic.AtomicBoolean(false);
+            var air = cachedState(Blocks.AIR);
+            var stone = cachedState(Blocks.STONE);
             when(column.getBlockState(any())).thenAnswer(call -> wall.get() && call.<BlockPos>getArgument(0).getZ() == 2
-                ? Blocks.STONE.defaultBlockState() : Blocks.AIR.defaultBlockState());
+                ? stone : air);
             var open = IrisPipelines.preparation(options, camera);
             assertEquals(4, open.actual().size());
             wall.set(true);

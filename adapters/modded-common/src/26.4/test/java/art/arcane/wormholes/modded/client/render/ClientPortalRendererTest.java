@@ -1240,8 +1240,10 @@ public class ClientPortalRendererTest extends MinecraftTestBase {
         var chunk = mock(LevelChunk.class);
         when(level.getChunkSource()).thenReturn(chunks);
         when(chunks.getChunkNow(anyInt(), anyInt())).thenReturn(chunk);
+        var air = cachedState(Blocks.AIR);
+        var stone = cachedState(Blocks.STONE);
         when(chunk.getBlockState(any())).thenAnswer(call -> call.<BlockPos>getArgument(0).getZ() == 4
-            ? Blocks.STONE.defaultBlockState() : Blocks.AIR.defaultBlockState());
+            ? stone : air);
         var scene = scene();
         var geometry = new ApertureDescriptor(0, 0, 0, Face.S.ordinal(), true, 0, true, 2, 2, new long[]{15L},
             ShapeDescriptor.FULL, 0, 0, 0, 64, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0L, List.of());

@@ -23,6 +23,8 @@ import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
 
 public class HiddenMirrorTest extends MinecraftTestBase {
+    private final BlockState air = cachedState(Blocks.AIR);
+    private final BlockState stone = cachedState(Blocks.STONE);
     private final ClientLevel level = mock(ClientLevel.class);
     private final ClientChunkCache chunks = mock(ClientChunkCache.class);
     private final LevelChunk chunk = mock(LevelChunk.class);
@@ -42,7 +44,7 @@ public class HiddenMirrorTest extends MinecraftTestBase {
             lookups++;
             return blocks.apply(call.getArgument(0));
         });
-        blocks = p -> p.getZ() == 25 ? Blocks.STONE.defaultBlockState() : Blocks.AIR.defaultBlockState();
+        blocks = p -> p.getZ() == 25 ? stone : air;
     }
 
     @Test
@@ -61,12 +63,12 @@ public class HiddenMirrorTest extends MinecraftTestBase {
         var camera = facing(new Matrix4f(), false);
         assertTrue(collect(mirrors, camera, 0).isEmpty());
         blocks = p -> p.getZ() == 25 && (p.getX() != 40 || p.getY() != 71)
-            ? Blocks.STONE.defaultBlockState() : Blocks.AIR.defaultBlockState();
+            ? stone : air;
         assertEquals(List.of(first), collect(mirrors, camera, 0));
         int beforeNested = lookups;
         assertEquals(List.of(second), collect(mirrors, PortalViewSelection.through(camera, first), 1));
         assertEquals(beforeNested, lookups);
-        blocks = p -> p.getZ() == 25 ? Blocks.STONE.defaultBlockState() : Blocks.AIR.defaultBlockState();
+        blocks = p -> p.getZ() == 25 ? stone : air;
         assertTrue(collect(mirrors, camera, 0).isEmpty());
     }
 
@@ -75,12 +77,13 @@ public class HiddenMirrorTest extends MinecraftTestBase {
         var camera = facing(new Matrix4f(), true);
         for (var block : List.of(Blocks.GLASS, Blocks.TINTED_GLASS, Blocks.STONE_SLAB, Blocks.OAK_LEAVES, Blocks.WATER,
             Blocks.BARRIER, Blocks.AIR, Blocks.IRON_BARS, Blocks.ICE, Blocks.OAK_TRAPDOOR)) {
-            blocks = p -> p.getZ() == 25 ? block.defaultBlockState() : Blocks.AIR.defaultBlockState();
+            BlockState state = cachedState(block);
+            blocks = p -> p.getZ() == 25 ? state : air;
             assertEquals(block.toString(), List.of(first), collect(mirrors, camera, 0));
         }
         clearInvocations(chunks);
         when(chunks.getChunkNow(anyInt(), anyInt())).thenReturn(null);
-        blocks = p -> Blocks.STONE.defaultBlockState();
+        blocks = p -> stone;
         assertEquals(List.of(first), collect(mirrors, camera, 0));
         verify(chunks).getChunkNow(2, 1);
         verify(chunks, never()).getChunk(anyInt(), anyInt(), any(), eq(true));
@@ -89,12 +92,13 @@ public class HiddenMirrorTest extends MinecraftTestBase {
 
     @Test
     public void opaqueFloorAndCeilingSuppressOnlyRootMirrors() {
+        BlockState deepslate = cachedState(Blocks.DEEPSLATE);
         for (int direction : new int[]{-1, 1}) {
             var surface = mirror(40, 71 + direction * 10, 29, direction < 0 ? Face.U : Face.D, true);
             var camera = facing(new Matrix4f().lookAlong(0, direction, 0, 0, 0, 1), false);
-            blocks = p -> Blocks.AIR.defaultBlockState();
+            blocks = p -> air;
             assertEquals(List.of(surface), collect(List.of(surface), camera, 0));
-            blocks = p -> p.getY() == 71 + 3 * direction ? Blocks.DEEPSLATE.defaultBlockState() : Blocks.AIR.defaultBlockState();
+            blocks = p -> p.getY() == 71 + 3 * direction ? deepslate : air;
             assertTrue(collect(List.of(surface), camera, 0).isEmpty());
             assertEquals(List.of(surface), collect(List.of(surface), camera, 1));
         }
