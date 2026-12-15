@@ -33,7 +33,7 @@ public final class StencilPipelines {
     public static final RenderPipeline DEPTH_PUBLISH = RenderPipeline.builder().withLocation(Identifier.fromNamespaceAndPath("wormholes", "pipeline/portal_depth_publish"))
         .withVertexShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_layer"))
         .withFragmentShader(Identifier.fromNamespaceAndPath("wormholes", "core/portal_depth_publish"))
-        .withBindGroupLayout(BindGroupLayout.builder().withUniform("Globals", UniformType.UNIFORM_BUFFER)
+        .withBindGroupLayout(BindGroupLayout.builder()
             .withUniform("Sampler0", UniformType.COMBINED_IMAGE_SAMPLER).withUniform("Sampler1", UniformType.COMBINED_IMAGE_SAMPLER)
             .withUniform("Sampler2", UniformType.COMBINED_IMAGE_SAMPLER).build())
         .withColorTargetState(NO_COLOR).withDepthStencilState(WRITTEN).withCull(false)

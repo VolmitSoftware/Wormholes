@@ -176,6 +176,11 @@ public final class MetalStreamedShading implements StreamedShading {
     }
 
     @Override
+    public RenderPass.RenderArea worldViewport(int width, int height) {
+        return api.worldViewport(width, height);
+    }
+
+    @Override
     public GpuFormat colorFormat() {
         return active() ? GpuFormat.RGBA16_FLOAT : GpuFormat.RGBA8_UNORM;
     }

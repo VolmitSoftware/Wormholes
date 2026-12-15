@@ -21,9 +21,12 @@ void main() {
     float depth = (portalDepth.x / portalDepth.y) * DepthTransform.x + DepthTransform.y;
     if (depth < 0.0) discard;
     gl_FragDepth = min(depth, 1.0);
-    vec2 uv = (gl_FragCoord.xy - TargetSize.zw) / TargetSize.xy;
 #ifdef PORTAL_DIRECT
-    if (ModelOffset.x < 0.5) uv = portalCaptureUV(capture, corner, vec2(textureSize(Sampler0, 0)));
+    // A scaled world viewport still samples the entire capture.
+    vec2 uv = ModelOffset.x > 0.5 ? gl_FragCoord.xy / ModelOffset.yz
+        : portalCaptureUV(capture, corner, vec2(textureSize(Sampler0, 0)));
+#else
+    vec2 uv = (gl_FragCoord.xy - TargetSize.zw) / TargetSize.xy;
 #endif
     fragColor = texture(Sampler0, uv);
 #ifdef PORTAL_DIRECT

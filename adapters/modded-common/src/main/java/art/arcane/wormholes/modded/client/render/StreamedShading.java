@@ -109,6 +109,11 @@ public interface StreamedShading {
     /** Whether the renderer shades this frame's streamed views. Render thread. */
     boolean active();
 
+    /** The world may occupy just the lower-resolution part of its allocated target. */
+    default RenderPass.RenderArea worldViewport(int width, int height) {
+        return new RenderPass.RenderArea(0, 0, width, height);
+    }
+
     /** The colour format of the portal targets this frame. Render thread. */
     GpuFormat colorFormat();
 

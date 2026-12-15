@@ -1,6 +1,7 @@
 package art.arcane.wormholes.modded.client.render.metal;
 
 import art.arcane.wormholes.modded.client.render.StreamedShading;
+import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.backend.api.CommandEncoderBackend;
@@ -60,6 +61,7 @@ final class MetalShadersApi {
     private final MethodHandle postActive;
     private final MethodHandle frame;
     private final MethodHandle packFrame;
+    private final FrameExtent extent;
     private final MethodHandle waterPrelude;
     private final MethodHandle weatherPrelude;
     private final MethodHandle encoder;
@@ -106,6 +108,7 @@ final class MetalShadersApi {
         Class<?> weatherType = Class.forName(WEATHER, true, loader);
         Class<?> encoderBackend = Class.forName(ENCODER_BACKEND, true, loader);
         frame = lookup.findStatic(shade, "frame", MethodType.methodType(frameType));
+        extent = new FrameExtent(frameType);
         packFrame = lookup.findVirtual(frameType, "pack", MethodType.methodType(void.class, ByteBuffer.class));
         waterPrelude = lookup.findStatic(waterType, "prelude", MethodType.methodType(String.class));
         weatherPrelude = lookup.findStatic(weatherType, "prelude", MethodType.methodType(String.class, boolean.class));
@@ -192,6 +195,32 @@ final class MetalShadersApi {
             return (float) userGain.invoke(key);
         } catch (Throwable failure) {
             throw new IllegalStateException("Metal Shaders hid its light settings", failure);
+        }
+    }
+
+    /** TAA can change the world viewport without reallocating targets. Read just the two
+     * dimensions from the live frame, even when every portal reuses its previous capture. */
+    RenderPass.RenderArea worldViewport(int width, int height) {
+        try {
+            return extent.read(frame.invoke(), width, height);
+        } catch (Throwable failure) {
+            throw new IllegalStateException("Metal Shaders could not report its world viewport", failure);
+        }
+    }
+
+    record FrameExtent(Field width, Field height) {
+        FrameExtent(Class<?> type) throws NoSuchFieldException {
+            this(type.getField("width"), type.getField("height"));
+        }
+
+        RenderPass.RenderArea read(Object frame, int allocatedWidth, int allocatedHeight) throws IllegalAccessException {
+            int w = width.getInt(frame);
+            int h = height.getInt(frame);
+            // ShadeFrame starts at 1 x 1, and may still describe the previous target during a resize.
+            if (w <= 1 || h <= 1 || w > allocatedWidth || h > allocatedHeight) {
+                return new RenderPass.RenderArea(0, 0, allocatedWidth, allocatedHeight);
+            }
+            return new RenderPass.RenderArea(0, 0, w, h);
         }
     }
 

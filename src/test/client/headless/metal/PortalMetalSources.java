@@ -5,6 +5,7 @@ import com.mojang.renderpearl.api.pipeline.SpvModule;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import mcopt.metal.shade.ShadeFrame;
 import mcopt.metal.shade.ShadeMsl;
 import mcopt.metal.shade.water.ShadeWater;
 import mcopt.metal.shade.weather.ShadeWeather;
@@ -27,6 +28,17 @@ public final class PortalMetalSources {
     }
 
     public static void main(String[] args) throws Exception {
+        var extent = new MetalShadersApi.FrameExtent(ShadeFrame.class);
+        var frame = new ShadeFrame();
+        for (int[] size : List.of(new int[]{1, 1}, new int[]{1920, 1037}, new int[]{2560, 1382}, new int[]{3840, 2160})) {
+            frame.width = size[0];
+            frame.height = size[1];
+            var area = extent.read(frame, 2560, 1382);
+            boolean scaled = size[0] == 1920;
+            if (area.width() != (scaled ? 1920 : 2560) || area.height() != (scaled ? 1037 : 1382)) {
+                throw new AssertionError("Unexpected world viewport " + area);
+            }
+        }
         Path dir = Files.createDirectories(Path.of(args[0]));
         for (String mode : List.of("direct", "motion", "composite", "depth")) {
             String defines = switch (mode) {
@@ -41,6 +53,10 @@ public final class PortalMetalSources {
         for (boolean vertex : List.of(false, true)) {
             Files.writeString(dir.resolve(vertex ? "history.vs.metal" : "history.fs.metal"),
                 translate("portal_stencil_aperture", vertex, "#define PORTAL_HISTORY"));
+            Files.writeString(dir.resolve(vertex ? "layer.vs.metal" : "layer.fs.metal"),
+                translate("portal_layer", vertex, ""));
+            Files.writeString(dir.resolve(vertex ? "publish.vs.metal" : "publish.fs.metal"),
+                translate(vertex ? "portal_layer" : "portal_depth_publish", vertex, ""));
         }
         Files.write(dir.resolve("weather.cpu"), MetalCloudTextures.bakeWeather()[0]);
         Files.write(dir.resolve("noise.cpu"), MetalCloudTextures.bakeNoise()[0]);

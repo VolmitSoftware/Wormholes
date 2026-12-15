@@ -16,3 +16,4 @@ for test in Pipelines Raster; do
     swiftc -O "$probe/$test.swift" -o "$scratch/$test"
     "$scratch/$test" "$scratch"
 done
+"$scratch/Raster" "$scratch" --large

@@ -1346,6 +1346,33 @@ public class ClientPortalRendererTest extends MinecraftTestBase {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    public void deferredDepthCopyTracksTheWorldViewportAcrossScaleChanges() throws ReflectiveOperationException {
+        Constructor<ClientPortalRenderer> constructor = ClientPortalRenderer.class.getDeclaredConstructor();
+        constructor.setAccessible(true);
+        ClientPortalRenderer renderer = constructor.newInstance();
+        TextureTarget target = mock(TextureTarget.class);
+        target.width = 2560;
+        target.height = 1382;
+        Method area = ClientPortalRenderer.class.getDeclaredMethod("depthArea", com.mojang.blaze3d.pipeline.RenderTarget.class);
+        area.setAccessible(true);
+        List<Object> visible = (List<Object>) get(renderer, "visible");
+        for (PortalViewport rect : List.of(new PortalViewport(1281, 705, 64, 64), new PortalViewport(2200, 1216, 360, 166))) {
+            int id = visible.size() + 1;
+            renderer.replaceScene(id, scene());
+            Object portal = ((Map<?, ?>) get(renderer, "portals")).get(id);
+            set(portal, "viewport", rect);
+            visible.add(portal);
+        }
+        assertEquals(new RenderPass.RenderArea(0, 0, 2560, 1382), area.invoke(renderer, target));
+        set(renderer, "worldViewport", new RenderPass.RenderArea(0, 0, 1920, 1037));
+        assertEquals(new RenderPass.RenderArea(960, 529, 960, 508), area.invoke(renderer, target));
+        set(renderer, "worldViewport", new RenderPass.RenderArea(0, 0, 2560, 1382));
+        assertEquals(new RenderPass.RenderArea(1281, 705, 1279, 677), area.invoke(renderer, target));
+        renderer.clear();
+    }
+
+    @Test
     public void rootCompositeUploadsDisabledClipPlaneAndNativePixelViewport() {
         GpuDevice device = mock(GpuDevice.class, RETURNS_DEEP_STUBS);
         GpuBuffer buffer = mock(GpuBuffer.class);

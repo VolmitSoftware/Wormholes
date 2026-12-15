@@ -78,6 +78,8 @@ final class GlRaster implements AutoCloseable {
                 identity.get(dynamic, 16);
                 dynamic[35] = 1;
                 dynamic[36] = 1;
+                dynamic[37] = W;
+                dynamic[38] = H;
                 block(program, uniform(slots, "DynamicTransforms"), 1, dynamic);
                 if (!history) block(program, uniform(slots, "Portal"), 2,
                     new float[]{0,0,0,0, W,H,0,0, .5f,.5f,0,0});

@@ -4,8 +4,9 @@ import simd
 
 guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { exit(2) }
 let root = URL(fileURLWithPath: CommandLine.arguments[1])
-let w = 512
-let h = 384
+let full = CommandLine.arguments.contains("--large")
+let w = full ? 2560 : 512
+let h = full ? 1382 : 384
 typealias F = SIMD4<Float>
 let identity = matrix_identity_float4x4
 struct Dynamic {
@@ -52,6 +53,7 @@ func texture(_ fmt: MTLPixelFormat, _ usage: MTLTextureUsage) -> MTLTexture {
 // Every source texel identifies its own screen coordinates. Fresh portals must preserve
 // them exactly even at steep angles. The synthetic depth includes the zero sky sentinel.
 let scene = texture(.rgba16Float, .shaderRead)
+let viewDepth = texture(.r32Float, .shaderRead)
 let owners = texture(.r32Float, .shaderRead)
 let depth = texture(.r32Float, .shaderRead)
 let dest = texture(.rgba16Float, .renderTarget)
@@ -61,11 +63,14 @@ let region = MTLRegionMake2D(0, 0, w, h)
 var color = [SIMD4<Float16>](repeating: .zero, count: w * h)
 var depths = [Float](repeating: 0, count: w * h)
 for i in 0..<(w * h) {
-    color[i] = SIMD4<Float16>(Float16(i % w), Float16(i / w), Float16((i % w + i / w) % 2), 1)
+    // Keep integer coordinates exact in RGBA16F beyond x=2048.
+    let x = i % w, y = i / w
+    color[i] = SIMD4<Float16>(Float16(x % 2048), Float16(y), Float16(2 * (x / 2048) + (x + y) % 2), 1)
     depths[i] = Float((i * 137) % 1024) / 1024
 }
 scene.replace(region: region, mipmapLevel: 0, withBytes: color, bytesPerRow: w * 8)
 depth.replace(region: region, mipmapLevel: 0, withBytes: depths, bytesPerRow: w * 4)
+viewDepth.replace(region: region, mipmapLevel: 0, withBytes: depths.map { 1 - $0 }, bytesPerRow: w * 4)
 let vertices: [Float] = [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]
 let indices: [UInt16] = [0, 1, 2, 0, 2, 3]
 let index = device.makeBuffer(bytes: indices, length: 12, options: .storageModeShared)!
@@ -83,14 +88,18 @@ linear.magFilter = .linear
 let historySampler = device.makeSamplerState(descriptor: linear)!
 let motion = try makePipeline("motion")
 let restore = try makePipeline("depth")
+let layer = try makePipeline("layer")
+let publish = try makePipeline("publish")
 let readback = device.makeBuffer(length: w * h * 4, options: .storageModeShared)!
 var result = [SIMD4<Float16>](repeating: .zero, count: w * h)
-func render(_ mode: String, _ model: simd_float4x4, _ map: simd_float4x4, _ aligned: Bool, _ repeats: Int = 1) throws
+func render(_ mode: String, _ model: simd_float4x4, _ map: simd_float4x4, _ aligned: Bool, _ repeats: Int = 1,
+            viewport: MTLViewport? = nil) throws
     -> Double
 {
     var projection = identity
     var portal = Portal()
-    var dyn = Dynamic(model: model, texture: map, color: F(1, 1, 1, 0), offset: F(aligned ? 1 : 0, 0, 0, 0))
+    var dyn = Dynamic(model: model, texture: map, color: F(1, 1, 1, 0), offset:
+        F(aligned ? 1 : 0, Float(viewport?.width ?? Double(w)), Float(viewport?.height ?? Double(h)), 0))
     let cb = queue.makeCommandBuffer()!
     let pass = MTLRenderPassDescriptor()
     let attachment = pass.colorAttachments[0]!
@@ -103,6 +112,7 @@ func render(_ mode: String, _ model: simd_float4x4, _ map: simd_float4x4, _ alig
     pass.depthAttachment.storeAction = .store
     pass.depthAttachment.clearDepth = 0
     let enc = cb.makeRenderCommandEncoder(descriptor: pass)!
+    if let viewport { enc.setViewport(viewport) }
     enc.setDepthStencilState(depthState)
     enc.setVertexBytes(vertices, length: 48, index: 29)
     enc.setVertexBytes(&projection, length: 64, index: 0)
@@ -113,6 +123,11 @@ func render(_ mode: String, _ model: simd_float4x4, _ map: simd_float4x4, _ alig
         enc.setFragmentSamplerState(sampler, index: slot)
     }
     switch mode {
+    case "layer", "publish":
+        enc.setRenderPipelineState(mode == "layer" ? layer : publish)
+        sample(mode == "layer" ? scene : depth, 0)
+        sample(mode == "layer" ? depth : owners, 1)
+        if mode == "publish" { sample(viewDepth, 2) }
     case "history":
         enc.setRenderPipelineState(history)
         enc.setVertexBytes(corners, length: 32, index: 28)
@@ -184,6 +199,59 @@ let cases = [
 var different = 0
 var total = 0
 var errors = 0
+// Metal TAA draws the world into a subrectangle of a larger allocation. Portal captures
+// still span their own textures. Alternate scales without resizing or discarding them.
+func checkViewport(_ vw: Int, _ vh: Int) throws {
+    let vp = MTLViewport(originX: 0, originY: 0, width: Double(vw), height: Double(vh), znear: 0, zfar: 1)
+    var wrong = 0, sampled = 0, badDepth = 0
+    let z = readback.contents().assumingMemoryBound(to: Float.self)
+    // A nearest sample exactly on a texel boundary may use either neighbour.
+    func matches(_ coord: Int, _ pixel: Int, _ visible: Int, _ allocated: Int) -> Bool {
+        let source = (Double(pixel) + 0.5) * Double(allocated) / Double(visible)
+        return abs(Double(coord) + 0.5 - source) < 0.501
+    }
+    for mode in ["direct", "layer"] {
+        for model in mode == "direct" ? cases : [identity] {
+            _ = try render(mode, model, identity, true, viewport: vp)
+            var ownership = [Float](repeating: 0, count: w * h)
+            var expected = ownership
+            var covered = 0
+            for i in result.indices where result[i].x >= 0 {
+                let x = i % w, y = i / w
+                let sample = result[i]
+                covered += 1
+                let sx = Int(sample.x) + (sample.z >= 2 ? 2048 : 0), sy = Int(sample.y)
+                if x >= vw || y >= vh || !matches(sx, x, vw, w) || !matches(sy, y, vh, h) { wrong += 1 }
+                let src = sy * w + sx
+                if mode == "direct" {
+                    let encoded = -0.25 - 1.5 * sqrt(sqrt(depths[src]))
+                    if abs(Float(sample.w) - encoded) > 0.001 { badDepth += 1 }
+                } else if z[i] != depths[src] { badDepth += 1 }
+                ownership[i] = z[i]
+                if i % 7 == 0 { ownership[i] += 0.003 }
+                else { expected[i] = mode == "direct" ? depths[src] : 1 - depths[src] }
+            }
+            if covered == 0 { badDepth += 1 }
+            sampled += covered
+            owners.replace(region: region, mipmapLevel: 0, withBytes: ownership, bytesPerRow: w * 4)
+            _ = try render(mode == "direct" ? "depth" : "publish", model, identity, true, viewport: vp)
+            for i in result.indices where abs(z[i] - expected[i]) > 0.000002 { badDepth += 1 }
+        }
+    }
+    print("viewport", vw, vh, sampled, "samples", wrong, "wrong UV", badDepth, "wrong depth")
+    total += sampled
+    different += wrong
+    errors += badDepth
+}
+if full {
+    try checkViewport(1920, 1037)
+    try checkViewport(w, h)
+    print(total, "drawn", different, "sampling errors", errors, "depth or reference errors")
+    exit(errors == 0 && different == 0 ? 0 : 1)
+}
+for (vw, vh) in [(384, 288), (435, 326), (343, 257), (302, 227), (256, 192), (512, 384)] {
+    try checkViewport(vw, vh)
+}
 for (id, m) in cases.enumerated() {
     _ = try render("regular", m, identity, true)
     let reference = result

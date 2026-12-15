@@ -19,11 +19,14 @@ void main() {
     if (portalClipDistance > 0.0) discard;
     float aperture = (portalDepth.x / portalDepth.y) * DepthTransform.x + DepthTransform.y;
     if (aperture < 0.0) discard;
-    vec2 uv = (gl_FragCoord.xy - TargetSize.zw) / TargetSize.xy;
 #ifdef DIRECT_DEPTH
-    if (ModelOffset.x < 0.5) uv = portalCaptureUV(capture, corner, vec2(textureSize(Sampler0, 0)));
+    // A scaled world viewport still samples the entire capture.
+    vec2 uv = ModelOffset.x > 0.5 ? gl_FragCoord.xy / ModelOffset.yz
+        : portalCaptureUV(capture, corner, vec2(textureSize(Sampler0, 0)));
     // Only replace samples still owned by this opening after the world's transparent pass.
     if (abs(texture(Sampler1, gl_FragCoord.xy / vec2(textureSize(Sampler1, 0))).r - min(aperture, 1.0)) > 0.000001) discard;
+#else
+    vec2 uv = (gl_FragCoord.xy - TargetSize.zw) / TargetSize.xy;
 #endif
     float stored = texture(Sampler0, uv).r;
     fragColor = vec4(0.0);

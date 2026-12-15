@@ -1199,7 +1199,7 @@ public final class ClientPortalRenderer {
         }
     }
 
-    /** The Metal scratch views use main-target coordinates. Copy and publish depth only over their union. */
+    /** Map the union of full-size capture rectangles to physical pixels in the world depth buffer. */
     private RenderPass.RenderArea depthArea(RenderTarget main) {
         if (!shadingActive) {
             return new RenderPass.RenderArea(0, 0, main.width, main.height);
@@ -1212,7 +1212,10 @@ public final class ClientPortalRenderer {
             right = Math.max(right, view.x() + view.width());
             top = Math.max(top, view.y() + view.height());
         }
-        return new RenderPass.RenderArea(left, bottom, right - left, top - bottom);
+        RenderPass.RenderArea world = shading.worldViewport(main.width, main.height);
+        PortalViewport union = new PortalViewport(left, bottom, right - left, top - bottom);
+        PortalViewport scaled = union.rescale(main.width, main.height, world.width(), world.height());
+        return scaled == null ? world : new RenderPass.RenderArea(world.x() + scaled.x(), world.y() + scaled.y(), scaled.width(), scaled.height());
     }
 
     private void drawLayer(RenderPass pass, RenderTarget layer) {

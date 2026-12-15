@@ -178,6 +178,7 @@ public final class ClientPortalRenderer {
     private StreamedShading shading = StreamedShading.NONE;
     private boolean shadingActive;
     private boolean directRoots;
+    private RenderPass.RenderArea worldViewport;
     private boolean inlineDepth;
     private static final Vector4fc INLINE_DEPTH = new Vector4f(1, 1, 1, 0);
     private boolean preserveDirect;
@@ -887,6 +888,7 @@ public final class ClientPortalRenderer {
         RenderTarget main = ClientRenderAccess.mainTarget(minecraft);
         frameWidth = main.width;
         frameHeight = main.height;
+        worldViewport = shadingActive ? shading.worldViewport(frameWidth, frameHeight) : null;
         RenderDimensions dimensions = new RenderDimensions(main.width, main.height, 0);
         portalLayer = null;
         portalViewDepth = null;
@@ -1491,8 +1493,10 @@ public final class ClientPortalRenderer {
                 portal.direct.remember(portal.target, inverse, rootCamera, frameProjection, frameLevel.getGameTime(), animatedTree);
             }
             Matrix4f unclipped = new Matrix4f(frameProjection).mul(rotation).mul(portal.direct.inverse());
-            // ModelOffset is unused for aperture geometry. Signal exact screen sampling in both direct passes.
-            Vector3f offset = new Vector3f(portal.direct.pixelAligned(rootCamera, frameProjection) ? 1 : 0, 0, 0);
+            // ModelOffset is unused for aperture geometry. Pass the live extent even for a reused
+            // capture, since TAA can change resolution without moving the camera or resizing the target.
+            Vector3f offset = new Vector3f(portal.direct.pixelAligned(rootCamera, frameProjection) ? 1 : 0,
+                worldViewport.width(), worldViewport.height());
             portal.directTransform = RenderSystem.getDynamicUniforms().writeTransform(
                 new DynamicGpuData.Transform(aperture, inlineDepth ? INLINE_DEPTH : WHITE, offset, unclipped));
             return;
@@ -1606,9 +1610,9 @@ public final class ClientPortalRenderer {
         stats.endPhase(FramePhase.OTHER);
     }
 
-    /** The Metal scratch views use main-target coordinates. Copy and publish depth only over their union. */
+    /** Map the union of full-size capture rectangles to physical pixels in the world depth buffer. */
     private RenderPass.RenderArea depthArea(RenderTarget main) {
-        if (!shadingActive) {
+        if (worldViewport == null) {
             return new RenderPass.RenderArea(0, 0, main.width, main.height);
         }
         int left = main.width, bottom = main.height, right = 0, top = 0;
@@ -1619,7 +1623,10 @@ public final class ClientPortalRenderer {
             right = Math.max(right, view.x() + view.width());
             top = Math.max(top, view.y() + view.height());
         }
-        return new RenderPass.RenderArea(left, bottom, right - left, top - bottom);
+        RenderPass.RenderArea world = worldViewport;
+        PortalViewport union = new PortalViewport(left, bottom, right - left, top - bottom);
+        PortalViewport scaled = union.rescale(main.width, main.height, world.width(), world.height());
+        return scaled == null ? world : new RenderPass.RenderArea(world.x() + scaled.x(), world.y() + scaled.y(), scaled.width(), scaled.height());
     }
 
     private void drawLayer(RenderPass pass, RenderTarget layer) {
