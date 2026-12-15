@@ -77,6 +77,31 @@ public class SeamlessValidationTest extends MinecraftTestBase {
     }
 
     @Test
+    public void aPendingRefreshDoesNotUndoAnAlreadyDeliveredLanding() {
+        Vec3d landing = new Vec3d(-16.01D, 64D, 31.999D);
+        long column = ChunkPos.pack(-2, 1);
+        ServerPlayer player = player();
+        RemoteRoute route = new RemoteRoute(new RemoteRoute.Key(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()), null,
+            landing, new RouteWindow(-2, 1, 3), 4);
+        var stream = route.stream();
+        assertFalse(MinecraftSeamlessTravel.residentArrival(route, player, landing));
+        stream.markDelivered(column);
+        assertTrue(stream.changed(column));
+        assertFalse(stream.delivered(column));
+        assertTrue(MinecraftSeamlessTravel.residentArrival(route, player, landing));
+        assertFalse(MinecraftSeamlessTravel.interactionColumn(route, player, new net.minecraft.core.BlockPos(-17, 64, 31), false));
+        assertTrue(stream.needs(column));
+        stream.failed(column);
+        assertFalse(MinecraftSeamlessTravel.residentArrival(route, player, landing));
+        stream.markDelivered(column);
+        assertTrue(MinecraftSeamlessTravel.residentArrival(route, player, landing));
+        var other = new RouteWindow(90, -8, 3);
+        stream.window(other, other, 5);
+        assertTrue(stream.present(column));
+        assertFalse(MinecraftSeamlessTravel.residentArrival(route, player, landing));
+    }
+
+    @Test
     public void resolvedDestinationMustMatchThePreparedDestination() {
         WormholesModRuntime runtime = mock(WormholesModRuntime.class);
         MinecraftPortalRegistry registry = mock(MinecraftPortalRegistry.class);

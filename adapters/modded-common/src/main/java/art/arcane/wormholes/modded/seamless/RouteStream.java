@@ -89,6 +89,12 @@ public final class RouteStream {
         return delivered.containsKey(key) && !dirty.contains(key);
     }
 
+    /** A queued refresh does not remove the client's column. Handover refreshes it in place
+     * after server-side collision checks. Failed sends and columns leaving the view are ineligible. */
+    public boolean canHandOver(long key) {
+        return present(key) && !failed.contains(key) && window.contains(key);
+    }
+
     public boolean present(long key) {
         return delivered.containsKey(key);
     }

@@ -276,7 +276,7 @@ final class MinecraftSeamlessTravel {
     static boolean residentArrival(RemoteRoute route, ServerPlayer player, Vec3d arrival) {
         int chunkX = arrival.blockX() >> 4;
         int chunkZ = arrival.blockZ() >> 4;
-        return route.resident() ? route.stream().delivered(ChunkPos.asLong(chunkX, chunkZ))
+        return route.resident() ? route.stream().canHandOver(ChunkPos.asLong(chunkX, chunkZ))
             : player.serverLevel().getChunkSource().chunkMap.getPlayers(new ChunkPos(chunkX, chunkZ), false).contains(player);
     }
 

@@ -568,8 +568,11 @@ final class MinecraftSeamlessTravel {
 
     static boolean interactionColumn(RemoteRoute route, ServerPlayer player, BlockPos pos, boolean openMenu) {
         // Slot changes dirty the column until the next snapshot. The live container remains valid.
-        return openMenu ? visibleColumn(route, player, pos)
-            : residentArrival(route, player, new Vec3d(pos.getX(), pos.getY(), pos.getZ()));
+        if (openMenu || !route.resident()) {
+            return visibleColumn(route, player, pos);
+        }
+        long key = ChunkPos.pack(pos.getX() >> 4, pos.getZ() >> 4);
+        return route.stream().retained().contains(key) && route.stream().delivered(key);
     }
 
     static boolean visibleColumn(RemoteRoute route, ServerPlayer player, BlockPos pos) {
@@ -583,7 +586,7 @@ final class MinecraftSeamlessTravel {
     static boolean residentArrival(RemoteRoute route, ServerPlayer player, Vec3d arrival) {
         int chunkX = arrival.blockX() >> 4;
         int chunkZ = arrival.blockZ() >> 4;
-        return route.resident() ? route.stream().delivered(ChunkPos.pack(chunkX, chunkZ))
+        return route.resident() ? route.stream().canHandOver(ChunkPos.pack(chunkX, chunkZ))
             : player.level().getChunkSource().chunkMap.isChunkTracked(player, chunkX, chunkZ);
     }
 
