@@ -1,5 +1,6 @@
 package art.arcane.wormholes.chunk.arrival;
 
+import art.arcane.optics.math.CellKeys;
 import art.arcane.optics.plate.ChunkLease;
 import art.arcane.optics.plate.ChunkLeaseRegistry;
 import art.arcane.optics.view.WorldChangeTracker;
@@ -719,6 +720,64 @@ final class BukkitArrivalPreparationTest {
         }
     }
 
+    @Test
+    void captureRequestsOneRingAtATimeAndPublishesInOrderEvenIfAnOuterLeaseFinishesFirst() {
+        try (Fixture fixture = new Fixture()) {
+            List<CompletableFuture<Boolean>> pending = new ArrayList<>();
+            doAnswer(call -> {
+                ChunkLease lease = mock(ChunkLease.class);
+                var future = new CompletableFuture<Boolean>();
+                pending.add(future);
+                when(lease.ready()).thenReturn(future);
+                fixture.leases.add(lease);
+                return lease;
+            }).when(fixture.registry).retain(eq(fixture.world), eq(fixture.worldId), anyInt(), anyInt());
+            Location target = new Location(fixture.world, -18.5, 65, 145.0);
+            BukkitArrivalPreparation.prepare(fixture.player, target);
+            assertEquals(1, pending.size());
+            pending.getFirst().complete(true);
+            fixture.runRegions();
+            assertEquals(9, pending.size());
+            for (int i = 8; i > 1; i--) pending.get(i).complete(true);
+            fixture.runRegions();
+            assertEquals(2, fixture.sent.size());
+            pending.get(1).complete(true);
+            fixture.runRegions();
+            assertEquals(25, pending.size());
+            assertEquals(10, fixture.sent.size());
+            for (var packet : fixture.sent.subList(1, 10)) {
+                var chunk = (ArrivalMessage.Chunk) packet;
+                assertTrue(Math.abs(chunk.x() + 2) <= 1 && Math.abs(chunk.z() - 9) <= 1);
+            }
+            BukkitArrivalPreparation.disconnected(fixture.player);
+            for (int i = 9; i < 25; i++) pending.get(i).complete(true);
+            fixture.runRegions();
+            assertEquals(10, fixture.sent.size());
+            for (ChunkLease lease : fixture.leases) verify(lease).close();
+        }
+    }
+
+    @Test
+    void aFailedLeaseReleasesTheWholeRingAndNoReaderReceivesLaterColumns() {
+        try (Fixture fixture = new Fixture()) {
+            Player other = fixture.viewer();
+            BukkitArrivalPreparation.prepare(fixture.player, fixture.target);
+            BukkitArrivalPreparation.prepare(other, fixture.target);
+            doAnswer(call -> {
+                ChunkLease lease = mock(ChunkLease.class);
+                when(lease.ready()).thenReturn(CompletableFuture.completedFuture(false));
+                fixture.leases.add(lease);
+                return lease;
+            }).when(fixture.registry).retain(eq(fixture.world), eq(fixture.worldId), anyInt(), anyInt());
+            fixture.runRegions();
+            assertEquals(9, fixture.leases.size());
+            for (Player reader : List.of(fixture.player, other)) {
+                assertTrue(fixture.messages.get(reader).getLast() instanceof ArrivalMessage.Cancel);
+            }
+            for (ChunkLease lease : fixture.leases) verify(lease).close();
+        }
+    }
+
     private static final class Fixture implements AutoCloseable {
         private final AtomicLong nanos = new AtomicLong();
         private final PluginManager manager = mock(PluginManager.class);
@@ -774,6 +833,14 @@ final class BukkitArrivalPreparationTest {
                 when(lease.ready()).thenReturn(CompletableFuture.completedFuture(true));
                 leases.add(lease);
                 return lease;
+            });
+            when(registry.retain(eq(world), eq(worldId), any(long[].class))).thenAnswer(call -> {
+                long[] keys = call.getArgument(2);
+                ChunkLease[] batch = new ChunkLease[keys.length];
+                for (int i = 0; i < batch.length; i++) {
+                    batch[i] = registry.retain(world, worldId, CellKeys.chunkX(keys[i]), CellKeys.chunkZ(keys[i]));
+                }
+                return batch;
             });
             scheduler.when(() -> FoliaScheduler.isOwnedByCurrentRegion(any(Player.class))).thenReturn(true);
             scheduler.when(() -> FoliaScheduler.runRegion(eq(plugin), eq(world), anyInt(), anyInt(), any(Runnable.class), anyLong()))

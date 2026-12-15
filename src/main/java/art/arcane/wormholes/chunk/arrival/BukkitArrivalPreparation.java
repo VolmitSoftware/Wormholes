@@ -1,5 +1,6 @@
 package art.arcane.wormholes.chunk.arrival;
 
+import art.arcane.optics.math.CellKeys;
 import art.arcane.optics.plate.ChunkLease;
 import art.arcane.optics.view.WorldChangeFilter;
 import art.arcane.optics.view.WorldChangeTracker;
@@ -351,22 +352,12 @@ public final class BukkitArrivalPreparation {
     private void load(Snapshot snapshot, ChunkPosition position) {
         ChunkLease lease;
         try {
-            lease = BukkitChunkLeaseProvider.registry().retain(snapshot.world, snapshot.key.worldId(), position.x(), position.z());
+            lease = retainRing(snapshot, position);
         } catch (RuntimeException failure) {
             fail(snapshot, failure, false);
             return;
         }
-        boolean retained;
-        synchronized (this) {
-            retained = !snapshot.closed;
-            if (retained) {
-                snapshot.leases.add(lease);
-            }
-        }
-        if (!retained) {
-            lease.close();
-            return;
-        }
+        if (lease == null) return;
         lease.ready().whenComplete((loaded, failure) -> {
             if (snapshot.closed) {
                 return;
@@ -379,6 +370,38 @@ public final class BukkitArrivalPreparation {
                 scheduleCapture(snapshot, position);
             }
         });
+    }
+
+    // Verify the centre first, then start each ring together. Captures still follow distance order
+    // and share the time budget, even if the far side of a ring completes first on another region.
+    private ChunkLease retainRing(Snapshot snapshot, ChunkPosition position) {
+        int index;
+        synchronized (this) {
+            if (snapshot.closed) return null;
+            index = snapshot.captured;
+            if (index < snapshot.leases.size()) return snapshot.leases.get(index);
+        }
+        var registry = BukkitChunkLeaseProvider.registry();
+        ChunkLease[] ring;
+        if (index == 0) {
+            ring = new ChunkLease[]{registry.retain(snapshot.world, snapshot.key.worldId(), position.x(), position.z())};
+        } else {
+            int radius = snapshot.radius(position);
+            long[] keys = new long[8 * radius];
+            for (int i = 0; i < keys.length; i++) {
+                ChunkPosition column = snapshot.positions.get(index + i);
+                keys[i] = CellKeys.chunkKey(column.x(), column.z());
+            }
+            ring = registry.retain(snapshot.world, snapshot.key.worldId(), keys);
+        }
+        synchronized (this) {
+            if (!snapshot.closed) {
+                snapshot.leases.addAll(Arrays.asList(ring));
+                return ring[0];
+            }
+        }
+        for (ChunkLease lease : ring) lease.close();
+        return null;
     }
 
     private void scheduleCapture(Snapshot snapshot, ChunkPosition position) {
@@ -743,8 +766,13 @@ public final class BukkitArrivalPreparation {
                     positions.add(new ChunkPosition(key.centerX() + x, key.centerZ() + z));
                 }
             }
-            positions.sort(Comparator.comparingInt(pos -> Math.abs(pos.x() - key.centerX()) + Math.abs(pos.z() - key.centerZ())));
+            positions.sort(Comparator.comparingInt(this::radius)
+                .thenComparingInt(pos -> Math.abs(pos.x() - key.centerX()) + Math.abs(pos.z() - key.centerZ())));
             chunks = new Column[positions.size()];
+        }
+
+        private int radius(ChunkPosition position) {
+            return Math.max(Math.abs(position.x() - key.centerX()), Math.abs(position.z() - key.centerZ()));
         }
 
         // The change log also fences a world unload, even if the world is reloaded with the same UUID.
