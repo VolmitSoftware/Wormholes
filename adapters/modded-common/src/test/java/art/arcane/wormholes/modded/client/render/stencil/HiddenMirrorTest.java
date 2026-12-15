@@ -60,6 +60,22 @@ public class HiddenMirrorTest extends MinecraftTestBase {
     }
 
     @Test
+    public void offsetWallsHideTheWholePairUntilThereIsOneLineOfSight() {
+        var camera = facing(new Matrix4f(), true);
+        for (int order : new int[]{-1, 1}) {
+            blocks = p -> (p.getZ() == 26 && order * (p.getX() - 41) <= 0
+                || p.getZ() == 23 && order * (p.getX() - 41) >= 0) ? stone : air;
+            assertTrue(collect(mirrors, camera, 0).isEmpty());
+            assertEquals(0, attempts);
+            var wall = blocks;
+            blocks = p -> p.getX() == 41 && p.getY() == 71 ? air : wall.apply(p);
+            assertEquals(List.of(first), collect(mirrors, camera, 0));
+            assertEquals(List.of(second), collect(mirrors, PortalViewSelection.through(camera, first), 1));
+            attempts = 0;
+        }
+    }
+
+    @Test
     public void breakingOneBlockRestoresBothReflectionsImmediatelyEvenIfTheVirtualEyeIsBehindTheWall() {
         var camera = facing(new Matrix4f(), false);
         assertTrue(collect(mirrors, camera, 0).isEmpty());

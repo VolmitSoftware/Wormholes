@@ -37,6 +37,16 @@ public class StreamedOcclusionTest extends MinecraftTestBase {
     }
 
     @Test
+    public void tiltedParentKeepsTheChildVisibleThroughAOneBlockGap() {
+        var tilt = new AperturePolygon.Plane(-.6, 0, -.8, 3.9);
+        assertTrue(ProjectionOcclusion.inside(eye, tilt, true, OpticTransform.IDENTITY, opening, (x, y, z) -> z == 7));
+        assertFalse(ProjectionOcclusion.inside(eye, tilt, true, OpticTransform.IDENTITY, opening,
+            (x, y, z) -> z == 7 && (x != 4 || y != 7)));
+        assertFalse(ProjectionOcclusion.inside(eye, tilt, true, OpticTransform.IDENTITY, opening,
+            (x, y, z) -> .6 * (x + .5) + .8 * (z + .5) < 3.9));
+    }
+
+    @Test
     public void staleMissingOrTransparentMeshesDoNotHideTheChild() {
         var view = mock(ClientMeshSections.View.class);
         var section = mock(ClientMeshSections.Section.class);
