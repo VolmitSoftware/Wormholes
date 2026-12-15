@@ -2,12 +2,10 @@ package art.arcane.wormholes.modded.client.render.stencil;
 
 import art.arcane.optics.aperture.AperturePolygon;
 import art.arcane.optics.frame.Similarity;
-import art.arcane.optics.math.Box;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.modded.client.render.ProjectionOcclusion;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.culling.Frustum;
-import net.minecraft.world.phys.AABB;
 import org.joml.Matrix4d;
 import org.joml.Matrix4dc;
 import org.joml.Matrix4f;
@@ -26,12 +24,17 @@ public final class PortalViewSelection {
     private static final ThreadLocal<Projection> CLIPPING = ThreadLocal.withInitial(Projection::new);
 
     private static final class Projection {
+        final Matrix4d transform = new Matrix4d();
+        final Matrix4d view = new Matrix4d();
         final double[] matrix = new double[16];
         final AperturePolygon.ProjectionScratch scratch = new AperturePolygon.ProjectionScratch();
     }
 
     public static AperturePolygon.Bounds bounds(AperturePolygon aperture, Matrix4dc transform, boolean zeroToOne) {
-        Projection projection = CLIPPING.get();
+        return bounds(aperture, transform, zeroToOne, CLIPPING.get());
+    }
+
+    private static AperturePolygon.Bounds bounds(AperturePolygon aperture, Matrix4dc transform, boolean zeroToOne, Projection projection) {
         double[] matrix = transform.get(projection.matrix);
         return aperture.projectedBounds(matrix, PortalLayerMath.coverageDepth(matrix, zeroToOne), projection.scratch);
     }
@@ -86,21 +89,11 @@ public final class PortalViewSelection {
     }
 
     public static boolean visible(PortalSurface surface, Camera camera) {
-        Box area = surface.area();
-        if (camera.exit() != null) {
-            double farthest = Double.NEGATIVE_INFINITY;
-            for (AperturePolygon.Rectangle rectangle : surface.aperture().coverageRectangles()) {
-                for (Vec3d vertex : surface.aperture().vertices(rectangle)) {
-                    farthest = Math.max(farthest, camera.exit().signedDistance(surface.placement().point(vertex)));
-                }
-            }
-            if (farthest <= CLIP_MARGIN) {
-                return false;
-            }
+        if (camera.exit() != null && !surface.beyond(camera.exit(), CLIP_MARGIN)) {
+            return false;
         }
         if (camera.frustum() != null && surface.distance(camera.eye()) > NEAR_CULL_BLOCKS
-            && !camera.frustum().isVisible(new AABB(area.getXa(), area.getYa(), area.getZa(),
-                area.getXb(), area.getYb(), area.getZb()).inflate(0.01D))) {
+            && !camera.frustum().isVisible(surface.frustumBounds())) {
             return false;
         }
         return coverage(surface, camera) != null;
@@ -110,7 +103,8 @@ public final class PortalViewSelection {
         if (camera.view() == null || camera.projection() == null) {
             return camera.window();
         }
-        Matrix4d transform = new Matrix4d(camera.projection()).mul(new Matrix4d(camera.view()))
+        Projection scratch = CLIPPING.get();
+        Matrix4d transform = scratch.transform.set(camera.projection()).mul(scratch.view.set(camera.view()))
             .translate(-camera.eye().x(), -camera.eye().y(), -camera.eye().z());
         if (surface.placement() != Similarity.IDENTITY) {
             transform.mul(surface.model().translate(-surface.geometry().originX(), -surface.geometry().originY(), -surface.geometry().originZ()));
@@ -119,7 +113,7 @@ public final class PortalViewSelection {
         if (!transform.isFinite()) {
             return null;
         }
-        AperturePolygon.Bounds bounds = bounds(surface.aperture(), transform, camera.zeroToOne());
+        AperturePolygon.Bounds bounds = bounds(surface.aperture(), transform, camera.zeroToOne(), scratch);
         if (bounds == null) {
             return surface.distance(camera.eye()) <= NEAR_CULL_BLOCKS ? camera.window() : null;
         }
@@ -140,10 +134,7 @@ public final class PortalViewSelection {
     private static void collect(List<PortalView> views, Options options, Camera camera, List<PortalView> selected) {
         for (PortalView view : views) {
             if (view.source() != options.level() || options.depth() >= Math.min(options.ceiling(), view.recursion())
-                || !view.surface().servesEye(camera.eye()) || view.surface().distance(camera.eye()) > options.range()
-                || !visible(view.surface(), camera)
-                || hidden(view, camera, options.depth())
-                || !options.available().test(view)) {
+                || !view.surface().servesEye(camera.eye()) || view.surface().distance(camera.eye()) > options.range()) {
                 continue;
             }
             boolean duplicate = false;
@@ -153,7 +144,8 @@ public final class PortalViewSelection {
                     break;
                 }
             }
-            if (!duplicate) {
+            if (!duplicate && visible(view.surface(), camera) && !hidden(view, camera, options.depth())
+                && options.available().test(view)) {
                 selected.add(view);
             }
         }

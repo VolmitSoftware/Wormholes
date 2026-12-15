@@ -134,6 +134,34 @@ public class PortalViewSelectionTest extends MinecraftTestBase {
     }
 
     @Test
+    public void occupiedCornersMatchEveryVertexAcrossMaskedReflectionsRotationsAndScales() {
+        for (int mask = 1; mask < 16; ++mask) {
+            for (var shape : List.of(ShapeDescriptor.FULL, ShapeDescriptor.parse("circle"))) {
+                PortalSurface aperture = surface(0, 0, shape, mask);
+                for (var axes : List.of(AxisPermutation.IDENTITY, AxisPermutation.of(Face.W, Face.U, Face.S),
+                    AxisPermutation.of(Face.S, Face.E, Face.U))) {
+                    for (double scale : new double[]{.25, 1, 4}) {
+                        var target = aperture.through(Similarity.of(OpticTransform.of(axes, 2, -1, 3), scale));
+                        for (var normal : new Face[]{Face.N, Face.S, Face.E, Face.W, Face.U, Face.D}) {
+                            for (int offset : new int[]{-3, -1, 0, 1, 2, 4, 7}) {
+                                var exit = PortalSurface.of(new ApertureDescriptor(offset, offset, offset, normal.ordinal(), true,
+                                    0, false, 1, 1, new long[]{1L}, ShapeDescriptor.FULL, 0, 0, 0, 32, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0L, List.of()));
+                                boolean any = false;
+                                for (var rect : target.aperture().coverageRectangles()) {
+                                    for (var vertex : target.aperture().vertices(rect)) {
+                                        any |= exit.signedDistance(target.placement().point(vertex)) > 1e-5;
+                                    }
+                                }
+                                assertEquals(any, target.beyond(exit, 1e-5));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     public void shapeCoverageMatchesItsFullRenderedExtentAndSparseMasksRemainSparse() {
         PortalViewSelection.Camera camera = camera(new Vec3d(1.0D, 1.0D, 4.0D), false, PortalViewSelection.Window.FULL);
         PortalViewSelection.Window full = PortalViewSelection.coverage(surface(0, 0, ShapeDescriptor.FULL, 15L), camera);

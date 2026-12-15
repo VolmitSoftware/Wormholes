@@ -159,6 +159,20 @@ Use two packaged Fabric 26.4 jars. Pass `--libraries` to override the Prism libr
 
 The benchmark reports median CPU time and allocated bytes for a group of three openings across 512 camera poses. Each jar runs four warmups and eight timed samples for each mask. The comparison checks coverage hashes and then tests all six directions near the eye plane and world border. It does not measure game FPS or GPU work.
 
+To compare mirror planning in packaged Fabric 26.4 jars, use the cached Gradle libraries and run
+
+```sh
+src/test/client/headless/reflections/run.sh previous.jar candidate.jar
+```
+
+The fixture moves the camera through 128 poses with one or four pairs of opposing mirrors.
+It measures rebuilding the view list alone, hiding every root behind a stone wall, and
+following the nearest branch for six reflections in open air. Each `BENCH` line gives the
+scene, pair count, median nanoseconds and allocated bytes per frame, block reads per frame
+and a checksum of the selected views and camera windows. The command fails if the jars
+disagree. The timings cover CPU planning with synthetic loaded chunks. They exclude drawing
+the worlds, shader passes and presentation.
+
 ## Prism portal walks and frame timings on macOS
 
 These tests create a graphics window. The quiet agent requests a hidden, unfocused window at creation and suppresses later show calls. Use the windowless checks above when a native window is unacceptable.

@@ -42,6 +42,7 @@ public final class PortalViews {
     private final List<CameraContinuation> continuations = new ArrayList<>();
     private final List<TraversalContinuation> traversalContinuations = new ArrayList<>();
     private final List<List<PortalView>> arrivalPaths = new ArrayList<>();
+    private MirrorLayout mirrorLayout;
     private PortalView returning;
     private long localArrivalTick;
     private PortalView returnOrigin;
@@ -54,6 +55,7 @@ public final class PortalViews {
     }
 
     public void clear() {
+        mirrorLayout = null;
         for (PortalView view : views.values()) {
             view.close();
         }
@@ -74,6 +76,13 @@ public final class PortalViews {
         continuations.clear();
         traversalContinuations.clear();
         follow(home);
+        boolean mirrorOnly = mirrors && !portals.isEmpty() && arms.isEmpty() && crossing == null
+            && returning == null && traversalHistory == null;
+        ClientViewSession session = mirrors ? WormholesClient.instance().session() : null;
+        if (mirrorOnly && mirrorLayout != null && mirrorLayout.matches(home, session, recursion, portals)) {
+            return;
+        }
+        mirrorLayout = null;
         live.clear();
         current.clear();
         children.clear();
@@ -94,7 +103,6 @@ public final class PortalViews {
             current.getLast().prepareReturn(arm.returnTraversable());
         }
         if (mirrors) {
-            ClientViewSession session = WormholesClient.instance().session();
             for (ClientPortal portal : portals) {
                 ApertureDescriptor geometry = portal.geometry();
                 if (portal.nested() || !geometry.mirror() || session.affine(portal.portalKey()) != null
@@ -140,6 +148,9 @@ public final class PortalViews {
             }
         }
         lastHome = home;
+        if (mirrorOnly) {
+            mirrorLayout = MirrorLayout.capture(home, session, recursion, portals, current);
+        }
     }
 
     /** A detached camera can cross the plane while the player is still on the original side. */
@@ -393,6 +404,7 @@ public final class PortalViews {
     }
 
     public void resetReturn(ClientLevel home) {
+        mirrorLayout = null;
         closeReturn();
         continuations.clear();
         traversalContinuations.clear();

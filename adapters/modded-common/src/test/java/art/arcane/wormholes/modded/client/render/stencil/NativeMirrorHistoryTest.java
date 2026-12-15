@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.client.render.stencil;
 
+import art.arcane.optics.aperture.ApertureCoating;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.frame.OpticTransform;
 import art.arcane.optics.frame.Similarity;
@@ -113,6 +114,62 @@ public class NativeMirrorHistoryTest extends MinecraftTestBase {
         NativeMirrorHistory.Proof sibling = proof(level, independentParent,
             NativeMirrorHistoryScene.environment(independentParent, "minecraft:overworld"));
         assertEquals(3, NativeMirrorHistory.unambiguous(Map.of("root", root, "first", first, "sibling", sibling)).size());
+    }
+
+    @Test
+    public void movingEyeReusesMirrorBranchesAndEditsInvalidateThemImmediately() {
+        try (var scene = new NativeMirrorHistoryScene()) {
+            scene.frame(4);
+            var portals = new ArrayList<>(scene.roots);
+            portals.addAll(scene.nested);
+            var parent = scene.views.current().getFirst();
+            var children = scene.views.children(parent);
+            assertEquals(1, children.size());
+            for (int i = 0; i < 8; ++i) {
+                scene.views.frame(scene.level, new Vec3d(41, 72, 24 + i), List.of(), true, true, portals, null);
+                assertSame(children, scene.views.children(parent));
+            }
+            var tint = new ApertureCoating(.25f, .1f, 0x7799FF);
+            portals.getFirst().coating(tint);
+            scene.nested.getFirst().coating(tint);
+            scene.views.frame(scene.level, Vec3d.ZERO, List.of(), true, true, portals, null);
+            assertEquals(tint, scene.views.current().getFirst().coating());
+            assertEquals(tint, scene.views.children(parent).getFirst().coating());
+
+            scene.environments.remove(4);
+            scene.views.frame(scene.level, Vec3d.ZERO, List.of(), true, true, portals, null);
+            assertTrue(scene.views.children(parent).isEmpty());
+            scene.frame(4);
+            assertEquals(1, scene.views.children(parent).size());
+            scene.views.frame(scene.level, Vec3d.ZERO, List.of(), true, false, portals, null);
+            assertTrue(scene.views.children(scene.views.current().getFirst()).isEmpty());
+            assertEquals(1, scene.views.current().getFirst().recursion());
+            scene.views.frame(scene.level, Vec3d.ZERO, List.of(), false, true, portals, null);
+            assertTrue(scene.views.current().isEmpty());
+        }
+    }
+
+    @Test
+    public void cachedMirrorsRespectReorderingSourceChangesAndClearingTheLevel() {
+        try (var scene = new NativeMirrorHistoryScene()) {
+            scene.frame(0);
+            var first = scene.views.current().getFirst();
+            java.util.Collections.swap(scene.roots, 0, 1);
+            scene.frame(0);
+            assertSame(first, scene.views.current().get(1));
+            when(scene.session.matchesSource(1, scene.level)).thenReturn(false);
+            scene.frame(0);
+            assertEquals(2, scene.views.current().size());
+            when(scene.session.matchesSource(1, scene.level)).thenReturn(true);
+            scene.frame(0);
+            assertEquals(3, scene.views.current().size());
+            scene.views.resetReturn(scene.level);
+            scene.frame(0);
+            assertEquals(3, scene.views.current().size());
+            scene.views.clear();
+            scene.frame(0);
+            assertEquals(3, scene.views.current().size());
+        }
     }
 
     @Test

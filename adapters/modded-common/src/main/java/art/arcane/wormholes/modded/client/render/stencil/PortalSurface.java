@@ -11,6 +11,7 @@ import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.shape.PlaneShape;
 import art.arcane.optics.shape.PlaneTransform;
 import art.arcane.optics.shape.Shape;
+import net.minecraft.world.phys.AABB;
 import org.joml.Matrix4d;
 
 import java.util.Objects;
@@ -37,6 +38,9 @@ public final class PortalSurface {
     private final Vec3d servedNormal;
     private final Box area;
     private final Box openingArea;
+    private AABB frustumBounds;
+    private final Vec3d coveredStart;
+    private final Vec3d coveredEnd;
     private volatile Opening opening;
 
     private PortalSurface(ApertureDescriptor geometry, AperturePolygon aperture, Similarity placement, boolean reversed) {
@@ -54,6 +58,17 @@ public final class PortalSurface {
         Vec3d max = placement.point(aperture.point(geometry.apertureWidth(), geometry.apertureHeight()));
         openingArea = new Box(Math.min(min.x(), max.x()), Math.max(min.x(), max.x()), Math.min(min.y(), max.y()), Math.max(min.y(), max.y()),
             Math.min(min.z(), max.z()), Math.max(min.z(), max.z()));
+        int left = geometry.apertureWidth(), right = 0;
+        int bottom = geometry.apertureHeight(), top = 0;
+        for (var rect : aperture.coverageRectangles()) {
+            left = Math.min(left, rect.minColumn());
+            right = Math.max(right, rect.maxColumn());
+            bottom = Math.min(bottom, rect.minRow());
+            top = Math.max(top, rect.maxRow());
+        }
+        coveredStart = left == 0 && bottom == 0 ? min : placement.point(aperture.point(left, bottom));
+        coveredEnd = right == geometry.apertureWidth() && top == geometry.apertureHeight()
+            ? max : placement.point(aperture.point(right, top));
     }
 
     public static PortalSurface of(ApertureDescriptor geometry) {
@@ -102,8 +117,23 @@ public final class PortalSurface {
         return openingArea;
     }
 
+    AABB frustumBounds() {
+        if (frustumBounds == null) {
+            frustumBounds = new AABB(area.getXa(), area.getYa(), area.getZa(), area.getXb(), area.getYb(), area.getZb()).inflate(0.01D);
+        }
+        return frustumBounds;
+    }
+
+    // Rigid portal placements permute the axes. The exit normal has one nonzero
+    // component, so these two opposite corners give the exact occupied extrema.
+    boolean beyond(PortalSurface exit, double margin) {
+        return !aperture.coverageRectangles().isEmpty()
+            && (exit.signedDistance(coveredStart) > margin || exit.signedDistance(coveredEnd) > margin);
+    }
+
     public double signedDistance(Vec3d point) {
-        return point.subtract(planePoint).dot(servedNormal);
+        return (point.x() - planePoint.x()) * servedNormal.x() + (point.y() - planePoint.y()) * servedNormal.y()
+            + (point.z() - planePoint.z()) * servedNormal.z();
     }
 
     /** The medium starts at the visible side of the opening. The virtual eye can be buried in unrelated terrain. */
