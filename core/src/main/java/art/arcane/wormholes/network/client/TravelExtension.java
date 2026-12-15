@@ -184,9 +184,7 @@ public final class TravelExtension implements ViewStreamExtension<TravelMessage>
                 out.u16(packet.fragmentIndex());
                 out.u16(packet.fragmentCount());
                 out.i32(packet.totalBytes());
-                byte[] payload = packet.payload();
-                out.i32(payload.length);
-                out.bytes(payload);
+                packet.writePayload(out);
             }
             case TravelMessage.TravelAccept accept -> {
                 identity(out, accept.token(), accept.generation());

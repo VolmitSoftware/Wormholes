@@ -1,13 +1,12 @@
 package art.arcane.wormholes.modded.client;
 
-import art.arcane.wormholes.modded.seamless.RoutedPackets;
 import art.arcane.wormholes.network.client.TravelMessage;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectRBTreeMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectSortedMap;
 
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.BitSet;
 import java.util.List;
 
 final class RoutedPacketDecoder {
@@ -27,14 +26,15 @@ final class RoutedPacketDecoder {
                 throw new IllegalArgumentException("Routed packets for level " + fragment.levelHandle() + " exceed "
                     + MAX_PENDING_BYTES + " pending bytes");
             }
+            if (fragment.fragmentCount() == 1 && handle.assemblies.isEmpty()) {
+                handle.lastSequence = fragment.sequence();
+                return List.of(fragment.payload());
+            }
             assembly = new Assembly(fragment);
             handle.assemblies.put(fragment.sequence(), assembly);
             pendingBytes += fragment.totalBytes();
         }
         assembly.add(fragment);
-        if (assembly.payload == null && assembly.complete()) {
-            assembly.payload = RoutedPackets.join(Arrays.asList(assembly.fragments));
-        }
         return release(handle);
     }
 
@@ -47,7 +47,7 @@ final class RoutedPacketDecoder {
         Handle handle = handles.remove(levelHandle);
         if (handle != null) {
             for (Assembly assembly : handle.assemblies.values()) {
-                pendingBytes -= assembly.totalBytes;
+                pendingBytes -= assembly.payload.length;
             }
         }
     }
@@ -66,11 +66,11 @@ final class RoutedPacketDecoder {
         while (!handle.assemblies.isEmpty()) {
             int sequence = handle.assemblies.firstIntKey();
             Assembly first = handle.assemblies.get(sequence);
-            if (first.payload == null) {
+            if (first.remaining != 0) {
                 break;
             }
             handle.assemblies.remove(sequence);
-            pendingBytes -= first.totalBytes;
+            pendingBytes -= first.payload.length;
             handle.lastSequence = sequence;
             if (released.isEmpty()) {
                 released = new ArrayList<>(2);
@@ -86,28 +86,27 @@ final class RoutedPacketDecoder {
     }
 
     private static final class Assembly {
-        private final TravelMessage.RoutedPacket[] fragments;
-        private final int totalBytes;
-        private int received;
-        private byte[] payload;
+        private final byte[] payload;
+        private final BitSet received;
+        private int remaining;
 
         private Assembly(TravelMessage.RoutedPacket first) {
-            fragments = new TravelMessage.RoutedPacket[first.fragmentCount()];
-            totalBytes = first.totalBytes();
+            payload = new byte[first.totalBytes()];
+            remaining = first.fragmentCount();
+            received = new BitSet(remaining);
         }
 
         private void add(TravelMessage.RoutedPacket fragment) {
-            if (fragment.fragmentCount() != fragments.length || fragment.totalBytes() != totalBytes) {
+            // Fragment count and offsets are fixed by the validated total byte length.
+            if (fragment.totalBytes() != payload.length) {
                 throw new IllegalArgumentException("Routed packet " + fragment.sequence() + " changed its fragment layout");
             }
-            if (fragments[fragment.fragmentIndex()] == null) {
-                fragments[fragment.fragmentIndex()] = fragment;
-                received++;
+            int index = fragment.fragmentIndex();
+            if (!received.get(index)) {
+                fragment.copyPayloadTo(payload);
+                received.set(index);
+                remaining--;
             }
-        }
-
-        private boolean complete() {
-            return received == fragments.length;
         }
     }
 }

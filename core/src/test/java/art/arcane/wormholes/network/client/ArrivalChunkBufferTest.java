@@ -49,6 +49,27 @@ class ArrivalChunkBufferTest {
     }
 
     @Test
+    void aSingleFragmentCannotReplacePendingDataOrEvadeTheCompletedChunkBudget() {
+        int total = ArrivalMessage.FRAGMENT_BYTES + 1;
+        ArrivalChunkBuffer buffer = new ArrivalChunkBuffer(prepare, total + 1);
+        var prepared = new ArrivalMessage.Chunk(token, 1, 0, 0, 1, 2, total, new byte[]{7});
+        assertFalse(buffer.accept(prepared).isPresent());
+        assertThrows(IllegalArgumentException.class, () -> buffer.accept(
+            new ArrivalMessage.Chunk(token, 1, 0, 0, 0, 1, 1, new byte[]{1})));
+        byte[] data = new byte[ArrivalMessage.FRAGMENT_BYTES];
+        byte[] full = buffer.accept(new ArrivalMessage.Chunk(token, 1, 0, 0, 0, 2, total, data)).orElseThrow();
+        assertEquals(7, full[total - 1]);
+        var single = new ArrivalMessage.Chunk(token, 1, 0, 1, 0, 1, 1, new byte[]{42});
+        buffer.accept(single).orElseThrow()[0] = 0;
+        assertEquals(42, single.payload()[0]);
+        assertFalse(buffer.accept(single).isPresent());
+        assertThrows(IllegalArgumentException.class, () -> buffer.accept(
+            new ArrivalMessage.Chunk(token, 1, 1, 1, 0, 1, 1, new byte[]{2})));
+        assertEquals(total + 1, buffer.bytes());
+        assertEquals(2, buffer.receivedChunks());
+    }
+
+    @Test
     void completedPayloadDoesNotAliasNetworkStorage() {
         ArrivalChunkBuffer buffer = new ArrivalChunkBuffer(prepare, 1024);
         byte[] bytes = new byte[]{3, 5};

@@ -88,9 +88,7 @@ public final class ArrivalExtension implements ViewStreamExtension<ArrivalMessag
                 out.u16(chunk.fragmentIndex());
                 out.u16(chunk.fragmentCount());
                 out.i32(chunk.totalBytes());
-                byte[] bytes = chunk.payload();
-                out.u16(bytes.length);
-                out.bytes(bytes);
+                chunk.writePayload(out);
             }
             case ArrivalMessage.Ready ready -> out.u8(ready.readiness().ordinal());
             case ArrivalMessage.Commit commit -> pose(out, commit.arrival());

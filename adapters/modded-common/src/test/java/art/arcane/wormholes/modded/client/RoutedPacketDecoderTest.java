@@ -50,6 +50,53 @@ public class RoutedPacketDecoderTest {
         assertThrows(IllegalArgumentException.class, () -> decoder.accept(fragment(5, next, 0, huge)));
     }
 
+    @Test
+    public void singletonRespectsGlobalPressureAndCanBeRetriedAfterForgettingTheOtherLevel() {
+        RoutedPacketDecoder decoder = new RoutedPacketDecoder();
+        byte[] large = payload(TravelMessage.MAX_ROUTED_PACKET_BYTES, 9);
+        int count = (int) (RoutedPacketDecoder.MAX_PENDING_BYTES / large.length);
+        for (int i = 0; i < count; i++) {
+            assertTrue(decoder.accept(fragment(5, i, 0, large)).isEmpty());
+        }
+        byte[] expected = payload(TravelMessage.TRAVEL_FRAGMENT_BYTES, 8);
+        var small = fragment(1, 0, 0, expected);
+        assertThrows(IllegalArgumentException.class, () -> decoder.accept(small));
+        assertEquals(-1, decoder.lastSequence(1));
+        decoder.forget(5);
+        byte[] released = decoder.accept(small).get(0);
+        assertArrayEquals(expected, released);
+        released[0] = 99;
+        assertArrayEquals(expected, small.payload());
+        assertTrue(decoder.accept(small).isEmpty());
+        decoder.forget(1);
+        assertArrayEquals(expected, decoder.accept(small).get(0));
+        assertEquals(0L, decoder.pendingBytes());
+    }
+
+    @Test
+    public void reversedMaximumPacketIgnoresConflictingDuplicatesAndHoldsBackFollowingPackets() {
+        RoutedPacketDecoder decoder = new RoutedPacketDecoder();
+        byte[] expected = payload(TravelMessage.MAX_ROUTED_PACKET_BYTES, 9);
+        var parts = TravelMessage.RoutedPacket.fragments(7, 0, expected);
+        byte[] next = payload(8, 19);
+        for (int i = parts.size() - 1; i >= 1; i--) {
+            var part = parts.get(i);
+            assertTrue(decoder.accept(part).isEmpty());
+            byte[] duplicate = part.payload();
+            duplicate[0]++;
+            assertTrue(decoder.accept(new TravelMessage.RoutedPacket(7, 0, i, parts.size(), expected.length, duplicate)).isEmpty());
+        }
+        assertTrue(decoder.accept(fragment(7, 1, 0, next)).isEmpty());
+        assertEquals(expected.length + next.length, decoder.pendingBytes());
+        assertThrows(IllegalArgumentException.class, () -> decoder.accept(fragment(7, 0, 0, next)));
+        List<byte[]> packets = decoder.accept(parts.get(0));
+        assertEquals(2, packets.size());
+        assertArrayEquals(expected, packets.get(0));
+        assertArrayEquals(next, packets.get(1));
+        assertEquals(1, decoder.lastSequence(7));
+        assertEquals(0L, decoder.pendingBytes());
+    }
+
     private static TravelMessage.RoutedPacket fragment(int handle, int sequence, int index, byte[] payload) {
         int count = (payload.length + TravelMessage.TRAVEL_FRAGMENT_BYTES - 1) / TravelMessage.TRAVEL_FRAGMENT_BYTES;
         int offset = index * TravelMessage.TRAVEL_FRAGMENT_BYTES;

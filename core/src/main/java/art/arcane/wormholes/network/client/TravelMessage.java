@@ -1,6 +1,8 @@
 package art.arcane.wormholes.network.client;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -14,6 +16,7 @@ import art.arcane.optics.frame.Similarity;
 import art.arcane.optics.math.Face;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.stream.EnvironmentState;
+import art.arcane.optics.stream.ViewStreamWriter;
 import art.arcane.wormholes.transit.MomentumPolicy;
 import art.arcane.wormholes.transit.OrientationPolicy;
 
@@ -304,6 +307,56 @@ public sealed interface TravelMessage {
                 throw new IllegalArgumentException("Routed packet fragment");
             }
             payload = payload.clone();
+        }
+
+        public static List<RoutedPacket> fragments(int levelHandle, int sequence, byte[] payload) {
+            Objects.requireNonNull(payload, "payload");
+            if (payload.length <= TRAVEL_FRAGMENT_BYTES) {
+                return List.of(new RoutedPacket(levelHandle, sequence, 0, 1, payload.length, payload));
+            }
+            if (payload.length > MAX_ROUTED_PACKET_BYTES) {
+                throw new IllegalArgumentException("Routed packet size " + payload.length);
+            }
+            int count = (payload.length + TRAVEL_FRAGMENT_BYTES - 1) / TRAVEL_FRAGMENT_BYTES;
+            List<RoutedPacket> fragments = new ArrayList<>(count);
+            for (int index = 0; index < count; index++) {
+                int offset = index * TRAVEL_FRAGMENT_BYTES;
+                byte[] piece = Arrays.copyOfRange(payload, offset, Math.min(payload.length, offset + TRAVEL_FRAGMENT_BYTES));
+                fragments.add(new RoutedPacket(levelHandle, sequence, index, count, payload.length, piece));
+            }
+            return fragments;
+        }
+
+        public static byte[] join(List<RoutedPacket> fragments) {
+            Objects.requireNonNull(fragments, "fragments");
+            if (fragments.isEmpty()) {
+                throw new IllegalArgumentException("Routed packet has no fragments");
+            }
+            RoutedPacket first = fragments.get(0);
+            if (fragments.size() != first.fragmentCount()) {
+                throw new IllegalArgumentException("Routed packet " + first.sequence() + " has " + fragments.size() + " of "
+                    + first.fragmentCount() + " fragments");
+            }
+            byte[] payload = new byte[first.totalBytes()];
+            for (int index = 0; index < fragments.size(); index++) {
+                RoutedPacket fragment = fragments.get(index);
+                if (fragment.levelHandle() != first.levelHandle() || fragment.sequence() != first.sequence()
+                    || fragment.fragmentIndex() != index || fragment.fragmentCount() != first.fragmentCount()
+                    || fragment.totalBytes() != first.totalBytes()) {
+                    throw new IllegalArgumentException("Routed packet " + first.sequence() + " fragment " + index + " does not belong");
+                }
+                fragment.copyPayloadTo(payload);
+            }
+            return payload;
+        }
+
+        void writePayload(ViewStreamWriter out) {
+            out.i32(payload.length);
+            out.bytes(payload);
+        }
+
+        public void copyPayloadTo(byte[] destination) {
+            System.arraycopy(payload, 0, destination, fragmentIndex * TRAVEL_FRAGMENT_BYTES, payload.length);
         }
 
         @Override

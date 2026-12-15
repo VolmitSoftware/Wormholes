@@ -39,9 +39,13 @@ public final class ArrivalChunkBuffer {
             if (bytes + chunk.totalBytes() > budget) {
                 throw new IllegalArgumentException("Arrival chunk memory budget exceeded");
             }
+            bytes += chunk.totalBytes();
+            if (chunk.fragmentCount() == 1) {
+                received.add(key);
+                return Optional.of(chunk.payload());
+            }
             assembly = new Assembly(new byte[chunk.totalBytes()], new BitSet(chunk.fragmentCount()));
             pending.put(key, assembly);
-            bytes += chunk.totalBytes();
         }
         if (assembly.payload().length != chunk.totalBytes()) {
             throw new IllegalArgumentException("Arrival chunk changed within a preparation");
@@ -49,8 +53,7 @@ public final class ArrivalChunkBuffer {
         if (assembly.fragments().get(chunk.fragmentIndex())) {
             return Optional.empty();
         }
-        byte[] fragment = chunk.payload();
-        System.arraycopy(fragment, 0, assembly.payload(), chunk.fragmentIndex() * ArrivalMessage.FRAGMENT_BYTES, fragment.length);
+        chunk.copyPayloadTo(assembly.payload());
         assembly.fragments().set(chunk.fragmentIndex());
         if (assembly.fragments().cardinality() != chunk.fragmentCount()) {
             return Optional.empty();

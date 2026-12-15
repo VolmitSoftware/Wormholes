@@ -3,6 +3,8 @@ package art.arcane.wormholes.network.client;
 import java.util.Objects;
 import java.util.UUID;
 
+import art.arcane.optics.stream.ViewStreamWriter;
+
 public sealed interface ArrivalMessage {
     int PREPARE = 66;
     int CHUNK = 67;
@@ -82,6 +84,15 @@ public sealed interface ArrivalMessage {
                 throw new IllegalArgumentException("Invalid arrival chunk fragment");
             }
             payload = payload.clone();
+        }
+
+        void writePayload(ViewStreamWriter out) {
+            out.u16(payload.length);
+            out.bytes(payload);
+        }
+
+        void copyPayloadTo(byte[] destination) {
+            System.arraycopy(payload, 0, destination, fragmentIndex * FRAGMENT_BYTES, payload.length);
         }
 
         @Override

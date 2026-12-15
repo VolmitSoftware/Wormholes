@@ -18,7 +18,6 @@ import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.network.protocol.game.GameProtocols;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 
@@ -83,39 +82,11 @@ public final class RoutedPackets {
     }
 
     public static List<TravelMessage.RoutedPacket> fragments(int levelHandle, int sequence, byte[] payload) {
-        Objects.requireNonNull(payload, "payload");
-        int count = (payload.length + TravelMessage.TRAVEL_FRAGMENT_BYTES - 1) / TravelMessage.TRAVEL_FRAGMENT_BYTES;
-        List<TravelMessage.RoutedPacket> fragments = new ArrayList<>(count);
-        for (int index = 0; index < count; index++) {
-            int offset = index * TravelMessage.TRAVEL_FRAGMENT_BYTES;
-            byte[] piece = Arrays.copyOfRange(payload, offset, Math.min(payload.length, offset + TravelMessage.TRAVEL_FRAGMENT_BYTES));
-            fragments.add(new TravelMessage.RoutedPacket(levelHandle, sequence, index, count, payload.length, piece));
-        }
-        return fragments;
+        return TravelMessage.RoutedPacket.fragments(levelHandle, sequence, payload);
     }
 
     public static byte[] join(List<TravelMessage.RoutedPacket> fragments) {
-        Objects.requireNonNull(fragments, "fragments");
-        if (fragments.isEmpty()) {
-            throw new IllegalArgumentException("Routed packet has no fragments");
-        }
-        TravelMessage.RoutedPacket first = fragments.getFirst();
-        if (fragments.size() != first.fragmentCount()) {
-            throw new IllegalArgumentException("Routed packet " + first.sequence() + " has " + fragments.size() + " of "
-                + first.fragmentCount() + " fragments");
-        }
-        byte[] payload = new byte[first.totalBytes()];
-        for (int index = 0; index < fragments.size(); index++) {
-            TravelMessage.RoutedPacket fragment = fragments.get(index);
-            if (fragment.levelHandle() != first.levelHandle() || fragment.sequence() != first.sequence()
-                || fragment.fragmentIndex() != index || fragment.fragmentCount() != first.fragmentCount()
-                || fragment.totalBytes() != first.totalBytes()) {
-                throw new IllegalArgumentException("Routed packet " + first.sequence() + " fragment " + index + " does not belong");
-            }
-            byte[] piece = fragment.payload();
-            System.arraycopy(piece, 0, payload, index * TravelMessage.TRAVEL_FRAGMENT_BYTES, piece.length);
-        }
-        return payload;
+        return TravelMessage.RoutedPacket.join(fragments);
     }
 
     public static Packet<? super ClientGamePacketListener> decode(ProtocolInfo<ClientGamePacketListener> protocol, byte[] payload) {
