@@ -98,6 +98,10 @@ public final class PortalSurface {
         return area;
     }
 
+    Box openingArea() {
+        return openingArea;
+    }
+
     public double signedDistance(Vec3d point) {
         return point.subtract(planePoint).dot(servedNormal);
     }

@@ -4,6 +4,7 @@ import art.arcane.optics.aperture.AperturePolygon;
 import art.arcane.optics.frame.Similarity;
 import art.arcane.optics.math.Box;
 import art.arcane.optics.math.Vec3d;
+import art.arcane.wormholes.modded.client.render.MirrorOcclusion;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.world.phys.AABB;
@@ -125,11 +126,18 @@ public final class PortalViewSelection {
         return new Window(bounds.minX(), bounds.minY(), bounds.maxX(), bounds.maxY()).intersect(camera.window());
     }
 
+    public static boolean hiddenMirror(PortalView view, Vec3d eye) {
+        return view.kind() == PortalView.Kind.MIRROR && MirrorOcclusion.hidden(view.source(), eye, view.surface().openingArea());
+    }
+
     private static void collect(List<PortalView> views, Options options, Camera camera, List<PortalView> selected) {
         for (PortalView view : views) {
             if (view.source() != options.level() || options.depth() >= Math.min(options.ceiling(), view.recursion())
-                || !options.available().test(view) || !view.surface().servesEye(camera.eye())
-                || view.surface().distance(camera.eye()) > options.range() || !visible(view.surface(), camera)) {
+                || !view.surface().servesEye(camera.eye()) || view.surface().distance(camera.eye()) > options.range()
+                || !visible(view.surface(), camera)
+                // A virtual camera can sit behind solid terrain clipped by its parent's exit.
+                || options.depth() == 0 && camera.exit() == null && hiddenMirror(view, camera.eye())
+                || !options.available().test(view)) {
                 continue;
             }
             boolean duplicate = false;

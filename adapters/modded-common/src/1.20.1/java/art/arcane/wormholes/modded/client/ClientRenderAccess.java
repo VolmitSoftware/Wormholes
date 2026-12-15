@@ -3,6 +3,9 @@ package art.arcane.wormholes.modded.client;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * 1.20.1 view of the client render objects. The 26.x render-state, level-load tracker and block-entity extraction
@@ -10,6 +13,10 @@ import net.minecraft.client.Minecraft;
  */
 public final class ClientRenderAccess {
     private ClientRenderAccess() {
+    }
+
+    public static boolean solidRender(BlockState state, BlockGetter world, BlockPos position) {
+        return state.isSolidRender(world, position);
     }
 
     /** The main framebuffer that the world and the GUI draw into. */

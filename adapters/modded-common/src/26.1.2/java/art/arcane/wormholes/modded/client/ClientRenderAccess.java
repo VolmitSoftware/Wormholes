@@ -4,6 +4,9 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.client.gui.screens.LevelLoadingScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.WeatherEffectRenderer;
@@ -14,6 +17,10 @@ import net.minecraft.client.renderer.state.GameRenderState;
 
 public final class ClientRenderAccess {
     private ClientRenderAccess() {
+    }
+
+    public static boolean solidRender(BlockState state, BlockGetter world, BlockPos position) {
+        return state.isSolidRender();
     }
 
     public static RenderTarget mainTarget(Minecraft minecraft) {

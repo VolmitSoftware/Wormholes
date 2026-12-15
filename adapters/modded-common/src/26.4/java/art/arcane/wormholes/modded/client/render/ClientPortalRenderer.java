@@ -3099,12 +3099,11 @@ public final class ClientPortalRenderer {
                                             PortalViewport parentViewport, RenderDimensions dimensions, BooleanSupplier clipDepth,
                                             boolean measure, ApertureCoverage parentCoverage) {
         portal.updateAffine();
-        Matrix4d contentToRoot = contentSpace(portal, toRoot);
         CameraRenderState camera = transformedCamera(root, toRoot, projection);
-        CameraRenderState contentCamera = contentToRoot.equals(toRoot) ? camera : transformedCamera(root, contentToRoot, projection);
         Vec3d eye = new Vec3d(camera.pos.x, camera.pos.y, camera.pos.z);
         double eyeDistance = portal.sourcePlane().signedDistance(eye);
-        if ((portal.geometry.frontSide() ? eyeDistance <= 0.0D : eyeDistance >= 0.0D) || !visiblePortal(portal, eye, camera)) {
+        if ((portal.geometry.frontSide() ? eyeDistance <= 0.0D : eyeDistance >= 0.0D) || !visiblePortal(portal, eye, camera)
+            || MirrorOcclusion.hidden(portal.scene, eye, portal.bounds, dimensions.depth())) {
             return null;
         }
         Matrix4d viewProjection = new Matrix4d(projection).mul(new Matrix4d(camera.viewRotationMatrix))
@@ -3127,6 +3126,8 @@ public final class ClientPortalRenderer {
             coverage = parentCoverage == null ? ApertureCoverage.of(portal.renderAperture(), subdivisions, matrix, depth)
                 : parentCoverage.through(portal.renderAperture(), subdivisions, matrix, depth);
         }
+        Matrix4d contentToRoot = contentSpace(portal, toRoot);
+        CameraRenderState contentCamera = contentToRoot.equals(toRoot) ? camera : transformedCamera(root, contentToRoot, projection);
         return new StreamDemand(camera, contentCamera, contentToRoot, viewport, coverage);
     }
 

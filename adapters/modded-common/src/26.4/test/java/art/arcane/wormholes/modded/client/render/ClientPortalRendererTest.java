@@ -26,7 +26,13 @@ import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientChunkCache;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.block.Blocks;
+import art.arcane.optics.transform.Affine;
+import art.arcane.optics.stream.ViewStreamMessage;
+import java.util.function.BooleanSupplier;
 import net.minecraft.client.Options;
 import net.minecraft.client.renderer.DynamicGpuData;
 import net.minecraft.client.renderer.GameRenderer;
@@ -1222,6 +1228,59 @@ public class ClientPortalRendererTest extends MinecraftTestBase {
         DynamicGpuData.Transform view = ClientPortalRenderer.viewTransform(camera, new Matrix4f());
         assertEquals(new Vector3f(), view.modelOffset());
         assertEquals(camera.viewRotationMatrix, view.modelView());
+    }
+
+    @Test
+    public void streamedMirrorPlanningUsesTheCurrentTiltedBoundsWithoutHidingNestedViews() throws ReflectiveOperationException {
+        Constructor<ClientPortalRenderer> constructor = ClientPortalRenderer.class.getDeclaredConstructor();
+        constructor.setAccessible(true);
+        ClientPortalRenderer renderer = constructor.newInstance();
+        var level = mock(ClientLevel.class);
+        var chunks = mock(ClientChunkCache.class);
+        var chunk = mock(LevelChunk.class);
+        when(level.getChunkSource()).thenReturn(chunks);
+        when(chunks.getChunkNow(anyInt(), anyInt())).thenReturn(chunk);
+        when(chunk.getBlockState(any())).thenAnswer(call -> call.<BlockPos>getArgument(0).getZ() == 4
+            ? Blocks.STONE.defaultBlockState() : Blocks.AIR.defaultBlockState());
+        var scene = scene();
+        var geometry = new ApertureDescriptor(0, 0, 0, Face.S.ordinal(), true, 0, true, 2, 2, new long[]{15L},
+            ShapeDescriptor.FULL, 0, 0, 0, 64, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0L, List.of());
+        var env = mock(EnvironmentState.class);
+        when(env.transform()).thenReturn(OpticTransform.IDENTITY);
+        when(env.scale()).thenReturn(1f);
+        when(scene.environment()).thenReturn(env);
+        when(scene.sourceLevel()).thenReturn(level);
+        when(scene.geometry()).thenReturn(geometry);
+        var camera = new CameraRenderState();
+        camera.pos = new Vec3(1, 1, 8);
+        camera.viewRotationMatrix = new Matrix4f();
+        var projection = new Matrix4f().setPerspective((float) Math.toRadians(70), 16f / 9, 200, .05f, true);
+        camera.cullFrustum = new Frustum(camera.viewRotationMatrix, projection);
+        camera.cullFrustum.prepare(camera.pos.x, camera.pos.y, camera.pos.z);
+        try {
+            renderer.replaceScene(1, scene);
+            Object portal = ((Map<?, ?>) get(renderer, "portals")).get(1);
+            Class<?> dims = Class.forName(ClientPortalRenderer.class.getName() + "$RenderDimensions");
+            Constructor<?> size = dims.getDeclaredConstructor(int.class, int.class, int.class);
+            size.setAccessible(true);
+            Method select = ClientPortalRenderer.class.getDeclaredMethod("selectPortal", portal.getClass(), CameraRenderState.class,
+                Matrix4d.class, Matrix4f.class, PortalViewport.class, dims, BooleanSupplier.class, boolean.class,
+                art.arcane.optics.aperture.ApertureCoverage.class);
+            select.setAccessible(true);
+            for (int z : new int[]{0, 2, 6, 1}) {
+                if (z != 0) {
+                    Affine pose = Affine.translation(1, 1, z).compose(Affine.rotation(art.arcane.optics.math.Vec3d.UNIT_Y, .45));
+                    when(scene.affine()).thenReturn(new ViewStreamMessage.PortalAffine(1, 1, pose, Affine.IDENTITY, ShapeDescriptor.FULL));
+                }
+                for (int depth : new int[]{0, 1}) {
+                    Object demand = select.invoke(null, portal, camera, new Matrix4d(), projection, null,
+                        size.newInstance(1920, 1080, depth), (BooleanSupplier) () -> true, false, null);
+                    assertEquals("depth=" + depth + " z=" + z, depth == 1 || z > 4, demand != null);
+                }
+            }
+        } finally {
+            renderer.clear();
+        }
     }
 
     @Test

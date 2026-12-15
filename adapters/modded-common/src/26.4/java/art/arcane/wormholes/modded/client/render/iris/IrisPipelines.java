@@ -214,7 +214,8 @@ public final class IrisPipelines {
         for (PortalView view : plan.views) {
             if (view.source() != plan.home || view.kind() != PortalView.Kind.ARM && view.kind() != PortalView.Kind.MIRROR
                 || view.recursion() < 2 || !view.surface().servesEye(camera.eye())
-                || view.surface().distance(camera.eye()) > plan.range || !available(plan, view)
+                || view.surface().distance(camera.eye()) > plan.range || PortalViewSelection.hiddenMirror(view, camera.eye())
+                || !available(plan, view)
                 || !PortalViews.uniqueSourceCamera(view, plan.views)) {
                 continue;
             }

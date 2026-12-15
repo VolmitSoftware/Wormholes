@@ -14,7 +14,12 @@ import art.arcane.wormholes.modded.client.render.stencil.PortalViews;
 import art.arcane.wormholes.modded.client.render.stencil.PortalViewSelection;
 import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
 import net.irisshaders.iris.shaderpack.ShaderPack;
+import net.minecraft.client.multiplayer.ClientChunkCache;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.chunk.LevelChunk;
+import org.joml.Matrix4f;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.world.level.Level;
@@ -275,6 +280,36 @@ public class IrisPipelinesPreloadTest extends MinecraftTestBase {
                 assertEquals(END, path.dimension());
             }
             assertEquals(0, combined.capacityMisses());
+        }
+    }
+
+    @Test
+    public void hiddenOpposingMirrorsConsumeNoShaderCamerasAndRecoverOnTheFirstExposedFrame() {
+        try (Scene scene = new Scene()) {
+            scene.depth = 4;
+            PortalView front = scene.reflector("front", 0, Face.S);
+            PortalView back = scene.reflector("back", 8, Face.N);
+            var options = scene.options(List.of(front, back));
+            var lens = new Matrix4f().setPerspective((float) Math.toRadians(70), 16f / 9, 200, .05f, true);
+            var camera = new IrisPipelines.PreparationCamera(scene.eye, new Matrix4f(), lens, null,
+                PortalViewSelection.Window.FULL, null, true);
+            ClientChunkCache chunks = mock(ClientChunkCache.class);
+            LevelChunk column = mock(LevelChunk.class);
+            when(scene.source.getChunkSource()).thenReturn(chunks);
+            when(chunks.getChunkNow(0, 0)).thenReturn(column);
+            var wall = new java.util.concurrent.atomic.AtomicBoolean(false);
+            when(column.getBlockState(any())).thenAnswer(call -> wall.get() && call.<BlockPos>getArgument(0).getZ() == 2
+                ? Blocks.STONE.defaultBlockState() : Blocks.AIR.defaultBlockState());
+            var open = IrisPipelines.preparation(options, camera);
+            assertEquals(4, open.actual().size());
+            wall.set(true);
+            var hidden = IrisPipelines.preparation(options, camera, demand -> {
+                throw new AssertionError("an occluded mirror requested streamed children");
+            });
+            assertTrue(hidden.actual().isEmpty());
+            assertTrue(hidden.paths().isEmpty());
+            wall.set(false);
+            assertEquals(open.actual(), IrisPipelines.preparation(options, camera).actual());
         }
     }
 
@@ -656,6 +691,18 @@ public class IrisPipelinesPreloadTest extends MinecraftTestBase {
             when(view.exit()).thenReturn(surface);
             when(view.toDestination()).thenReturn(Similarity.IDENTITY);
             when(view.recursion()).thenReturn(2);
+            return view;
+        }
+
+        private PortalView reflector(String key, int z, Face face) {
+            var geometry = new ApertureDescriptor(0, 64, z, face.ordinal(), true, 0, true, 2, 3, new long[]{63L},
+                ShapeDescriptor.FULL, 0, 0, 0, 80, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0L, List.of());
+            var view = sourceMirror(key, geometry);
+            var transform = Similarity.of(PortalSurface.mirrorTransform(geometry), 1);
+            var exit = view.surface().through(transform);
+            when(view.exit()).thenReturn(exit);
+            when(view.toDestination()).thenReturn(transform);
+            when(view.recursion()).thenReturn(depth);
             return view;
         }
 

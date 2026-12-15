@@ -1644,12 +1644,11 @@ public final class ClientPortalRenderer {
     private static StreamDemand selectPortal(Portal portal, PortalViewCamera root, Matrix4d toRoot, Matrix4f projection,
                                             PortalViewport parentViewport, RenderDimensions dimensions) {
         portal.updateAffine();
-        Matrix4d contentToRoot = contentSpace(portal, toRoot);
         PortalViewCamera camera = root.transformed(toRoot, projection);
-        PortalViewCamera contentCamera = contentToRoot.equals(toRoot) ? camera : root.transformed(contentToRoot, projection);
         Vec3d eye = new Vec3d(camera.pos().x, camera.pos().y, camera.pos().z);
         double eyeDistance = portal.sourcePlane().signedDistance(eye);
-        if ((portal.geometry.frontSide() ? eyeDistance <= 0.0D : eyeDistance >= 0.0D) || !visiblePortal(portal, eye, camera)) {
+        if ((portal.geometry.frontSide() ? eyeDistance <= 0.0D : eyeDistance >= 0.0D) || !visiblePortal(portal, eye, camera)
+            || MirrorOcclusion.hidden(portal.scene, eye, portal.bounds, dimensions.depth())) {
             return null;
         }
         Matrix4d viewProjection = new Matrix4d(projection).mul(new Matrix4d(camera.viewRotation()))
@@ -1659,7 +1658,12 @@ public final class ClientPortalRenderer {
         if (viewport != null && parentViewport != null) {
             viewport = viewport.intersect(parentViewport);
         }
-        return viewport == null ? null : new StreamDemand(camera, contentCamera, contentToRoot, viewport);
+        if (viewport == null) {
+            return null;
+        }
+        Matrix4d contentToRoot = contentSpace(portal, toRoot);
+        PortalViewCamera contentCamera = contentToRoot.equals(toRoot) ? camera : root.transformed(contentToRoot, projection);
+        return new StreamDemand(camera, contentCamera, contentToRoot, viewport);
     }
 
     private record StreamDemand(PortalViewCamera camera, PortalViewCamera contentCamera, Matrix4d contentToRoot, PortalViewport viewport) {
