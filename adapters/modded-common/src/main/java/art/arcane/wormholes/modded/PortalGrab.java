@@ -62,7 +62,7 @@ final class PortalGrab {
         } else if (action.grab()) {
             PortalGrabChannel.held(player, true);
         } else if (active.controls || !action.explicitControls()) {
-            active.grip.adjust(action, gesture.steps());
+            active.grip.adjust(player, gesture);
         }
     }
 
@@ -87,8 +87,7 @@ final class PortalGrab {
         if (!usable(player) || runtime.portals().get(portal.getId()) != portal || !editable(player, portal)) {
             return false;
         }
-        PortalPose next = active.grip.follow(vector(player.getEyePosition()), vector(player.getLookAngle()),
-            player.getYRot(), snap, player.getY());
+        PortalPose next = active.grip.follow(player, snap);
         boolean changed = !next.equals(portal.pose());
         boolean outline = active.controls && !releasing && !next.equals(active.grip.sent);
         if (!changed && !releasing && !outline) {
@@ -206,6 +205,15 @@ final class PortalGrab {
             height = pose.height();
         }
 
+        private void adjust(ServerPlayer player, Gesture gesture) {
+            // Several gestures may arrive before the next tick. Resolve a tap before a fine
+            // adjustment, or a locked turn before unlocking. Only publish the final pose.
+            if (snapNext || locked && gesture.action() == Action.UNLOCK_SNAP) {
+                follow(player, false);
+            }
+            adjust(gesture.action(), gesture.steps());
+        }
+
         void adjust(Action action, int amount) {
             switch (action) {
                 case SNAP -> snapNext = true;
@@ -242,6 +250,10 @@ final class PortalGrab {
         private void rotate(Vec3d axis, int steps) {
             alignedFeet = null;
             offset = offset.multiply(Quaternion.axisAngleDegrees(axis, (locked ? 90.0D : 5.0D) * steps)).normalize();
+        }
+
+        private PortalPose follow(ServerPlayer player, boolean snap) {
+            return follow(vector(player.getEyePosition()), vector(player.getLookAngle()), player.getYRot(), snap, player.getY());
         }
 
         PortalPose follow(Vec3d eye, Vec3d direction, float yaw, boolean snap) {

@@ -231,10 +231,11 @@ public final class MotionServerProbe implements ModInitializer {
                     require(source.pose().normal().distance(Vec3d.UNIT_Z) < 1e-6, "rolled then tilted on the locked grid");
                     require(source.pose().equals(editor.outline), "editor sees final rolled and tilted outline");
                     editor.send(Action.UNLOCK_SNAP, 0);
+                    editor.send(Action.SNAP, 0);
                     editor.send(Action.ROLL, -1);
                 }
                 case 76 -> {
-                    require(Math.abs(source.pose().up().y()) > .01, "unlock restores fine wheel steps");
+                    require(Math.abs(source.pose().up().y()) > .01, "a tap and fine roll in one tick keep the roll");
                     require(observer.outlines == 0 && observer.seen(source.pose()), "observer only receives the public surface");
                     editor.send(Action.CANCEL, 0);
                     editor.player().setShiftKeyDown(true);

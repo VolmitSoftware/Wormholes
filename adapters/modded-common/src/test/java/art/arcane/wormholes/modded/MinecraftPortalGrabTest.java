@@ -322,6 +322,39 @@ public class MinecraftPortalGrabTest extends MinecraftTestBase {
     }
 
     @Test
+    public void tapThenFineRollBeforeTheNextTickSavesBothInputs() {
+        var wand = new Wand();
+        try (var replies = mockStatic(PortalGrabChannel.class)) {
+            wand.send(Action.GRAB_FREE);
+            wand.handler.input(wand.owner, new Gesture(Action.YAW, 8));
+            wand.handler.input(wand.owner, new Gesture(Action.YAW, 3));
+            wand.send(Action.SNAP);
+            wand.handler.input(wand.owner, new Gesture(Action.ROLL, 1));
+            wand.send(Action.RELEASE_FREE);
+            assertEquals(1, wand.portal.pose().normal().x(), 1e-10);
+            assertEquals(Math.cos(Math.toRadians(5)), wand.portal.pose().up().y(), 1e-10);
+            verify(wand.registry).save(wand.portal);
+        }
+    }
+
+    @Test
+    public void unlockingInTheSameTickAsATiltKeepsTheLastQuarterTurn() {
+        var wand = new Wand();
+        try (var replies = mockStatic(PortalGrabChannel.class)) {
+            wand.send(Action.GRAB_FREE);
+            wand.send(Action.LOCK_SNAP);
+            wand.handler.tick();
+            wand.handler.input(wand.owner, new Gesture(Action.PITCH, 1));
+            wand.send(Action.UNLOCK_SNAP);
+            wand.handler.input(wand.owner, new Gesture(Action.ROLL, -1));
+            wand.send(Action.RELEASE_FREE);
+            assertEquals(1, wand.portal.pose().normal().y(), 1e-10);
+            assertEquals(-Math.cos(Math.toRadians(5)), wand.portal.pose().up().z(), 1e-10);
+            verify(wand.registry).save(wand.portal);
+        }
+    }
+
+    @Test
     public void releasingShiftAfterASnappedClickCannotUnsnapTheSavedPortal() {
         var wand = new Wand();
         try (var replies = mockStatic(PortalGrabChannel.class)) {
