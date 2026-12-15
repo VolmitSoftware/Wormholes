@@ -2609,7 +2609,7 @@ public final class ClientPortalRenderer {
             boolean sharedDrawn = false;
             for (Portal child : nestedChildren(portal, childSpace)) {
                 if (!child.active || child.scene.environment() == null || child.scene.sourceExpired()
-                    || child.clipTo(portal, portal.toRoot, childSpace).hidden()) {
+                    || child.clipTo(portal, portal.toRoot, childSpace).hidden() || portal.hides(child)) {
                     continue;
                 }
                 if (featurePipelines != null) {
@@ -3640,6 +3640,17 @@ public final class ClientPortalRenderer {
         private boolean visibleIn(PortalViewSelection.Camera camera) {
             return affine == null ? PortalViewSelection.visible(placed, camera)
                 : PortalViewSelection.beyondExit(affine.localAperture(), affine.meshToSource(), camera);
+        }
+
+        private boolean hides(Portal child) {
+            var terrain = scene.terrain();
+            if (terrain == null || sections.isEmpty() || fullWorld()) return false;
+            return ProjectionOcclusion.inside(contentCamera.pos, contentPlane(), geometry.frontSide(), scene.environment().transform(),
+                child.bounds, new StreamedOcclusion(terrain, key -> {
+                    Section section = sections.get(key);
+                    return section != null && !section.failed && section.layers.containsKey(ChunkSectionLayer.SOLID)
+                        && drawSections.contains(section) ? section.revision : -1L;
+                }));
         }
 
         private PortalParentClip clipTo(Portal parent, Matrix4d parentSpace, Matrix4d childSpace) {

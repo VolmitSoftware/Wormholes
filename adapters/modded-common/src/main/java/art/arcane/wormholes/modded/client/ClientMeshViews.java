@@ -241,6 +241,11 @@ public final class ClientMeshViews {
                          EnvironmentState.Dimension dimension, ClientMeshSections.Identity identity, int blendRadius,
                          BlockBox bounds, PortalScene.MeshIdentity meshContext) implements PortalScene {
         @Override
+        public ClientMeshSections.View terrain() {
+            return view;
+        }
+
+        @Override
         public ClientLevel sourceLevel() {
             return level;
         }

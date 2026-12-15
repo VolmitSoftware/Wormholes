@@ -1,6 +1,7 @@
 package art.arcane.wormholes.modded.client.render;
 
 import art.arcane.optics.aperture.ApertureDescriptor;
+import art.arcane.wormholes.modded.client.ClientMeshSections;
 import art.arcane.wormholes.modded.client.PortalOpening;
 import art.arcane.optics.stream.EnvironmentState;
 import art.arcane.optics.stream.ViewStreamMessage;
@@ -37,6 +38,11 @@ public interface PortalScene {
 
     default boolean fullWorld() {
         return false;
+    }
+
+    /** Blocks in this projection's content coordinates. Travel and synthetic scenes may have no block stream. */
+    default ClientMeshSections.View terrain() {
+        return null;
     }
 
     default boolean empty(long sectionKey) {
