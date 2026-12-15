@@ -49,10 +49,79 @@ public class RouteDeliveryTest extends MinecraftTestBase {
     private void send(long tick, RemoteViewOptions options, List<RemoteRoute> all, RemoteRoute... ranked) {
         handles.clear();
         columns.clear();
-        delivery.begin(options);
+        delivery.begin(options, tick);
         for (RemoteRoute route : ranked) delivery.include(route);
-        delivery.send(all, tick);
+        delivery.send(all);
         assertTrue(handles.size() <= options.chunksPerTick());
+    }
+
+    @Test
+    public void finalLandingUsesTheActualNegativeChunkAndSharesTheTickWithRearming() {
+        var route = route(1);
+        route.opened(true);
+        route.stream().markDelivered(ChunkPos.pack(-1, -3));
+        var all = List.of(route);
+        var options = RemoteViewOptions.DEFAULT;
+        delay = route.handle();
+        send(20, options, all, route);
+        assertTrue(columns.isEmpty());
+        delay = 0;
+        delivery.landing(route, -2, -4, options, 20);
+        assertEquals(8, columns.size());
+        assertEquals(ChunkPos.pack(-2, -4), columns.getFirst().longValue());
+        for (int x = -3; x <= -1; x++) {
+            for (int z = -5; z <= -3; z++) assertTrue(route.stream().delivered(ChunkPos.pack(x, z)));
+        }
+        send(20, options, all, route);
+        assertTrue(columns.isEmpty());
+        send(21, options, all, route);
+        assertEquals(8, columns.size());
+    }
+
+    @Test
+    public void landingHonorsTheSameHintAndByteBudgetBeforeAndAfterTheViewUpdate() {
+        var first = route(1);
+        var second = route(2);
+        first.opened(true);
+        second.opened(true);
+        first.stream().ack(2);
+        var options = RemoteViewOptions.DEFAULT;
+        delivery.landing(first, -1, -3, options, 31);
+        assertEquals(List.of(1, 1), handles);
+        send(31, options, List.of(first), first);
+        delivery.landing(first, -1, -3, options, 31);
+        assertTrue(columns.isEmpty());
+        size = options.bytesPerTick();
+        delivery.landing(second, -1, -3, options, 31);
+        assertEquals(List.of(2), handles);
+        delivery.landing(second, -1, -3, options, 31);
+        assertEquals(List.of(2), handles);
+        delivery.landing(first, -1, -3, options, 32);
+        assertEquals(List.of(2, 1), handles);
+    }
+
+    @Test
+    public void landingSkipsClosedLocalUnopenedFailedAndUnreadyColumns() {
+        var route = route(1);
+        var options = RemoteViewOptions.DEFAULT;
+        delivery.landing(route, -1, -3, options, 2);
+        delivery.landing(route(0), -1, -3, options, 2);
+        assertTrue(columns.isEmpty());
+        route.opened(true);
+        delay = 1;
+        delivery.landing(route, -1, -3, options, 2);
+        assertTrue(columns.isEmpty());
+        delay = 0;
+        size = RoutedSends.FAILED;
+        delivery.landing(route, -1, -3, options, 2);
+        assertEquals(8, columns.size());
+        assertEquals(0, route.stream().deliveredCount());
+        size = 1;
+        delivery.landing(route, -1, -3, options, 3);
+        assertEquals(1, route.stream().deliveredCount());
+        route.close();
+        delivery.landing(route, -1, -3, options, 4);
+        assertEquals(9, columns.size());
     }
 
     @Test

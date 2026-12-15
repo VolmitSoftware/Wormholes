@@ -72,6 +72,7 @@ public final class MinecraftSeamlessMove implements SeamlessMove.Steps {
 
     @Override
     public boolean accept() {
+        context.runtime().remoteRoutes().deliverLanding(context.forward(), context.accept().pose(), context.tick());
         return context.sink().test(context.accept());
     }
 

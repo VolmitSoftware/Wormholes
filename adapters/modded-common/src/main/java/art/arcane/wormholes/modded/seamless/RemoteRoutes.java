@@ -197,7 +197,7 @@ public final class RemoteRoutes implements AutoCloseable {
         int residents = ranked.size();
         ranked.addAll(rank(nearby, MAX_NEAR_ROUTES));
         expire(state, ranked, tick);
-        state.delivery.begin(config);
+        state.delivery.begin(config, tick);
         for (int index = 0; index < ranked.size(); index++) {
             Candidate candidate = ranked.get(index);
             Vec3d arrival = arrival(candidate.source(), candidate.destination(), feet);
@@ -242,7 +242,7 @@ public final class RemoteRoutes implements AutoCloseable {
                 prepare(state, route, tick);
             }
         }
-        state.delivery.send(state.routes, tick);
+        state.delivery.send(state.routes);
     }
 
     public RemoteRoute route(UUID player, UUID source) {
@@ -442,6 +442,15 @@ public final class RemoteRoutes implements AutoCloseable {
         }
         resident.clear();
         arrivals.clear();
+    }
+
+    void deliverLanding(RemoteRoute route, TravelMessage.TravelPose pose, long tick) {
+        if (route == null || !route.resident()) return;
+        PlayerRoutes state = players.get(route.playerId());
+        if (state != null && state.routes.contains(route)) {
+            state.delivery.landing(route, (int) Math.floor(pose.x()) >> 4, (int) Math.floor(pose.z()) >> 4,
+                runtime.configuration().remoteView(), tick);
+        }
     }
 
     public boolean handOver(ServerPlayer player, HandOver handOver, long tick) {

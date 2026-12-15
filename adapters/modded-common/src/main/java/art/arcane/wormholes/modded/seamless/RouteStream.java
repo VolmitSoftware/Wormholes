@@ -33,6 +33,8 @@ public final class RouteStream {
     private int hint = TravelMessage.MAX_CHUNKS_PER_TICK_HINT;
     private long version;
     private int firstUnsent;
+    private long deliveryTick = Long.MIN_VALUE;
+    private int deliveries;
 
     public RouteStream(RouteWindow window) {
         this.window = Objects.requireNonNull(window, "window");
@@ -78,6 +80,18 @@ public final class RouteStream {
 
     public int chunkBudget(int configured) {
         return Math.max(1, Math.min(configured, hint));
+    }
+
+    int remaining(long tick, int chunks) {
+        if (tick != deliveryTick) {
+            deliveryTick = tick;
+            deliveries = 0;
+        }
+        return Math.min(chunks, hint - deliveries);
+    }
+
+    void attempted() {
+        deliveries++;
     }
 
     public boolean needs(long key) {
