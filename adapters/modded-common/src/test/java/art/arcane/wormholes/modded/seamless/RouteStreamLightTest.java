@@ -51,6 +51,22 @@ public class RouteStreamLightTest {
     }
 
     @Test
+    public void promotionToPlayerReadyHonoursAnyExistingBarrierButDoesNotScheduleAnother() {
+        RouteStream stream = new RouteStream(new RouteWindow(0, 0, 2));
+        CompletableFuture<Void> pending = new CompletableFuture<>();
+        LongFunction<CompletableFuture<?>> unexpected = key -> {
+            throw new AssertionError("Duplicate lighting work for " + key);
+        };
+        assertTrue(stream.lightSettled(KEY, true, unexpected));
+        assertFalse(stream.lightSettled(KEY, key -> pending));
+        assertFalse(stream.lightSettled(KEY, true, unexpected));
+        pending.complete(null);
+        assertTrue(stream.lightSettled(KEY, true, unexpected));
+        assertTrue(stream.lightSettled(KEY, true, unexpected));
+        assertFalse(stream.lightSettled(KEY, key -> new CompletableFuture<>()));
+    }
+
+    @Test
     public void lightChangedInADeliveredRestingColumnRelaysOnlyItsChangedSections() {
         RouteStream stream = new RouteStream(new RouteWindow(0, 0, 2));
         long key = ChunkPos.pack(1, 0);

@@ -110,8 +110,15 @@ public final class RouteStream {
     }
 
     public boolean lightSettled(long key, LongFunction<CompletableFuture<?>> pendingLight) {
+        return lightSettled(key, false, pendingLight);
+    }
+
+    boolean lightSettled(long key, boolean vanillaReady, LongFunction<CompletableFuture<?>> pendingLight) {
         CompletableFuture<?> wait = lightWaits.get(key);
         if (wait == null) {
+            if (vanillaReady) {
+                return true;
+            }
             wait = pendingLight.apply(key);
             if (wait.isDone()) {
                 return true;

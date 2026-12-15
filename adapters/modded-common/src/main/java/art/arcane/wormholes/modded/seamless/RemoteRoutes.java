@@ -34,9 +34,11 @@ import net.minecraft.network.protocol.game.ClientboundSetChunkCacheCenterPacket;
 import net.minecraft.core.SectionPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ChunkHolder;
+import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ThreadedLevelLightEngine;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
@@ -714,8 +716,35 @@ public final class RemoteRoutes implements AutoCloseable {
     }
 
     static boolean sendable(ServerLevel level, RouteStream stream, long key) {
-        return level.getChunkSource().getChunkNow(ChunkPos.getX(key), ChunkPos.getZ(key)) != null
-            && stream.lightSettled(key, pending -> level.getChunkSource().getLightEngine().waitForPendingTasks(ChunkPos.getX(pending), ChunkPos.getZ(pending)));
+        var source = level.getChunkSource();
+        LevelChunk ready = source.chunkMap.getChunkToSend(key);
+        if (ready == null) {
+            if (source.getChunkNow(ChunkPos.getX(key), ChunkPos.getZ(key)) == null) {
+                return false;
+            }
+        } else if (!lightSettled(source.chunkMap, source.getLightEngine(), ready.getPos())) {
+            return false;
+        }
+        // Player-ready columns already passed vanilla's send dependencies. Resting columns still
+        // need a light barrier, including one started before the chunk became player-ready.
+        return stream.lightSettled(key, ready != null,
+            pending -> source.getLightEngine().waitForPendingTasks(ChunkPos.getX(pending), ChunkPos.getZ(pending)));
+    }
+
+    /** Share a changed column's light wait between ordinary sends and every portal viewer. */
+    public static boolean lightSettled(ChunkMap chunkMap, ThreadedLevelLightEngine light, ChunkPos pos) {
+        boolean settled = true;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                int x = pos.x() + dx;
+                int z = pos.z() + dz;
+                ChunkHolder holder = ((SeamlessChunkMapAccess) chunkMap).wormholesVisibleChunk(ChunkPos.pack(x, z));
+                if (holder != null && !((LightSettledColumn) holder).wormholesLightSettle().settled(() -> light.waitForPendingTasks(x, z))) {
+                    settled = false;
+                }
+            }
+        }
+        return settled;
     }
 
     private void retain(RemoteRoute route, RouteWindow window) {

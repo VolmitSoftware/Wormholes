@@ -2,15 +2,13 @@ package art.arcane.wormholes.modded.mixin;
 
 import art.arcane.wormholes.modded.seamless.HeldChunkSender;
 import art.arcane.wormholes.modded.seamless.HeldChunks;
-import art.arcane.wormholes.modded.seamless.LightSettledColumn;
+import art.arcane.wormholes.modded.seamless.RemoteRoutes;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.sugar.Local;
 import it.unimi.dsi.fastutil.longs.LongSet;
-import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.level.ThreadedLevelLightEngine;
 import net.minecraft.server.network.PlayerChunkSender;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.level.ChunkPos;
@@ -57,7 +55,7 @@ public abstract class SeamlessChunkSenderMixin implements HeldChunkSender {
         List<LevelChunk> settled = null;
         for (int index = 0; index < chunks.size(); index++) {
             LevelChunk chunk = chunks.get(index);
-            if (wormholesLightSettled(chunkMap, ((ServerLevel) chunk.getLevel()).getChunkSource().getLightEngine(), chunk.getPos())) {
+            if (RemoteRoutes.lightSettled(chunkMap, ((ServerLevel) chunk.getLevel()).getChunkSource().getLightEngine(), chunk.getPos())) {
                 if (settled != null) {
                     settled.add(chunk);
                 }
@@ -69,21 +67,5 @@ public abstract class SeamlessChunkSenderMixin implements HeldChunkSender {
             }
         }
         return settled == null ? chunks : settled;
-    }
-
-    @Unique
-    private static boolean wormholesLightSettled(ChunkMap chunkMap, ThreadedLevelLightEngine light, ChunkPos pos) {
-        boolean settled = true;
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dz = -1; dz <= 1; dz++) {
-                int x = pos.x() + dx;
-                int z = pos.z() + dz;
-                ChunkHolder holder = ((SeamlessChunkMapAccess) chunkMap).wormholesVisibleChunk(ChunkPos.pack(x, z));
-                if (holder != null && !((LightSettledColumn) holder).wormholesLightSettle().settled(() -> light.waitForPendingTasks(x, z))) {
-                    settled = false;
-                }
-            }
-        }
-        return settled;
     }
 }
