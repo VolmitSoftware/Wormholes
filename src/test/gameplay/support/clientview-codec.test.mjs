@@ -638,11 +638,12 @@ describe('ClientView golden vectors', () => {
   it('names the extension capabilities at the bits the server offers', () => {
     assert.deepEqual(capabilityNames(decodeVector(vector('offer')).serverCaps), ['PLATES', 'BRICK_CACHE', 'DEST_LIGHT', 'ENTITY_FRAMES', 'ATMOSPHERE', 'ZERO_COPY', 'CLIENT_RECURSION',
       'CLIENT_MIRROR', 'CONFIG_PHASE', 'LINK_UNCOMPRESSED', 'VIEW_STATS', 'MESH_RENDER', 'ENTITY_EVENTS', 'LOCAL_MESH', 'MESH_REUSE', 'AFFINE_PORTALS',
-      'MESH_EMPTY', 'CONTENT_REACH', 'FX_EMITTERS', 'REMOTE_VIEW', 'SEAMLESS_TRAVEL'])
+      'MESH_EMPTY', 'CONTENT_REACH', 'FX_EMITTERS', 'REMOTE_VIEW', 'SEAMLESS_TRAVEL', 'ARRIVAL_PREPARATION'])
     assert.equal(capabilitySet('MESH_EMPTY'), 1n << 17n)
     assert.equal(capabilitySet('CONTENT_REACH'), 1n << 18n)
     assert.equal(capabilitySet('FX_EMITTERS'), 1n << 32n)
     assert.equal(capabilitySet('SEAMLESS_TRAVEL'), 1n << 36n)
+    assert.equal(capabilitySet('ARRIVAL_PREPARATION'), 1n << 39n)
   })
 
   it('inflates DEFLATED frames', () => {
@@ -689,5 +690,32 @@ describe('ClientView golden vectors', () => {
       }
     }
     assert.ok(decoded > 0)
+  })
+})
+
+describe('plugin arrival wire format', () => {
+  const identity = { token: 'e500ff26-d0b1-4a49-94d7-70f3e59fa198', revision: 123n }
+  const arrival = { x: -0.5, y: 80, z: -16.75, yaw: -35, pitch: 28 }
+  const world = { dimension: 'minecraft:overworld', dimensionType: 'minecraft:overworld', seed: -31n, flat: false,
+    debug: false, seaLevel: 63, minY: -64, height: 384 }
+  const chunk = { type: 'ARRIVAL_CHUNK', ...identity, x: -1, z: -2, fragmentIndex: 1, fragmentCount: 2,
+    totalBytes: 24 * 1024 + 3, payload: Buffer.from([7, 9, 11]) }
+  it('round trips preparation, fragments, acknowledgements, commit and cancellation', () => {
+    for (const message of [
+      { type: 'ARRIVAL_PREPARE', ...identity, worldId: identity.token, world, arrival, radius: 2, registryFingerprint: 'a'.repeat(64),
+        gameTime: 345678n, clockTime: 6000n, rain: 0.5, thunder: 0, lifetimeTicks: 100 },
+      chunk, { type: 'ARRIVAL_COMMIT', ...identity, arrival }, { type: 'ARRIVAL_CANCEL', ...identity }
+    ]) assert.deepEqual(decodeS2C(encodeS2C(message, 100)).message, message)
+    for (const readiness of ['DATA', 'RENDER', 'REJECTED']) {
+      const message = { type: 'ARRIVAL_READY', ...identity, readiness }
+      assert.deepEqual(decodeC2S(encodeC2S(message)), message)
+    }
+  })
+  it('rejects invalid fragment layouts and truncated frames', () => {
+    assert.throws(() => encodeS2C({ ...chunk, fragmentIndex: 0 }, 100), /invalid arrival fragment/)
+    const packet = encodeS2C(chunk, 100)
+    assert.throws(() => decodeS2C(packet.subarray(0, -1)), ClientViewProtocolError)
+    packet.writeUInt16LE(3, 40)
+    assert.throws(() => decodeS2C(packet), /invalid arrival fragment/)
   })
 })

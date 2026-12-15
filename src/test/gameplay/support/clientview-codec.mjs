@@ -114,7 +114,12 @@ export const MESSAGE_TYPES = Object.freeze({
   ROUTED_PACKET: { id: 53, direction: 'S2C' },
   TRAVEL_ACCEPT: { id: 54, direction: 'S2C' },
   REMOTE_VIEW_ACK: { id: 55, direction: 'C2S' },
-  ENTITY_GRAVITY: { id: 58, direction: 'S2C' }
+  ENTITY_GRAVITY: { id: 58, direction: 'S2C' },
+  ARRIVAL_PREPARE: { id: 66, direction: 'S2C' },
+  ARRIVAL_CHUNK: { id: 67, direction: 'S2C' },
+  ARRIVAL_READY: { id: 68, direction: 'C2S' },
+  ARRIVAL_COMMIT: { id: 69, direction: 'S2C' },
+  ARRIVAL_CANCEL: { id: 70, direction: 'S2C' }
 })
 
 const TYPE_BY_ID = new Map(Object.entries(MESSAGE_TYPES).map(([name, type]) => [type.id, name]))
@@ -140,7 +145,8 @@ export const CAPABILITIES = Object.freeze({
   CONTENT_REACH: 18,
   FX_EMITTERS: 32,
   REMOTE_VIEW: 35,
-  SEAMLESS_TRAVEL: 36
+  SEAMLESS_TRAVEL: 36,
+  ARRIVAL_PREPARATION: 39
 })
 
 export const FIRST_EXTENSION_BIT = 32
@@ -1412,6 +1418,77 @@ function gravityOrientation(value) {
   return value
 }
 
+const ARRIVAL_READINESS = ['DATA', 'RENDER', 'REJECTED']
+const ARRIVAL_FRAGMENT_BYTES = 24 * 1024
+
+function checkArrivalChunk({ x, z, fragmentIndex, fragmentCount, totalBytes, payload }) {
+  if (Math.abs(x) > 1875000 || Math.abs(z) > 1875000 || totalBytes < 1 || totalBytes > 2 * 1024 * 1024 ||
+      fragmentCount !== Math.ceil(totalBytes / ARRIVAL_FRAGMENT_BYTES) || fragmentIndex < 0 || fragmentIndex >= fragmentCount ||
+      payload.length !== Math.min(ARRIVAL_FRAGMENT_BYTES, totalBytes - fragmentIndex * ARRIVAL_FRAGMENT_BYTES)) {
+    throw new ClientViewProtocolError('invalid arrival fragment')
+  }
+}
+
+function readArrival(reader, type) {
+  const message = { type, token: readUuid(reader), revision: reader.i64() }
+  if (message.revision <= 0n) throw new ClientViewProtocolError('invalid arrival revision')
+  switch (type) {
+    case 'ARRIVAL_PREPARE':
+      return { ...message, worldId: readUuid(reader), world: readTravelWorld(reader), arrival: readPose(reader),
+        radius: reader.u8(), registryFingerprint: reader.string(), gameTime: reader.i64(), clockTime: reader.i64(),
+        rain: reader.f32(), thunder: reader.f32(), lifetimeTicks: reader.u16() }
+    case 'ARRIVAL_CHUNK': {
+      const chunk = { ...message, x: reader.i32(), z: reader.i32(), fragmentIndex: reader.u16(), fragmentCount: reader.u16(),
+        totalBytes: reader.i32(), payload: reader.bytes(reader.checkedCount(reader.u16(), ARRIVAL_FRAGMENT_BYTES, 1)) }
+      checkArrivalChunk(chunk)
+      return chunk
+    }
+    case 'ARRIVAL_READY':
+      return { ...message, readiness: enumName(ARRIVAL_READINESS, reader.u8(), 'arrival readiness') }
+    case 'ARRIVAL_COMMIT':
+      return { ...message, arrival: readPose(reader) }
+    case 'ARRIVAL_CANCEL':
+      return message
+  }
+}
+
+function writeArrival(writer, message) {
+  writeUuid(writer, message.token)
+  writer.i64(message.revision)
+  switch (message.type) {
+    case 'ARRIVAL_PREPARE':
+      writeUuid(writer, message.worldId)
+      writeTravelWorld(writer, message.world)
+      writePose(writer, message.arrival)
+      writer.u8(message.radius)
+      writer.string(message.registryFingerprint)
+      writer.i64(message.gameTime)
+      writer.i64(message.clockTime)
+      writer.f32(message.rain)
+      writer.f32(message.thunder)
+      writer.u16(message.lifetimeTicks)
+      return
+    case 'ARRIVAL_CHUNK':
+      checkArrivalChunk(message)
+      writer.i32(message.x)
+      writer.i32(message.z)
+      writer.u16(message.fragmentIndex)
+      writer.u16(message.fragmentCount)
+      writer.i32(message.totalBytes)
+      writer.u16(message.payload.length)
+      writer.bytes(message.payload)
+      return
+    case 'ARRIVAL_READY':
+      writer.u8(enumId(ARRIVAL_READINESS, message.readiness, 'arrival readiness'))
+      return
+    case 'ARRIVAL_COMMIT':
+      writePose(writer, message.arrival)
+      return
+    case 'ARRIVAL_CANCEL':
+      return
+  }
+}
+
 function readTravel(reader, type) {
   const token = readUuid(reader)
   const generation = reader.i64()
@@ -1680,6 +1757,12 @@ export function readBody(reader, type, caps) {
       if (message.generation <= 0) throw new ClientViewProtocolError('invalid content reach')
       return message
     }
+    case 'ARRIVAL_PREPARE':
+    case 'ARRIVAL_CHUNK':
+    case 'ARRIVAL_READY':
+    case 'ARRIVAL_COMMIT':
+    case 'ARRIVAL_CANCEL':
+      return readArrival(reader, type)
     case 'TRAVEL_BEGIN':
     case 'TRAVEL_CANCEL':
     case 'TRAVEL_CROSS':
@@ -1968,6 +2051,12 @@ export function writeBody(writer, message) {
       writer.i32(message.generation)
       writer.varint(message.blocks)
       return
+    case 'ARRIVAL_PREPARE':
+    case 'ARRIVAL_CHUNK':
+    case 'ARRIVAL_READY':
+    case 'ARRIVAL_COMMIT':
+    case 'ARRIVAL_CANCEL':
+      return writeArrival(writer, message)
     case 'TRAVEL_BEGIN':
     case 'TRAVEL_CANCEL':
     case 'TRAVEL_CROSS':
@@ -2201,6 +2290,12 @@ export function summarize(message) {
       return { portalKey: message.portalKey, generation: message.generation, sections: message.sections.length }
     case 'CONTENT_REACH':
       return { portalKey: message.portalKey, generation: message.generation, blocks: message.blocks }
+    case 'ARRIVAL_PREPARE':
+    case 'ARRIVAL_CHUNK':
+    case 'ARRIVAL_READY':
+    case 'ARRIVAL_COMMIT':
+    case 'ARRIVAL_CANCEL':
+      return { token: message.token, revision: Number(message.revision), bytes: message.payload?.length }
     case 'TRAVEL_BEGIN':
       return { token: message.token, generation: Number(message.generation), sourceWorld: message.sourceWorld, destination: message.world.dimension, resident: message.resident }
     case 'TRAVEL_CANCEL':

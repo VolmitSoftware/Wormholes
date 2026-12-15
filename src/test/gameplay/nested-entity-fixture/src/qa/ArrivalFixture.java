@@ -64,6 +64,7 @@ final class ArrivalFixture implements Listener {
                 ChunkPreSendSettings.apply(enabled, 3, 32, 2000);
                 player.sendMessage("[whqa] ARRIVAL enabled=" + enabled);
             }
+            case "crowd" -> crowd(player, args[2]);
             case "stage" -> {
                 cancel(player.getUniqueId());
                 teleport(player, target("return"), null);
@@ -100,6 +101,35 @@ final class ArrivalFixture implements Listener {
             }
             default -> throw new IllegalArgumentException("Unknown arrival fixture command");
         }
+    }
+
+    /** Packet-only readers simulate renderer readiness. No players are teleported by this check. */
+    private void crowd(Player reporter, String action) {
+        Location base = target("same");
+        if ("edit".equals(action)) {
+            Block changed = base.getBlock().getRelative(2, -1, 0);
+            changed.setType(changed.getType() == Material.GOLD_BLOCK ? Material.RED_CONCRETE : Material.GOLD_BLOCK, false);
+            Wormholes.projectionChangeTracker.markChanged(base.getWorld().getUID(), changed.getX(), changed.getY(), changed.getZ());
+        }
+        int readers = 0;
+        int claimed = 0;
+        for (Player viewer : plugin.getServer().getOnlinePlayers()) {
+            if (!viewer.getName().matches("WhLand[0-9]+")) continue;
+            int index = Integer.parseInt(viewer.getName().substring(6));
+            Location target = base.clone().add(index % 7, 0, index / 7 % 7);
+            target.setYaw(index % 360);
+            readers++;
+            switch (action) {
+                case "prepare" -> BukkitArrivalPreparation.prepare(viewer, target);
+                case "claim", "edit" -> {
+                    var attempt = BukkitArrivalPreparation.claimForTeleport(viewer, target);
+                    if (BukkitArrivalPreparation.claimed(viewer)) claimed++;
+                    attempt.cancel();
+                }
+                default -> throw new IllegalArgumentException("Expected prepare, claim or edit");
+            }
+        }
+        reporter.sendMessage("[whqa] ARRIVAL crowd=" + readers + " claimed=" + claimed);
     }
 
     @EventHandler
