@@ -267,7 +267,7 @@ public final class MinecraftClientViewService implements AutoCloseable {
         seamless.remove(player.getUUID());
     }
 
-    public void cancelPreparation(ServerPlayer player, TravelMessage.TravelBegin expected) {
+    public void finishPreparation(ServerPlayer player, TravelMessage.TravelBegin expected) {
         ClientViewTravel<MinecraftClientViewPeer> travel = travel(player.getUUID());
         if (expected != null && travel != null && seamlessTravel.owns(player.getUUID(), expected)) {
             seamlessTravel.finish(travel, player, expected);

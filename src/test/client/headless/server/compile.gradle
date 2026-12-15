@@ -7,7 +7,7 @@ gradle.projectsEvaluated {
     def compileProbe = project.tasks.register('compileMotionProbe', JavaCompile) {
         dependsOn project.tasks.named('gameTestClasses')
         source folder
-        include 'MotionServerProbe.java'
+        include 'MotionServerProbe.java', 'CrossingServerProbe.java'
         classpath = sources.gameTest.output + sources.gameTest.compileClasspath
         destinationDirectory.set(project.layout.buildDirectory.dir('classes/motionProbe'))
         options.compilerArgs.add('-proc:none')
@@ -17,7 +17,7 @@ gradle.projectsEvaluated {
         includeEmptyDirs = false
         from(compileProbe.flatMap { it.destinationDirectory })
         from(sources.gameTest.output.classesDirs) {
-            include '**/MinecraftGameTestPlayer*.class', '**/MinecraftGameTestAccess.class'
+            include '**/MinecraftGameTestPlayer*.class', '**/MinecraftGameTestAccess.class', '**/SeamlessGameFixture*.class'
         }
         from(folder) { include 'fabric.mod.json' }
         destinationDirectory.set(project.layout.buildDirectory.dir('motionProbe'))

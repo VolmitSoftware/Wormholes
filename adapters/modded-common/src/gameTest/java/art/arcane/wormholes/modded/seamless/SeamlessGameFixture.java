@@ -55,6 +55,7 @@ final class SeamlessGameFixture implements AutoCloseable {
     private final List<Object> vanilla = new ArrayList<>();
     private final List<Routed> routed = new ArrayList<>();
     private long caps;
+    private int resets;
 
     private SeamlessGameFixture(WormholesModRuntime runtime, MinecraftGameTestPlayer player) {
         this.runtime = runtime;
@@ -143,10 +144,16 @@ final class SeamlessGameFixture implements AutoCloseable {
             ViewStreamMessage message = frame(packet, caps);
             if (message instanceof ViewStreamMessage.Extension extension && extension.payload() instanceof TravelMessage travelMessage) {
                 receive(travelMessage);
+            } else if (message instanceof ViewStreamMessage.SessionReset) {
+                resets++;
             } else if (message == null) {
                 vanilla.add(packet);
             }
         }
+    }
+
+    int resets() {
+        return resets;
     }
 
     void send(TravelMessage message) throws ViewStreamProtocolException {

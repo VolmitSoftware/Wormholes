@@ -10,6 +10,7 @@ import art.arcane.optics.stream.ViewStreamMessage;
 import art.arcane.wormholes.modded.clientview.ClientViewPayload;
 import art.arcane.wormholes.modded.clientview.PortalPick;
 import art.arcane.wormholes.modded.mixin.SeamlessChunkMapAccess;
+import art.arcane.wormholes.modded.seamless.CrossingServerProbe;
 import art.arcane.wormholes.network.client.ClientViewExtensions;
 import art.arcane.wormholes.network.client.PortalGrabExtension.Action;
 import art.arcane.wormholes.network.client.PortalGrabExtension;
@@ -91,7 +92,7 @@ public final class MotionServerProbe implements ModInitializer {
 
     @Override
     public void onInitialize() {
-        if (Files.isRegularFile(ENABLE)) {
+        if (Files.isRegularFile(ENABLE) && !CrossingServerProbe.register()) {
             ServerTickEvents.END_SERVER_TICK.register(this::run);
         }
     }
@@ -409,6 +410,22 @@ public final class MotionServerProbe implements ModInitializer {
         System.out.println("MOTION_RESULT " + status);
     }
 
+    public static void serializeOutbound(MinecraftGameTestPlayer connection, MinecraftServer server) {
+        // EmbeddedChannel considers every thread its event loop. Serialize the
+        // asynchronous view stream with vanilla packets and the tick's drain.
+        connection.channel().pipeline().addLast(new ChannelOutboundHandlerAdapter() {
+            @Override
+            public void write(ChannelHandlerContext context, Object message, ChannelPromise promise) {
+                server.execute(() -> context.write(message, promise));
+            }
+
+            @Override
+            public void flush(ChannelHandlerContext context) {
+                server.execute(context::flush);
+            }
+        });
+    }
+
     private final class Peer {
         final MinecraftGameTestPlayer connection;
         final Map<Integer, ViewStreamMessage.PortalAffine> samples = new HashMap<>();
@@ -428,20 +445,7 @@ public final class MotionServerProbe implements ModInitializer {
 
         Peer(String name) {
             connection = MinecraftGameTestPlayer.connect(runtime, runtime.server().overworld(), name);
-            // EmbeddedChannel considers every thread its event loop. Serialize the
-            // asynchronous view stream with vanilla packets and the tick's drain.
-            MinecraftServer server = runtime.server();
-            connection.channel().pipeline().addLast(new ChannelOutboundHandlerAdapter() {
-                @Override
-                public void write(ChannelHandlerContext context, Object message, ChannelPromise promise) {
-                    server.execute(() -> context.write(message, promise));
-                }
-
-                @Override
-                public void flush(ChannelHandlerContext context) {
-                    server.execute(context::flush);
-                }
-            });
+            serializeOutbound(connection, runtime.server());
             player().snapTo(0.5, 110, 4.5, 180, 0);
             player().connection.resetPosition();
             player().connection.teleport(0.5, 110, 4.5, 180, 0);

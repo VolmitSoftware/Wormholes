@@ -623,8 +623,11 @@ public final class MinecraftDoorService implements AutoCloseable {
 
     public boolean crossSeamless(ServerPlayer player, UUID source, PlaneCrossing crossing) {
         runtime.requireServerThread();
+        // The cooldown suppresses automatic sweeps through the exit. An armed crossing can
+        // deliberately reverse through an open door before that timer expires.
         if (!enabled() || !player.isAlive() || player.isPassenger() || player.isVehicle()
-            || travelling(player.getUUID()) || runtime.portals().travelling(player.getUUID()) || cooldowns.containsKey(player.getUUID())) {
+            || travelling(player.getUUID()) || runtime.portals().travelling(player.getUUID())
+            || cooldowns.containsKey(player.getUUID()) && !runtime.clientViews().seamlessCrossing(player)) {
             return false;
         }
         ActiveDoor door = doors.get(source);
@@ -884,8 +887,8 @@ public final class MinecraftDoorService implements AutoCloseable {
             LOGGER.error("Dimensional-door traversal failed for {}", entity.getUUID(), exception);
         } finally {
             boolean owned = finishFlight(entity, flight, success);
-            if (owned && !success && entity instanceof ServerPlayer player && prepared != null) {
-                runtime.clientViews().cancelPreparation(player, prepared);
+            if (owned && entity instanceof ServerPlayer player && prepared != null) {
+                runtime.clientViews().finishPreparation(player, prepared);
             }
         }
     }
@@ -970,13 +973,21 @@ public final class MinecraftDoorService implements AutoCloseable {
         if (!enabled() || pocketOperations.busy(space.spaceId())) {
             return CompletableFuture.failedFuture(new IllegalStateException("Pocket is unavailable"));
         }
+        // Re-provisioning a live room hides its route while the registration write runs.
+        // Keep that route armed across ticks. The caller still leases the room for entry.
+        PlacedDoorEndpoint exit = MinecraftPocketRooms.endpoint(new PocketLayout(space));
+        PlacedDoorEndpoint registered = state.findEndpointByItem(exit.identity().itemId()).orElse(null);
+        ActiveDoor active = doors.get(exit.identity().itemId());
+        if (exit.equals(registered) && active != null && exit.equals(active.endpoint) && capture(exit) != null) {
+            return CompletableFuture.completedFuture(space);
+        }
         long startedGeneration = generation;
         MinecraftServer owner = server;
         DoorStateService persistentState = state;
         ExecutorService persistence = storage;
         CompletableFuture<PocketSpace> result = new CompletableFuture<>();
         pocketPreparations.put(space.spaceId(), result);
-        boolean provision = persistentState.findEndpointByItem(new PocketLayout(space).returnDoorIdentity().itemId()).isEmpty();
+        boolean provision = registered == null;
         CompletableFuture<MinecraftPocketRooms.Prepared> loading;
         try {
             loading = provision ? pockets.prepare(space) : pockets.load(space);
@@ -1049,8 +1060,16 @@ public final class MinecraftDoorService implements AutoCloseable {
         }, ignored -> {
             boolean success = false;
             try {
-                doors.put(endpoint.identity().itemId(), new ActiveDoor(endpoint));
-                if (valid(entity, trip)) {
+                ActiveDoor exit = doors.get(endpoint.identity().itemId());
+                if (exit != null && endpoint.equals(exit.endpoint) && valid(entity, trip)) {
+                    // For an armed entrance the player is still straddling the doorway. Use the
+                    // same aperture and collision checks as the preview and its return route.
+                    DoorTransit transit = trip.transit();
+                    if (transit.preparedCrossing() != null && !transit.sourcePlane().horizontal() && transit.entrySideSign() < 0) {
+                        Snapshot destination = capture(endpoint);
+                        success = destination != null && arrive(entity, trip.source(), transit, destination);
+                        return;
+                    }
                     PocketEntryCoordinates entry = room.layout().entry();
                     Vec3d point = new Vec3d(entry.x(), entry.y(), entry.z());
                     if (safe(entity, room.level(), point, trip.transit().travelerClass() == DoorTravelerClass.LIVING)) {
@@ -1179,13 +1198,14 @@ public final class MinecraftDoorService implements AutoCloseable {
             return;
         }
         Snapshot current = capture(trip.source().endpoint);
-        if (success && trip.transit().claimsOpenCycle() && current != null && !current.powered()) {
+        if (success && trip.transit().claimsOpenCycle() && current != null && current.active() && !current.powered()) {
             setOpen(current, trip.source().endpoint.openState() != DoorOpenState.OPEN);
+            current = capture(trip.source().endpoint);
         }
         DoorTransitGate.complete(trip.source().cycle, trip.transit(), success, current != null && current.active());
         pocketTrips.remove(entity.getUUID(), trip);
-        if (!success && entity instanceof ServerPlayer player && trip.prepared() != null) {
-            runtime.clientViews().cancelPreparation(player, trip.prepared());
+        if (entity instanceof ServerPlayer player && trip.prepared() != null) {
+            runtime.clientViews().finishPreparation(player, trip.prepared());
         }
     }
 
@@ -1236,7 +1256,7 @@ public final class MinecraftDoorService implements AutoCloseable {
                     return false;
                 }
             } else if (entity instanceof ServerPlayer player && prepared != null && arrival.context().isPresent()) {
-                runtime.clientViews().cancelPreparation(player, prepared);
+                runtime.clientViews().finishPreparation(player, prepared);
                 return false;
             }
             try (WormholesModRuntime.TeleportScope scope = runtime.beginTeleport(entity)) {

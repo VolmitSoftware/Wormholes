@@ -892,7 +892,7 @@ public final class MinecraftPortalRegistry implements AutoCloseable {
             if (flight.prepared()) {
                 for (Entity member : entity.getSelfAndPassengers().toList()) {
                     if (member instanceof ServerPlayer player) {
-                        runtime.clientViews().cancelPreparation(player, flight.attempted());
+                        runtime.clientViews().finishPreparation(player, flight.attempted());
                     }
                     runtime.rules().failed(member);
                 }

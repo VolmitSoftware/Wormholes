@@ -50,3 +50,25 @@ acknowledgements on both runs.
 The simulated players acknowledge teleports and request actions through the
 server's packet handlers. The probe verifies server state and outbound messages.
 It cannot measure client frame timing, draw shader output or emulate network latency.
+
+## Crossing other portal types
+
+On the disposable server, leave `motion-probe.enabled` in place and add
+`crossing-probe.enabled` before startup. Its first word selects one route.
+
+| Value | Route |
+| --- | --- |
+| `NEAR` | Local link 32 blocks apart |
+| `LINKED` | Distant link 400 blocks apart |
+| `NETHER` | Vanilla obsidian frame converted to a managed Nether portal |
+| `PERSONAL` | Personal pocket door on a chunk boundary |
+| `PUBLIC` | Public pocket door and its dedicated return ticket |
+
+An optional second word sets the number of ticks to wait after each acceptance.
+Run `PERSONAL` for immediate reversals and `PERSONAL 23` for slower crossings.
+The probe opens a closed door before attempting the next crossing. It uses the
+server's actual travel offers and packet handlers and checks twelve consecutive
+acceptances against the projected positions. A reset, respawn, position
+correction or return to the wrong location fails the run. Require
+`MOTION_RESULT PASS restart` for each route. Remove the extra marker after
+shutdown to use the original moving-portal scenario again.
