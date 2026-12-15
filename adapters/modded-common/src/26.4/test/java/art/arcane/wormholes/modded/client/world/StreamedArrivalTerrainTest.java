@@ -17,13 +17,16 @@ import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection;
 import net.minecraft.client.renderer.extract.LevelExtractor;
 import net.minecraft.core.SectionPos;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.phys.Vec3;
 import org.junit.Before;
 import org.junit.Test;
 
 import static net.minecraft.world.level.chunk.status.ChunkStatus.FULL;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
@@ -41,12 +44,14 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 public class StreamedArrivalTerrainTest extends MinecraftTestBase {
+    private final StreamedArrivalTerrain terrain = new StreamedArrivalTerrain();
     private final Minecraft game = mock(Minecraft.class);
     private final ClientChunkCache chunks = mock(ClientChunkCache.class);
+    private final LevelLightEngine light = mock(LevelLightEngine.class);
     private final LevelChunk column = mock(LevelChunk.class);
     private final LevelChunkSection blocks = mock(LevelChunkSection.class);
     private final RenderSection section = mock(RenderSection.class);
-    private final SectionUpdateTracker updates = mock(SectionUpdateTracker.class);
+    private final SectionUpdateTracker updates = mock(SectionUpdateTracker.class, withSettings().extraInterfaces(ArrivalTerrainUpdates.class));
     private final SectionUpdateTracker.SectionDirtyState state = mock(SectionUpdateTracker.SectionDirtyState.class);
     private final SectionPos center = SectionPos.of(70, 5, 6);
 
@@ -79,6 +84,8 @@ public class StreamedArrivalTerrainTest extends MinecraftTestBase {
     public void coldArrival() throws ReflectiveOperationException {
         game.level = mock(ClientLevel.class);
         when(game.level.getChunkSource()).thenReturn(chunks);
+        when(game.level.getLightEngine()).thenReturn(light);
+        when(light.lightOnInColumn(anyLong())).thenReturn(true);
         when(chunks.getChunk(center.x(), center.z(), FULL, false)).thenReturn(column);
         when(column.getSections()).thenReturn(new LevelChunkSection[] {blocks});
         when(game.level.getMinSectionY()).thenReturn(center.y());
@@ -107,10 +114,42 @@ public class StreamedArrivalTerrainTest extends MinecraftTestBase {
     public void lastSlotOfTheRotatingViewIsPreparedBeforeCrossing() {
         when(updates.hasAllNeighbors(game.level, center.asLong())).thenReturn(true);
         try (var regions = mockConstruction(RenderRegionCache.class)) {
-            StreamedArrivalTerrain.rebuild(game.level, game.levelRenderer.viewArea(), updates);
+            terrain.rebuild(game.level, game.levelRenderer.viewArea(), updates, Integer.MAX_VALUE);
             verify(regions.constructed().getFirst()).createRegion(game.level, center.asLong());
             verify(section).compileAsync(any());
             verify(state).setNotDirty();
+        }
+    }
+
+    @Test
+    public void aDarkCenterDoesNotBecomeCleanWhenOnlyTheSurroundingChunksAreLit() {
+        when(light.lightOnInColumn(SectionPos.getZeroNode(center.asLong()))).thenReturn(false, true);
+        when(updates.hasAllNeighbors(game.level, center.asLong())).thenReturn(true);
+        try (var regions = mockConstruction(RenderRegionCache.class)) {
+            terrain.rebuild(game.level, game.levelRenderer.viewArea(), updates, Integer.MAX_VALUE);
+            verify(section, never()).compileAsync(any());
+            verify(state, never()).setNotDirty();
+            terrain.rebuild(game.level, game.levelRenderer.viewArea(), updates, Integer.MAX_VALUE);
+            verify(section).compileAsync(any());
+            verify(state).setNotDirty();
+        }
+    }
+
+    @Test
+    public void anEditInTheSameTickInvalidatesACompletedColumn() {
+        var renderer = game.levelRenderer;
+        var dispatcher = mock(SectionRenderDispatcher.class);
+        when(renderer.sectionRenderDispatcher()).thenReturn(dispatcher);
+        when(section.getSectionMesh()).thenReturn(CompiledSectionMesh.EMPTY);
+        when(updates.hasAllNeighbors(game.level, center.asLong())).thenReturn(true);
+        try (var singleton = mockStatic(Minecraft.class); var regions = mockConstruction(RenderRegionCache.class)) {
+            singleton.when(Minecraft::getInstance).thenReturn(game);
+            terrain.prepare(game.level, renderer, updates, game.player.getEyePosition());
+            verify(section, never()).compileAsync(any());
+            when(state.isDirty()).thenReturn(true);
+            when(((ArrivalTerrainUpdates) updates).wormholes$terrainRevision()).thenReturn(1L);
+            terrain.prepare(game.level, renderer, updates, game.player.getEyePosition());
+            verify(section).compileAsync(any());
         }
     }
 
@@ -119,7 +158,7 @@ public class StreamedArrivalTerrainTest extends MinecraftTestBase {
         when(chunks.getChunk(center.x(), center.z(), FULL, false)).thenReturn(null);
         when(updates.hasAllNeighbors(game.level, center.asLong())).thenReturn(true);
         try (var regions = mockConstruction(RenderRegionCache.class)) {
-            StreamedArrivalTerrain.rebuild(game.level, game.levelRenderer.viewArea(), updates);
+            terrain.rebuild(game.level, game.levelRenderer.viewArea(), updates, Integer.MAX_VALUE);
             verify(section, never()).compileAsync(any());
             verify(state, never()).setNotDirty();
         }
@@ -135,14 +174,17 @@ public class StreamedArrivalTerrainTest extends MinecraftTestBase {
         when(blocks.hasOnlyAir()).thenReturn(true);
         when(updates.hasAllNeighbors(game.level, center.asLong())).thenReturn(true);
         try (var regions = mockConstruction(RenderRegionCache.class)) {
-            StreamedArrivalTerrain.rebuild(game.level, game.levelRenderer.viewArea(), updates);
+            terrain.rebuild(game.level, game.levelRenderer.viewArea(), updates, Integer.MAX_VALUE);
             assertSame(CompiledSectionMesh.EMPTY, actual.getSectionMesh());
             assertFalse(actual.hasCompileTaskScheduled());
             assertTrue(regions.constructed().isEmpty());
             verify(updates, never()).hasAllNeighbors(eq(game.level), anyLong());
+            terrain.rebuild(game.level, game.levelRenderer.viewArea(), updates, Integer.MAX_VALUE);
+            verify(chunks).getChunk(center.x(), center.z(), FULL, false);
+            when(((ArrivalTerrainUpdates) updates).wormholes$terrainRevision()).thenReturn(1L);
             when(blocks.hasOnlyAir()).thenReturn(false);
             when(state.isDirty()).thenReturn(true);
-            StreamedArrivalTerrain.rebuild(game.level, game.levelRenderer.viewArea(), updates);
+            terrain.rebuild(game.level, game.levelRenderer.viewArea(), updates, Integer.MAX_VALUE);
             assertTrue(actual.hasCompileTaskScheduled());
         }
     }
@@ -154,7 +196,7 @@ public class StreamedArrivalTerrainTest extends MinecraftTestBase {
         when(state.isDirty()).thenReturn(true);
         when(updates.hasAllNeighbors(game.level, center.asLong())).thenReturn(true);
         try (var regions = mockConstruction(RenderRegionCache.class)) {
-            StreamedArrivalTerrain.rebuild(game.level, game.levelRenderer.viewArea(), updates);
+            terrain.rebuild(game.level, game.levelRenderer.viewArea(), updates, Integer.MAX_VALUE);
             verify(section).compileAsync(any());
             verify(state).setNotDirty();
         }
@@ -178,7 +220,7 @@ public class StreamedArrivalTerrainTest extends MinecraftTestBase {
             }
         }
         try (var regions = mockConstruction(RenderRegionCache.class)) {
-            StreamedArrivalTerrain.rebuild(game.level, game.levelRenderer.viewArea(), updates);
+            terrain.rebuild(game.level, game.levelRenderer.viewArea(), updates, Integer.MAX_VALUE);
             var cache = regions.constructed().getFirst();
             var order = inOrder(cache);
             order.verify(cache).createRegion(game.level, center.asLong());
@@ -192,7 +234,7 @@ public class StreamedArrivalTerrainTest extends MinecraftTestBase {
         when(section.hasCompileTaskScheduled()).thenReturn(true);
         when(blocks.hasOnlyAir()).thenReturn(true);
         when(state.isDirty()).thenReturn(true);
-        StreamedArrivalTerrain.rebuild(game.level, game.levelRenderer.viewArea(), updates);
+        terrain.rebuild(game.level, game.levelRenderer.viewArea(), updates, Integer.MAX_VALUE);
         assertTrue(StreamedArrivalTerrain.recover(game, 4));
         verify(section, never()).compileAsync(any());
         verify(state, never()).setNotDirty();
@@ -208,7 +250,6 @@ public class StreamedArrivalTerrainTest extends MinecraftTestBase {
         var dispatcher = mock(SectionRenderDispatcher.class);
         when(renderer.sectionRenderDispatcher()).thenReturn(dispatcher);
         var next = mock(SectionUpdateTracker.class);
-        var terrain = new StreamedArrivalTerrain();
         var eye = game.player.getEyePosition();
         try (var singleton = mockStatic(Minecraft.class)) {
             singleton.when(Minecraft::getInstance).thenReturn(game);
@@ -241,6 +282,127 @@ public class StreamedArrivalTerrainTest extends MinecraftTestBase {
         assertFalse(StreamedArrivalTerrain.recover(game, 36));
         assertSame(CompiledSectionMesh.EMPTY, grid.getValue(center.asLong()).getSectionMesh());
         verify(updates, never()).hasAllNeighbors(eq(game.level), anyLong());
+    }
+
+    @Test
+    public void everyViewRadiusStartsAtTheEyeAndVisitsEveryColumnExactlyOnce() {
+        for (int radius = 0; radius <= 32; radius++) {
+            long[] order = StreamedArrivalTerrain.columns(radius);
+            int width = radius * 2 + 1;
+            assertEquals(width * width, order.length);
+            assertEquals(ChunkPos.pack(0, 0), order[0]);
+            boolean[] seen = new boolean[order.length];
+            for (int index = 0; index < order.length; index++) {
+                int x = ChunkPos.getX(order[index]);
+                int z = ChunkPos.getZ(order[index]);
+                int distance = Math.max(Math.abs(x), Math.abs(z));
+                assertTrue(distance <= radius);
+                assertEquals(index < 9, distance <= 1);
+                int slot = (x + radius) * width + z + radius;
+                assertFalse(seen[slot]);
+                seen[slot] = true;
+            }
+        }
+    }
+
+    @Test
+    public void movingToAnotherExitWhileTheQueueIsFullStartsAtTheNewEyeAndDropsOldCopies() {
+        var dispatcher = mock(SectionRenderDispatcher.class);
+        var area = game.levelRenderer.viewArea();
+        var grid = new RotatingSectionStorage<RenderSection>(2, 5, 5, (index, node) -> new OfflineSection(dispatcher, index, node));
+        when(area.getSections()).thenReturn(grid);
+        when(updates.hasAllNeighbors(eq(game.level), anyLong())).thenReturn(true);
+        var far = SectionPos.of(-512, center.y(), 250);
+        when(chunks.getChunk(far.x(), far.z(), FULL, false)).thenReturn(column);
+        when(updates.getDirtyState(far.asLong())).thenReturn(state);
+        try (var regions = mockConstruction(RenderRegionCache.class)) {
+            grid.repositionCenter(center);
+            assertTrue(terrain.rebuild(game.level, area, updates, -100));
+            verify(regions.constructed().getFirst()).createRegion(game.level, center.asLong());
+            grid.repositionCenter(far);
+            assertTrue(terrain.rebuild(game.level, area, updates, -100));
+            assertEquals(2, regions.constructed().size());
+            verify(regions.constructed().getLast()).createRegion(game.level, far.asLong());
+            terrain.endTick();
+            grid.getValue(far.asLong()).reset();
+            assertTrue(terrain.rebuild(game.level, area, updates, 0));
+            assertEquals(3, regions.constructed().size());
+        }
+    }
+
+    @Test
+    public void aBusyQueueKeepsTheLandingReadyAndRefillsWhenWorkersDrainIt() {
+        var dispatcher = mock(SectionRenderDispatcher.class);
+        when(game.levelRenderer.sectionRenderDispatcher()).thenReturn(dispatcher);
+        var grid = new RotatingSectionStorage<RenderSection>(2, 5, 5, (index, node) -> new OfflineSection(dispatcher, index, node));
+        grid.repositionCenter(center);
+        when(game.levelRenderer.viewArea().getSections()).thenReturn(grid);
+        when(dispatcher.getCompileQueueSize()).thenReturn(9, 9, 0, 0);
+        for (int x = center.x() - 2; x <= center.x() + 2; x++) {
+            for (int z = center.z() - 2; z <= center.z() + 2; z++) {
+                when(chunks.getChunk(x, z, FULL, false)).thenReturn(column);
+                long key = SectionPos.asLong(x, center.y(), z);
+                when(updates.getDirtyState(key)).thenReturn(state);
+                when(updates.hasAllNeighbors(game.level, key)).thenReturn(true);
+            }
+        }
+        try (var singleton = mockStatic(Minecraft.class); var regions = mockConstruction(RenderRegionCache.class)) {
+            singleton.when(Minecraft::getInstance).thenReturn(game);
+            for (int expected : new int[] {9, 9, 18, 25}) {
+                terrain.prepare(game.level, game.levelRenderer, updates, game.player.getEyePosition());
+                int[] submitted = {0};
+                grid.forEach(slot -> {
+                    if (slot.hasCompileTaskScheduled()) submitted[0]++;
+                    int dx = Math.abs(SectionPos.x(slot.getSectionNode()) - center.x());
+                    int dz = Math.abs(SectionPos.z(slot.getSectionNode()) - center.z());
+                    if (Math.max(dx, dz) <= 1) assertTrue(slot.hasCompileTaskScheduled());
+                });
+                assertEquals(expected, submitted[0]);
+            }
+            verify(dispatcher, times(4)).uploadTerrainBuffersToGpu();
+            verify(state, times(25)).setNotDirty();
+            assertEquals("same-tick refills reuse the same section copies", 1, regions.constructed().size());
+        }
+    }
+
+    @Test
+    public void aPartialColumnKeepsRetryingPendingWorkWithoutAnEdit() {
+        when(chunks.getChunk(center.x(), center.z(), FULL, false)).thenReturn(null, column);
+        when(updates.hasAllNeighbors(game.level, center.asLong())).thenReturn(false, true);
+        try (var regions = mockConstruction(RenderRegionCache.class)) {
+            var area = game.levelRenderer.viewArea();
+            terrain.rebuild(game.level, area, updates, Integer.MAX_VALUE);
+            terrain.rebuild(game.level, area, updates, Integer.MAX_VALUE);
+            verify(section, never()).compileAsync(any());
+            terrain.rebuild(game.level, area, updates, Integer.MAX_VALUE);
+            verify(section).compileAsync(any());
+            // A cancelled worker can leave the mesh uncompiled and the tracker clean.
+            terrain.rebuild(game.level, area, updates, Integer.MAX_VALUE);
+            verify(section, times(2)).compileAsync(any());
+            when(section.getSectionMesh()).thenReturn(CompiledSectionMesh.EMPTY);
+            terrain.rebuild(game.level, area, updates, Integer.MAX_VALUE);
+            terrain.rebuild(game.level, area, updates, Integer.MAX_VALUE);
+            verify(chunks, times(5)).getChunk(center.x(), center.z(), FULL, false);
+        }
+    }
+
+    @Test
+    public void rotatingAboveTheBuildCeilingDoesNotReuseAnotherColumnsReadyBit() {
+        var dispatcher = mock(SectionRenderDispatcher.class);
+        var grid = new RotatingSectionStorage<RenderSection>(0, -4, -4, (index, node) -> new OfflineSection(dispatcher, index, node));
+        var area = game.levelRenderer.viewArea();
+        when(area.getSections()).thenReturn(grid);
+        when(game.level.getMinSectionY()).thenReturn(-4);
+        when(blocks.hasOnlyAir()).thenReturn(true);
+        for (int x : new int[] {-1, -2, -1}) {
+            long key = SectionPos.asLong(x, -4, -37);
+            grid.repositionCenter(SectionPos.of(x, 40, -37));
+            when(chunks.getChunk(x, -37, FULL, false)).thenReturn(column);
+            when(updates.getDirtyState(key)).thenReturn(state);
+            terrain.rebuild(game.level, area, updates, Integer.MAX_VALUE);
+            assertSame(CompiledSectionMesh.EMPTY, grid.getValue(key).getSectionMesh());
+        }
+        verify(state, times(3)).setNotDirty();
     }
 
     @Test

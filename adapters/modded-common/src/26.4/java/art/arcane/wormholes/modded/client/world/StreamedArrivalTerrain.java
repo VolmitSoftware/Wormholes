@@ -11,9 +11,14 @@ import net.minecraft.client.renderer.chunk.CompiledSectionMesh;
 import net.minecraft.client.renderer.chunk.RenderRegionCache;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.phys.Vec3;
+
+import java.util.BitSet;
 
 /**
  * Builds a resident level's vanilla terrain around the arrival point while the portal view is drawn from streamed
@@ -23,7 +28,14 @@ import net.minecraft.world.phys.Vec3;
 final class StreamedArrivalTerrain {
     static final int RECOVERY_TICKS = 40;
 
+    private static final long[] LANDING = columns(1);
+    private final BitSet ready = new BitSet();
+    private long[] order;
+    private long revision;
+    private SectionPos center;
     private int lastTick;
+    private boolean deferred;
+    private RenderRegionCache copies;
     private ViewArea lastArea;
     private SectionUpdateTracker lastUpdates;
 
@@ -47,12 +59,24 @@ final class StreamedArrivalTerrain {
         dispatcher.setCameraPosition(camera);
         // A shader reload can replace either store between two frames of the same tick.
         int tick = minecraft.player.tickCount;
-        if (moved || tick != lastTick || viewArea != lastArea || updates != lastUpdates) {
-            updates.repositionCamera(cameraSection);
-            rebuild(level, viewArea, updates);
-            lastArea = viewArea;
-            lastUpdates = updates;
-            lastTick = tick;
+        boolean refresh = moved || tick != lastTick || viewArea != lastArea || updates != lastUpdates
+            || updates instanceof ArrivalTerrainUpdates tracker && tracker.wormholes$terrainRevision() != revision;
+        if (refresh || deferred) {
+            // The vanilla queue searches every pending task when choosing the next mesh. Keep enough
+            // work for the free builders, with at least a 3x3 landing area even under pressure.
+            int height = viewArea.getSections().height();
+            int available = Math.max(LANDING.length, dispatcher.getFreeBufferCount()) * height - dispatcher.getCompileQueueSize();
+            if (refresh) {
+                updates.repositionCamera(cameraSection);
+                if (moved) {
+                    ready.clear();
+                }
+                copies = null;
+                lastTick = tick;
+            }
+            if (refresh || available >= height) {
+                deferred = rebuild(level, viewArea, updates, available);
+            }
         }
         dispatcher.lock();
         try {
@@ -60,6 +84,11 @@ final class StreamedArrivalTerrain {
         } finally {
             dispatcher.unlock();
         }
+    }
+
+    // Section copies may be shared by several refills of one tick, never with a later world state.
+    void endTick() {
+        copies = null;
     }
 
     // A reset or a cancelled asynchronous build can leave a clean tracker entry with no mesh. Bootstrap
@@ -74,12 +103,53 @@ final class StreamedArrivalTerrain {
             return true;
         }
         SectionPos eye = SectionPos.of(minecraft.player.getEyePosition());
-        return new Scan(minecraft.level, area.getSections(), updates, remaining).around(eye);
+        var grid = area.getSections();
+        return new Scan(minecraft.level, grid, updates, remaining).around(eye, null, grid.radius() == 0 ? columns(0) : LANDING);
     }
 
-    static void rebuild(ClientLevel level, ViewArea area, SectionUpdateTracker updates) {
+    boolean rebuild(ClientLevel level, ViewArea area, SectionUpdateTracker updates, int available) {
         var grid = area.getSections();
-        new Scan(level, grid, updates, 0).around(grid.centerSectionPos());
+        SectionPos eye = grid.centerSectionPos();
+        // Reuse only completed columns. Missing columns, pending lighting and cancelled worker jobs
+        // must be revisited even when the world hasn't signalled another edit.
+        long current = updates instanceof ArrivalTerrainUpdates tracker ? tracker.wormholes$terrainRevision() : revision + 1;
+        if (area != lastArea) {
+            order = columns(grid.radius());
+        }
+        if (area != lastArea || updates != lastUpdates || !eye.equals(center) || revision != current) {
+            ready.clear();
+            copies = null;
+        }
+        lastArea = area;
+        lastUpdates = updates;
+        revision = current;
+        center = eye;
+        var scan = new Scan(level, grid, updates, 0);
+        scan.available = available;
+        scan.regions = copies;
+        scan.around(eye, ready, order);
+        copies = scan.deferred ? scan.regions : null;
+        return scan.deferred;
+    }
+
+    // Each build copies its eight neighbours. Walk 3x3 groups in a spiral to reuse those
+    // copies within a batch. Store offsets so moving the camera needs no new traversal plan.
+    static long[] columns(int radius) {
+        int width = radius * 2 + 1;
+        long[] order = new long[width * width];
+        int slot = 1; // The origin is always the first column.
+        for (var tile : BlockPos.spiralAround(BlockPos.ZERO, (radius + 1) / 3, Direction.EAST, Direction.SOUTH)) {
+            int x = tile.getX() * 3;
+            int z = tile.getZ() * 3;
+            for (int dx = Math.max(-radius, x - 1); dx <= Math.min(radius, x + 1); dx++) {
+                for (int dz = Math.max(-radius, z - 1); dz <= Math.min(radius, z + 1); dz++) {
+                    if (dx != 0 || dz != 0) {
+                        order[slot++] = ChunkPos.pack(dx, dz);
+                    }
+                }
+            }
+        }
+        return order;
     }
 
     private static final class Scan {
@@ -89,7 +159,8 @@ final class StreamedArrivalTerrain {
         private final int recovery;
         private final int firstSection;
         private RenderRegionCache regions;
-        private boolean waiting;
+        private int available;
+        private boolean deferred;
 
         Scan(ClientLevel level, RotatingSectionStorage<RenderSection> grid, SectionUpdateTracker updates, int recovery) {
             this.level = level;
@@ -99,18 +170,25 @@ final class StreamedArrivalTerrain {
             this.firstSection = level.getMinSectionY();
         }
 
-        boolean around(SectionPos eye) {
-            int radius = recovery > 0 ? Math.min(1, grid.radius()) : grid.radius();
+        boolean around(SectionPos eye, BitSet ready, long[] order) {
+            int slot = ready == null ? 0 : ready.nextClearBit(0);
+            if (slot == order.length) {
+                return false;
+            }
+            boolean waiting = false;
             int[] heights = heights(eye.y());
-            // Visit the landing column first, then each square perimeter exactly once. The 26.4 storage
-            // iterator misses its last slot and its backing order changes as the view rotates.
-            for (int ring = 0; ring <= radius; ring++) {
-                for (int dx = -ring; dx <= ring; dx++) {
-                    int step = Math.abs(dx) == ring ? 1 : 2 * ring;
-                    for (int dz = -ring; dz <= ring; dz += step) {
-                        column(eye.x() + dx, eye.z() + dz, heights);
-                    }
+            while (slot < order.length) {
+                if (slot >= LANDING.length && available < grid.height()) {
+                    deferred = true;
+                    return true;
                 }
+                long offset = order[slot];
+                if (!columnReady(eye.x() + ChunkPos.getX(offset), eye.z() + ChunkPos.getZ(offset), heights)) {
+                    waiting = true;
+                } else if (ready != null) {
+                    ready.set(slot);
+                }
+                slot = ready == null ? slot + 1 : ready.nextClearBit(slot + 1);
             }
             return waiting;
         }
@@ -132,13 +210,13 @@ final class StreamedArrivalTerrain {
             return order;
         }
 
-        private void column(int x, int z, int[] heights) {
+        private boolean columnReady(int x, int z, int[] heights) {
             // hasAllNeighbors checks only the eight *other* columns and their lighting.
             var chunk = level.getChunkSource().getChunk(x, z, ChunkStatus.FULL, false);
             if (chunk == null) {
-                waiting = true;
-                return;
+                return false;
             }
+            boolean complete = true;
             var blocks = chunk.getSections();
             boolean checked = false;
             boolean lit = false;
@@ -146,7 +224,7 @@ final class StreamedArrivalTerrain {
                 long node = SectionPos.asLong(x, y, z);
                 RenderSection section = grid.getValue(x, y, z);
                 if (section == null || section.getSectionNode() != node) {
-                    waiting = true;
+                    complete = false;
                     continue;
                 }
                 var mesh = section.getSectionMesh();
@@ -155,13 +233,16 @@ final class StreamedArrivalTerrain {
                     continue;
                 }
                 var state = updates.getDirtyState(node);
-                if (state == null || !missing && !state.isDirty() || section.hasCompileTaskScheduled()) {
-                    waiting |= missing;
+                if (state == null || section.hasCompileTaskScheduled()) {
+                    complete = false;
+                    continue;
+                }
+                if (!missing && !state.isDirty()) {
                     continue;
                 }
                 int index = y - firstSection;
                 if (index < 0 || index >= blocks.length) {
-                    waiting = true;
+                    complete = false;
                     continue;
                 }
                 if ((missing || mesh == CompiledSectionMesh.EMPTY) && blocks[index].hasOnlyAir()) {
@@ -170,12 +251,14 @@ final class StreamedArrivalTerrain {
                     if (!missing || section.sectionMesh.compareAndSet(CompiledSectionMesh.UNCOMPILED, CompiledSectionMesh.EMPTY)) {
                         section.updateUploadTime();
                         state.setNotDirty();
+                    } else {
+                        complete = false;
                     }
                     continue;
                 }
-                waiting |= missing;
+                complete = false;
                 if (!checked) {
-                    lit = updates.hasAllNeighbors(level, node);
+                    lit = level.getLightEngine().lightOnInColumn(SectionPos.getZeroNode(node)) && updates.hasAllNeighbors(level, node);
                     checked = true;
                 }
                 if (lit || recovery > 0 && recovery <= RECOVERY_TICKS / 2) {
@@ -183,6 +266,7 @@ final class StreamedArrivalTerrain {
                         regions = new RenderRegionCache();
                     }
                     section.compileAsync(regions.createRegion(level, node));
+                    available--;
                     // Keep provisional meshes dirty until their light and neighbour updates arrive.
                     if (lit) {
                         state.setNotDirty();
@@ -191,6 +275,7 @@ final class StreamedArrivalTerrain {
                     }
                 }
             }
+            return complete;
         }
     }
 }

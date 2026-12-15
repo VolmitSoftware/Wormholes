@@ -225,6 +225,7 @@
     "client.ArrivalChunkCacheAccess",
     "client.ArrivalLightEngineAccess",
     "client.ArrivalExtractorAccess",
+    "client.ArrivalTerrainUpdatesMixin",
     "client.SodiumArrivalRendererAccess",
     "client.SodiumArrivalBuilderAccess",
     "client.SodiumArrivalBuffersAccess",

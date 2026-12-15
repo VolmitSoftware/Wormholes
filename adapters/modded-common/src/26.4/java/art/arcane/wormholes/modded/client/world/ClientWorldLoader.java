@@ -142,6 +142,11 @@ public final class ClientWorldLoader {
     }
 
     public static void tick() {
+        for (WorldRenderer world : WORLD_RENDERER_MAP.values()) {
+            if (world.streamedArrival != null) {
+                world.streamedArrival.endTick();
+            }
+        }
         if (recoveryTicks > 0) {
             Minecraft minecraft = Minecraft.getInstance();
             if (minecraft.level != mainLevel || minecraft.player == null
@@ -184,6 +189,7 @@ public final class ClientWorldLoader {
         access.wormholes$levelExtractor(next.extractor);
         next.attach(ClientRenderAccess.mainTarget(minecraft));
         FogRendererContext.onPlayerTeleport(destination);
+        next.streamedArrival = null;
         mainLevel = destination;
     }
 
@@ -234,6 +240,7 @@ public final class ClientWorldLoader {
         WORLD_RENDERER_MAP.remove(source);
         WORLD_RENDERER_MAP.remove(prepared);
         WORLD_RENDERER_MAP.put(destination, next);
+        next.streamedArrival = null;
         mainLevel = destination;
         forceFullSectionDiscovery = true;
         for (ClientLevel level : new ArrayList<>(WORLD_RENDERER_MAP.keySet())) {
@@ -435,6 +442,7 @@ public final class ClientWorldLoader {
             for (Map.Entry<ClientLevel, WorldRenderer> entry : new ArrayList<>(WORLD_RENDERER_MAP.entrySet())) {
                 if (entry.getKey() != mainLevel) {
                     WorldRenderer world = entry.getValue();
+                    world.streamedArrival = null;
                     withWorldRenderer(entry.getKey(), world, world.extractor::allChanged);
                 }
             }

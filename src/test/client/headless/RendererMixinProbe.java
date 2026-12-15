@@ -42,6 +42,31 @@ abstract class RendererMixinProbe extends FabricLauncherBase {
         }
     }
 
+    /** Keep nested classes and package-private collaborators in the same loader as the patched class. */
+    static ClassLoader transformFamily(String target, String prefix, String family) throws Exception {
+        byte[] transformed = transform(target, prefix);
+        return new ClassLoader(RendererMixinProbe.class.getClassLoader()) {
+            @Override
+            protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+                if (!name.startsWith(family)) return super.loadClass(name, resolve);
+                synchronized (getClassLoadingLock(name)) {
+                    Class<?> cls = findLoadedClass(name);
+                    if (cls == null) {
+                        try {
+                            byte[] bytes = name.equals(target) ? transformed : RendererMixinProbe.bytes(name);
+                            if (bytes == null) throw new ClassNotFoundException(name);
+                            cls = defineClass(name, bytes, 0, bytes.length);
+                        } catch (Exception failure) {
+                            throw new ClassNotFoundException(name, failure);
+                        }
+                    }
+                    if (resolve) resolveClass(cls);
+                    return cls;
+                }
+            }
+        };
+    }
+
     static byte[] transform(String target, String prefix) throws Exception {
         ClassLoader loader = RendererMixinProbe.class.getClassLoader();
         setProperties(new HashMap<>());
