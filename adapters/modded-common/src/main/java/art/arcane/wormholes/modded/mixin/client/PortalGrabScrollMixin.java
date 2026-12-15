@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class PortalGrabScrollMixin {
     @Inject(method = "onScroll", at = @At("HEAD"), cancellable = true)
     private void wormholes$grabWheel(long window, double horizontal, double vertical, CallbackInfo callback) {
-        if (PortalGrabInput.scroll(vertical)) {
+        if (PortalGrabInput.scroll(horizontal, vertical)) {
             callback.cancel();
         }
     }

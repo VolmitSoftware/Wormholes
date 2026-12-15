@@ -76,7 +76,7 @@ public final class MinecraftPortalTools implements AutoCloseable {
     public void manipulate(ServerPlayer player, PortalGrabExtension.Gesture gesture) {
         runtime.requireServerThread();
         grab.input(player, gesture);
-        if (gesture.action() == PortalGrabExtension.Action.GRAB && holding(player)) {
+        if (gesture.action().grab() && holding(player)) {
             clear(player);
         }
     }

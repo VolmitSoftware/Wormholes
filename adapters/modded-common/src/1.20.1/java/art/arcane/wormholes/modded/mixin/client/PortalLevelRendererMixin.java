@@ -1,5 +1,6 @@
 package art.arcane.wormholes.modded.mixin.client;
 
+import art.arcane.wormholes.modded.client.PortalGrabInput;
 import art.arcane.wormholes.modded.client.render.stencil.PortalFrameHooks;
 import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -7,6 +8,8 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.particle.ParticleEngine;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -39,6 +42,20 @@ public abstract class PortalLevelRendererMixin {
     private void wormholes$afterLevel(PoseStack poseStack, float partialTicks, long nanos, boolean outline, Camera camera,
                                       GameRenderer gameRenderer, LightTexture lightTexture, Matrix4f projection, CallbackInfo callback) {
         PortalFrameHooks.afterLevel((LevelRenderer) (Object) this);
+        if (PortalGrabInput.showOutline() && !PortalStencilRenderer.instance().nested()) {
+            var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
+            var lines = buffers.getBuffer(RenderType.lines());
+            var eye = camera.getPosition();
+            var pose = poseStack.last();
+            PortalGrabInput.drawOutline((from, to, color) -> {
+                var normal = to.subtract(from).normalize();
+                for (var point : new art.arcane.optics.math.Vec3d[]{from, to}) {
+                    lines.vertex(pose.pose(), (float) (point.x() - eye.x), (float) (point.y() - eye.y), (float) (point.z() - eye.z))
+                        .color(color).normal(pose.normal(), (float) normal.x(), (float) normal.y(), (float) normal.z()).endVertex();
+                }
+            });
+            buffers.endBatch(RenderType.lines());
+        }
     }
 
     @WrapOperation(method = "renderLevel(Lcom/mojang/blaze3d/vertex/PoseStack;FJZLnet/minecraft/client/Camera;Lnet/minecraft/client/renderer/GameRenderer;Lnet/minecraft/client/renderer/LightTexture;Lorg/joml/Matrix4f;)V", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;clear(IZ)V"))

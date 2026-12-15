@@ -98,6 +98,7 @@ public final class ClientViewSession {
             ViewStreamCapability.LOCAL_MESH, ViewStreamCapability.MESH_REUSE, ViewStreamCapability.AFFINE_PORTALS, ViewStreamCapability.MESH_EMPTY,
             ViewStreamCapability.CONTENT_REACH)
             | ClientViewExtensions.FX_EMITTERS | ClientViewExtensions.PORTAL_GRAB | ClientViewExtensions.PORTAL_GRAB_SNAP
+            | ClientViewExtensions.PORTAL_GRAB_CONTROLS
             | ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL | ClientViewExtensions.PORTAL_USE
             | ClientViewExtensions.PORTAL_ACTION | ClientViewExtensions.PORTAL_EFFECTS | ClientViewExtensions.PORTAL_PICK
             | ClientViewExtensions.ROOT_SOURCE
@@ -479,6 +480,10 @@ public final class ClientViewSession {
 
     private long frameTime;
 
+    long frameTime() {
+        return frameTime;
+    }
+
     public void beginRenderFrame() {
         frameTime = System.nanoTime();
     }
@@ -564,7 +569,14 @@ public final class ClientViewSession {
                 if (!has(ClientViewExtensions.PORTAL_GRAB) || !gesture.reply()) {
                     throw new ViewStreamProtocolException("Unexpected portal grab state");
                 }
-                grab.held(gesture.action() == PortalGrabExtension.Action.HELD);
+                if (gesture.action() == PortalGrabExtension.Action.OUTLINE) {
+                    if (!has(ClientViewExtensions.PORTAL_GRAB_CONTROLS)) {
+                        throw new ViewStreamProtocolException("Unexpected grab outline");
+                    }
+                    grab.outline(gesture.pose(), System.nanoTime());
+                } else {
+                    grab.held(gesture.action() == PortalGrabExtension.Action.HELD);
+                }
             }
             case RootSource source -> rootSource(source);
             case LocalDestination destination -> localDestination(destination);

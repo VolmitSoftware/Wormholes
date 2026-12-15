@@ -83,6 +83,8 @@
   ],
   "client": [
     "client.PortalGrabMixin",
+    "client.PortalGrabKeyboardMixin",
+    "client.PortalGrabOutlineMixin",
     "client.PortalGrabScrollMixin",
     "client.ClientLevelMixin",
     "client.MetalDimsDestinationMixin",

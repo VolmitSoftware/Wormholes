@@ -102,6 +102,9 @@ public final class ClientViewTravel<P> implements ViewStreamHooks<P> {
             if (!session.nativeRendererSelected() || (session.caps() & ClientViewExtensions.PORTAL_GRAB) == 0L || gesture.reply()) {
                 return false;
             }
+            if (gesture.action().explicitControls() && (session.caps() & ClientViewExtensions.PORTAL_GRAB_CONTROLS) == 0L) {
+                return false;
+            }
             if (gesture.action().release() && gesture.action() != Action.RELEASE
                 && (session.caps() & ClientViewExtensions.PORTAL_GRAB_SNAP) == 0L) {
                 return false;

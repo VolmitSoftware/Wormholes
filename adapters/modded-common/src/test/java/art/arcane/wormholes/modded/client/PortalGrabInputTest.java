@@ -2,6 +2,7 @@ package art.arcane.wormholes.modded.client;
 
 import art.arcane.optics.aperture.ApertureCoating;
 import art.arcane.optics.math.Vec3d;
+import art.arcane.optics.portal.PortalPose;
 import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.shape.ShapeDescriptor;
 import art.arcane.optics.stream.ViewStreamCapability;
@@ -9,20 +10,27 @@ import art.arcane.optics.stream.ViewStreamLimits;
 import art.arcane.optics.stream.ViewStreamMessage;
 import art.arcane.optics.stream.ViewStreamMessage.PortalAffine;
 import art.arcane.optics.transform.Affine;
+import art.arcane.optics.transform.Quaternion;
 import art.arcane.wormholes.modded.MinecraftTestBase;
 import art.arcane.wormholes.network.client.PortalGrabExtension.Action;
 import org.junit.Test;
+
+import java.util.ArrayList;
 
 import static org.junit.Assert.*;
 
 public class PortalGrabInputTest extends MinecraftTestBase {
     @Test
     public void modifierChangesAndReversalsDoNotInheritTrackpadRemainders() {
-        assertEquals(Action.DISTANCE, PortalGrabInput.adjustment(false, false, false));
-        assertEquals(Action.SIZE, PortalGrabInput.adjustment(false, true, false));
-        assertEquals(Action.YAW, PortalGrabInput.adjustment(true, false, false));
-        assertEquals(Action.PITCH, PortalGrabInput.adjustment(true, true, false));
-        assertEquals(Action.ROLL, PortalGrabInput.adjustment(true, false, true));
+        assertEquals(Action.DISTANCE, PortalGrabInput.adjustment(false, false, false, true));
+        assertEquals(Action.ROLL, PortalGrabInput.adjustment(false, true, false, true));
+        assertEquals(Action.SIZE, PortalGrabInput.adjustment(false, false, true, true));
+        assertEquals(Action.YAW, PortalGrabInput.adjustment(true, false, false, true));
+        assertEquals(Action.PITCH, PortalGrabInput.adjustment(true, true, false, true));
+        assertEquals(Action.ROLL, PortalGrabInput.adjustment(true, false, true, true));
+        assertEquals(Action.SIZE, PortalGrabInput.adjustment(false, true, false, false));
+        assertEquals(Action.DISTANCE, PortalGrabInput.adjustment(false, false, true, false));
+        assertEquals(Action.ROLL, PortalGrabInput.adjustment(true, true, true, false));
         PortalGrabInput input = new PortalGrabInput();
         assertEquals(0, input.steps(Action.YAW, .75));
         assertEquals(0, input.steps(Action.SIZE, .5));
@@ -30,6 +38,46 @@ public class PortalGrabInputTest extends MinecraftTestBase {
         assertEquals(-1, input.steps(Action.SIZE, -1));
         assertEquals(8, input.steps(Action.YAW, 30));
         assertEquals(0, input.steps(Action.YAW, .1));
+    }
+
+    @Test
+    public void outlineFollowsTheActualTiltedBoundsAndMarksTheTopAfterARoll() {
+        record Segment(Vec3d start, Vec3d end, int color) {}
+        var rotation = Quaternion.axisAngleDegrees(Vec3d.UNIT_X, 65).multiply(Quaternion.axisAngleDegrees(Vec3d.UNIT_Z, -105));
+        var pose = new PortalPose(new Vec3d(-3.5, 68, 102.25), rotation, 0.25, 7.5);
+        var free = new ArrayList<Segment>();
+        var locked = new ArrayList<Segment>();
+        PortalGrabOutline.draw(pose, false, (a,b,c) -> free.add(new Segment(a,b,c)));
+        PortalGrabOutline.draw(pose, true, (a,b,c) -> locked.add(new Segment(a,b,c)));
+        assertEquals(6, free.size());
+        for (int i = 0; i < 4; i++) {
+            var edge = free.get(i);
+            assertEquals(edge.end(), free.get((i + 1) % 4).start());
+            assertEquals(0, pose.signedDistance(edge.start()), 1e-12);
+            assertEquals(i % 2 == 0 ? pose.width() : pose.height(), edge.start().distance(edge.end()), 1e-12);
+            assertNotEquals(edge.color(), locked.get(i).color());
+        }
+        assertEquals(1, pose.v(free.get(4).start()), 1e-12);
+        assertEquals(.5, pose.u(free.get(4).end()), 1e-12);
+        assertTrue(pose.v(free.get(4).end()) < 1);
+        assertEquals(free.get(4).end(), free.get(5).start());
+    }
+
+    @Test
+    public void outlineBlendsFromItsLastVisiblePositionAndClearsOnCancel() {
+        var input = new PortalGrabInput();
+        var a = new PortalPose(Vec3d.ZERO, Quaternion.IDENTITY, 2, 4);
+        var b = new PortalPose(Vec3d.UNIT_X, Quaternion.axisAngleDegrees(Vec3d.UNIT_Y, 90), 4, 8);
+        input.held(true);
+        input.outline(a, 0);
+        input.outline(b, 50_000_000);
+        assertEquals(a.interpolate(b, .5), input.preview(75_000_000));
+        input.outline(a, 75_000_000);
+        assertEquals(.25, input.preview(100_000_000).center().x(), 1e-12);
+        assertSame(a, input.preview(125_000_000));
+        input.held(false);
+        input.outline(b, 150_000_000);
+        assertNull(input.preview(160_000_000));
     }
 
     @Test

@@ -165,6 +165,22 @@ final class ClientViewTravelTest {
     }
 
     @Test
+    void newGrabGesturesRequireAnExplicitNegotiation() throws ViewStreamProtocolException {
+        var old = open();
+        var modern = open();
+        negotiate(old, GRAB | ClientViewExtensions.PORTAL_GRAB_SNAP);
+        negotiate(modern, GRAB | ClientViewExtensions.PORTAL_GRAB_SNAP | ClientViewExtensions.PORTAL_GRAB_CONTROLS);
+        for (var action : List.of(Action.GRAB_FREE, Action.SNAP, Action.LOCK_SNAP, Action.UNLOCK_SNAP)) {
+            Gesture gesture = new Gesture(action, 0);
+            byte[] bytes = CODEC.encodeC2S(PortalGrabExtension.INSTANCE.wrap(gesture));
+            assertEquals(ViewStreamInbound.IGNORED, old.receive(bytes, 0, bytes.length));
+            assertNull(ClientViewTravel.of(old).takeGesture());
+            assertEquals(ViewStreamInbound.HANDLED, modern.receive(bytes, 0, bytes.length));
+            assertEquals(gesture, ClientViewTravel.of(modern).takeGesture());
+        }
+    }
+
+    @Test
     void wheelBurstsAreBoundedAndInputsCannotSurviveResetOrClose() throws ViewStreamProtocolException {
         var session = open();
         negotiate(session, GRAB);

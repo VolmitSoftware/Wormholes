@@ -7,6 +7,7 @@
   "mixins": [],
   "client": [
     "client.PortalGrabMixin",
+    "client.PortalGrabKeyboardMixin",
     "client.PortalGrabScrollMixin",
     "client.EndPortalSurfaceMixin",
     "client.PortalClipReloadMixin",

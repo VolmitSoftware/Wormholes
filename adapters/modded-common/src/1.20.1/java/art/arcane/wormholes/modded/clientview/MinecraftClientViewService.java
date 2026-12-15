@@ -66,6 +66,7 @@ public final class MinecraftClientViewService implements AutoCloseable {
         ViewStreamCapability.VIEW_STATS, ViewStreamCapability.CLIENT_MIRROR, ViewStreamCapability.CLIENT_RECURSION, ViewStreamCapability.MESH_RENDER, ViewStreamCapability.LOCAL_MESH, ViewStreamCapability.MESH_REUSE,
         ViewStreamCapability.MESH_EMPTY, ViewStreamCapability.AFFINE_PORTALS)
         | ClientViewExtensions.PORTAL_GRAB | ClientViewExtensions.PORTAL_GRAB_SNAP
+        | ClientViewExtensions.PORTAL_GRAB_CONTROLS
         | ClientViewExtensions.FX_EMITTERS | ClientViewExtensions.REMOTE_VIEW | ClientViewExtensions.SEAMLESS_TRAVEL
         | ClientViewExtensions.ROOT_SOURCE | ClientViewExtensions.LOCAL_DESTINATION;
     private static final Logger LOGGER = LoggerFactory.getLogger("Wormholes");

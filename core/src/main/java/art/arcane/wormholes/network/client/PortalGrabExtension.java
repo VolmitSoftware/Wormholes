@@ -1,5 +1,8 @@
 package art.arcane.wormholes.network.client;
 
+import art.arcane.optics.math.Vec3d;
+import art.arcane.optics.portal.PortalPose;
+import art.arcane.optics.transform.Quaternion;
 import art.arcane.optics.stream.ViewStreamCapability;
 import art.arcane.optics.stream.ViewStreamExtension;
 import art.arcane.optics.stream.ViewStreamProtocolException;
@@ -15,15 +18,31 @@ public enum PortalGrabExtension implements ViewStreamExtension<PortalGrabExtensi
 
     // Keep existing wire ordinals for clients that predate explicit snap state.
     public enum Action {
-        GRAB, RELEASE, CANCEL, DISTANCE, SIZE, YAW, PITCH, ROLL, HELD, IDLE, RELEASE_FREE, RELEASE_SNAPPED;
+        GRAB, RELEASE, CANCEL, DISTANCE, SIZE, YAW, PITCH, ROLL, HELD, IDLE, RELEASE_FREE, RELEASE_SNAPPED,
+        GRAB_FREE, SNAP, LOCK_SNAP, UNLOCK_SNAP, OUTLINE;
+
+        public boolean explicitControls() {
+            return this == GRAB_FREE || this == SNAP || this == LOCK_SNAP || this == UNLOCK_SNAP || this == OUTLINE;
+        }
+
+        public boolean grab() {
+            return this == GRAB || this == GRAB_FREE;
+        }
 
         public boolean release() {
             return this == RELEASE || this == RELEASE_FREE || this == RELEASE_SNAPPED;
         }
     }
 
-    public record Gesture(Action action, int steps) {
+    public record Gesture(Action action, int steps, PortalPose pose) {
+        public Gesture(Action action, int steps) {
+            this(action, steps, null);
+        }
+
         public Gesture {
+            if ((action == Action.OUTLINE) != (pose != null)) {
+                throw new IllegalArgumentException("Only the server outline carries a pose");
+            }
             boolean wheel = switch (action) {
                 case DISTANCE, SIZE, YAW, PITCH, ROLL -> true;
                 default -> false;
@@ -34,7 +53,7 @@ public enum PortalGrabExtension implements ViewStreamExtension<PortalGrabExtensi
         }
 
         public boolean reply() {
-            return action == Action.HELD || action == Action.IDLE;
+            return action == Action.HELD || action == Action.IDLE || action == Action.OUTLINE;
         }
     }
 
@@ -45,14 +64,36 @@ public enum PortalGrabExtension implements ViewStreamExtension<PortalGrabExtensi
     @Override public Class<Gesture> type() { return Gesture.class; }
     @Override public String name(int id) { return id == INPUT ? "PORTAL_GRAB" : "PORTAL_GRAB_STATE"; }
     @Override public int id(Gesture gesture) { return gesture.reply() ? STATE : INPUT; }
-    @Override public long capabilities() { return ClientViewExtensions.PORTAL_GRAB | ClientViewExtensions.PORTAL_GRAB_SNAP; }
-    @Override public long requires(long capability) { return capability == ClientViewExtensions.PORTAL_GRAB_SNAP
-        ? ClientViewExtensions.PORTAL_GRAB : ViewStreamCapability.AFFINE_PORTALS.mask(); }
+    @Override
+    public long capabilities() {
+        return ClientViewExtensions.PORTAL_GRAB | ClientViewExtensions.PORTAL_GRAB_SNAP | ClientViewExtensions.PORTAL_GRAB_CONTROLS;
+    }
+
+    @Override
+    public long requires(long capability) {
+        if (capability == ClientViewExtensions.PORTAL_GRAB_CONTROLS) {
+            return ClientViewExtensions.PORTAL_GRAB_SNAP;
+        }
+        return capability == ClientViewExtensions.PORTAL_GRAB_SNAP
+            ? ClientViewExtensions.PORTAL_GRAB : ViewStreamCapability.AFFINE_PORTALS.mask();
+    }
 
     @Override
     public void encode(Gesture gesture, ViewStreamWriter out) {
         out.u8(gesture.action().ordinal());
         out.u8(gesture.steps() + 8);
+        PortalPose pose = gesture.pose();
+        if (pose != null) {
+            out.f64(pose.center().x());
+            out.f64(pose.center().y());
+            out.f64(pose.center().z());
+            out.f64(pose.rotation().x());
+            out.f64(pose.rotation().y());
+            out.f64(pose.rotation().z());
+            out.f64(pose.rotation().w());
+            out.f64(pose.width());
+            out.f64(pose.height());
+        }
     }
 
     @Override
@@ -62,7 +103,14 @@ public enum PortalGrabExtension implements ViewStreamExtension<PortalGrabExtensi
             throw new ViewStreamProtocolException("Unknown portal gesture");
         }
         try {
-            Gesture gesture = new Gesture(Action.values()[action], in.u8() - 8);
+            Action kind = Action.values()[action];
+            int steps = in.u8() - 8;
+            PortalPose pose = null;
+            if (kind == Action.OUTLINE && id == STATE) {
+                pose = new PortalPose(new Vec3d(in.f64(), in.f64(), in.f64()),
+                    new Quaternion(in.f64(), in.f64(), in.f64(), in.f64()), in.f64(), in.f64());
+            }
+            Gesture gesture = new Gesture(kind, steps, pose);
             if (id != id(gesture)) {
                 throw new ViewStreamProtocolException("Wrong portal gesture direction");
             }

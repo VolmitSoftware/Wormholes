@@ -29,20 +29,27 @@ player can hold a given portal at a time.
 | While holding | Action |
 | --- | --- |
 | Look around or walk | Move the grabbed point with your crosshair while the opening faces you |
-| Hold Shift (sneak) | Snap to the nearest wall, floor or ceiling orientation and block grid |
 | Scroll | Change distance by half a block per step |
-| Shift + scroll | Resize proportionally |
-| Alt + scroll | Yaw |
-| Alt + Shift + scroll | Pitch |
-| Alt + Control + scroll | Roll |
+| Alt + scroll | Turn left or right |
+| Shift + scroll | Roll clockwise or counterclockwise |
+| Alt + Shift + scroll | Tilt up or down |
+| Ctrl + scroll | Resize proportionally |
+| Tap Shift | Snap the current rotation to the nearest wall, floor or ceiling and align to the grid once |
+| Double-tap Shift | Lock or unlock snapping while moving |
 | Right-click | Release and save |
 | Left-click | Cancel and restore the previous placement |
 
-Release sneak after grabbing to move freely. Hold sneak through the second
-right-click to save the snapped placement. Odd block spans centre on a block,
-even spans centre on a seam. Depth and fractional spans snap to the nearest
-half block. Snapping preserves the size. Alt rotations adjust your facing by
-five degrees per step and return when you release sneak.
+The outline marks the top edge with a small notch. Cyan means free movement
+and gold means snap lock. Rotations use 5° steps when free and 90° steps
+when locked. A Shift scroll does not count as a tap. Right-click saves the
+preview regardless of whether you are sneaking.
+
+Odd block spans centre on a block and even spans centre on a seam. Depth
+and fractional spans snap to the nearest half block. Snapping preserves size.
+
+On servers with the older controls, hold sneak to snap, use Shift + scroll
+to resize, and Alt + Ctrl + scroll to roll. Keep sneak held when saving a
+snapped placement.
 
 Switching away from the wand,
 disconnecting or losing placement permission cancels the move. The original

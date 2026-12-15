@@ -2,7 +2,10 @@ package art.arcane.wormholes.network.client;
 
 import java.util.List;
 
+import art.arcane.optics.math.Vec3d;
+import art.arcane.optics.portal.PortalPose;
 import art.arcane.optics.stream.ViewStreamCapability;
+import art.arcane.optics.transform.Quaternion;
 import art.arcane.optics.stream.ViewStreamCodec;
 import art.arcane.optics.stream.ViewStreamProtocolException;
 import art.arcane.wormholes.network.client.PortalGrabExtension.Action;
@@ -27,6 +30,9 @@ class PortalGrabExtensionTest {
         long snap = ClientViewExtensions.PORTAL_GRAB_SNAP;
         assertEquals(affine, CODEC.settle(affine | snap));
         assertEquals(affine | grab | snap, CODEC.settle(affine | grab | snap));
+        long controls = ClientViewExtensions.PORTAL_GRAB_CONTROLS;
+        assertEquals(affine | grab, CODEC.settle(affine | grab | controls));
+        assertEquals(affine | grab | snap | controls, CODEC.settle(affine | grab | snap | controls));
         for (var prerequisite : ViewStreamCapability.decode(affine)) {
             assertEquals(0L, CODEC.settle((affine | grab) & ~prerequisite.mask()) & grab, prerequisite.name());
         }
@@ -36,11 +42,21 @@ class PortalGrabExtensionTest {
     void gestureWireFormatKeepsInputAndStateInOppositeDirections() throws ViewStreamProtocolException {
         for (var action : Action.values()) {
             switch (action) {
-                case GRAB, RELEASE, RELEASE_SNAPPED, RELEASE_FREE, CANCEL -> input(new Gesture(action, 0));
+                case GRAB, GRAB_FREE, RELEASE, RELEASE_SNAPPED, RELEASE_FREE, CANCEL, SNAP, LOCK_SNAP, UNLOCK_SNAP -> input(new Gesture(action, 0));
                 case DISTANCE, SIZE, YAW, PITCH, ROLL -> {
                     for (int steps : new int[]{-8, -1, 1, 8}) {
                         input(new Gesture(action, steps));
                     }
+                }
+                case OUTLINE -> {
+                    var pose = new PortalPose(new Vec3d(-1.2, 273, 0.125), Quaternion.axisAngleDegrees(Vec3d.UNIT_Y, 72), 1.5, 5);
+                    var message = GRAB.wrap(new Gesture(action, 0, pose));
+                    byte[] encoded = CODEC.encodeS2C(message, 1, 0);
+                    assertEquals(message, CODEC.decodeS2C(encoded, ViewStreamCapability.ALL).message());
+                    assertThrows(ViewStreamProtocolException.class, () -> CODEC.encodeC2S(message));
+                    assertThrows(IllegalArgumentException.class, () -> new Gesture(Action.GRAB, 0, pose));
+                    assertThrows(IllegalArgumentException.class, () -> new Gesture(Action.OUTLINE, 0));
+                    assertThrows(ViewStreamProtocolException.class, () -> CODEC.decodeC2S(new byte[]{71, (byte) action.ordinal(), 8}));
                 }
                 case HELD, IDLE -> {
                     var message = GRAB.wrap(new Gesture(action, 0));

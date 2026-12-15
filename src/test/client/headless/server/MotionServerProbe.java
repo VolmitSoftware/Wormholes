@@ -65,7 +65,8 @@ public final class MotionServerProbe implements ModInitializer {
     private static final Path PLACEMENT = Path.of("motion-probe.saved");
     private static final long CAPS = ViewStreamCapability.of(ViewStreamCapability.PLATES, ViewStreamCapability.MESH_RENDER,
         ViewStreamCapability.AFFINE_PORTALS, ViewStreamCapability.LOCAL_MESH, ViewStreamCapability.MESH_EMPTY, ViewStreamCapability.MESH_REUSE,
-        ViewStreamCapability.BRICK_CACHE, ViewStreamCapability.DEST_LIGHT) | ClientViewExtensions.PORTAL_GRAB | ClientViewExtensions.PORTAL_GRAB_SNAP | ClientViewExtensions.REMOTE_VIEW
+        ViewStreamCapability.BRICK_CACHE, ViewStreamCapability.DEST_LIGHT) | ClientViewExtensions.PORTAL_GRAB | ClientViewExtensions.PORTAL_GRAB_SNAP
+        | ClientViewExtensions.PORTAL_GRAB_CONTROLS | ClientViewExtensions.REMOTE_VIEW
         | ClientViewExtensions.SEAMLESS_TRAVEL | ClientViewExtensions.ROOT_SOURCE | ClientViewExtensions.PORTAL_USE
         | ClientViewExtensions.PORTAL_ACTION;
     private static final BlockPos TARGET = new BlockPos(12, 111, -2);
@@ -87,6 +88,7 @@ public final class MotionServerProbe implements ModInitializer {
     private Peer editor;
     private Peer observer;
     private PortalPose released;
+    private int stationaryOutlines;
     private final FrameIo io = FrameIo.none().withOffset(5, 0, 0).withAction(FrameIo.RedstoneAction.CLOSE);
     private BlockPos oldInput;
     private BlockPos newInput;
@@ -200,50 +202,89 @@ public final class MotionServerProbe implements ModInitializer {
                 case 45 -> {
                     require(!source.hasPose() && !editor.held, "cancel restores template");
                     require(editor.samples.isEmpty() && observer.samples.isEmpty(), "cancel clears both client previews");
-                    editor.send(Action.GRAB, 0);
+                    require(editor.outlines == 0 && observer.outlines == 0, "legacy grab never sends outlines");
+                    require((editor.negotiated & ClientViewExtensions.PORTAL_GRAB_CONTROLS) != 0, "tap controls negotiated");
+                    editor.send(Action.GRAB_FREE, 0);
                 }
                 case 49 -> {
+                    require(editor.held && source.pose().equals(editor.outline), "grabber received exact initial bounds");
+                    editor.player().setShiftKeyDown(false);
+                    editor.send(Action.YAW, 8);
+                    editor.send(Action.YAW, 3);
+                }
+                case 54 -> {
+                    require(source.pose().normal().x() > .8 && source.pose().normal().z() > .5, "wheel yaw applied");
+                    editor.send(Action.SNAP, 0);
+                }
+                case 59 -> {
+                    require(source.pose().normal().distance(Vec3d.UNIT_X) < 1e-6, "tap uses the rotated face");
+                    require(source.pose().equals(editor.outline), "outline snapped to actual placement");
+                    stationaryOutlines = editor.outlines;
+                    editor.send(Action.LOCK_SNAP, 0);
+                }
+                case 64 -> {
+                    require(editor.outlines == stationaryOutlines, "unchanged pose needs no repeat packet");
+                    editor.send(Action.ROLL, 1);
+                    editor.send(Action.PITCH, 1);
+                }
+                case 70 -> {
+                    require(source.pose().normal().distance(Vec3d.UNIT_Z) < 1e-6, "rolled then tilted on the locked grid");
+                    require(source.pose().equals(editor.outline), "editor sees final rolled and tilted outline");
+                    editor.send(Action.UNLOCK_SNAP, 0);
+                    editor.send(Action.ROLL, -1);
+                }
+                case 76 -> {
+                    require(Math.abs(source.pose().up().y()) > .01, "unlock restores fine wheel steps");
+                    require(observer.outlines == 0 && observer.seen(source.pose()), "observer only receives the public surface");
+                    editor.send(Action.CANCEL, 0);
+                    editor.player().setShiftKeyDown(true);
+                }
+                case 85 -> {
+                    require(!editor.held && editor.outline == null && !source.hasPose(), "cancel clears editor outline");
+                    editor.send(Action.GRAB_FREE, 0);
+                }
+                case 89 -> {
                     require(editor.held, "regrab");
                     editor.player().setShiftKeyDown(false);
                     editor.send(Action.DISTANCE, -2);
                     editor.send(Action.YAW, 7);
                 }
-                case 55 -> {
+                case 95 -> {
                     released = source.pose();
                     require(source.hasPose(), "second preview");
                     editor.send(Action.RELEASE_FREE, 0);
                     editor.player().setShiftKeyDown(true);
                 }
-                case 65 -> {
+                case 105 -> {
                     require(!editor.held && released.equals(source.pose()), "release persists");
                     require(observer.seen(released), "observer sees released pose");
                     editor.send(Action.GRAB, 0);
                 }
-                case 70 -> {
+                case 110 -> {
                     require(editor.held, "regrab moved portal");
                     editor.send(Action.SIZE, -2);
                 }
-                case 75 -> {
+                case 115 -> {
                     require(!released.equals(source.pose()), "second resize");
                     editor.player().setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
                 }
-                case 82 -> {
+                case 122 -> {
                     require(!editor.held && released.equals(source.pose()), "losing the wand restores last release");
                     newInput = MinecraftNexus.control(source, io).south();
                     require(newInput.getZ() > oldInput.getZ() + 2, "redstone input moved with portal");
                     server.overworld().setBlockAndUpdate(oldInput, Blocks.REDSTONE_BLOCK.defaultBlockState());
                 }
-                case 87 -> {
+                case 127 -> {
                     require(source.isOutgoingTraversalsEnabled() && source.isIncomingTraversalsEnabled(), "old redstone input ignored");
                     server.overworld().setBlockAndUpdate(newInput, Blocks.REDSTONE_BLOCK.defaultBlockState());
                 }
-                case 92 -> {
+                case 132 -> {
                     require(!source.isOutgoingTraversalsEnabled() && !source.isIncomingTraversalsEnabled(), "first real redstone pulse closes moved portal");
                     server.overworld().removeBlock(newInput, false);
                     runtime.nexus().wire(editor.player(), source, io.withAction(FrameIo.RedstoneAction.OPEN));
                 }
-                case 96 -> server.overworld().setBlockAndUpdate(newInput, Blocks.REDSTONE_BLOCK.defaultBlockState());
-                case 102 -> {
+                case 136 -> server.overworld().setBlockAndUpdate(newInput, Blocks.REDSTONE_BLOCK.defaultBlockState());
+                case 142 -> {
                     require(source.isOutgoingTraversalsEnabled() && source.isIncomingTraversalsEnabled(), "second real pulse reopens moved portal");
                     server.overworld().removeBlock(oldInput, false);
                     server.overworld().removeBlock(newInput, false);
@@ -465,6 +506,8 @@ public final class MotionServerProbe implements ModInitializer {
         long negotiated;
         boolean accepted;
         boolean held;
+        PortalPose outline;
+        int outlines;
 
         Peer(String name) {
             connection = MinecraftGameTestPlayer.connect(runtime, runtime.server().overworld(), name);
@@ -543,7 +586,16 @@ public final class MotionServerProbe implements ModInitializer {
                             request(new TravelMessage.TravelCross(accept.token(), accept.generation(), 1,
                                 new TravelMessage.TravelPose(eye.x(), eye.y() - player().getEyeHeight(), eye.z(), 0, 0), eye, eye));
                         }
-                        if (extension.payload() instanceof PortalGrabExtension.Gesture reply) held = reply.action() == Action.HELD;
+                        if (extension.payload() instanceof PortalGrabExtension.Gesture reply) {
+                            if (reply.action() == Action.OUTLINE) {
+                                require(held, "only held portals can show outlines");
+                                outline = reply.pose();
+                                outlines++;
+                            } else {
+                                held = reply.action() == Action.HELD;
+                                if (!held) outline = null;
+                            }
+                        }
                     }
                     case ViewStreamMessage.PortalAffine sample -> samples.put(sample.portalKey(), sample);
                     case ViewStreamMessage.Portal portal -> {

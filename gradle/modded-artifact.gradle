@@ -11,7 +11,8 @@ import org.gradle.api.tasks.TaskAction
 abstract class VerifyModdedArtifact extends DefaultTask {
     private static final List<String> renderHooks = ['net/minecraft/client/renderer/chunk/', 'SectionRenderDispatcher', 'SectionCompiler',
                                 'net/minecraft/client/renderer/LevelRenderer', 'RenderRegionCache']
-    private static final Set<String> portalRenderMixins = ['client.PortalLevelRendererMixin', 'client.PortalProjectionMixin', 'client.PortalLightmapMixin',
+    private static final Set<String> portalRenderMixins = ['client.PortalLevelRendererMixin', 'client.PortalGrabOutlineMixin',
+                                     'client.PortalProjectionMixin', 'client.PortalLightmapMixin',
                                      'client.MeshLevelExtractorMixin', 'client.MeshEntityRendererMixin', 'client.MeshFeatureWindingMixin',
                                      'client.EndPortalSurfaceMixin', 'client.MeshBlockModelLighterMixin', 'client.MeshFluidLightingMixin',
                                      'client.PortalShaderGameRendererMixin', 'client.PortalSkyRendererMixin',

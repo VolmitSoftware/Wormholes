@@ -27,6 +27,9 @@ From the Wormholes checkout, build the production mod and test mod together.
 3. Start the instance through Multiplexor. Require `MOTION_RESULT PASS live`.
    Check the log for both players seeing the same edited pose, exclusive
    ownership, cancellation, release, reacquisition and loss of the wand.
+   Check both the legacy sneak gesture and the newer tap, lock, roll, tilt and
+   unlock sequence. Only the editor should receive the outline, and stationary
+   poses should generate no duplicate outline packets.
    A redstone block at the old position must have no effect. Two pulses
    at the new position must close and reopen the portal.
 4. Check that no players remain, send `stop` to the console and wait for

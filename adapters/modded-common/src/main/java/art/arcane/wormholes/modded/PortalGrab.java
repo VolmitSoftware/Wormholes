@@ -43,11 +43,12 @@ final class PortalGrab {
             return;
         }
         if (active == null) {
-            if (action == Action.GRAB && player.isShiftKeyDown() && usable(player)) {
+            if (action.grab() && player.isShiftKeyDown() && usable(player)) {
                 Target target = pick(runtime, player);
                 if (target != null && editable(player, target.portal())
                     && held.values().stream().noneMatch(other -> other.portal == target.portal())) {
-                    held.put(player.getUUID(), new Held(player, target.portal(), new Grip(target.portal().pose(), target.hit())));
+                    Grip grip = new Grip(target.portal().pose(), target.hit());
+                    held.put(player.getUUID(), new Held(player, target.portal(), grip, action == Action.GRAB_FREE));
                 }
             }
             PortalGrabChannel.held(player, holding(player));
@@ -55,12 +56,12 @@ final class PortalGrab {
         }
         if (action.release() || action == Action.CANCEL) {
             // Movement packets can update sneak before the server drains the gesture queue.
-            boolean snap = action == Action.RELEASE_SNAPPED || action == Action.RELEASE && player.isShiftKeyDown();
+            boolean snap = !active.controls && (action == Action.RELEASE_SNAPPED || action == Action.RELEASE && player.isShiftKeyDown());
             boolean commit = action.release() && follow(player, active, true, snap);
             finish(player, commit);
-        } else if (action == Action.GRAB) {
+        } else if (action.grab()) {
             PortalGrabChannel.held(player, true);
-        } else {
+        } else if (active.controls || !action.explicitControls()) {
             active.grip.adjust(action, gesture.steps());
         }
     }
@@ -70,11 +71,12 @@ final class PortalGrab {
             return;
         }
         for (UUID id : List.copyOf(held.keySet())) {
+            Held active = held.get(id);
             ServerPlayer player = runtime.server().getPlayerList().getPlayer(id);
-            if (player != held.get(id).owner) {
+            if (player != active.owner) {
                 held.remove(id).portal.placement().cancel();
                 runtime.portals().placementChanged();
-            } else if (!follow(player, held.get(id), false, player.isShiftKeyDown())) {
+            } else if (!follow(player, active, false, !active.controls && player.isShiftKeyDown())) {
                 finish(player, false);
             }
         }
@@ -86,9 +88,10 @@ final class PortalGrab {
             return false;
         }
         PortalPose next = active.grip.follow(vector(player.getEyePosition()), vector(player.getLookAngle()),
-            player.getYRot(), snap);
+            player.getYRot(), snap, player.getY());
         boolean changed = !next.equals(portal.pose());
-        if (!changed && !releasing) {
+        boolean outline = active.controls && !releasing && !next.equals(active.grip.sent);
+        if (!changed && !releasing && !outline) {
             return true;
         }
         ServerLevel level = runtime.portals().resolveLevel(portal);
@@ -104,6 +107,11 @@ final class PortalGrab {
         if (changed) {
             portal.placement().preview(next, level.getGameTime());
             runtime.portals().placementChanged();
+        }
+        if (outline) {
+            // Also works edge-on and on an unlinked portal with no destination stream.
+            PortalGrabChannel.outline(player, next);
+            active.grip.sent = next;
         }
         return true;
     }
@@ -172,9 +180,9 @@ final class PortalGrab {
     }
 
     record Target(MinecraftPortal portal, PortalPose.Hit hit) {}
-    private record Held(ServerPlayer owner, MinecraftPortal portal, Grip grip) {}
+    private record Held(ServerPlayer owner, MinecraftPortal portal, Grip grip, boolean controls) {}
 
-    /** Wheel rotations are relative to the player, never accumulated from a snapped preview. */
+    /** Free adjustments follow the player. A tap rebases the adjustment onto the selected face. */
     static final class Grip {
         private final double u;
         private final double v;
@@ -183,6 +191,11 @@ final class PortalGrab {
         private double height;
         private Quaternion offset = Quaternion.IDENTITY;
         private PortalPose last;
+        private PortalPose sent;
+        private boolean locked;
+        private boolean snapNext;
+        private Vec3d alignedFeet;
+        private Quaternion lastBasis;
 
         Grip(PortalPose pose, PortalPose.Hit hit) {
             last = pose;
@@ -195,7 +208,21 @@ final class PortalGrab {
 
         void adjust(Action action, int amount) {
             switch (action) {
-                case DISTANCE -> distance = Math.clamp(distance + amount * 0.5D, 0.5D, REACH);
+                case SNAP -> snapNext = true;
+                case LOCK_SNAP -> {
+                    locked = true;
+                    snapNext = true;
+                }
+                case UNLOCK_SNAP -> {
+                    if (locked && lastBasis != null) {
+                        offset = lastBasis.conjugate().multiply(last.rotation()).normalize();
+                    }
+                    locked = false;
+                }
+                case DISTANCE -> {
+                    alignedFeet = null;
+                    distance = Math.clamp(distance + amount * 0.5D, 0.5D, REACH);
+                }
                 case YAW -> rotate(Vec3d.UNIT_Y, amount);
                 case PITCH -> rotate(Vec3d.UNIT_X.negate(), amount);
                 case ROLL -> rotate(Vec3d.UNIT_Z, amount);
@@ -204,6 +231,7 @@ final class PortalGrab {
                     double w = width * factor;
                     double h = height * factor;
                     if (w >= 0.25D && h >= 0.25D && Math.ceil(w) * Math.ceil(h) <= WandSelectionGeometry.MAX_DRAWN_CELLS) {
+                        alignedFeet = null;
                         width = w;
                         height = h;
                     }
@@ -212,10 +240,15 @@ final class PortalGrab {
         }
 
         private void rotate(Vec3d axis, int steps) {
-            offset = offset.multiply(Quaternion.axisAngleDegrees(axis, 5.0D * steps)).normalize();
+            alignedFeet = null;
+            offset = offset.multiply(Quaternion.axisAngleDegrees(axis, (locked ? 90.0D : 5.0D) * steps)).normalize();
         }
 
         PortalPose follow(Vec3d eye, Vec3d direction, float yaw, boolean snap) {
+            return follow(eye, direction, yaw, snap, eye.y());
+        }
+
+        PortalPose follow(Vec3d eye, Vec3d direction, float yaw, boolean snap, double feetY) {
             Vec3d ray = direction.normalize();
             Vec3d normal = ray.negate();
             Vec3d up = Vec3d.UNIT_Y;
@@ -225,15 +258,30 @@ final class PortalGrab {
                 double angle = Math.toRadians(yaw);
                 up = new Vec3d(Math.sin(angle) * ray.y(), 0, -Math.cos(angle) * ray.y());
             }
-            Quaternion rotation = Quaternion.lookAlong(normal, up).multiply(offset);
+            Quaternion basis = Quaternion.lookAlong(normal, up);
+            Vec3d anchor = eye.add(ray.multiply(distance));
+            // Releasing Shift can change eye height a tick after SNAP. It isn't a step away from the grid.
+            if (alignedFeet != null && (alignedFeet.x() != eye.x() || alignedFeet.y() != feetY
+                || alignedFeet.z() != eye.z() || !basis.equals(lastBasis))) {
+                alignedFeet = null;
+            }
+            lastBasis = basis;
+            Quaternion rotation = basis.multiply(offset);
             Frame frame = null;
-            if (snap) {
-                frame = PortalPlacement.nearestFrame(normal, rotation);
+            if (snap || snapNext || locked || alignedFeet != null) {
+                frame = PortalPlacement.nearestFrame(rotation.rotate(Vec3d.UNIT_Z), rotation);
                 rotation = Quaternion.lookAlong(frame.getNormal().toVector(), frame.getUp().toVector());
+                if (snapNext) {
+                    offset = basis.conjugate().multiply(rotation).normalize();
+                    snapNext = false;
+                }
+                if (!snap && alignedFeet == null) {
+                    alignedFeet = new Vec3d(eye.x(), feetY, eye.z());
+                }
             }
             Vec3d pivot = rotation.rotate(new Vec3d((0.5 - u) * width, (v - 0.5) * height, 0));
-            Vec3d center = eye.add(ray.multiply(distance)).subtract(pivot);
-            if (snap) {
+            Vec3d center = anchor.subtract(pivot);
+            if (frame != null) {
                 center = new Vec3d(align(center.x(), frame, 0), align(center.y(), frame, 1), align(center.z(), frame, 2));
             }
             if (last.width() == width && last.height() == height && last.center().distance(center) < 1e-9

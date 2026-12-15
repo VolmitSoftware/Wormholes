@@ -67,12 +67,78 @@ public class PortalGripTest {
         var snapped = grip.follow(eye, ray, 0, true);
         assertEquals(free.width(), snapped.width(), 0);
         assertEquals(free.height(), snapped.height(), 0);
-        assertEquals(1, snapped.normal().dot(Vec3d.UNIT_Z), 1e-12);
+        assertEquals(1, snapped.normal().dot(Face.closest(free.normal()).toVector()), 1e-12);
         for (int i = 0; i < 3; i++) {
             double c = snapped.center().component(i);
             assertEquals(Math.rint(c * 2), c * 2, 0);
         }
         assertEquals(free, grip.follow(eye, ray, 0, false));
+    }
+
+    @Test
+    public void snapUsesTheRotatedFaceIncludingWhenReleasedWithinTheSameTick() {
+        var eye = new Vec3d(1.31, 62.44, -22.7);
+        var ray = Vec3d.UNIT_Z.negate();
+        for (int sign : new int[]{-1, 1}) {
+            for (var axis : new Action[]{Action.YAW, Action.PITCH, Action.ROLL}) {
+                for (int steps : new int[]{8, 10, 18, 28, 36}) {
+                    var grip = grip(WALL, .27, .61);
+                    for (int i = 0; i < steps; i++) grip.adjust(axis, sign);
+                    grip.adjust(Action.SNAP, 0);
+                    var snapped = grip.follow(eye, ray, 0, false);
+                    int quarter = (steps + 9) / 18;
+                    Vec3d rotationAxis = axis == Action.YAW ? Vec3d.UNIT_Y : axis == Action.PITCH ? Vec3d.UNIT_X.negate() : Vec3d.UNIT_Z;
+                    var expected = Quaternion.axisAngleDegrees(rotationAxis, sign * 90 * quarter);
+                    assertEquals(0, snapped.normal().distance(expected.rotate(Vec3d.UNIT_Z)), 1e-12);
+                    assertEquals(0, snapped.up().distance(expected.rotate(Vec3d.UNIT_Y)), 1e-12);
+                    assertSame(snapped, grip.follow(eye, ray, 0, false));
+                    var walking = grip.follow(eye.add(new Vec3d(.11, .1, .15)), ray, 0, false);
+                    assertEquals(0, snapped.normal().distance(walking.normal()), 1e-12);
+                    assertEquals(0, snapped.up().distance(walking.up()), 1e-12);
+                    assertNotEquals(walking.center().x() * 2, Math.rint(walking.center().x() * 2), 1e-6);
+                }
+            }
+        }
+    }
+
+    @Test
+    public void standingUpAfterATapDoesNotUndoTheAlignment() {
+        var grip = grip(WALL, .23, .67);
+        var crouching = new Vec3d(2.23, 71.27, 11.18);
+        var standing = new Vec3d(2.23, 71.62, 11.18);
+        var ray = new Vec3d(.2, .3, -1);
+        grip.adjust(Action.SNAP, 0);
+        var a = grip.follow(crouching, ray, 0, false, 70);
+        var b = grip.follow(standing, ray, 0, false, 70);
+        assertEquals(a.normal(), b.normal());
+        assertEquals(12, PortalFootprint.cells(b).size());
+        assertSame(b, grip.follow(standing, ray, 0, false, 70));
+        var moving = grip.follow(standing.add(Vec3d.UNIT_Y), ray, 0, false, 71);
+        assertNotEquals(Math.rint(moving.center().y()), moving.center().y(), 1e-6);
+    }
+
+    @Test
+    public void snapLockTracksMovingAnchorsAndUnlockRetainsTheLastOrientation() {
+        var grip = grip(WALL, .33, .41);
+        var random = new Random(48287);
+        grip.adjust(Action.YAW, 8);
+        grip.adjust(Action.PITCH, 3);
+        grip.adjust(Action.LOCK_SNAP, 0);
+        for (int i = 0; i < 512; i++) {
+            var eye = new Vec3d(-5 + i * .11, 80, 20);
+            var ray = new Vec3d(random.nextGaussian(), random.nextGaussian(), random.nextGaussian()).normalize();
+            grip.adjust(i % 3 == 0 ? Action.ROLL : i % 3 == 1 ? Action.PITCH : Action.YAW, i % 2 == 0 ? -1 : 1);
+            var pose = grip.follow(eye, ray, 0, false);
+            assertEquals(1, Face.closest(pose.normal()).toVector().dot(pose.normal()), 1e-12);
+            assertEquals(1, Face.closest(pose.up()).toVector().dot(pose.up()), 1e-12);
+            assertEquals(12, PortalFootprint.cells(pose).size());
+            grip.adjust(Action.UNLOCK_SNAP, 0);
+            assertSame(pose, grip.follow(eye, ray, 0, false));
+            grip.adjust(Action.ROLL, 1);
+            var next = grip.follow(eye, ray, 0, false);
+            assertEquals(Math.cos(Math.toRadians(5)), pose.up().dot(next.up()), 1e-12);
+            grip.adjust(Action.LOCK_SNAP, 0);
+        }
     }
 
     @Test
