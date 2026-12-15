@@ -4,6 +4,10 @@ import art.arcane.wormholes.modded.MinecraftTestBase;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
 import art.arcane.wormholes.modded.client.render.PortalScene;
 import art.arcane.optics.stream.EnvironmentState;
+import art.arcane.optics.stream.ViewStreamCapability;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
+import art.arcane.wormholes.modded.client.render.PortalEnvironmentTest;
 import art.arcane.optics.stream.ViewStreamMessage;
 import art.arcane.optics.stream.Brick;
 import art.arcane.optics.stream.SectionBiomes;
@@ -22,6 +26,8 @@ import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.Level;
 import art.arcane.wormholes.network.client.ClientViewExtensions;
+import art.arcane.wormholes.network.client.RootSource;
+import art.arcane.wormholes.network.client.RootSourceExtension;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
@@ -226,6 +232,62 @@ public class ClientMeshViewsTest extends MinecraftTestBase {
             when(session.environment(7)).thenReturn(null);
             views.update(session, level, world -> null);
             verify(renderer, times(3)).replaceScene(eq(7), any(PortalScene.class));
+        }
+    }
+
+    @Test
+    public void sameDimensionLevelSwitchRebindsStreamedMeshesBeforeAnyArrivalTick() throws Exception {
+        var constructor = WormholesClient.class.getDeclaredConstructor(WormholesClientConfig.class, java.nio.file.Path.class,
+            java.util.function.Consumer.class);
+        constructor.setAccessible(true);
+        var config = new WormholesClientConfig();
+        config.normalize();
+        WormholesClient client = constructor.newInstance(config, java.nio.file.Path.of("."), (java.util.function.Consumer<byte[]>) bytes -> {});
+        var session = client.session();
+        var origin = mock(ClientLevel.class);
+        var destination = mock(ClientLevel.class);
+        for (var level : List.of(origin, destination)) {
+            when(level.dimension()).thenReturn(Level.OVERWORLD);
+            when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
+        }
+        var camera = mock(Camera.class);
+        var renderer = mock(ClientPortalRenderer.class);
+        when(renderer.available(7)).thenReturn(true);
+        try (var renderers = mockStatic(ClientPortalRenderer.class);
+             var surfaces = mockConstruction(ClientLevelSurface.class);
+             var features = mockConstruction(ClientMeshEntities.class)) {
+            renderers.when(ClientPortalRenderer::instance).thenReturn(renderer);
+            minecraft.level = origin;
+            client.attach(origin);
+            session.accept(new ViewStreamMessage.Accept(1, ViewStreamCapability.ALL, 20,
+                ViewStreamLimits.DEFAULT_MAX_FRAME_BYTES, 7L, 8));
+            var environment = PortalEnvironmentTest.environment(OpticTransform.IDENTITY);
+            session.handle(new ViewStreamMessage.Portal(7, 1, ClientViewHarness.geometry(), ApertureCoating.NONE, ViewStyle.NONE), client.tickState());
+            session.handle(RootSourceExtension.INSTANCE.wrap(new RootSource(7, 1, "minecraft:overworld")), client.tickState());
+            session.handle(new ViewStreamMessage.MeshBegin(7, 1, new BlockBox(-32, -32, -32, 64, 64, 64), 8, 0), client.tickState());
+            session.handle(new ViewStreamMessage.Environment(7, environment), client.tickState());
+            client.meshViews().update(session, origin, ignored -> null);
+            var initial = ArgumentCaptor.forClass(PortalScene.class);
+            verify(renderer).replaceScene(eq(7), initial.capture());
+            assertSame(origin, initial.getValue().sourceLevel());
+            for (int i = 1; i <= 12; i++) {
+                ClientLevel next = i % 2 == 1 ? destination : origin;
+                minecraft.level = next;
+                client.attach(next);
+                // No update() or tick between the switch, visibility check and first extraction.
+                var scene = ArgumentCaptor.forClass(PortalScene.class);
+                verify(renderer, times(i)).refreshScene(eq(7), scene.capture(), eq(true));
+                assertSame(next, scene.getValue().sourceLevel());
+                assertFalse(scene.getValue().sourceExpired());
+                client.meshViews().extract(camera, .5f);
+                verify(features.constructed().get(i)).extract(7, camera, .5f, OpticTransform.IDENTITY);
+                client.meshViews().update(session, next, ignored -> null);
+            }
+            verify(renderer, times(1)).replaceScene(eq(7), any());
+            verify(renderer, never()).remove(7);
+            assertEquals(13, features.constructed().size());
+        } finally {
+            client.tickState().detach();
         }
     }
 

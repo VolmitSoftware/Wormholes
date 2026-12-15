@@ -29,6 +29,7 @@ public final class PortalView implements AutoCloseable {
     private final Similarity toDestination;
     private final int recursion;
     private PortalSurface exit;
+    private PortalView preparedReturn;
     private PortalGpuMesh mesh;
     private int meshSubdivisions;
     private PortalOpening.Frame opening = PortalOpening.Frame.OPEN;
@@ -82,6 +83,26 @@ public final class PortalView implements AutoCloseable {
 
     public Similarity toDestination() {
         return toDestination;
+    }
+
+    /** CPU geometry only. The inverse owns no rendering resources until the player crosses. */
+    void prepareReturn(boolean traversable) {
+        if (!traversable) {
+            preparedReturn = null;
+        } else if (preparedReturn == null) {
+            preparedReturn = PortalViews.returnView(this);
+            preparedReturn.surface().resolve();
+        }
+    }
+
+    PortalView preparedReturn() {
+        return preparedReturn;
+    }
+
+    PortalView takeReturn() {
+        PortalView prepared = preparedReturn;
+        preparedReturn = null;
+        return prepared == null ? PortalViews.returnView(this) : prepared;
     }
 
     public PortalSurface exit() {

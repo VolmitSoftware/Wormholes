@@ -97,10 +97,11 @@ public final class CrossingServerProbe {
                 fixture.acknowledge();
             }
             for (TravelMessage message : fixture.travel()) {
-                if (message instanceof TravelMessage.TravelBegin begin) arms.put(begin.token(), begin);
+                if (message instanceof TravelMessage.TravelBegin begin) arms.put(begin.sourcePortal(), begin);
                 if (message instanceof TravelMessage.TravelCancel cancel) {
-                    arms.remove(cancel.token());
-                    check(pending == null || !pending.token().equals(cancel.token()), "crossing rejected");
+                    arms.values().removeIf(arm -> arm.token().equals(cancel.token()) && arm.generation() == cancel.generation());
+                    check(pending == null || !pending.token().equals(cancel.token()) || pending.generation() != cancel.generation(),
+                        "crossing rejected");
                 }
                 if (message instanceof TravelMessage.TravelAccept accept) landed(accept);
             }
@@ -314,11 +315,23 @@ public final class CrossingServerProbe {
                 if (source.chunkMap.getChunkToSend(key) != null) sendable++;
             }
         }
+        // The first displayed frame can precede TravelAccept. Count only reverse views
+        // already usable at submission, before the server can re-arm the other side.
+        Vec3d arrivalEye = arm.sourceToDestination().point(after);
+        boolean reverseReady = arms.values().stream().anyMatch(other -> {
+            if (!other.sourceWorld().equals(arm.world().dimension()) || other.sourcePortal().equals(arm.sourcePortal())) return false;
+            var g = other.sourceGeometry();
+            double side = g.signedDistance(arrivalEye.x(), arrivalEye.y(), arrivalEye.z());
+            return (g.frontSide() ? side > 0 : side < 0)
+                && g.planeCenter().distance(arm.sourceToDestination().point(center)) < 1e-5
+                && other.sourceToDestination().point(arrivalEye).distance(after) < 1e-5;
+        });
         System.out.println("CROSS_SUBMIT " + tick + " " + opening + " " + submitted + " from=" + player.position()
             + " to=" + arm.world().dimension() + " resident=" + route.resident() + " sent=" + route.stream().deliveredCount()
             + " armedTicks=" + (tick - armedAt) + " landing=" + neighbors + "/9"
             + " loaded=" + loaded + " ready=" + sendable + " centerOffset=" + (centerX - route.window().centerX())
-            + "," + (centerZ - route.window().centerZ()));
+            + "," + (centerZ - route.window().centerZ()) + " returnAllowed=" + arm.returnTraversable()
+            + " reverseReady=" + reverseReady);
         armedAt = 0;
         fixture.send(new TravelMessage.TravelCross(arm.token(), arm.generation(), 1, pose, before, after));
     }

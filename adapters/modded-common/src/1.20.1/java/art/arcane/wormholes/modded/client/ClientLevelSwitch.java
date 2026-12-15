@@ -49,5 +49,8 @@ final class ClientLevelSwitch {
         }
         destination.addPlayer(player.getId(), player);
         minecraft.setCameraEntity(player);
+        if (client != null) {
+            client.attach(destination);
+        }
     }
 }

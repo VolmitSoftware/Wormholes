@@ -63,7 +63,7 @@ public final class WormholesClient {
     private volatile ClientViewSession session;
     private volatile ClientViewReceiver receiver;
     private ClientViewTick tick;
-    private Object attachedLevel;
+    private ClientLevel attachedLevel;
     private ClientLevelSurface attachedSurface;
     private final WormholesDebugScreen debugScreen = new WormholesDebugScreen(this::debugStatus, this::detailLines);
     private long ticks;
@@ -268,15 +268,7 @@ public final class WormholesClient {
             tick.tick(0.0D, 0.0D, 0.0D, 0.0D, 0.0D, 0.0D, System.currentTimeMillis());
             return;
         }
-        if (attachedLevel != level) {
-            // The old level can render through the return portal before the next tick.
-            // Remove mirror copies while its world-visibility filter still applies.
-            reflections.clear();
-            ClientLevelSurface surface = new ClientLevelSurface(level, config.bulkWrite);
-            tick.attach(level, surface, new ClientLevelScene(level, minecraft::getConnection));
-            attachedLevel = level;
-            attachedSurface = surface;
-        }
+        attach(level);
         attachedSurface.refreshLight();
         Entity player = minecraft.player;
         Camera camera = minecraft.gameRenderer.getMainCamera();
@@ -291,6 +283,24 @@ public final class WormholesClient {
         meshViews.update(session, level);
         reflections.tick(level, minecraft.player, minecraft.getConnection(), session, tick,
             config.selfReflection && session.active() && session.has(ViewStreamCapability.CLIENT_MIRROR));
+    }
+
+    /** Bind the incoming world before the first frame, including a switch between two copies of one dimension. */
+    void attach(ClientLevel level) {
+        if (attachedLevel != level) {
+            // The old level can render through the return portal before the next tick.
+            // Remove mirror copies while its world-visibility filter still applies.
+            reflections.clear();
+            Minecraft minecraft = Minecraft.getInstance();
+            ClientLevelSurface surface = new ClientLevelSurface(level, config.bulkWrite);
+            tick.attach(level, surface, new ClientLevelScene(level, minecraft::getConnection));
+            ClientLevel previous = attachedLevel;
+            attachedLevel = level;
+            attachedSurface = surface;
+            if (previous != null && session.active()) {
+                meshViews.update(session, level);
+            }
+        }
     }
 
     public String debugLine() {

@@ -8,7 +8,11 @@ import art.arcane.optics.math.Face;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.shape.ShapeDescriptor;
 import art.arcane.wormholes.modded.MinecraftTestBase;
+import art.arcane.wormholes.modded.client.ResidentLevels;
+import art.arcane.wormholes.modded.client.render.stencil.PipelineBackend;
+import art.arcane.wormholes.modded.client.render.stencil.PortalBackends;
 import art.arcane.wormholes.modded.client.render.stencil.PortalSurface;
+import art.arcane.wormholes.network.client.TravelMessage;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import art.arcane.wormholes.modded.client.render.stencil.PortalViews;
 import art.arcane.wormholes.modded.client.render.stencil.PortalViewSelection;
@@ -111,6 +115,34 @@ public class IrisPipelinesPreloadTest extends MinecraftTestBase {
             assertEquals(Map.of(behind, arm), preparation.anchors());
             assertTrue(preparation.lendable().isEmpty());
             assertEquals(0, preparation.capacityMisses());
+        }
+    }
+
+    @Test
+    public void localArrivalUsesThePreparedShaderCameraWithoutAddingADrawOnApproach() {
+        try (Scene scene = new Scene(); var backends = mockStatic(PortalBackends.class)) {
+            backends.when(PortalBackends::pipeline).thenReturn(PipelineBackend.NONE);
+            var views = new PortalViews(mock(ResidentLevels.class));
+            var arm = mock(TravelMessage.TravelBegin.class);
+            when(arm.sourceWorld()).thenReturn(OVERWORLD);
+            when(arm.world()).thenReturn(new TravelMessage.TravelWorld(OVERWORLD, OVERWORLD, 0, false, false, 63, -64, 384));
+            when(arm.sourcePortal()).thenReturn(java.util.UUID.randomUUID());
+            when(arm.sourceGeometry()).thenReturn(geometry(0, 0, false));
+            when(arm.sourceToDestination()).thenReturn(Similarity.of(OpticTransform.of(
+                art.arcane.optics.frame.AxisPermutation.IDENTITY, 8, 0, 0), 1));
+            when(arm.returnTraversable()).thenReturn(true);
+            views.frame(scene.source, scene.eye, List.of(arm), false, false, List.of(), null);
+            var prepared = scene.preparation(views.current());
+            assertEquals(1, prepared.actual().size());
+            assertEquals(2, prepared.paths().size());
+            var inverse = prepared.paths().getLast();
+            assertEquals("RETURN", inverse.cameras().getFirst().kind());
+            assertEquals(views.current().getFirst(), prepared.anchors().get(inverse));
+            views.crossed(arm, scene.source, scene.source, false);
+            scene.eye = new Vec3d(9, 65, .499);
+            views.frame(scene.source, scene.eye, List.of(), false, false, List.of(), null);
+            assertEquals(List.of(inverse), scene.preparation(views.current()).actual());
+            views.clear();
         }
     }
 

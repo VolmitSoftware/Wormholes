@@ -281,18 +281,16 @@ public class PortalViewsTest extends MinecraftTestBase {
             ClientPortal root = new ClientPortal(7, travel.forward.sourceGeometry(), 1, 0.0D);
             travel.scene.source(root, travel.scene.home);
             travel.scene.views.frame(travel.scene.home, EYE, List.of(travel.forward), false, true, List.of(root), null);
-            java.lang.reflect.Field field = PortalViews.class.getDeclaredField("preparedReturns");
-            field.setAccessible(true);
-            Map<?, ?> prepared = (Map<?, ?>) field.get(travel.scene.views);
-            assertEquals(1, prepared.size());
-            PortalView built = (PortalView) prepared.values().iterator().next();
+            PortalView arm = travel.scene.views.current().getFirst();
+            PortalView built = arm.preparedReturn();
+            assertNotNull(built);
             java.lang.reflect.Field opening = PortalSurface.class.getDeclaredField("opening");
             opening.setAccessible(true);
             assertNotNull(opening.get(built.surface()));
 
             travel.scene.views.crossed(travel.forward, travel.scene.home, travel.destination, true);
             assertSame(built, travel.scene.views.follow(travel.destination));
-            assertTrue(prepared.isEmpty());
+            assertNull(arm.preparedReturn());
         }
     }
 
@@ -913,6 +911,143 @@ public class PortalViewsTest extends MinecraftTestBase {
             travel.scene.views.crossed(travel.reverse(UUID.randomUUID(), reverseGeometry(false)), travel.destination, travel.destination, true);
             assertNull(travel.scene.views.follow(travel.destination));
         }
+    }
+
+    @Test
+    public void localDetachedCameraSeesTheInverseOnlyWhileItStraddlesATwoWayOpening() {
+        try (Scene scene = new Scene()) {
+            var forward = localArm(geometry(0, false), 200);
+            var reverse = localArm(reverseGeometry(false), -200);
+            var preview = new PortalViews.Crossing(forward.token(), scene.home,
+                PortalSurface.of(forward.sourceGeometry()), forward.sourceToDestination());
+            scene.views.frame(scene.home, EYE, List.of(forward), false, true, List.of(), preview);
+            PortalView camera = crossing(scene.views);
+            assertTrue(camera.surface().sameOpening(PortalSurface.of(reverse.sourceGeometry())));
+            assertEquals(forward.sourceToDestination().inverse(), camera.toDestination());
+            assertEquals(.25, camera.toDestination().point(new Vec3d(1, 65, 200.25)).z(), 1e-9);
+            assertNull("a camera preview cannot predict player travel", scene.views.follow(scene.home));
+            scene.views.frame(scene.home, EYE, List.of(forward, reverse), false, true, List.of(), preview);
+            assertEquals("do not draw a duplicate return", 2, scene.views.current().size());
+            scene.views.frame(scene.home, EYE, List.of(forward), false, true, List.of(), null);
+            assertEquals(1, scene.views.current().size());
+            when(forward.returnTraversable()).thenReturn(false);
+            scene.views.frame(scene.home, EYE, List.of(forward), false, true, List.of(), preview);
+            assertEquals(1, scene.views.current().size());
+            assertTrue(PortalViews.futureTravelViews(scene.views.current().getFirst()).isEmpty());
+        }
+    }
+
+    @Test
+    public void localReturnCameraIsPreparedOnApproachAndReusedAcrossPrediction() {
+        try (Scene scene = new Scene()) {
+            var forward = localArm(geometry(0, false), 8);
+            var approach = scene.arm(forward);
+            var future = PortalViews.futureTravelViews(approach);
+            assertEquals("one prewarmed inverse without a second world", 1, future.size());
+            assertSame(future.getFirst(), PortalViews.futureTravelViews(scene.arm(forward)).getFirst());
+            scene.views.crossed(forward, scene.home, scene.home, true);
+            var returning = scene.views.follow(scene.home);
+            assertSame(future.getFirst(), returning);
+            assertTrue(PortalViews.futureTravelViews(returning).isEmpty());
+            var preview = new PortalViews.Crossing(returning.key(), scene.home, returning.surface(), returning.toDestination());
+            scene.views.frame(scene.home, new Vec3d(1, 65, 8.49), List.of(), false, true, List.of(), preview);
+            assertEquals(PortalViews.physicalCamera(approach), PortalViews.physicalCamera(crossing(scene.views)));
+            scene.views.frame(scene.home, new Vec3d(1, 65, 8.49), List.of(forward), false, true, List.of(), preview);
+            assertEquals(2, scene.views.current().size());
+            assertEquals(PortalView.Kind.ARM, scene.views.current().getFirst().kind());
+        }
+    }
+
+    @Test
+    public void localCrossingCanSeeBackBeforeTheReverseArmArrivesAndHandsOffOnlyOnce() {
+        try (Scene scene = new Scene()) {
+            var forward = localArm(geometry(0, false), 200);
+            PortalView source = scene.arm(forward);
+            scene.views.crossed(forward, scene.home, scene.home, true);
+            PortalView returning = scene.views.follow(scene.home);
+            assertNotNull("the first camera update precedes the reverse TravelBegin", returning);
+            assertSame(scene.home, returning.source());
+            assertSame(scene.home, returning.destination());
+            assertTrue(returning.surface().sameOpening(PortalSurface.of(reverseGeometry(false))));
+            assertFalse(scene.views.hasTraversalHistory());
+            Vec3d arrived = new Vec3d(1, 65, 200.49);
+            assertEquals(.49, returning.toDestination().point(arrived).z(), 1e-9);
+            var opposite = localArm(reverseGeometry(true), -200);
+            var options = new PortalViewSelection.Options(scene.home, 0, 3, 64, view -> true);
+            var camera = new PortalViewSelection.Camera(arrived, null, null, null, PortalViewSelection.Window.FULL, null, true);
+            for (int frame = 0; frame < 32; frame++) {
+                scene.views.frame(scene.home, arrived, List.of(forward, opposite), false, true, List.of(), null);
+                assertSame(source, scene.views.current().getFirst());
+                assertSame(returning, scene.views.follow(scene.home));
+                assertEquals(List.of(returning), PortalViewSelection.collect(List.of(), scene.views.current(), options, camera));
+            }
+            var reverse = localArm(reverseGeometry(false), -200);
+            scene.views.frame(scene.home, arrived, List.of(forward, reverse), false, true, List.of(), null);
+            assertNull(scene.views.follow(scene.home));
+            assertEquals(2, scene.views.current().size());
+            var authoritative = scene.views.current().getLast();
+            assertEquals(List.of(authoritative), PortalViewSelection.collect(List.of(), scene.views.current(), options, camera));
+            assertEquals(List.of(new PortalViews.CameraContinuation(returning, authoritative)), scene.views.takeCameraContinuations());
+            scene.views.frame(scene.home, arrived, List.of(forward, reverse), false, true, List.of(), null);
+            assertTrue(scene.views.takeCameraContinuations().isEmpty());
+        }
+    }
+
+    @Test
+    public void localHandoffCannotResurrectOneWayInvalidOrExpiredRoutes() {
+        try (Scene scene = new Scene()) {
+            var arm = localArm(geometry(0, false), 200);
+            when(arm.returnTraversable()).thenReturn(false);
+            scene.views.crossed(arm, scene.home, scene.home, true);
+            assertNull(scene.views.follow(scene.home));
+            when(arm.returnTraversable()).thenReturn(true);
+            when(arm.world()).thenReturn(travelWorld("minecraft:the_nether"));
+            scene.views.crossed(arm, scene.home, scene.home, true);
+            assertNull(scene.views.follow(scene.home));
+            when(arm.world()).thenReturn(travelWorld("minecraft:overworld"));
+            when(scene.home.getGameTime()).thenReturn(40L);
+            scene.views.crossed(arm, scene.home, scene.home, false);
+            assertEquals(1, scene.views.follow(scene.home).recursion());
+            when(scene.home.getGameTime()).thenReturn(41L);
+            assertNotNull(scene.views.follow(scene.home));
+            when(scene.home.getGameTime()).thenReturn(80L);
+            assertNull(scene.views.follow(scene.home));
+            scene.views.frame(scene.home, new Vec3d(1, 65, 200.49), List.of(), false, true, List.of(), null);
+            assertTrue(scene.views.current().isEmpty());
+            scene.views.crossed(arm, scene.home, scene.home, true);
+            scene.views.resetReturn(scene.home);
+            assertNull(scene.views.follow(scene.home));
+            scene.views.crossed(arm, scene.home, scene.home, true);
+            scene.views.frame(scene.home, EYE, List.of(), false, true, List.of(), null);
+            assertNull(scene.views.follow(scene.home));
+        }
+    }
+
+    @Test
+    public void localHandoffYieldsToRelinkingAndNeverContinuesAnUnrelatedCamera() {
+        try (Scene scene = new Scene()) {
+            var arm = localArm(geometry(0, false), 200);
+            scene.views.crossed(arm, scene.home, scene.home, true);
+            assertNotNull(scene.views.follow(scene.home));
+            var relink = localArm(reverseGeometry(false), 120);
+            scene.views.frame(scene.home, new Vec3d(1, 65, 200.49), List.of(relink), false, true, List.of(), null);
+            assertNull(scene.views.follow(scene.home));
+            assertEquals(1, scene.views.current().size());
+            assertEquals(translation(120), scene.views.current().getFirst().toDestination());
+            assertTrue(scene.views.takeCameraContinuations().isEmpty());
+        }
+    }
+
+    private static TravelMessage.TravelBegin localArm(ApertureDescriptor geometry, double dz) {
+        var arm = arm(UUID.randomUUID(), geometry);
+        when(arm.world()).thenReturn(travelWorld("minecraft:overworld"));
+        when(arm.returnTraversable()).thenReturn(true);
+        when(arm.sourceToDestination()).thenReturn(translation(dz));
+        return arm;
+    }
+
+    private static TravelMessage.TravelWorld travelWorld(String dimension) {
+        return new TravelMessage.TravelWorld(dimension, dimension, 0, false, false, 63, -64, 384);
     }
 
     @Test

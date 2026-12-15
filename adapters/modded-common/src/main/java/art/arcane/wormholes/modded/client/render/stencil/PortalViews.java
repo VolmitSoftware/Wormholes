@@ -22,7 +22,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +31,8 @@ import java.util.UUID;
 
 public final class PortalViews {
     public static final int DEFAULT_RECURSION = 3;
+    // A local route has no remote renderer to retire. Only bridge the brief gap before rearming.
+    private static final int LOCAL_RETURN_TICKS = 10;
     private static final double RETURN_VIEW_BLOCKS = 16.0D;
     private static final Vec3d ZERO = new Vec3d(0.0D, 0.0D, 0.0D);
 
@@ -45,8 +46,7 @@ public final class PortalViews {
     private final List<TraversalContinuation> traversalContinuations = new ArrayList<>();
     private final List<List<PortalView>> arrivalPaths = new ArrayList<>();
     private PortalView returning;
-    /** The view back through each tracked arm, built while the arm is approached so the crossing frame only adopts it. */
-    private final Map<PortalView, PortalView> preparedReturns = new IdentityHashMap<>();
+    private long localArrivalTick;
     private PortalView returnOrigin;
     private ClientLevel lastHome;
     private TraversalHistory traversalHistory;
@@ -65,7 +65,6 @@ public final class PortalViews {
         children.clear();
         streamKeys.clear();
         closeReturn();
-        preparedReturns.clear();
         continuations.clear();
         traversalContinuations.clear();
         arrivalPaths.clear();
@@ -95,6 +94,7 @@ public final class PortalViews {
             Similarity transform = arm.sourceToDestination();
             track(new ArmKey(arm.sourcePortal(), arm.sourceGeometry(), transform), PortalView.Kind.ARM, home, destination,
                 arm.sourceGeometry(), transform, recursion);
+            current.getLast().prepareReturn(arm.returnTraversable());
         }
         if (mirrors) {
             ClientViewSession session = WormholesClient.instance().session();
@@ -111,9 +111,8 @@ public final class PortalViews {
                 current.getLast().style(portal.style());
             }
         }
-        if (crossing != null && crossing.level() != home) {
-            track(new CrossingKey(enteredKey(crossing.key(), arms)), PortalView.Kind.CROSSING, crossing.level(), home, crossing.surface().through(crossing.toward()),
-                crossing.toward().inverse(), depth(crossing.surface().geometry(), recursion));
+        if (crossing != null) {
+            trackCrossing(home, crossing, arms, recursion);
         }
         coatArms(portals);
         keepReturn(home, eye, portals);
@@ -132,8 +131,28 @@ public final class PortalViews {
                 iterator.remove();
             }
         }
-        prepareReturns(home);
         lastHome = home;
+    }
+
+    /** A detached camera can cross the plane while the player is still on the original side. */
+    private void trackCrossing(ClientLevel home, Crossing crossing, Collection<TravelMessage.TravelBegin> arms, boolean recursion) {
+        Object entered = enteredKey(crossing.key(), arms);
+        PortalSurface exit = crossing.surface().through(crossing.toward());
+        if (crossing.level() == home) {
+            if (returning == null || !returning.key().equals(entered)) {
+                PortalView origin = views.get(entered);
+                if (origin == null || !live.contains(entered) || origin.preparedReturn() == null) {
+                    return;
+                }
+            }
+            for (PortalView view : current) {
+                if (view.kind() == PortalView.Kind.ARM && view.surface().sameOpening(exit)) {
+                    return;
+                }
+            }
+        }
+        track(new CrossingKey(entered), PortalView.Kind.CROSSING, crossing.level(), home, exit,
+            crossing.toward().inverse(), depth(crossing.surface().geometry(), recursion));
     }
 
     public List<PortalView> current() {
@@ -296,11 +315,17 @@ public final class PortalViews {
     }
 
     public static List<PortalView> futureTravelViews(PortalView approached) {
-        if (approached.source() == approached.destination()
-            || approached.kind() != PortalView.Kind.ARM && approached.kind() != PortalView.Kind.RETURN) {
+        if (approached.kind() != PortalView.Kind.ARM && approached.kind() != PortalView.Kind.RETURN) {
             return List.of();
         }
-        PortalView returning = returnView(approached);
+        PortalView returning = approached.preparedReturn();
+        if (approached.source() == approached.destination()) {
+            // CROSSING and RETURN already use the same physical camera. No second pipeline is needed.
+            return returning == null ? List.of() : List.of(returning);
+        }
+        if (returning == null) {
+            returning = returnView(approached);
+        }
         PortalView reverse = new PortalView(PortalView.Kind.CROSSING, new CrossingKey(approached.key()), approached.destination(),
             approached.source(), returning.surface(), returning.toDestination(), approached.recursion());
         if (approached.kind() == PortalView.Kind.RETURN) {
@@ -318,19 +343,28 @@ public final class PortalViews {
         }
         if (home != lastHome) {
             resetReturn(home);
+        } else if (returning != null && returning.destination() == home) {
+            long elapsed = home.getGameTime() - localArrivalTick;
+            if (elapsed < 0 || elapsed >= LOCAL_RETURN_TICKS) {
+                routeClosed(home);
+            }
         }
         return returning != null && returning.source() == home ? returning : null;
     }
 
     public void crossed(TravelMessage.TravelBegin arm, ClientLevel departed, ClientLevel home, boolean recursion) {
-        List<PortalView> previousRoots = List.copyOf(current);
-        Map<Object, List<PortalView>> previousChildren = new HashMap<>(children);
-        resetReturn(home);
-        if (arm == null || departed == null || home == null || departed == home || !arm.resident() || !arm.returnTraversable()
+        boolean local = departed == home;
+        if (arm == null || departed == null || home == null || !arm.returnTraversable()
             || !arm.sourceWorld().equals(departed.dimension().identifier().toString())
-            || residents.level(arm.levelHandle()) != home || ClientWorldLoader.residentRenderer(departed) == null) {
+            || (local ? arm.resident() || !arm.sourceWorld().equals(arm.world().dimension())
+                : !arm.resident() || residents.level(arm.levelHandle()) != home || ClientWorldLoader.residentRenderer(departed) == null)) {
+            resetReturn(home);
             return;
         }
+        // Local cameras retain their level and keys. Only a renderer swap needs a traversal snapshot.
+        List<PortalView> previousRoots = local ? List.of() : List.copyOf(current);
+        Map<Object, List<PortalView>> previousChildren = local ? Map.of() : Map.copyOf(children);
+        resetReturn(home);
         Similarity transform = arm.sourceToDestination();
         ArmKey key = new ArmKey(arm.sourcePortal(), arm.sourceGeometry(), transform);
         PortalView crossed = views.get(key);
@@ -340,11 +374,14 @@ public final class PortalViews {
             crossed = new PortalView(PortalView.Kind.ARM, key, departed, home, PortalSurface.of(arm.sourceGeometry()), transform,
                 recursionDepth);
         }
-        PortalView prepared = preparedReturns.remove(crossed);
-        returning = prepared != null ? prepared : returnView(crossed);
+        returning = crossed.takeReturn();
+        if (local) {
+            localArrivalTick = home.getGameTime();
+            return;
+        }
         returnOrigin = crossed;
         PortalView entered = uniqueCamera(crossed, previousRoots);
-        traversalHistory = new TraversalHistory(previousRoots, Map.copyOf(previousChildren), entered == null ? crossed : entered, returning);
+        traversalHistory = new TraversalHistory(previousRoots, previousChildren, entered == null ? crossed : entered, returning);
         if (entered != null) {
             captureArrival(new ArrayList<>(List.of(entered)), previousChildren);
         }
@@ -857,14 +894,19 @@ public final class PortalViews {
             return;
         }
         if (returning.source() != home || returning.surface().distance(eye) > RETURN_VIEW_BLOCKS
-            || ClientWorldLoader.residentRenderer(returning.destination()) == null || movedReturn(home, portals)) {
+            || returning.destination() != home && ClientWorldLoader.residentRenderer(returning.destination()) == null
+            || movedReturn(home, portals)) {
             closeReturn();
             invalidateHistory();
             return;
         }
         PortalView armed = armed(returning);
         if (armed != null) {
-            continueCameras(armed);
+            if (returning.destination() != home) {
+                continueCameras(armed);
+            } else if (sameCamera(returning, armed)) {
+                continuations.add(new CameraContinuation(returning, armed));
+            }
             closeReturn();
             return;
         }
@@ -888,7 +930,11 @@ public final class PortalViews {
     private PortalView armed(PortalView returning) {
         PortalView matched = null;
         for (PortalView view : current) {
-            if (view.kind() == PortalView.Kind.ARM && sameCamera(returning, view)) {
+            if (view.kind() != PortalView.Kind.ARM) continue;
+            if (returning.source() == returning.destination()) {
+                // A different target on this exact face supersedes the prediction too.
+                if (returning.surface().sameOpening(view.surface())) return view;
+            } else if (sameCamera(returning, view)) {
                 if (matched != null) {
                     return null;
                 }
@@ -964,18 +1010,7 @@ public final class PortalViews {
         returnOrigin = null;
     }
 
-    private void prepareReturns(ClientLevel home) {
-        preparedReturns.keySet().removeIf(arm -> views.get(arm.key()) != arm);
-        for (PortalView view : current) {
-            if (view.kind() == PortalView.Kind.ARM && view.destination() != home && !preparedReturns.containsKey(view)) {
-                PortalView prepared = returnView(view);
-                prepared.surface().resolve();
-                preparedReturns.put(view, prepared);
-            }
-        }
-    }
-
-    private static PortalView returnView(PortalView crossed) {
+    static PortalView returnView(PortalView crossed) {
         return new PortalView(PortalView.Kind.RETURN, new ReturnKey(crossed.key()), crossed.destination(), crossed.source(),
             crossed.surface().through(crossed.toDestination()), crossed.toDestination().inverse(), crossed.recursion());
     }

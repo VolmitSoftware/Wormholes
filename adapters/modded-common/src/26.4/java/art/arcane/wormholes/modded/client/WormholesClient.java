@@ -67,7 +67,7 @@ public final class WormholesClient {
     private volatile ClientViewSession session;
     private volatile ClientViewReceiver receiver;
     private ClientViewTick tick;
-    private Object attachedLevel;
+    private ClientLevel attachedLevel;
     private ClientLevelSurface attachedSurface;
     private final WormholesDebugScreen debugScreen = new WormholesDebugScreen(this::debugStatus, this::detailLines);
     private long ticks;
@@ -292,8 +292,14 @@ public final class WormholesClient {
             Minecraft minecraft = Minecraft.getInstance();
             ClientLevelSurface surface = new ClientLevelSurface(level, config.bulkWrite);
             tick.attach(level, surface, new ClientLevelScene(level, minecraft::getConnection));
+            ClientLevel previous = attachedLevel;
             attachedLevel = level;
             attachedSurface = surface;
+            // Roots in other dimensions are already prepared on their landing level. When both
+            // levels share a dimension, their scenes still point to the outgoing copy until a tick.
+            if (previous != null && previous.dimension().equals(level.dimension()) && session.active()) {
+                meshViews.update(session, level, seamlessTravel::landing);
+            }
         }
     }
 
