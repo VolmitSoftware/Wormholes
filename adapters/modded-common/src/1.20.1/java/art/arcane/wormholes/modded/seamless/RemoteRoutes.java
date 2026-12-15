@@ -151,7 +151,7 @@ public final class RemoteRoutes implements AutoCloseable {
             return sendable ? HandOverColumn.SEND : HandOverColumn.NONE;
         }
         if (current) {
-            return sendable ? HandOverColumn.NONE : HandOverColumn.HOLD;
+            return HandOverColumn.HOLD;
         }
         return sendable ? HandOverColumn.REFRESH : HandOverColumn.HOLD_STALE;
     }
@@ -813,14 +813,18 @@ public final class RemoteRoutes implements AutoCloseable {
     }
 
     private static void deliverColumn(ServerPlayer player, RemoteRoute forward, HeldChunks held, long key, long now) {
+        // A chunk can start ticking before its readiness callback runs. A late
+        // callback must not put an inherited column back in the first-send queue.
+        boolean current = forward.stream().delivered(key);
         ServerLevel level = forward.level();
-        ChunkHolder holder = ((SeamlessChunkMapAccess) level.getChunkSource().chunkMap).wormholesVisibleChunk(key);
+        ChunkHolder holder = current ? null : ((SeamlessChunkMapAccess) level.getChunkSource().chunkMap).wormholesVisibleChunk(key);
         LevelChunk ready = holder == null ? null : holder.getTickingChunk();
-        HandOverColumn column = handOverColumn(forward.stream().present(key), forward.stream().delivered(key), ready != null);
+        HandOverColumn column = handOverColumn(current || forward.stream().present(key), current, ready != null);
         if (column == HandOverColumn.SEND) {
             ((SeamlessChunkMapAccess) level.getChunkSource().chunkMap).wormholesPlayerLoadedChunk(player, new MutableObject<>(), ready);
         } else if (column == HandOverColumn.REFRESH) {
             player.connection.send(new ClientboundLevelChunkWithLightPacket(ready, level.getLightEngine(), null, null));
+            held.hold(key, now);
         } else if (column == HandOverColumn.HOLD) {
             held.hold(key, now);
         } else if (column == HandOverColumn.HOLD_STALE) {

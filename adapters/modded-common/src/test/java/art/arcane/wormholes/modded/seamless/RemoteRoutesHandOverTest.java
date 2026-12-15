@@ -12,8 +12,8 @@ public class RemoteRoutesHandOverTest {
     }
 
     @Test
-    public void aDeliveredCurrentColumnStaysOnTheClient() {
-        assertEquals(RemoteRoutes.HandOverColumn.NONE, RemoteRoutes.handOverColumn(true, true, true));
+    public void aCurrentColumnSurvivesALateReadyCallbackEvenWhenAlreadySendable() {
+        assertEquals(RemoteRoutes.HandOverColumn.HOLD, RemoteRoutes.handOverColumn(true, true, true));
         assertEquals(RemoteRoutes.HandOverColumn.HOLD, RemoteRoutes.handOverColumn(true, true, false));
     }
 

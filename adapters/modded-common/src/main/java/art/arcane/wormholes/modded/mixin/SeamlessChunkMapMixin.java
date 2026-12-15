@@ -48,6 +48,9 @@ public abstract class SeamlessChunkMapMixin {
         target = "Lnet/minecraft/server/level/ServerPlayer;setChunkTrackingView(Lnet/minecraft/server/level/ChunkTrackingView;)V"))
     private void wormholesKeepDeliveredView(ServerPlayer player, ChunkTrackingView view, Operation<Void> original) {
         if (!moving(player)) {
+            // The connection survives an ordinary respawn. Its previous level's held
+            // coordinates must not suppress first sends in the new world.
+            ((HeldChunkSender) player.connection.chunkSender).wormholesHeldChunks().clear();
             original.call(player, view);
         }
     }
