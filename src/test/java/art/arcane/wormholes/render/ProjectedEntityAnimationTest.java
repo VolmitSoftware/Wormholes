@@ -26,7 +26,7 @@ import art.arcane.wormholes.platform.QueuedOpticsScheduler;
 
 final class ProjectedEntityAnimationTest {
     @ParameterizedTest
-    @EnumSource(value = ServerVersion.class, names = {"V_26_1_2", "V_26_2", "V_26_3", "V_26_4"})
+    @EnumSource(value = ServerVersion.class, names = {"V_26_1_2", "V_26_2", "V_26_3", "V_26_4", "V_26_4_1"})
     void bothHandsAndHurtSerializeForProjectedPlayersAndMobs(ServerVersion version) {
         ProjectedEntityPacketRecorder recorder = ProjectedEntityPacketRecorder.install();
         recorder.serverVersion(version);
@@ -82,7 +82,7 @@ final class ProjectedEntityAnimationTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = ServerVersion.class, names = {"V_26_1_2", "V_26_2", "V_26_3", "V_26_4"})
+    @EnumSource(value = ServerVersion.class, names = {"V_26_1_2", "V_26_2", "V_26_3", "V_26_4", "V_26_4_1"})
     void nonLivingProjectionsDoNotReceiveLivingAnimations(ServerVersion version) {
         ProjectedEntityPacketRecorder recorder = ProjectedEntityPacketRecorder.install();
         recorder.serverVersion(version);

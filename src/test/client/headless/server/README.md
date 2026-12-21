@@ -1,22 +1,22 @@
 # Movable portal server regression
 
-This test runs against the packaged Fabric 26.4 mod on a dedicated server. Two
+This test runs against the packaged Fabric 26.4.1 mod on a dedicated server. Two
 embedded players use the server's ClientView negotiation and packet codecs.
 No game client, window, sound device or external player account is needed.
 
 From the Wormholes checkout, build the production mod and test mod together.
 
 ```sh
-./gradlew -p adapters/fabric -PminecraftVersion=26.4 \
+./gradlew -p adapters/fabric -PminecraftVersion=26.4.1 \
   -I "$PWD/src/test/client/headless/server/compile.gradle" \
   :verifyModdedArtifact :motionProbeJar
 ```
 
-1. Create an isolated, disposable Fabric 26.4 server through ServerMultiplexor.
+1. Create an isolated, disposable Fabric 26.4.1 server through ServerMultiplexor.
    Use a fresh flat world, a free loopback port and zero spawn protection.
    The probe changes blocks, creates portals and grants the simulated players
    test permissions. Keep it out of regular worlds and distribution jars.
-2. From `adapters/fabric/build/26.4`, copy the Wormholes jar in `libs/` and
+2. From `adapters/fabric/build/26.4.1`, copy the Wormholes jar in `libs/` and
    `motionProbe/motion-probe.jar` to the instance's `mods/` directory.
    Create an empty `motion-probe.enabled` file in the instance root.
    Run this procedure twice with separate fresh worlds. Leave the exit in

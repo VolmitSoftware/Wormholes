@@ -32,7 +32,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
-/** Measures the packaged Fabric 26.4 view planner with moving cameras, without a game, graphics API or server. */
+/** Measures the packaged Fabric 26.4.1 view planner with moving cameras, without a game, graphics API or server. */
 public final class ReflectionBench {
     private static final ThreadMXBean METER = (ThreadMXBean) ManagementFactory.getThreadMXBean();
     private static final ObjenesisStd ALLOCATE = new ObjenesisStd();

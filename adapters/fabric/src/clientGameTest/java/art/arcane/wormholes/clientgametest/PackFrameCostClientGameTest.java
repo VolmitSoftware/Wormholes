@@ -37,7 +37,7 @@ public final class PackFrameCostClientGameTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {
         if (!context.computeOnClient(client -> PackFrameCostTap.supported())) {
-            throw new AssertionError("pack frame cost exists on Minecraft 26.4 only");
+            throw new AssertionError("pack frame cost exists on Minecraft 26.4.1 only");
         }
         if (!Boolean.getBoolean("wormholes.test.packFrameCost")) {
             throw new AssertionError("run with --jvm-arg=-Dwormholes.test.packFrameCost=true");

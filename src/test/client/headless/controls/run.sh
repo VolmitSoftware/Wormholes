@@ -12,7 +12,7 @@ jars="$(realpath "$3"):$(realpath "$2")"
 export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Djava.awt.headless=true -Dapple.awt.UIElement=true"
 cd "$probe/../../../../.."
 # Resolve Mixin and ASM once. The supplied client jar must precede the development game classes.
-./gradlew --offline -p adapters/fabric -PminecraftVersion=26.4 -PrendererScratch="$scratch" -I "$probe/../renderer.gradle" :rendererClasspath
+./gradlew --offline -p adapters/fabric -PminecraftVersion=26.4.1 -PrendererScratch="$scratch" -I "$probe/../renderer.gradle" :rendererClasspath
 cd "$scratch"
 jdk="$(cat javaHome)"
 cp="$jars:$(cat classpath)"

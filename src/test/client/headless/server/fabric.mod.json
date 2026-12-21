@@ -11,6 +11,6 @@
   },
   "depends": {
     "wormholes": "*",
-    "minecraft": "26.4"
+    "minecraft": "26.4.1"
   }
 }

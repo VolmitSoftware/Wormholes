@@ -6,7 +6,7 @@ import com.google.gson.JsonObject;
 import java.util.List;
 import java.util.Set;
 
-/** Metal Shaders runs on the 26.4 client only; this target has no compiles or GPU timeline to read. */
+/** Metal Shaders runs on the 26.4.1 client only; this target has no compiles or GPU timeline to read. */
 final class MetalBenchTap {
     private MetalBenchTap() {
     }

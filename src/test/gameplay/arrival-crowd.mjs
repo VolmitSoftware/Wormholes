@@ -4,10 +4,10 @@ import { ClientViewPeer, loadHarnessModule } from './support/clientview-client.m
 import { CHANNEL, capabilitySet, decodeS2C, hasCapability, peekType } from './support/clientview-codec.mjs'
 
 // Only packet peers are created. A simulated RENDER reply checks the server's claim path.
-function connect(server, index, fail) {
+function connect(server, version, index, fail) {
   const username = 'WhLand' + index
   const client = loadHarnessModule('minecraft-protocol').createClient({
-    host: server.host, port: server.port, username, auth: 'offline', version: '26.4'
+    host: server.host, port: server.port, username, auth: 'offline', version
   })
   const peer = new ClientViewPeer({
     caps: capabilitySet('PLATES', 'MESH_RENDER', 'DEST_LIGHT', 'CONFIG_PHASE', 'ARRIVAL_PREPARATION'),
@@ -97,7 +97,7 @@ export default {
   async run(context) {
     const count = Number(process.env.WORMHOLES_VIEWERS ?? 128)
     assert.equal(context.server.host, '127.0.0.1')
-    assert.equal(context.bot.version, '26.4')
+    assert.ok(['26.4', '26.4.1'].includes(context.bot.version))
     assert.ok(Number.isInteger(count) && count > 0)
     const viewers = []
     const result = context.report.arrivalCrowd = { count, rounds: [] }
@@ -119,7 +119,7 @@ export default {
       await context.command('/gamerule minecraft:locator_bar false', /locator_bar/i)
       for (let index = 0; index < count; index++) {
         if (failure) throw failure
-        viewers.push(connect(context.server, index, fail))
+        viewers.push(connect(context.server, context.bot.version, index, fail))
         await context.sleep(120)
         if (index % 8 === 7) await wait(v => v.ready && v.peer.settled(), 'negotiation')
       }

@@ -3,13 +3,13 @@ import { ClientViewPeer, loadHarnessModule } from './clientview-client.mjs'
 import { observeMarker } from './crowd-marker.mjs'
 import { CHANNEL, brickCellId, brickCellIndex, capabilitySet } from './clientview-codec.mjs'
 
-// Run only on an isolated Paper 26.4 instance with the horizontal fixture installed.
+// Run only on an isolated Paper 26.4 or 26.4.1 instance with the horizontal fixture installed.
 // These protocol peers acknowledge terrain but never create game windows or audio devices.
 function connect(server, index, mesh, onError) {
   const protocol = loadHarnessModule('minecraft-protocol')
-  const data = loadHarnessModule('minecraft-data')('26.4')
+  const data = loadHarnessModule('minecraft-data')(server.version)
   const username = 'WhCrowd' + (Number(process.env.WORMHOLES_VIEWER_OFFSET ?? 0) + index)
-  const client = protocol.createClient({ host: server.host, port: server.port, username, auth: 'offline', version: '26.4' })
+  const client = protocol.createClient({ host: server.host, port: server.port, username, auth: 'offline', version: server.version })
   const viewer = { client, username, ready: false, staged: false, bytes: 0, packets: 0, updates: 0, markers: new Map() }
   const peer = mesh && new ClientViewPeer({
     caps: capabilitySet('PLATES', 'MESH_RENDER', 'DEST_LIGHT', 'CONFIG_PHASE'),

@@ -71,9 +71,9 @@ def fixture(game, side, name, benchmark, metal=False, door=False, native=False, 
                 mixins("probe.mixins.json", "prism.probes", probes)
             elif walk in EDIT_SCENES:
                 mixins("probe.mixins.json", "prism.probes", ["FogProbe"])
-            elif MC == "26.4" and walk in ("frame", "local-frame", "snap", "stress"):
+            elif MC == "26.4.1" and walk in ("frame", "local-frame", "snap", "stress"):
                 mixins("probe.mixins.json", "prism.probes", ["BodyProbe", "FrameProbe"])
-            elif MC == "26.4" and not door:
+            elif MC == "26.4.1" and not door:
                 effects = ["SoundProbe", "ChestProbe", "DebrisProbe"]
                 mixins("probe.mixins.json", "prism.probes", effects + (["ColdArrivalProbe"] if metal else []))
             elif metal and not door:
@@ -82,7 +82,7 @@ def fixture(game, side, name, benchmark, metal=False, door=False, native=False, 
             jar.writestr(f"prism/{walk}", "")
             if walk == "stress":
                 jar.writestr("prism/frame", "")
-        elif MC == "26.4" and not door and not benchmark:
+        elif MC == "26.4.1" and not door and not benchmark:
             jar.writestr("prism/interaction", "")
         if door:
             jar.writestr("prism/door", "")
@@ -130,7 +130,7 @@ def configure_server(server, mod, benchmark, door, walk=None):
     player = uuid.UUID(bytes=hashlib.md5(b"OfflinePlayer:PrismProbe").digest(), version=3)
     (server / "whitelist.json").write_text(json.dumps([{"name": "PrismProbe", "uuid": str(player)}]))
     shutil.copy2(mod, server / "mods/Wormholes.jar")
-    if door or MC == "26.4" and not benchmark:
+    if door or MC == "26.4.1" and not benchmark:
         (server / "ops.json").write_text(json.dumps([{"name": "PrismProbe", "uuid": str(player), "level": 4, "bypassesPlayerLimit": False}]))
     fixture(server, "server", "PortalRoom", benchmark, door=door, walk=walk)
 
@@ -138,7 +138,7 @@ def configure_server(server, mod, benchmark, door, walk=None):
 def prepare_client(profile, port, backend, mod, benchmark, source, pack, door, metal_jar, walk=None):
     game = profile / "minecraft"
     components = owner_instance.instance_versions(source)
-    if MC != "26.4":
+    if MC != "26.4.1":
         components.update({"net.minecraft": MC, "net.fabricmc.intermediary": MC,
                            "org.lwjgl3": "3.4.3" if MC == "26.3" else "3.4.1"})
     entries, metadata = prism_runtime.classpath(components)
@@ -156,7 +156,7 @@ def prepare_client(profile, port, backend, mod, benchmark, source, pack, door, m
         if benchmark == "paired":
             options.update(renderDistance="19", simulationDistance="9", guiScale="3", fov="0.5")
     exclusions = {"controlify": "physical controller prompts block unattended launch"}
-    if MC == "26.4" and backend != "native":
+    if MC == "26.4.1" and backend != "native":
         _, manifest = owner_instance.prepare(game, game / "mods", options, pack, exclusions, source)
         environment = manifest["environment"]
         if pack:
@@ -345,7 +345,7 @@ def check_walk_images(report, backend):
             if floor < 500:
                 raise RuntimeError(f"Missing diamond floor in {name} ({floor} pixels)")
 
-    if MC == "26.4":
+    if MC == "26.4.1":
         # Sample only the face of the stone, excluding the outline. Compare two stages
         # relative to the lit stone in each frame to tolerate different shader exposure.
         def cracks(name):
@@ -489,7 +489,7 @@ def run_client(profile, launch, backend, report, benchmark, pack, door, walk=Non
         check_linked_images(report, backend, walk, evidence)
         return
     if walk:
-        if MC == "26.4":
+        if MC == "26.4.1":
             if not re.search(r"PRISMCHECK frames=[1-9]\d* bodies=\d+ close=0\b", evidence):
                 raise RuntimeError("Missing frame evidence or a first-person avatar overlapped the camera")
             if "PRISMCHECK mirrors loaded=true" not in evidence:
@@ -544,7 +544,7 @@ def run_client(profile, launch, backend, report, benchmark, pack, door, walk=Non
     for name in ["before", "after", "walk10", "arrival", "settled", "water", "sky", "settled2", "settled3", "settled4", "settled5"]:
         if not (report / f"{backend}-{name}.png").exists():
             raise RuntimeError(f"Missing {name} screenshot")
-    if MC == "26.4":
+    if MC == "26.4.1":
         if backend == "opengl":
             check_shader_reload(client_log, pack)
         check_interaction_effects(evidence, backend)
@@ -576,7 +576,7 @@ def main():
     scene.add_argument("--recursive", dest="benchmark", action="store_const", const="recursive", help="Time a link looking back through itself")
     scene.add_argument("--benchmark", action="store_const", const="benchmark", help="Time zero, one and three visible portals")
     scene.add_argument("--benchmark-sky", dest="benchmark", action="store_const", const="sky", help="Time the same gallery with the sky visible behind each pillar")
-    parser.add_argument("--minecraft-version", choices=["26.1.2", "26.2", "26.3", "26.4"], default="26.4")
+    parser.add_argument("--minecraft-version", choices=["26.1.2", "26.2", "26.3", "26.4.1"], default="26.4.1")
     parser.add_argument("--prebuilt", type=Path, help="Fabric build directory containing compilePrismCheck and shadowJar outputs")
     parser.add_argument("--metal-jar", type=Path, help="Metal Shaders distribution for 26.3")
     parser.add_argument("--jar", type=Path, help="Check a previously built distribution with the current fixture")
@@ -589,28 +589,28 @@ def main():
     early = MC in ("26.1.2", "26.2")
     if args.repeat_turns and (args.benchmark != "paired" or args.gpu_times):
         parser.error("--repeat-turns requires --paired without --gpu-times")
-    if args.benchmark == "paired" and MC != "26.4":
-        parser.error("--paired requires 26.4")
+    if args.benchmark == "paired" and MC != "26.4.1":
+        parser.error("--paired requires 26.4.1")
     if args.portal_scale is not None and not (args.opengl and args.benchmark == "paired" and 0.5 <= args.portal_scale <= 1):
         parser.error("--portal-scale requires --opengl --paired and a scale from 0.5 to 1")
     if (args.plain_metal or args.gpu_times) and not (args.metal and args.benchmark == "paired"):
         parser.error("--plain-metal and --gpu-times require --metal --paired")
-    if args.benchmark == "mirrors" and (MC != "26.4" or not (args.sodium or args.metal)):
-        parser.error("--mirrors requires 26.4 with --metal or --sodium")
+    if args.benchmark == "mirrors" and (MC != "26.4.1" or not (args.sodium or args.metal)):
+        parser.error("--mirrors requires 26.4.1 with --metal or --sodium")
     if args.benchmark == "recursive" and not args.sodium:
         parser.error("--recursive requires --sodium")
-    if args.sodium and (MC != "26.4" or args.shader_pack):
-        parser.error("--sodium requires 26.4 without a shader pack")
+    if args.sodium and (MC != "26.4.1" or args.shader_pack):
+        parser.error("--sodium requires 26.4.1 without a shader pack")
     if early and (args.metal or args.shader_pack):
         parser.error("26.1.2 and 26.2 use their built-in OpenGL renderer")
     if MC == "26.3" and not (args.metal and args.metal_jar and args.metal_jar.is_file()):
         parser.error("26.3 requires --metal and a matching --metal-jar")
     if args.metal_jar and MC != "26.3":
         parser.error("--metal-jar is only used with 26.3")
-    if args.walk in EDIT_SCENES and (MC != "26.4" or not (args.sodium or args.native)):
-        parser.error("--linked, --nearby and --shore require --sodium or --native on 26.4")
-    if args.native and (args.shader_pack or args.benchmark and MC != "26.4"):
-        parser.error("--native requires no shader pack and benchmarks require 26.4")
+    if args.walk in EDIT_SCENES and (MC != "26.4.1" or not (args.sodium or args.native)):
+        parser.error("--linked, --nearby and --shore require --sodium or --native on 26.4.1")
+    if args.native and (args.shader_pack or args.benchmark and MC != "26.4.1"):
+        parser.error("--native requires no shader pack and benchmarks require 26.4.1")
     if args.metal and args.shader_pack:
         parser.error("--shader-pack requires Iris")
     source = args.source or SOURCE
@@ -630,8 +630,8 @@ def main():
         print("Iris pack", pack.name)
     door = args.door
     benchmark = args.benchmark
-    if owner_instance.instance_versions(source)["net.minecraft"] != "26.4":
-        raise ValueError("Expected a 26.4 Prism profile as the template")
+    if owner_instance.instance_versions(source)["net.minecraft"] != "26.4.1":
+        raise ValueError("Expected a 26.4.1 Prism profile as the template")
     gametest.quiet_agent()
     if not args.prebuilt:
         with gametest.build_lock(ROOT / "adapters/fabric", MC):
@@ -700,7 +700,7 @@ def main():
                     raise RuntimeError(f"Unexpected linked edits on the server: {edits}")
             if benchmark or door or args.walk:
                 continue
-            if MC == "26.4":
+            if MC == "26.4.1":
                 markers = ("PRISM_SKIN", "PRISM_CONTEXT", "PRISM_DENIED", "PRISM_REMOTE_MINE", "PRISM_MENU", "PRISM_OFFHAND", "PRISM_ENTITY", "PRISM_PICK",
                            "PRISM_FILL", "PRISM_EMPTY", "PRISM_CRAFTING")
                 events = log(server)[start:]

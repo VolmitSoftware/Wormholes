@@ -19,7 +19,7 @@ public final class GlCheck {
     private int samples;
 
     GlCheck(String version, ClassLoader resources) {
-        if (!List.of("1.20.1", "26.1.2", "26.2", "26.3", "26.4").contains(version)) {
+        if (!List.of("1.20.1", "26.1.2", "26.2", "26.3", "26.4.1").contains(version)) {
             throw new IllegalArgumentException("Unsupported Minecraft version " + version);
         }
         this.version = version;
@@ -136,7 +136,7 @@ public final class GlCheck {
         probe("layer", "scene_depth");
         probe("shadow", "shadow", "ALPHA_CUTOUT 0.1");
         probe("sky", "sky");
-        if (!version.equals("26.4")) return;
+        if (!version.equals("26.4.1")) return;
         probe("stencil_aperture", "stencil_aperture", "PORTAL_HISTORY");
         probe("composite", "composite", "PORTAL_MOTION");
         probe("composite", "composite", "PORTAL_DIRECT");

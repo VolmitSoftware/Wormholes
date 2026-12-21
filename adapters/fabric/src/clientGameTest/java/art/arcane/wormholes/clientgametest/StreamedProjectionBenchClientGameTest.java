@@ -102,7 +102,7 @@ public final class StreamedProjectionBenchClientGameTest implements FabricClient
     @Override
     public void runTest(ClientGameTestContext context) {
         if (!context.computeOnClient(minecraft -> StreamedBenchTap.supported())) {
-            throw new AssertionError("streamed projection counters exist on Minecraft 26.4 only");
+            throw new AssertionError("streamed projection counters exist on Minecraft 26.4.1 only");
         }
         List<Integer> counts = counts(System.getProperty("wormholes.streamedBench.counts", "1,4,16,64"));
         int frames = Integer.getInteger("wormholes.streamedBench.frames", 120);
@@ -143,7 +143,7 @@ public final class StreamedProjectionBenchClientGameTest implements FabricClient
             connection.waitForChunksRender();
             Path output = context.computeOnClient(minecraft -> minecraft.gameDirectory.toPath().resolve("streamed-bench"));
             JsonObject report = new JsonObject();
-            report.addProperty("minecraft", "26.4");
+            report.addProperty("minecraft", "26.4.1");
             JsonObject device = new JsonObject();
             for (Map.Entry<String, String> entry : context.computeOnClient(minecraft -> StreamedBenchTap.device()).entrySet()) {
                 device.addProperty(entry.getKey(), entry.getValue());

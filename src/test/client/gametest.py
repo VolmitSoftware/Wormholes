@@ -25,7 +25,7 @@ VANILLA_PREPARATION_MIXINS = "wormholes_vanilla_preparation_clientgametest.mixin
 QA_WORKSPACE: Path = next(parent for parent in ROOT.parents if (parent / "ServerMultiplexor").is_dir()) / "ServerMultiplexor/.multiplexor/qa"
 SOUND_CATEGORIES: tuple[str, ...] = ("master", "music", "record", "weather", "block", "hostile", "neutral", "player", "ambient", "voice", "ui")
 HIDDEN_BRIDGE_MIXINS: frozenset[str] = frozenset({"WindowMixin", "MouseHandlerMixin", "InputConstantsMixin", "RenderSystemMixin"})
-VERSION_BRIDGE_MIXINS: dict[str, frozenset[str]] = {"26.4": frozenset({"WindowShowMixin", "MouseInputTypeMixin"})}
+VERSION_BRIDGE_MIXINS: dict[str, frozenset[str]] = {"26.4.1": frozenset({"WindowShowMixin", "MouseInputTypeMixin"})}
 # Tests that read OpenGL objects directly; Vulkan draws streamed views and has neither.
 OPENGL_ONLY_TESTS: dict[str, frozenset[str]] = {
     # PortalStencilResize asserts the main target's stencil attachment, which only the OpenGL stencil views use.

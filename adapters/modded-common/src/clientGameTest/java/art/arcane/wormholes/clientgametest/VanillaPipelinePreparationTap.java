@@ -308,7 +308,7 @@ public final class VanillaPipelinePreparationTap {
         boolean closed();
 
         /**
-         * The fixed products this version's bank holds; versions before 26.3 have no sky or scene depth product and only 26.4
+         * The fixed products this version's bank holds; versions before 26.3 have no sky or scene depth product and only 26.4.1
          * resamples a shader pack's depth.
          */
         default List<Key> keys() {

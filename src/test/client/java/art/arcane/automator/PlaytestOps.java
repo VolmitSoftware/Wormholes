@@ -145,7 +145,7 @@ final class PlaytestOps {
         client.reloadResourcePacks();
     }
 
-    /** Calls the 26.4 renderer's pack-view setter when present; reports the dimension pipeline counters either way. */
+    /** Calls the 26.4.1 renderer's pack-view setter when present; reports the dimension pipeline counters either way. */
     static String packViews(JsonObject input) {
         ClassLoader loader = PlaytestOps.class.getClassLoader();
         try {

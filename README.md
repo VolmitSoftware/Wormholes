@@ -64,7 +64,7 @@ walking out of range and back can replay them.
 
 ## Through-portal interactions
 
-With matching Fabric 26.4 builds on the client and server, aim through one
+With matching Fabric 26.4.1 builds on the client and server, aim through one
 open, linked portal within reach. Try mining, placing a block, using a bucket,
 opening a chest or using Pick Block. See the [Optics interaction guide](optics/INTERACTIONS.md)
 for supported views, validation and tests.

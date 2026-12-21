@@ -57,11 +57,11 @@ public class WormholesClientConfig {
     public double portalEdgeFeather = 0.0D;
     @ConfigDescription("Seconds over which the camera tilt left over from crossing a twisted or upside-down portal pair eases back to level, 0 to 2. 0 levels the camera at once.")
     public double cameraRollEaseSeconds = DEFAULT_CAMERA_ROLL_EASE_SECONDS;
-    @ConfigDescription("Shader pack view resolution, 0.5 to 1. Lower values trade detail for speed. Native OpenGL views on 26.4 return to full resolution as the opening fills the screen.")
+    @ConfigDescription("Shader pack view resolution, 0.5 to 1. Lower values trade detail for speed. Native OpenGL views on 26.4.1 return to full resolution as the opening fills the screen.")
     public double shadedViewScale = ViewResolution.DEFAULT_SHADED_SCALE;
     @ConfigDescription("Resolution of a portal or mirror seen through another, as a fraction of the view it is seen through, 0.25 to 1. Each level of nesting scales again, so deeper views cost less.")
     public double nestedViewScale = ViewResolution.DEFAULT_NESTED_SCALE;
-    @ConfigDescription("Streamed view path on Minecraft 26.4: merged draws every projection's terrain in place with one draw per layer; projection-table reads every projection from one shared table; per-projection gives each projection its own uniform blocks. Shader packs use per-projection.")
+    @ConfigDescription("Streamed view path on Minecraft 26.4.1: merged draws every projection's terrain in place with one draw per layer; projection-table reads every projection from one shared table; per-projection gives each projection its own uniform blocks. Shader packs use per-projection.")
     public String streamedViewPath = DEFAULT_STREAMED_VIEW_PATH.key();
 
     public static WormholesClientConfig load(Path configDirectory) {

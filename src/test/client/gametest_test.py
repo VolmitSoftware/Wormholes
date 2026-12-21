@@ -132,7 +132,7 @@ class OwnerInstanceTest(unittest.TestCase):
         instance: Path = root / "instance"
         game: Path = instance / "minecraft"
         (game / "mods").mkdir(parents=True)
-        (instance / "mmc-pack.json").write_text(json.dumps({"components": [{"uid": "net.minecraft", "version": "26.4"},
+        (instance / "mmc-pack.json").write_text(json.dumps({"components": [{"uid": "net.minecraft", "version": "26.4.1"},
                                                                          {"uid": "net.fabricmc.fabric-loader", "version": "0.20.1"}]}))
         fake_mod(game / "mods/sodium-fabric.jar", "sodium", "0.9.4")
         fake_mod(game / "mods/dynamic-fps.jar", "dynamic_fps", "3.11.11")
@@ -169,7 +169,7 @@ class OwnerInstanceTest(unittest.TestCase):
             game, jars, manifest = self.prepare(Path(directory))
             self.assertEqual(sorted(jar.name for jar in jars), ["Adapt.jar", "CrashAssistant.jar", "dynamic-fps.jar", "react.jar", "sodium-fabric.jar"])
             self.assertEqual(manifest["label"], "full owner list")
-            self.assertEqual((manifest["minecraft"], manifest["fabricLoader"]), ("26.4", "0.20.1"))
+            self.assertEqual((manifest["minecraft"], manifest["fabricLoader"]), ("26.4.1", "0.20.1"))
             self.assertEqual({entry["id"]: entry["version"] for entry in manifest["mods"]}["sodium"], "0.9.4")
             self.assertTrue(all(len(entry["sha256"]) == 64 for entry in manifest["mods"]))
             self.assertEqual(manifest["installedWormholes"]["file"], "Wormholes v3.1.5.jar")
@@ -295,23 +295,31 @@ class ShaderSuiteBackendTest(unittest.TestCase):
 
 class GradleCommandTest(unittest.TestCase):
     def test_fabric_gradle_command_leaves_workers_automatic(self) -> None:
-        command: list[str] = gametest.gradle_command(Path("/tmp/launch.init.gradle"), "26.4")
+        command: list[str] = gametest.gradle_command(Path("/tmp/launch.init.gradle"), "26.4.1")
         self.assertFalse(any(argument.startswith("--max-workers") for argument in command))
         self.assertIn("runClientGameTest", command)
-        self.assertIn("-PminecraftVersion=26.4", command)
+        self.assertIn("-PminecraftVersion=26.4.1", command)
 
     def test_fabric_gradle_command_uses_the_per_version_project_cache(self) -> None:
-        command: list[str] = gametest.gradle_command(Path("/tmp/launch.init.gradle"), "26.4")
-        self.assertEqual(command[command.index("--project-cache-dir") + 1], str(gametest.FABRIC / ".gradle/targets/26.4"))
+        command: list[str] = gametest.gradle_command(Path("/tmp/launch.init.gradle"), "26.4.1")
+        self.assertEqual(command[command.index("--project-cache-dir") + 1], str(gametest.FABRIC / ".gradle/targets/26.4.1"))
 
     def test_target_build_directory_matches_the_modded_artifact_layout(self) -> None:
         self.assertEqual(gametest.target_build_directory(gametest.FABRIC, "26.3"), gametest.FABRIC / "build")
-        self.assertEqual(gametest.target_build_directory(gametest.FABRIC, "26.4"), gametest.FABRIC / "build/26.4")
+        self.assertEqual(gametest.target_build_directory(gametest.FABRIC, "26.4.1"), gametest.FABRIC / "build/26.4.1")
 
     def test_platform_gradle_command_leaves_workers_automatic(self) -> None:
-        args: argparse.Namespace = argparse.Namespace(platform="neoforge", minecraft_version="26.4")
-        command: list[str] = platformtest.launch_command(args, Path("/tmp/launch.init.gradle"), {"loaders": {"neoforge": "26.4.0.4-beta"}})
+        args: argparse.Namespace = argparse.Namespace(platform="neoforge", minecraft_version="26.4.1")
+        target = gametest.version_manifest(args.minecraft_version)
+        command = platformtest.launch_command(args, Path("/tmp/launch.init.gradle"), target)
         self.assertFalse(any(argument.startswith("--max-workers") for argument in command))
+        self.assertIn("-PminecraftVersion=26.4.1", command)
+        self.assertIn("-PneoForgeVersion=" + target["loaders"]["neoforge"], command)
+
+    def test_hotfix_uses_the_existing_renderer_overlays(self) -> None:
+        self.assertIn("26.4.1", gametest.supported_versions())
+        self.assertNotIn("26.4", gametest.supported_versions())
+        self.assertEqual(["26.3", "26.4"], gametest.version_overlays("26.4.1"))
 
 
 class BuildLockTest(unittest.TestCase):
@@ -342,10 +350,10 @@ class BuildLockTest(unittest.TestCase):
 
 class ClientLaunchTest(unittest.TestCase):
     def test_snapshot_script_stops_before_loom_launches_the_client(self) -> None:
-        script: str = gametest.snapshot_script(Path("/tmp/run"), Path("/tmp/run/launch.json"), Path("/tmp/build/26.4/volmlib"))
+        script: str = gametest.snapshot_script(Path("/tmp/run"), Path("/tmp/run/launch.json"), Path("/tmp/build/26.4.1/volmlib"))
         self.assertIn("new File('/tmp/run')", script)
         self.assertIn("new File('/tmp/run/launch.json')", script)
-        self.assertIn("new File('/tmp/build/26.4/volmlib', relativePath)", script)
+        self.assertIn("new File('/tmp/build/26.4.1/volmlib', relativePath)", script)
         self.assertIn("task.useArgFile.set(false)", script)
         self.assertIn("throw new org.gradle.api.tasks.StopExecutionException()", script)
         self.assertIn("for (CommandLineArgumentProvider provider : task.argumentProviders)", script)
@@ -370,13 +378,13 @@ class BridgeMixinTest(unittest.TestCase):
             self.assertTrue(gametest.bridge_mixin_problems(self.bridge(Path(directory), base, required=False), "26.3"))
             self.assertTrue(gametest.bridge_mixin_problems(self.bridge(Path(directory), base[1:]), "26.3"))
 
-    def test_bridge_for_26_4_requires_show_and_input_type_mixins(self) -> None:
+    def test_bridge_for_26_4_1_requires_show_and_input_type_mixins(self) -> None:
         base: list[str] = ["WindowMixin", "MouseHandlerMixin", "InputConstantsMixin", "RenderSystemMixin"]
         with tempfile.TemporaryDirectory() as directory:
-            problems: list[str] = gametest.bridge_mixin_problems(self.bridge(Path(directory), base), "26.4")
+            problems: list[str] = gametest.bridge_mixin_problems(self.bridge(Path(directory), base), "26.4.1")
             self.assertTrue(any("WindowShowMixin" in problem for problem in problems))
             self.assertTrue(any("MouseInputTypeMixin" in problem for problem in problems))
-            self.assertEqual(gametest.bridge_mixin_problems(self.bridge(Path(directory), base + ["WindowShowMixin", "MouseInputTypeMixin"]), "26.4"), [])
+            self.assertEqual(gametest.bridge_mixin_problems(self.bridge(Path(directory), base + ["WindowShowMixin", "MouseInputTypeMixin"]), "26.4.1"), [])
 
 
 class FakeProcess:

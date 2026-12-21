@@ -290,7 +290,7 @@ def lwjgl_classpaths() -> list[str]:
     libraries: Path = Path(os.environ.get('PRISM_LIBRARIES', str(Path.home() / 'Library/Application Support/PrismLauncher/libraries')))
     metadata: Path = Path(os.environ.get('PRISM_META', str(libraries.parent / 'meta')))
     classpaths: list[str] = []
-    for game_version in ('26.2', '26.3', '26.4'):
+    for game_version in ('26.2', '26.3', '26.4.1'):
         game: dict = json.loads((metadata / 'net.minecraft' / (game_version + '.json')).read_text())
         lwjgl_version: str = next(entry['suggests'] for entry in game['requires'] if entry['uid'] == 'org.lwjgl3')
         component: dict = json.loads((metadata / 'org.lwjgl3' / (lwjgl_version + '.json')).read_text())
@@ -353,7 +353,7 @@ def run_quiet_agent_tests(java: str, javac: str) -> None:
 
 def main() -> int:
     version: str = os.environ.get('AUTOMATOR_MINECRAFT_VERSION', '26.3')
-    if version not in ('26.2', '26.3', '26.4'):
+    if version not in ('26.2', '26.3', '26.4.1'):
         raise ValueError('Unsupported client game version: ' + version)
     build: Path = BUILD / version if version != '26.3' else BUILD
     document: dict = json.loads((build / 'compile-classpath.json').read_text())

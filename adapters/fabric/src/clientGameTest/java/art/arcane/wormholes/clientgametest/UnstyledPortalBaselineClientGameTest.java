@@ -64,7 +64,7 @@ import static art.arcane.wormholes.clientgametest.NativeClientViewAssertions.run
  * the camera. Once without seamless travel and once with it and only the last two, per streamed view path and fixed camera pose, it records the
  * SHA-256 of the captured pixels and the range of every frame counter over a window of frames into
  * {@code screenshots/unstyled-baseline/baseline.json}, and fails unless two captures of one pose and the counter ranges of
- * two windows agree exactly, so the scene is proven static. Later runs compare against that file. Run by name on 26.4:
+ * two windows agree exactly, so the scene is proven static. Later runs compare against that file. Run by name on 26.4.1:
  * gametest.py UnstyledPortalBaseline.
  */
 public final class UnstyledPortalBaselineClientGameTest implements FabricClientGameTest {
@@ -109,11 +109,11 @@ public final class UnstyledPortalBaselineClientGameTest implements FabricClientG
     @Override
     public void runTest(ClientGameTestContext context) {
         if (!context.computeOnClient(minecraft -> StreamedBenchTap.supported())) {
-            throw new AssertionError("streamed projection counters exist on Minecraft 26.4 only");
+            throw new AssertionError("streamed projection counters exist on Minecraft 26.4.1 only");
         }
         Path output = context.computeOnClient(minecraft -> minecraft.gameDirectory.toPath().resolve("screenshots").resolve("unstyled-baseline"));
         JsonObject report = new JsonObject();
-        report.addProperty("minecraft", "26.4");
+        report.addProperty("minecraft", "26.4.1");
         JsonObject device = new JsonObject();
         context.computeOnClient(minecraft -> StreamedBenchTap.device()).forEach(device::addProperty);
         report.add("device", device);

@@ -42,7 +42,7 @@
  
  @ApiStatus.Internal
  public class PacketEventsEncoder extends ChannelOutboundHandlerAdapter {
-@@ -111,11 +112,24 @@
+@@ -128,11 +129,24 @@
      ) throws Exception {
          PacketSendEvent packetSendEvent = PacketEventsImplHelper.handleClientBoundPacket(
                  channel, user, player, buffer, autoProtocolTranslation, connectionState, clientListeners);
@@ -70,7 +70,7 @@
              });
          }
          return packetSendEvent;
-@@ -178,6 +192,13 @@
+@@ -195,6 +209,13 @@
  
                  ctx.write(msg, promise);
                  handled = true;

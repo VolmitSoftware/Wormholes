@@ -83,7 +83,7 @@ public final class PackEnvironmentClientGameTest implements FabricClientGameTest
     @Override
     public void runTest(ClientGameTestContext context) {
         if (!PackViewTap.supported()) {
-            System.out.println("WORMHOLES_PACK_ENVIRONMENT_SKIPPED pack-shaded views exist on Minecraft 26.4 only");
+            System.out.println("WORMHOLES_PACK_ENVIRONMENT_SKIPPED pack-shaded views exist on Minecraft 26.4.1 only");
             return;
         }
         ClientViewTestConfig.enable();

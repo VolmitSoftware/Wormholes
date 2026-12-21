@@ -69,7 +69,7 @@ public final class StreamedPathOverlapClientGameTest implements FabricClientGame
     @Override
     public void runTest(ClientGameTestContext context) {
         if (!context.computeOnClient(minecraft -> StreamedBenchTap.supported())) {
-            throw new AssertionError("streamed view paths exist on Minecraft 26.4 only");
+            throw new AssertionError("streamed view paths exist on Minecraft 26.4.1 only");
         }
         ClientViewTestConfig.enableSeamless(false);
         try (TestSingleplayerContext singleplayer = context.worldBuilder().create()) {

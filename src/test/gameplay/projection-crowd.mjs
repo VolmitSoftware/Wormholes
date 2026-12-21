@@ -2,9 +2,9 @@ import { availableParallelism } from 'node:os'
 import { dirname } from 'node:path'
 import { Worker } from 'node:worker_threads'
 
-function driver(server, fail) {
+function driver(server, version, fail) {
   const worker = new Worker(new URL('./support/crowd-worker.mjs', import.meta.url), {
-    workerData: { host: server.host, port: server.port },
+    workerData: { host: server.host, port: server.port, version },
     env: { ...process.env, WORMHOLES_MINEFLAYER_HARNESS: process.env.WORMHOLES_MINEFLAYER_HARNESS ?? dirname(process.argv[1]) }
   })
   let pending
@@ -35,7 +35,7 @@ export default {
     const count = Number(process.env.WORMHOLES_VIEWERS ?? 128)
     const mode = process.env.WORMHOLES_CROWD_MODE ?? 'vanilla'
     context.expect(Number.isInteger(count) && count > 0 && ['mesh', 'vanilla', 'mixed'].includes(mode), 'Valid viewer count and mode')
-    context.expect(context.server.host === '127.0.0.1' && context.bot.version === '26.4', 'Local Paper 26.4 fixture')
+    context.expect(context.server.host === '127.0.0.1' && ['26.4', '26.4.1'].includes(context.bot.version), 'Local Paper 26.4 or 26.4.1 fixture')
     const commands = process.env.WORMHOLES_COMMAND_EDITS === 'true'
     const single = process.env.WORMHOLES_COMMAND_EDITS === 'setblock'
     const settleMs = Number(process.env.WORMHOLES_SETTLE_MS ?? 3000)
@@ -142,7 +142,7 @@ export default {
       // Each peer decodes every nearby player's traffic. Scale the number of
       // event loops with the crowd, leaving CPU available to the test server.
       report.drivers = Math.min(availableParallelism(), Math.ceil(count / 32))
-      for (let i = 0; i < report.drivers; i++) drivers.push(driver(context.server, fail))
+      for (let i = 0; i < report.drivers; i++) drivers.push(driver(context.server, context.bot.version, fail))
       for (let i = 0; i < count; i++) {
         if (failure) throw failure
         drivers[(i + Math.floor(i / drivers.length)) % drivers.length].connect(i, mode === 'mesh' || (mode === 'mixed' && i % 2 === 1))

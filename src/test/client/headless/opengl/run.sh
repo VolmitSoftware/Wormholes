@@ -15,4 +15,4 @@ while (( $# )); do
 done
 export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Djava.awt.headless=true -Dapple.awt.UIElement=true"
 cd "$probe/../../../../.."
-./gradlew --offline -p adapters/fabric -PminecraftVersion=26.4 -PglScratch="$scratch" -I "$probe/compile.gradle" :portalGlCheck
+./gradlew --offline -p adapters/fabric -PminecraftVersion=26.4.1 -PglScratch="$scratch" -I "$probe/compile.gradle" :portalGlCheck

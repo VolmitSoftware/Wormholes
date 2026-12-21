@@ -2,7 +2,7 @@
 
 Build the standalone Fabric test mod with `bash src/test/client/build.sh` and run its focused validation with `python3 src/test/client/test.py`. The output is `build/client-automator/InstanceAutomator.jar`. The default game version is 26.3. Set `AUTOMATOR_MINECRAFT_VERSION=26.2` to build the GLFW/Blaze3D bridge into `build/client-automator/26.2/InstanceAutomator.jar`. Stop the owned client completely before replacing that file in its profile.
 
-The same build writes `build/client-automator/quiet-agent.jar`, one Java agent for every game version and loader. It rewrites the LWJGL bindings as they load, so no caller in the game, a loader or a mod can show, raise, focus or fullscreen the window, grab, warp, capture or hide the cursor, or enter relative mouse mode: those `SDLVideo`, `SDLMouse` and `GLFW` calls return without reaching the native library, and every SDL window is created hidden and unfocusable. `SDL_ShowCursor` stays real. The agent logs one `Quiet agent patched <class>: <methods>` line per binding class, names any listed method a binding lacks, and halts the JVM if it cannot patch a binding class. `gametest.py` and `platformtest.py` refuse to start without it and launch every client with it, all sound categories at 0, vsync off. A hidden bridge throws before the first window when `automator.quietAgent` is not `true`. `test.py` checks the agent offline against the LWJGL 3.4.1, 3.4.3 and 3.4.3-mojang bindings, then loads them under the agent and confirms it halts on a class it cannot patch. Set `AUTOMATOR_MINECRAFT_VERSION=26.4` for the 26.4 bridge: its `26.4/` overlay keeps the window hidden when 26.4 shows it after creation, leaves the cursor shown when the game switches to keyboard input, and adapts key events, widget visibility, sign line selection and framebuffer readback. Game versions without Prism metadata, such as 26.1.2, compile against the Loom cache.
+The same build writes `build/client-automator/quiet-agent.jar`, one Java agent for every game version and loader. It rewrites the LWJGL bindings as they load, so no caller in the game, a loader or a mod can show, raise, focus or fullscreen the window, grab, warp, capture or hide the cursor, or enter relative mouse mode: those `SDLVideo`, `SDLMouse` and `GLFW` calls return without reaching the native library, and every SDL window is created hidden and unfocusable. `SDL_ShowCursor` stays real. The agent logs one `Quiet agent patched <class>: <methods>` line per binding class, names any listed method a binding lacks, and halts the JVM if it cannot patch a binding class. `gametest.py` and `platformtest.py` refuse to start without it and launch every client with it, all sound categories at 0, vsync off. A hidden bridge throws before the first window when `automator.quietAgent` is not `true`. `test.py` checks the agent offline against the LWJGL 3.4.1, 3.4.3 and 3.4.3-mojang bindings, then loads them under the agent and confirms it halts on a class it cannot patch. Set `AUTOMATOR_MINECRAFT_VERSION=26.4.1` for the 26.4.1 bridge: its `26.4/` overlay keeps the window hidden when 26.4.1 shows it after creation, leaves the cursor shown when the game switches to keyboard input, and adapts key events, widget visibility, sign line selection and framebuffer readback. Game versions without Prism metadata, such as 26.1.2, compile against the Loom cache.
 
 The bridge accepts authenticated loopback requests at `POST /command`, with `X-Automator-Token` and a JSON `op`. Requests dispatch on the native game thread. Inspect `GET /state` for the active screen, visible widgets, cursor and pending input before the next interaction.
 
@@ -52,7 +52,7 @@ The default suite covers opposing horizon heights, all three supported rotation 
 
 `CrossingComposition` checks a lit destination wall in composed GPU frames immediately before travel and the first eight destination frames. Its singleplayer routes cover far and near same-dimension crossings, an Overworld-to-End crossing, and each return. Every sampled frame must retain the bright destination surface. Screenshots remain in the run's ignored evidence directory. Framebuffer readback adds cost, so use a separate run of `SeamlessSameDimension` for timing comparisons. Add `--jvm-arg=-Dwormholes.clientgametest.captureCrossingFrames=true` to other travel fixtures to retain four frames after each level change or large camera jump, including setup teleports.
 
-For a windowless check of the Fabric 26.4 terrain tracker, run `src/test/client/headless/terrain/run.sh /path/to/Wormholes.jar`. It applies the packaged mixins to the actual section tracker and chunk cache. It verifies player and world edits, both change buffers, mixed fresh and retained columns, and the Sodium terrain branch. The [dedicated server probe](headless/server/README.md) separately checks the positions, world transfers and terrain delivery across several portal types.
+For a windowless check of the Fabric 26.4.1 terrain tracker, run `src/test/client/headless/terrain/run.sh /path/to/Wormholes.jar`. It applies the packaged mixins to the actual section tracker and chunk cache. It verifies player and world edits, both change buffers, mixed fresh and retained columns, and the Sodium terrain branch. The [dedicated server probe](headless/server/README.md) separately checks the positions, world transfers and terrain delivery across several portal types.
 
 `ArrivalTerrain` walks four cross-dimension trips through a fully block-lit concrete room with vanilla ambient occlusion disabled. Source setup retains every sampled image and requires three consecutive passing images within 256 frames. The first eight actual destination main frames must show the expected red, green, blue and white landmarks, including the outer walls and ground beyond the departure approach aperture. The oracle reads original framebuffer colors and local contrast with unchanged thresholds; erased left-quarter, ground-half and full-frame copies must fail. It uses each actual exit side for the physical return approach and rejects respawns, corrections, loading screens or player replacement. Run it with shaders off and with the color-preserving Iris fixture pack on both game versions. Package that pack with `python3 -m zipfile -c .qa/arrival-shader/ArrivalTerrain.zip src/test/client/fixtures/arrival-shaders/shaders` after creating `.qa/arrival-shader/`, then select it with `--shader-pack .qa/arrival-shader/ArrivalTerrain.zip`. This pack tests first-frame terrain through Iris and does not test TAA, shadow appearance or the performance of a full shader pack. Other packs must preserve the declared colors and contrast; Complementary Unbound recolors these landmarks and fails source readiness, so it uses the separate DH, history and workload gates. Image readback and source readiness are separate from uncaptured performance measurement.
 
@@ -142,24 +142,24 @@ These controls operate real client UI. They do not insert synthetic chat message
 ## Windowless projection checks
 
 To check the portal wand against a packaged mod, run
-`src/test/client/headless/controls/run.sh fabric-26.4 /path/to/minecraft-client.jar /path/to/Wormholes.jar`.
+`src/test/client/headless/controls/run.sh fabric-26.4.1 /path/to/minecraft-client.jar /path/to/Wormholes.jar`.
 Use the matching loader and version for each target. Supply the intermediary
 Minecraft jar for Fabric 1.20.1 and the official development jar for Forge 1.20.1.
 The probe applies the packaged mixins to the keyboard, mouse, game and level
 renderer classes. It checks both attack handlers, use, tick, Shift, wheel input
 and the outline calls without starting Minecraft.
 
-Run the following from the repository root with Java 25 and the Prism 26.4 libraries cached locally.
+Run the following from the repository root with Java 25 and the Prism 26.4.1 libraries cached locally.
 
 ```sh
 python3.14 src/test/client/headless/compare.py previous.jar candidate.jar
 ```
 
-Use two packaged Fabric 26.4 jars. Pass `--libraries` to override the Prism library directory. The compiler needs the Minecraft jar for the camera type. At runtime the benchmark loads only the benchmark classes, Wormholes, JOML and fastutil. It opens no window, sound device or network connection.
+Use two packaged Fabric 26.4.1 jars. Pass `--libraries` to override the Prism library directory. The compiler needs the Minecraft jar for the camera type. At runtime the benchmark loads only the benchmark classes, Wormholes, JOML and fastutil. It opens no window, sound device or network connection.
 
 The benchmark reports median CPU time and allocated bytes for a group of three openings across 512 camera poses. Each jar runs four warmups and eight timed samples for each mask. The comparison checks coverage hashes and then tests all six directions near the eye plane and world border. It does not measure game FPS or GPU work.
 
-To compare mirror planning in packaged Fabric 26.4 jars, use the cached Gradle libraries and run
+To compare mirror planning in packaged Fabric 26.4.1 jars, use the cached Gradle libraries and run
 
 ```sh
 src/test/client/headless/reflections/run.sh previous.jar candidate.jar
@@ -207,7 +207,7 @@ Both probes use synthetic scenes without Minecraft, terrain, shader packs or pre
 
 These tests create a graphics window. The quiet agent requests a hidden, unfocused window at creation and suppresses later show calls. Use the windowless checks above when a native window is unacceptable.
 
-Use Java 25, FFmpeg, the quiet agent and the cached Fabric 26.4 dependencies. From the Wormholes root, run either walk or its benchmark.
+Use Java 25, FFmpeg, the quiet agent and the cached Fabric 26.4.1 dependencies. From the Wormholes root, run either walk or its benchmark.
 
 ```sh
 python3.14 src/test/client/prism_check.py --opengl
@@ -223,7 +223,7 @@ Each run builds the distribution jar, starts an isolated loopback Fabric server 
 
 Compare `before` with `after` for campfire smoke and removal of the note block. Compare `water` through the portal with `settled2` beside the same pool after crossing. Compare `sky` with `settled4` for cloud alignment and haze on the three trees. Metal checks for lost horizontal contrast in the sky when the post-crossing reference shows distinct clouds. Compare the `walk10`, `arrival` and `settled` screenshots in `build/reports/prism-check/` for stale geometry and lighting changes. The benchmark waits 130 ticks per scene and records 180 consecutive frame intervals with zero, one and three portals drawn. Iris repeats the three-portal scene with a 75% render scale. Run benchmarks separately for comparable median and 95th percentile frame times. These samples exclude shader startup and crossing frames.
 
-### First-person crossings on Fabric 26.4
+### First-person crossings on Fabric 26.4.1
 
 Run `python3.14 src/test/client/prism_check.py --sodium --frame` for a Nether crossing
 or use `--local-frame` for a linked pair in the Overworld. Both walks load an off-screen
@@ -232,9 +232,9 @@ the renderer submits the player or a mirror copy within 0.8 blocks of the first-
 camera in any view. It counts shadow map draws separately. Use `--metal` or `--native`
 to check the other renderers.
 
-Use `--stress` in place of `--frame` for six Nether round trips on 26.1.2 through 26.4. The player reverses immediately at each crossing while cycling through 40, 105 and 70 degrees of FOV. The test checks yaw, pitch, bounce timing and the final level. Only 26.4 checks for first-person body overlap.
+Use `--stress` in place of `--frame` for six Nether round trips on 26.1.2 through 26.4.1. The player reverses immediately at each crossing while cycling through 40, 105 and 70 degrees of FOV. The test checks yaw, pitch, bounce timing and the final level. Only 26.4.1 checks for first-person body overlap.
 
-### Facing mirrors on Fabric 26.4
+### Facing mirrors on Fabric 26.4.1
 
 Run `python3.14 src/test/client/prism_check.py --mirrors --sodium` and
 `python3.14 src/test/client/prism_check.py --mirrors --metal` to check both directions
@@ -243,7 +243,7 @@ the apparent height of the sky beyond the final mirror, and individual bright pi
 on the dark perimeter while the camera turns. The modded server setting
 `recursive-mirror-depth` defaults to six. The test uses that default.
 
-### Matched camera benchmark on Fabric 26.4
+### Matched camera benchmark on Fabric 26.4.1
 
 Run each command after the previous one exits to keep other test clients off the GPU.
 
@@ -263,7 +263,7 @@ For Metal with mcopt 2.0.3-alpha, append `--gpu-times` to either paired Metal co
 
 The probe times 480 consecutive client frame intervals after warmup for each stage. It reports the mean, median, 95th and 99th percentiles in milliseconds and the number of frames longer than 1/60 second. Divide 1000 by the mean to get average FPS. Each camera sweep covers the same angular path over the same frame count. The measurements include CPU work and GPU submission and exclude startup and crossing. Each run saves six screenshots and checks the three destination colors.
 
-The 26.4 fixture reports `history=<stage> draws=<count>` alongside each pair. This counts actual reprojected aperture draws during the timed frames only. For a three-opening stage, subtract the count from 1,440 to get the number of freshly drawn apertures. The harness rejects any history draws during an off stage or a sample composed entirely of history. The recursive fixture reports fresh trees and reprojected roots separately. A fresh tree must draw all three layers.
+The 26.4.1 fixture reports `history=<stage> draws=<count>` alongside each pair. This counts actual reprojected aperture draws during the timed frames only. For a three-opening stage, subtract the count from 1,440 to get the number of freshly drawn apertures. The harness rejects any history draws during an off stage or a sample composed entirely of history. The recursive fixture reports fresh trees and reprojected roots separately. A fresh tree must draw all three layers.
 
 These sweeps rotate around a fixed eye. The renderer can reuse the same sightlines until the next world tick, with a shorter lifetime for animated content. Translating the eye requires new destination geometry and lighting. Run the walk and stationary edit checks alongside timing runs to cover those paths.
 

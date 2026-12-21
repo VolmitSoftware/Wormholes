@@ -26,7 +26,7 @@ import java.util.UUID;
  * pipeline in Metal Shaders' failed set, and draws every view on every frame. A pipeline that fails to build under
  * Metal Shaders is built again on every request, so a failing portal sky turns each frame into N compiles. The view count
  * comes from {@code wormholes.metalCompile.views} (default 4), the window from {@code wormholes.metalCompile.frames}
- * (default 120). Needs Minecraft 26.4 and the Metal Shaders jar: gametest.py MetalPortalCompile --metal jar.
+ * (default 120). Needs Minecraft 26.4.1 and the Metal Shaders jar: gametest.py MetalPortalCompile --metal jar.
  */
 public final class MetalPortalCompileClientGameTest implements FabricClientGameTest {
     private static final Logger LOGGER = LoggerFactory.getLogger("WormholesClientGameTest");
@@ -38,7 +38,7 @@ public final class MetalPortalCompileClientGameTest implements FabricClientGameT
     @Override
     public void runTest(ClientGameTestContext context) {
         if (!context.computeOnClient(minecraft -> StreamedBenchTap.supported() && MetalBenchTap.installed())) {
-            throw new AssertionError("needs Minecraft 26.4 with Metal Shaders installed");
+            throw new AssertionError("needs Minecraft 26.4.1 with Metal Shaders installed");
         }
         int views = Integer.getInteger("wormholes.metalCompile.views", 4);
         int frames = Integer.getInteger("wormholes.metalCompile.frames", 120);

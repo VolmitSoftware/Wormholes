@@ -2,7 +2,7 @@ import art.arcane.wormholes.modded.client.world.ArrivalTerrainUpdates;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.LevelHeightAccessor;
 
-/** A packaged 26.4 arrival hook must see both world edits and player edits on the actual tracker. */
+/** A packaged 26.4.1 arrival hook must see both world edits and player edits on the actual tracker. */
 public final class ArrivalTerrainProbe {
     private static final String TARGET = "net.minecraft.client.SectionUpdateTracker";
 

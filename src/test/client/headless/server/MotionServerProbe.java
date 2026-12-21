@@ -59,7 +59,7 @@ import net.minecraft.world.phys.Vec3;
 
 import static art.arcane.wormholes.modded.clientview.MinecraftClientViewExtensions.CODEC;
 
-/** Test-only Fabric 26.4 mod. Install only on an isolated disposable server. */
+/** Test-only Fabric 26.4.1 mod. Install only on an isolated disposable server. */
 public final class MotionServerProbe implements ModInitializer {
     private static final Path ENABLE = Path.of("motion-probe.enabled");
     private static final Path PLACEMENT = Path.of("motion-probe.saved");

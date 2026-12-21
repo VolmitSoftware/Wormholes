@@ -1,4 +1,4 @@
-"""Compare two Fabric 26.4 jars without launching a game, graphics API or server."""
+"""Compare two Fabric 26.4.1 jars without launching a game, graphics API or server."""
 import argparse
 import os
 from pathlib import Path
@@ -32,7 +32,7 @@ def main():
         dependencies = [classes, args.libraries / "org/joml/joml/1.10.9/joml-1.10.9.jar",
                         args.libraries / "it/unimi/dsi/fastutil/8.5.19/fastutil-8.5.19.jar"]
         # The Camera constructor references Frustum. Only javac needs the Minecraft jar.
-        game = args.libraries / "com/mojang/minecraft/26.4/minecraft-26.4-client.jar"
+        game = args.libraries / "com/mojang/minecraft/26.4.1/minecraft-26.4.1-client.jar"
         classpath = os.pathsep.join(map(str, [args.after, game, *dependencies]))
         subprocess.run(["javac", "-proc:none", "-cp", classpath, "-d", classes,
                         Path(__file__).with_name("ProjectionBench.java")], check=True)

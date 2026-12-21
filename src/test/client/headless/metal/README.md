@@ -1,6 +1,6 @@
 # Offscreen portal checks on Apple Silicon
 
-Use a local Metal Shaders jar for Fabric 26.4, JDK 25, Swift with the macOS SDK, and a populated Fabric Gradle cache. Run from the Wormholes root.
+Use a local Metal Shaders jar for Fabric 26.4.1, JDK 25, Swift with the macOS SDK, and a populated Fabric Gradle cache. Run from the Wormholes root.
 
 ```sh
 src/test/client/headless/metal/run.sh /path/to/metal-2.0.3-alpha+mc26.4.jar
