@@ -25,6 +25,7 @@
   },
   "forgeLoaderRange": "[68,69)",
   "neoForgeRange": "[26.4.1.0-beta,26.5)",
+  "neoForgeDistantHorizonsFabricOnly": true,
   "renderDependencies": {
     "fabric": {
       "iris": "maven.modrinth:iris:nBF8yX1c",

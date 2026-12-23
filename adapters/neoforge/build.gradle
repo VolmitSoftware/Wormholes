@@ -96,6 +96,15 @@ List<String> irisRuntimeTestClasses = irisStandIn ? [
     'art.arcane.wormholes.modded.client.render.iris.IrisArrivalReadinessTest',
     'art.arcane.wormholes.modded.client.render.NativeRenderFixtures'
 ] : []
+boolean distantHorizonsFabricOnly = target['neoForgeDistantHorizonsFabricOnly'] == true
+// No NeoForge Distant Horizons build accepts this game version, so these run on Fabric only.
+List<String> distantHorizonsRuntimeTestClasses = distantHorizonsFabricOnly ? [
+    'art.arcane.wormholes.modded.client.render.dh.DhBlazeClipProgramsTest',
+    'art.arcane.wormholes.modded.client.render.dh.DhBlazeClipTransformationTest',
+    'art.arcane.wormholes.modded.client.render.dh.DhClipProgramsTest',
+    'art.arcane.wormholes.modded.client.render.dh.DhClipTransformationTest',
+    'art.arcane.wormholes.modded.client.render.dh.DhNativeMirrorHistoryTest'
+] : []
 
 sourceSets {
     main {
@@ -181,7 +190,11 @@ dependencies {
     } else {
         testImplementation(renderDependencies['iris']) { transitive = false }
     }
-    testImplementation(renderDependencies['distantHorizons']) { transitive = false }
+    if (distantHorizonsFabricOnly) {
+        testCompileOnly(renderDependencies['distantHorizons']) { transitive = false }
+    } else {
+        testImplementation(renderDependencies['distantHorizons']) { transitive = false }
+    }
     testImplementation(renderDependencies['sodium']) { transitive = false }
     implementation(project(':core'))
     bundle(project(':core'))
@@ -235,7 +248,8 @@ neoForge {
 
 tasks.named('test').configure {
     useJUnitPlatform()
-    for (String testClass : forgeCoveredClientTestClasses + clientTestClasses + irisRuntimeTestClasses) {
+    for (String testClass : forgeCoveredClientTestClasses + clientTestClasses + irisRuntimeTestClasses
+            + distantHorizonsRuntimeTestClasses) {
         exclude(testClass.replace('.', '/') + '*.class')
     }
     inputs.files(file('../../optics/src/test/resources/block-state-goldens.txt'),
