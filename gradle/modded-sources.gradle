@@ -3,7 +3,7 @@ import java.nio.file.Path
 
 List<String> overlays = (List<String>) (project.ext.minecraftTarget['overlays'] ?: [project.ext.minecraftTargetVersion])
 String loader = projectDir.name.replaceFirst(/-.*$/, '')
-File gravityRoot = file('../../optics-gravity/src')
+File gravityRoot = file('../../optics/gravity/src')
 sourceSets.main.java.srcDir(new File(gravityRoot, 'main/java'))
 sourceSets.main.java.srcDir(new File(gravityRoot, "${loader}/java"))
 sourceSets.main.resources.srcDir(new File(gravityRoot, 'main/resources'))

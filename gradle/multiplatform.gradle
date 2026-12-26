@@ -163,7 +163,7 @@ Closure<Void> configureModdedInputs = { Task task, String targetVersion, List<St
     task.dependsOn(moddedSharedLibraries)
     task.inputs.files(moddedSharedLibraries).withPropertyName('sharedLibraries').withNormalizer(ClasspathNormalizer)
     task.inputs.files(buildscript.configurations.classpath).withPropertyName('buildPlugins').withNormalizer(ClasspathNormalizer)
-    task.inputs.files(fileTree('core/src'), fileTree('optics/src'),
+    task.inputs.files(fileTree('core/src'), fileTree('optics/src'), fileTree('optics/gravity/src'),
         fileTree('src/main/resources/languages'), fileTree('src/main/resources/wormholes-pockets-pack/data'))
         .withPropertyName('sharedSources').withPathSensitivity(PathSensitivity.RELATIVE)
     task.inputs.files(file('build.gradle'), file('settings.gradle'), file('gradle.properties'),
