@@ -1,0 +1,26 @@
+/*
+ * Optics is built from the submodule optics/. Its version must equal the line `opticsVersion=` in the
+ * gradle.properties beside the `gradle` folder that holds this file.
+ */
+
+File wormholesDirectory = buildscript.sourceFile.parentFile.parentFile
+File opticsDirectory = new File(wormholesDirectory, 'optics')
+if (!new File(opticsDirectory, 'build.gradle').isFile()) {
+    throw new GradleException("The Optics submodule ${opticsDirectory.absolutePath} is empty. " +
+        "Run git submodule update --init in ${wormholesDirectory.absolutePath}.")
+}
+
+Closure<String> opticsVersionOf = { File propertiesFile ->
+    Properties properties = new Properties()
+    propertiesFile.withInputStream { InputStream input -> properties.load(input) }
+    properties.getProperty('opticsVersion')?.trim()
+}
+File expectedVersionFile = new File(wormholesDirectory, 'gradle.properties')
+File submoduleVersionFile = new File(opticsDirectory, 'gradle.properties')
+String expectedVersion = opticsVersionOf(expectedVersionFile)
+String submoduleVersion = opticsVersionOf(submoduleVersionFile)
+if (expectedVersion == null || expectedVersion != submoduleVersion) {
+    throw new GradleException("Optics versions differ: ${expectedVersionFile.absolutePath} has opticsVersion=${expectedVersion}, " +
+        "${submoduleVersionFile.absolutePath} has opticsVersion=${submoduleVersion}. " +
+        "Make the two lines equal, or move the submodule to the commit of version ${expectedVersion}.")
+}

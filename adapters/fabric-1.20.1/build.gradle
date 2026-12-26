@@ -6,7 +6,7 @@ buildscript {
         maven { url = uri('https://jitpack.io') }
     }
     dependencies {
-        classpath('com.github.VolmitSoftware.VolmLib:packaging:master-SNAPSHOT')
+        classpath("com.github.VolmitSoftware.VolmLib:packaging:${gradle.ext.volmLibVersion}")
     }
 }
 
@@ -130,8 +130,8 @@ dependencies {
     bundle(project(':core'))
     implementation(project(':optics'))
     bundle(project(':optics'))
-    implementation('com.github.VolmitSoftware.VolmLib:volmlib-web:master-SNAPSHOT')
-    bundle('com.github.VolmitSoftware.VolmLib:volmlib-web:master-SNAPSHOT')
+    implementation("com.github.VolmitSoftware.VolmLib:volmlib-web:${gradle.ext.volmLibVersion}")
+    bundle("com.github.VolmitSoftware.VolmLib:volmlib-web:${gradle.ext.volmLibVersion}")
 }
 
 String qaWorld = (String) project.findProperty('qaWorld')

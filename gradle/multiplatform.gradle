@@ -153,9 +153,9 @@ Configuration moddedSharedLibraries = configurations.create('moddedSharedLibrari
         attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements, LibraryElements.JAR))
     }
 }
-dependencies.add(moddedSharedLibraries.name, 'com.github.VolmitSoftware.VolmLib:volmlib-localization:master-SNAPSHOT')
-dependencies.add(moddedSharedLibraries.name, 'com.github.VolmitSoftware.VolmLib:volmlib-crypto:master-SNAPSHOT')
-dependencies.add(moddedSharedLibraries.name, 'com.github.VolmitSoftware.VolmLib:volmlib-web:master-SNAPSHOT')
+dependencies.add(moddedSharedLibraries.name, "com.github.VolmitSoftware.VolmLib:volmlib-localization:${gradle.ext.volmLibVersion}")
+dependencies.add(moddedSharedLibraries.name, "com.github.VolmitSoftware.VolmLib:volmlib-crypto:${gradle.ext.volmLibVersion}")
+dependencies.add(moddedSharedLibraries.name, "com.github.VolmitSoftware.VolmLib:volmlib-web:${gradle.ext.volmLibVersion}")
 Provider<JavaLauncher> moddedLauncher = javaToolchains.launcherFor {
     languageVersion = JavaLanguageVersion.of(25)
 }
@@ -170,7 +170,7 @@ Closure<Void> configureModdedInputs = { Task task, String targetVersion, List<St
         file('core/build.gradle'), file('optics/build.gradle'), file('optics/gradle.properties'),
         file('adapters/game-test.gradle'), file('gradle/multiplatform.gradle'),
         file('gradle/modded-target.gradle'), file('gradle/modded-sources.gradle'), file('gradle/modded-artifact.gradle'),
-        file('gradle/localization-settings.gradle'), file('gradle/libs.versions.toml'),
+        file('gradle/volmlib.settings.gradle'), file('gradle/optics.settings.gradle'), file('gradle/libs.versions.toml'),
         file("gradle/minecraft-versions/${targetVersion}.json"), fileTree('gradle/wrapper'),
         file('gradlew'), file('gradlew.bat'), file('LICENSE.md'), file('THIRD-PARTY-NOTICES.md'))
         .withPropertyName('buildDefinition').withPathSensitivity(PathSensitivity.RELATIVE)

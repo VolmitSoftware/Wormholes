@@ -23,12 +23,12 @@ gradle.projectsEvaluated {
     List<String> minecraftVersions = manifests.collect { File manifest -> manifest.name.substring(0, manifest.name.length() - 5) }
     buildTargets.addAll([
         [id: 'core', tasks: [':core:check', ':optics:check'], arguments: [], java: 25,
-            memoryMiB: 6144, workers: 2, dependsOn: [], artifacts: []],
+            dependsOn: [], artifacts: []],
         [id: 'bukkit', tasks: [':buildBukkit'], arguments: ['-x', ':core:check', '-x', ':optics:check'], java: 25,
-            memoryMiB: 6144, workers: 2, dependsOn: ['wormholes:core'], artifacts: [
+            dependsOn: ['wormholes:core'], artifacts: [
                 [path: relativePath(bukkitArtifact), role: 'runtime', platforms: ['plugin', 'velocity', 'bungee'], minecraftVersions: minecraftVersions]]],
         [id: 'api', tasks: [':apiJar'], arguments: [], java: 25,
-            memoryMiB: 6144, workers: 2, dependsOn: [], artifacts: [
+            dependsOn: [], artifacts: [
                 [path: relativePath(apiArtifact), role: 'api', platforms: ['plugin'], minecraftVersions: minecraftVersions]]]
     ])
     for (File manifest : manifests) {
@@ -50,8 +50,6 @@ gradle.projectsEvaluated {
                 arguments: ['-p', "adapters/${loader}".toString(), "-PminecraftVersion=${minecraft}".toString(),
                     "-PwormholesVersion=${project.version}".toString(), "-P${loaderProperties[loader]}=${pin}".toString()],
                 java: 25,
-                memoryMiB: 6144,
-                workers: 2,
                 dependsOn: ['wormholes:core'],
                 artifacts: [[path: "adapters/${loader}/${outputDirectory}/libs/${artifactName}".toString(),
                     role: 'runtime', platforms: [loader], minecraftVersions: [minecraft]]]
@@ -68,8 +66,6 @@ gradle.projectsEvaluated {
             // JvmDowngrader 2.0.1 can time out in ForkJoinTask.get on JDK 25.
             // Run Gradle on 21 while retaining the adapter's compiler toolchain.
             java: 21,
-            memoryMiB: 6144,
-            workers: 2,
             dependsOn: ['wormholes:core'],
             artifacts: [[path: "${directory}/build/libs/Wormholes v${project.version} [${legacy.label}] 1.20.1+${legacy.pin}.jar".toString(),
                 role: 'runtime', platforms: legacy.platforms, minecraftVersions: ['1.20.1']]]

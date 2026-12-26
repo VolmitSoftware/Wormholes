@@ -16,4 +16,5 @@ project(':core').projectDir = file('../../core')
 include(':optics')
 project(':optics').projectDir = file('../../optics')
 
-apply from: file('../../gradle/localization-settings.gradle')
+apply from: new File(settingsDir, '../../gradle/volmlib.settings.gradle').canonicalFile
+apply from: new File(settingsDir, '../../gradle/optics.settings.gradle').canonicalFile

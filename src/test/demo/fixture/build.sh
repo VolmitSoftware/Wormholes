@@ -18,7 +18,9 @@ paper = [path for path in paper if not path.name.endswith('-sources.jar')]
 if not paper:
     raise SystemExit('A cached Paper 26.3 API jar is required')
 wormholes = pathlib.Path(os.environ.get('WORMHOLES_JAR', str(project / 'build/tmp/packaging/distribution/Wormholes v3.1.6 [CraftBukkit] 26.1.2-26.4.1.jar')))
-volmlib_candidates = [parent / 'VolmLib/shared/build/libs/shared-local-SNAPSHOT.jar' for parent in project.parents]
+properties = (project / 'gradle.properties').read_text().splitlines()
+volmlib_version = next(line.split('=', 1)[1].strip() for line in properties if line.startswith('volmLibVersion='))
+volmlib_candidates = [parent / f'VolmLib/shared/build/libs/shared-{volmlib_version}.jar' for parent in project.parents]
 volmlib = next((candidate for candidate in volmlib_candidates if candidate.is_file()), volmlib_candidates[0])
 if not wormholes.is_file() or not volmlib.is_file():
     raise SystemExit('Build Wormholes and the local VolmLib shared library first')
