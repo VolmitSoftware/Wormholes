@@ -17,7 +17,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-public class MinecraftChatInputTest {
+public class MinecraftChatInputTest extends MinecraftTestBase {
     private final List<String> received = new ArrayList<>();
     private ServerPlayer player;
     private MinecraftChatInput chatInput;

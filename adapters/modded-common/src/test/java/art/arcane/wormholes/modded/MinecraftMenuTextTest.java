@@ -12,7 +12,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-public class MinecraftMenuTextTest {
+public class MinecraftMenuTextTest extends MinecraftTestBase {
     @Test
     public void templateFormattingDoesNotInterpretPlayerProvidedFormatting() {
         Component component = MinecraftMenuText.format("&a&lPortal {name}&r done", Map.of("name", "&c{name}"));

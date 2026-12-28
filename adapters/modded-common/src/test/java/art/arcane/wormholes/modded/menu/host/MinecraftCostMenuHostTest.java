@@ -8,6 +8,7 @@ import art.arcane.wormholes.menu.cost.CostEdit;
 import art.arcane.wormholes.modded.MinecraftItemEncoding;
 import art.arcane.wormholes.modded.MinecraftPortal;
 import art.arcane.wormholes.modded.MinecraftPortalRegistry;
+import art.arcane.wormholes.modded.MinecraftPortalToolsTest;
 import art.arcane.wormholes.modded.MinecraftTestBase;
 import art.arcane.wormholes.modded.MinecraftTravelCosts;
 import art.arcane.wormholes.modded.WormholesModRuntime;
@@ -20,6 +21,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.junit.Before;
+import org.junit.BeforeClass;
 import org.junit.Test;
 
 import java.util.UUID;
@@ -50,6 +52,11 @@ public class MinecraftCostMenuHostTest extends MinecraftTestBase {
     private MinecraftPortal portal;
     private MenuViewer viewer;
     private MinecraftCostMenuHost host;
+
+    @BeforeClass
+    public static void bindItems() {
+        MinecraftPortalToolsTest.bootstrap();
+    }
 
     @Before
     public void setUp() {
