@@ -1,6 +1,6 @@
 package art.arcane.wormholes.modded.mixin.client;
 
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencil;
+import art.arcane.wormholes.modded.client.render.stencil.StencilTargets;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.mojang.blaze3d.pipeline.MainTarget;
@@ -15,14 +15,14 @@ public abstract class PortalStencilDepthMixin {
 
     @WrapMethod(method = "createBuffers")
     private void wormholes$stencilDepth(int width, int height, Operation<Void> original) {
-        PortalStencil.createTarget(PortalStencil.stencilTarget((RenderTarget) (Object) this, label), () -> original.call(width, height));
+        StencilTargets.createTarget(StencilTargets.stencilTarget((RenderTarget) (Object) this, label), () -> original.call(width, height));
     }
 
     @Mixin(MainTarget.class)
     public abstract static class Main {
         @WrapMethod(method = "createFrameBuffer")
         private void wormholes$stencilDepth(int width, int height, Operation<Void> original) {
-            PortalStencil.createTarget(true, () -> original.call(width, height));
+            StencilTargets.createTarget(true, () -> original.call(width, height));
         }
     }
 }

@@ -2,7 +2,7 @@ package art.arcane.wormholes.modded.mixin.client;
 
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -16,6 +16,7 @@ import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
+import net.minecraft.util.ARGB;
 import org.joml.Matrix4fc;
 import org.joml.Vector4f;
 import org.spongepowered.asm.mixin.Final;
@@ -32,10 +33,10 @@ public abstract class PortalLevelRendererMixin {
 
     @Inject(method = "lambda$addMainPass$0", at = @At("HEAD"))
     private void wormholes$prepare(CallbackInfo callback, @Local(argsOnly = true) GpuBufferSlice fog) {
-        PortalStencilRenderer.instance().prepareFrame((LevelRenderer) (Object) this, levelRenderState.cameraRenderState);
+        PortalViewRenderer.instance().prepareFrame((LevelRenderer) (Object) this, levelRenderState.cameraRenderState);
         if (wormholes$meshViews()) {
             ClientPortalRenderer.instance().prepare(levelRenderState.cameraRenderState, fog);
-        } else if (!PortalStencilRenderer.instance().nested()) {
+        } else if (!PortalViewRenderer.instance().nested()) {
             ClientPortalRenderer.instance().discardFrame();
         }
     }
@@ -44,14 +45,14 @@ public abstract class PortalLevelRendererMixin {
         target = "Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;renderGroup(Lnet/minecraft/client/renderer/chunk/ChunkSectionLayerGroup;Lcom/mojang/blaze3d/textures/GpuSampler;)V",
         ordinal = 0, shift = At.Shift.AFTER))
     private void wormholes$renderPortals(CallbackInfo callback) {
-        PortalStencilRenderer.instance().renderPortals(levelRenderState.cameraRenderState);
+        PortalViewRenderer.instance().drawViews(levelRenderState.cameraRenderState);
     }
 
     @Inject(method = "renderLevel", at = @At("RETURN"))
-    private void wormholes$deferredPortals(GraphicsResourceAllocator allocator, DeltaTracker tracker, boolean outline,
+    private void wormholes$deferredViews(GraphicsResourceAllocator allocator, DeltaTracker tracker, boolean outline,
                                           CameraRenderState camera, Matrix4fc modelView, GpuBufferSlice fog,
                                           Vector4f fogColor, boolean sky, ChunkSectionsToRender sections, CallbackInfo callback) {
-        PortalStencilRenderer.instance().renderDeferredPortals(camera);
+        PortalViewRenderer.instance().drawDeferredViews(camera);
     }
 
     @Inject(method = "lambda$addMainPass$0", at = @At(value = "INVOKE",
@@ -66,7 +67,10 @@ public abstract class PortalLevelRendererMixin {
         target = "Lcom/mojang/blaze3d/systems/CommandEncoder;clearColorAndDepthTextures(Lcom/mojang/blaze3d/textures/GpuTexture;ILcom/mojang/blaze3d/textures/GpuTexture;D)V"))
     private void wormholes$clearPortalLayer(CommandEncoder encoder, GpuTexture color, int clear, GpuTexture depth, double clearDepth,
                                            Operation<Void> original) {
-        if (!PortalStencilRenderer.instance().clearLayer(clear)) {
+        PortalViewRenderer views = PortalViewRenderer.instance();
+        if (views.clearsLayer()) {
+            views.clearLayer(ARGB.vector4fFromARGB32(clear));
+        } else {
             original.call(encoder, color, clear, depth, clearDepth);
         }
     }
@@ -74,7 +78,7 @@ public abstract class PortalLevelRendererMixin {
     @Unique
     private static boolean wormholes$meshViews() {
         WormholesClient client = WormholesClient.instance();
-        return !PortalStencilRenderer.instance().nested() && (client == null
+        return !PortalViewRenderer.instance().nested() && (client == null
             || client.viewsAttachedTo(Minecraft.getInstance().level) && !client.seamlessTravel().view().active());
     }
 }

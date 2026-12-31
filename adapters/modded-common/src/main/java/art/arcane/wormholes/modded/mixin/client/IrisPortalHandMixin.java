@@ -1,6 +1,6 @@
 package art.arcane.wormholes.modded.mixin.client;
 
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class IrisPortalHandMixin {
     @Inject(method = "canRender", at = @At("HEAD"), cancellable = true)
     private void wormholes$noHandsInPortals(CallbackInfoReturnable<Boolean> callback) {
-        if (PortalStencilRenderer.instance().nested()) {
+        if (PortalViewRenderer.instance().nested()) {
             callback.setReturnValue(false);
         }
     }

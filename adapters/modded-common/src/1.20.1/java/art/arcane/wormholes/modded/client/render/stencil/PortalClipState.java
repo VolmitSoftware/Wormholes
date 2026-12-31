@@ -4,31 +4,33 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
 
-/**
- * The clip plane every patched shader reads from its {@code WormholesClipPlane} uniform. Render thread only.
- * Outside a portal layer the plane is {@link #NONE}, which keeps every vertex.
- */
+/** The clip-space plane of the open view. Render thread only. */
 public final class PortalClipState {
-    /** A plane that keeps everything: {@code 0x + 0y + 0z + 1 >= 0}. */
+    /** Keeps every vertex. */
     public static final Vector4fc NONE = new Vector4f(0.0F, 0.0F, 0.0F, 1.0F);
 
     private static Vector4fc current = NONE;
+    private static int revision = 1;
 
     private PortalClipState() {
     }
 
-    /** Sets the camera-relative view-space plane, or clears it with {@code null}. */
-    public static void set(@Nullable Vector4fc viewPlane) {
-        current = viewPlane == null ? NONE : viewPlane;
+    /** Clips at {@code plane}, or stops clipping without one. */
+    public static void set(@Nullable Vector4fc plane) {
+        Vector4fc next = plane == null || plane == NONE ? NONE : new Vector4f(plane);
+        if (!next.equals(current)) {
+            revision++;
+        }
+        current = next;
     }
 
-    /** The active plane, {@link #NONE} when no layer is clipping. */
+    /** The plane in use, {@link #NONE} when nothing is clipped. */
     public static Vector4fc current() {
         return current;
     }
 
-    /** Whether a layer plane is active. */
-    public static boolean active() {
-        return current != NONE;
+    /** Grows with every change of the plane and is never 0. */
+    public static int revision() {
+        return revision;
     }
 }

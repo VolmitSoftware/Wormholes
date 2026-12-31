@@ -48,7 +48,7 @@ final class SodiumTerrainTraversal {
         var forest = new RemovableMultiForest(128.0F);
         forest.add(1, 0, 0);
         forest.prepareForTraversal();
-        var viewport = new Viewport(PortalClipFrustum.OPEN, new Vector3d(8, 8, 8));
+        var viewport = new Viewport(HalfSpaceFrustum.OPEN, new Vector3d(8, 8, 8));
         boolean[] visited = {false};
         CoordinateSectionVisitor visitor = (x, y, z) -> visited[0] = true;
         traverse.invokeExact(forest, visitor, viewport, 128.0F, true);

@@ -1,7 +1,7 @@
 package art.arcane.wormholes.clientgametest;
 
-import art.arcane.wormholes.modded.client.render.iris.IrisClipPlanes;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.iris.IrisClipUniforms;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import net.caffeinemc.mods.sodium.client.render.chunk.ChunkRenderMatrices;
 import net.caffeinemc.mods.sodium.client.render.chunk.lists.ChunkRenderList;
 import net.caffeinemc.mods.sodium.client.render.chunk.lists.ChunkRenderListIterable;
@@ -27,7 +27,7 @@ public final class NativeSodiumTerrainProbe {
     }
 
     public static Frame begin(ChunkRenderMatrices matrices, ChunkRenderListIterable lists, TerrainRenderPass pass) {
-        PortalStencilRenderer renderer = PortalStencilRenderer.instance();
+        PortalViewRenderer renderer = PortalViewRenderer.instance();
         Camera camera = renderer.camera();
         Minecraft minecraft = Minecraft.getInstance();
         if (!renderer.nested() || camera == null || minecraft.level == null || probes >= 24) {
@@ -79,7 +79,7 @@ public final class NativeSodiumTerrainProbe {
         try {
             long samples = Integer.toUnsignedLong(GL15C.glGetQueryObjectui(query, GL15C.GL_QUERY_RESULT));
             System.out.println("WORMHOLES_SODIUM_TERRAIN_DRAW key=" + frame.descriptor.key() + " ordinal=" + frame.descriptor.ordinal() + " commands=" + commands
-                + " samples=" + samples + " clipping=" + IrisClipPlanes.capture() + " stencil=" + GL11C.glIsEnabled(GL11C.GL_STENCIL_TEST)
+                + " samples=" + samples + " clipping=" + IrisClipUniforms.capture() + " stencil=" + GL11C.glIsEnabled(GL11C.GL_STENCIL_TEST)
                 + " stencilFunction=" + GL11C.glGetInteger(GL11C.GL_STENCIL_FUNC) + " stencilReference=" + GL11C.glGetInteger(GL11C.GL_STENCIL_REF)
                 + " framebuffer=" + GL11C.glGetInteger(GL30C.GL_DRAW_FRAMEBUFFER_BINDING)
                 + " depth=" + GL11C.glIsEnabled(GL11C.GL_DEPTH_TEST) + " depthFunction=" + GL11C.glGetInteger(GL11C.GL_DEPTH_FUNC)

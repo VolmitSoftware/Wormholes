@@ -28,6 +28,13 @@ public class LayerRegionTest {
     }
 
     @Test
+    public void aWindowIsSurroundedByOnePixelInsideTheTarget() {
+        assertEquals(new LayerRegion(0, 0, 200, 100), LayerRegion.around(Window.FULL, 200, 100));
+        assertEquals(new LayerRegion(49, 24, 151, 76), LayerRegion.around(new Window(-0.5D, -0.5D, 0.5D, 0.5D), 200, 100));
+        assertEquals(new LayerRegion(99, 0, 114, 11), LayerRegion.around(new Window(0.005D, -1.0D, 0.125D, -0.81D), 200, 100));
+    }
+
+    @Test
     public void nestedWindowsRetainJitteredSamplesOnAllEdges() {
         Random random = new Random(4291);
         for (int i = 0; i < 2048; i++) {

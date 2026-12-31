@@ -6,7 +6,7 @@ import art.arcane.wormholes.modded.client.render.WormholesRenderers;
 import art.arcane.wormholes.modded.client.render.sodium.SodiumArrivalSection;
 import art.arcane.wormholes.modded.client.render.sodium.SodiumPortalRenderer;
 import art.arcane.wormholes.modded.client.render.sodium.SodiumPortalSections;
-import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
+import art.arcane.wormholes.modded.client.world.LevelScenes;
 import art.arcane.wormholes.modded.mixin.client.ArrivalLevelAccess;
 import art.arcane.wormholes.network.client.ArrivalChunkBuffer;
 import art.arcane.wormholes.network.client.ArrivalMessage;
@@ -62,7 +62,7 @@ final class PaperArrivalDiagnostics {
             }
             Object renderer = field(stage, "renderer");
             List<?> required = (List<?>) field(renderer, "required");
-            RenderSectionManager sections = ((SodiumPortalRenderer) ((LevelRendererExtension) ClientWorldLoader.worldRenderer(level).renderer())
+            RenderSectionManager sections = ((SodiumPortalRenderer) ((LevelRendererExtension) LevelScenes.scene(level).renderer())
                 .sodium$getWorldRenderer()).wormholes$sections();
             List<String> missing = new ArrayList<>();
             int missingCount = 0;

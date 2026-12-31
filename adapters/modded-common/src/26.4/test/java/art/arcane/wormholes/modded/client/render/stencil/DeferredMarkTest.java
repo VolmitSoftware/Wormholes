@@ -38,7 +38,7 @@ public class DeferredMarkTest extends MinecraftTestBase {
         when(device.createCommandEncoder()).thenReturn(encoder);
         try (var system = mockStatic(RenderSystem.class);
              var copies = mockConstruction(PortalDepthCopy.class);
-             var layers = new DeferredLayers(6)) {
+             var layers = new LayerCompositor(6)) {
             system.when(RenderSystem::getDevice).thenReturn(device);
             var copy = copies.constructed().getFirst();
             var root = target(641, 359);

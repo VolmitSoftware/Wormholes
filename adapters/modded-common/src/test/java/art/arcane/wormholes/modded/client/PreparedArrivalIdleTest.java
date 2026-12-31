@@ -1,7 +1,7 @@
 package art.arcane.wormholes.modded.client;
 
 import art.arcane.wormholes.modded.MinecraftTestBase;
-import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
+import art.arcane.wormholes.modded.client.world.LevelScenes;
 import art.arcane.wormholes.modded.client.world.PreparedTerrainRenderer;
 import art.arcane.wormholes.modded.mixin.client.ArrivalLevelAccess;
 import art.arcane.wormholes.modded.mixin.client.PreparedPacketAccess;
@@ -41,10 +41,10 @@ public class PreparedArrivalIdleTest extends MinecraftTestBase {
         var prepare = new ArrivalMessage.Prepare(UUID.randomUUID(), 1L, UUID.randomUUID(), world,
             landing, 1, "0".repeat(64), 0L, 0L, 0F, 0F, 100);
         try (var singleton = mockStatic(Minecraft.class);
-             var loader = mockStatic(ClientWorldLoader.class);
+             var loader = mockStatic(LevelScenes.class);
              var renderers = mockConstruction(PreparedTerrainRenderer.class)) {
             singleton.when(Minecraft::getInstance).thenReturn(game);
-            loader.when(() -> ClientWorldLoader.withWorldRenderer(eq(level), any(Runnable.class))).thenAnswer(call -> {
+            loader.when(() -> LevelScenes.show(eq(level), any(Runnable.class))).thenAnswer(call -> {
                 call.<Runnable>getArgument(1).run();
                 return null;
             });
@@ -91,7 +91,7 @@ public class PreparedArrivalIdleTest extends MinecraftTestBase {
             arrivals.tick();
             assertNull(arrivals.diagnostics().token());
             assertEquals(ArrivalMessage.Readiness.REJECTED, ((ArrivalMessage.Ready) messages.getLast()).readiness());
-            loader.verify(() -> ClientWorldLoader.forget(level));
+            loader.verify(() -> LevelScenes.release(level));
         }
     }
 }

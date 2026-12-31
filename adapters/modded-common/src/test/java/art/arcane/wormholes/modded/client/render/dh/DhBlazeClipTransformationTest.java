@@ -1,6 +1,6 @@
 package art.arcane.wormholes.modded.client.render.dh;
 
-import art.arcane.wormholes.modded.client.render.stencil.ClipShaderTransformation;
+import art.arcane.wormholes.modded.client.render.stencil.ClipPlaneShaders;
 import org.junit.Test;
 
 import java.io.IOException;
@@ -26,7 +26,7 @@ public class DhBlazeClipTransformationTest {
             assertTrue(result.contains("void main() { wormholes_dhBlazeMain(); gl_ClipDistance[0] = wormholes_DhClipEnabled"
                 + " ? dot(gl_Position, wormholes_DhClipPlane) : 1.0; }"));
             assertEquals(originalBody, result.substring(0, originalBody.length()));
-            assertFalse(ClipShaderTransformation.vertex("distanthorizons:" + shader, result).isPresent());
+            assertFalse(ClipPlaneShaders.vertex("distanthorizons:" + shader, result).isPresent());
         }
     }
 

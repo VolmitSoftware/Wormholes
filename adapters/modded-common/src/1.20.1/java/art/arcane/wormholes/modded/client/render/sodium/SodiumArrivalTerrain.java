@@ -34,13 +34,13 @@ public final class SodiumArrivalTerrain {
         if (sections == null) {
             return false;
         }
-        SodiumLayers.managed(sections::uploadChunks);
+        SodiumDevice.managed(sections::uploadChunks);
         if (sections.getBuilder().getScheduledJobCount() != 0 || sections.getBuilder().getBusyThreadCount() != 0) {
             return false;
         }
         SodiumPortalSections access = (SodiumPortalSections) sections;
         for (long key : required) {
-            if (!SodiumSectionCollector.complete(access.wormholes$storage().get(key))) {
+            if (!SodiumVisibleSections.complete(access.wormholes$storage().get(key))) {
                 return false;
             }
         }

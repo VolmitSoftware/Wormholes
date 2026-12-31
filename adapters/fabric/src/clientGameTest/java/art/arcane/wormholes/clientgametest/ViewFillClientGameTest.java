@@ -7,7 +7,7 @@ import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalBackends;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import art.arcane.wormholes.portal.AmbientParticleStyle;
 import art.arcane.wormholes.portal.PortalType;
@@ -429,9 +429,9 @@ public final class ViewFillClientGameTest implements FabricClientGameTest {
         PortalView view = ViewGeometry.view(client, aperture.destination(), aperture.center());
         boolean stencil = PortalBackends.decision().stencilViews();
         if (view != null) {
-            return stencil ? PortalStencilRenderer.instance().claims(view.surface().geometry()) : ClientPortalRenderer.instance().drawnViews() > 0;
+            return stencil ? PortalViewRenderer.instance().claims(view.surface().geometry()) : ClientPortalRenderer.instance().drawnViews() > 0;
         }
-        if (PortalStencilRenderer.instance().drawnViews() + ClientPortalRenderer.instance().drawnViews() == 0) {
+        if (PortalViewRenderer.instance().drawnViews() + ClientPortalRenderer.instance().drawnViews() == 0) {
             return false;
         }
         int key = NativeClientViewAssertions.portalKey(aperture.min());

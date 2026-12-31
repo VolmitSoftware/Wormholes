@@ -18,7 +18,9 @@ import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.modded.client.render.dh.DhPortalRendering;
 import art.arcane.wormholes.modded.client.render.stencil.PortalBackends;
 import art.arcane.wormholes.modded.client.render.stencil.PortalViews;
-import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
+import art.arcane.wormholes.modded.client.render.stencil.PortalView;
+import art.arcane.wormholes.modded.client.world.SceneArrivals;
+import art.arcane.wormholes.modded.client.world.SceneDiscovery;
 import art.arcane.wormholes.modded.MinecraftScaleAccess;
 import art.arcane.wormholes.modded.seamless.StraddleCollision;
 import art.arcane.wormholes.modded.seamless.StraddleTracker;
@@ -61,6 +63,7 @@ public final class ClientSeamlessTravel {
     private static final float LOOK_TOLERANCE = 0.5F;
     private static final long CROSS_REVISION = 1L;
     private static final float TICK_END_PARTIAL = 0.0F;
+    private static final double TICKS_PER_SECOND = 20.0D;
     private static final TravellerScale<Entity> TRAVELLER_SCALE = new TravellerScale<>(MinecraftScaleAccess.scaleAttribute());
 
     private final Consumer<TravelMessage> sender;
@@ -71,7 +74,7 @@ public final class ClientSeamlessTravel {
     private final ClientEntityCrossings entities = new ClientEntityCrossings();
     private final ClientEntityGravity gravity = new ClientEntityGravity();
     private final ClientCameraRoll cameraRoll = new ClientCameraRoll();
-    private final ClientCrossingView view;
+    private final CrossingFrame view;
     private Vec3 previousEye;
     private UUID declined;
     private StraddleTracker.Straddle returning;
@@ -82,14 +85,14 @@ public final class ClientSeamlessTravel {
         this.sender = sender;
         this.interaction = new ClientPortalInteraction(this, sender);
         this.residents = residents;
-        this.view = new ClientCrossingView(residents);
+        this.view = new CrossingFrame(residents);
     }
 
     public ResidentLevels residents() {
         return residents;
     }
 
-    public ClientCrossingView view() {
+    public CrossingFrame view() {
         return view;
     }
 
@@ -243,7 +246,14 @@ public final class ClientSeamlessTravel {
             camera.update(tracker);
         }
         WormholesClient client = WormholesClient.instance();
-        view.update(camera, tracker, arms(), client == null ? null : client.portalViews().follow(Minecraft.getInstance().level));
+        ClientLevel level = Minecraft.getInstance().level;
+        PortalView returning = client == null ? null : client.portalViews().follow(level);
+        if (level == null || !camera.isInitialized()) {
+            // The camera reads its partial tick from a level, which the menus do not have.
+            view.clear();
+        } else {
+            view.update(camera, camera.getCameraEntityPartialTicks(tracker), tracker.getRealtimeDeltaTicks() / TICKS_PER_SECOND, arms(), returning);
+        }
         cameraRoll.apply(camera, System.currentTimeMillis());
     }
 
@@ -450,12 +460,12 @@ public final class ClientSeamlessTravel {
             }
             ClientTravelMotion.Carry carried = carry.moved(before, after, toward);
             if (target != source) {
-                ClientLevelSwitch.activate(residents, target, after, carried);
+                LevelTransfer.activate(residents, target, after, carried);
             } else {
                 ClientTravelMotion.apply(player, after);
                 carried.restore(player);
             }
-            ClientWorldLoader.forceFullSectionDiscovery();
+            SceneDiscovery.request();
         } catch (RuntimeException failure) {
             LOGGER.warn("Unable to predict seamless portal crossing", failure);
             TRAVELLER_SCALE.set(player, scaleBefore);
@@ -555,7 +565,7 @@ public final class ClientSeamlessTravel {
             authoritative.pitch(), crossing.after().yaw(), crossing.after().pitch());
         ClientTravelMotion.apply(player, ClientTravelMotion.turned(ClientTravelMotion.reconcile(current, offset, crossing.after().velocity(),
             accept.velocity()), Angles.unwrap(authoritative.yaw() - crossing.after().yaw(), 0.0F), authoritative.pitch() - crossing.after().pitch()));
-        ClientWorldLoader.forceFullSectionDiscovery();
+        SceneDiscovery.request();
     }
 
     private static boolean lookMatches(TravelMessage.TravelPose authoritative, Pose predicted) {
@@ -605,7 +615,7 @@ public final class ClientSeamlessTravel {
         }
         Vec3d eye = ClientTravelMotion.vector(player.getEyePosition());
         if (target != source) {
-            ClientLevelSwitch.activate(residents, target, placed, carried);
+            LevelTransfer.activate(residents, target, placed, carried);
             residents.retire(source, accept.levelHandle());
         } else {
             ClientTravelMotion.apply(player, placed);
@@ -613,7 +623,7 @@ public final class ClientSeamlessTravel {
         }
         sender.accept(new TravelMessage.TravelCross(accept.token(), accept.generation(), CROSS_REVISION, new TravelMessage.TravelPose(
             before.position().x(), before.position().y(), before.position().z(), before.yaw(), before.pitch()), eye, eye));
-        ClientWorldLoader.forceFullSectionDiscovery();
+        SceneDiscovery.request();
         previousEye = null;
         // An axis-aligned return surface at the old template would flash in the arrival frame.
         crossedView(sample == null ? arm : null, source, target);
@@ -679,12 +689,12 @@ public final class ClientSeamlessTravel {
             TRAVELLER_SCALE.set(player, from.scaleBefore());
         }
         if (minecraft.level != from.source()) {
-            ClientLevelSwitch.activate(residents, from.source(), from.before(), from.carry());
+            LevelTransfer.activate(residents, from.source(), from.before(), from.carry());
         } else {
             ClientTravelMotion.apply(player, from.before());
             from.carry().restore(player);
         }
-        ClientWorldLoader.forceFullSectionDiscovery();
+        SceneDiscovery.request();
     }
 
     private static void routeClosed(ClientLevel level) {
@@ -781,13 +791,13 @@ public final class ClientSeamlessTravel {
             var sample = ClientPlacedTravel.sample(arm);
             if (sample != null) {
                 var facing = ClientPlacedTravel.facing(sample, arm, MinecraftGravity.frame(player), camera.yRot(), camera.xRot());
-                ClientWorldLoader.prepareArrivalTerrain(target, ClientPlacedTravel.camera(sample, camera.position()),
+                SceneArrivals.prepare(target, ClientPlacedTravel.camera(sample, camera.position()),
                     ArrivalFacing.matrix(camera.getViewRotationProjectionMatrix(new Matrix4f()), camera.rotation(), facing.yaw(), facing.pitch()));
                 return;
             }
             Pose looking = ClientTravelMotion.turned(ClientTravelMotion.capture(player), camera.yRot() - player.getYRot(), camera.xRot() - player.getXRot());
             Pose arriving = ClientTravelMotion.arrive(arm, looking, ClientTravelMotion.vector(player.position()), MinecraftGravity.frame(player));
-            ClientWorldLoader.prepareArrivalTerrain(target, ClientTravelMotion.point(arm.sourceToDestination(), camera.position()),
+            SceneArrivals.prepare(target, ClientTravelMotion.point(arm.sourceToDestination(), camera.position()),
                 ArrivalFacing.matrix(camera.getViewRotationProjectionMatrix(new Matrix4f()), camera.rotation(), arriving.yaw(), arriving.pitch()));
         }
     }
@@ -798,7 +808,7 @@ public final class ClientSeamlessTravel {
             return;
         }
         swapPrepared = true;
-        ClientLevelSwitch.prepare(residents);
+        LevelTransfer.prepare(residents);
         PortalBackends.pipeline();
         PortalViews.prepareCrossing();
         MethodHandles.Lookup lookup = MethodHandles.lookup();

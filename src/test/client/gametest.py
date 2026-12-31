@@ -398,17 +398,17 @@ def baseline_overlay(source: Path, evidence: Path) -> tuple[Path, Path, list[Pat
         shutil.copy2(path, destination)
         replacements.append(ROOT / relative)
     required = {"IrisViewPipelines.java", "IrisPipelines.java", "IrisViewPipelineCache.java", "IrisPipelineSchedule.java",
-                "PipelineBackend.java", "IrisPipelineBackend.java", "PortalStencilRenderer.java", "PortalViews.java"}
+                "PipelineBackend.java", "IrisViewBackend.java", "PortalViewRenderer.java", "PortalViews.java"}
     if not required.issubset({path.name for path in replacements}):
         raise ValueError("Iris baseline is incomplete; missing " + ", ".join(sorted(required - {path.name for path in replacements})))
     renderer_mixin = prefix / "art/arcane/wormholes/modded/mixin/client/PortalLevelRendererMixin.java"
     mixin_source = (ROOT / renderer_mixin).read_text()
-    preparation = "        PortalStencilRenderer.instance().prepareFrame((LevelRenderer) (Object) this, levelRenderState.cameraRenderState);\n"
-    drawing = "PortalStencilRenderer.instance().renderPortals(levelRenderState.cameraRenderState);"
+    preparation = "        PortalViewRenderer.instance().prepareFrame((LevelRenderer) (Object) this, levelRenderState.cameraRenderState);\n"
+    drawing = "PortalViewRenderer.instance().drawViews(levelRenderState.cameraRenderState);"
     if mixin_source.count(preparation) != 1 or mixin_source.count(drawing) != 1:
         raise ValueError("Iris baseline renderer hook does not match the current render ordering")
     mixin_source = mixin_source.replace(preparation, "").replace(drawing,
-        "PortalStencilRenderer.instance().renderPortals((LevelRenderer) (Object) this, levelRenderState.cameraRenderState);")
+        "PortalViewRenderer.instance().drawViews((LevelRenderer) (Object) this, levelRenderState.cameraRenderState);")
     mixin_overlay = overlay / renderer_mixin.relative_to(prefix)
     mixin_overlay.parent.mkdir(parents=True, exist_ok=True)
     mixin_overlay.write_text(mixin_source)

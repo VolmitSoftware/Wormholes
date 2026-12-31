@@ -1,6 +1,6 @@
 package art.arcane.wormholes.modded.client.render.dh;
 
-import art.arcane.wormholes.modded.client.render.stencil.ClipShaderTransformation;
+import art.arcane.wormholes.modded.client.render.stencil.ClipPlaneShaders;
 import com.seibel.distanthorizons.api.DhApi;
 import com.seibel.distanthorizons.api.methods.events.abstractEvents.DhApiBeforeRenderPassEvent;
 import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhApiEventParam;
@@ -105,7 +105,7 @@ final class DhClipPlanes {
 
     private static void upload(int program, Matrix4fc projection) {
         Matrix4f toClip = new Matrix4f(projection).invert().transpose();
-        upload(program, ClipShaderTransformation.CLIP_PLANE, viewPlane, toClip);
+        upload(program, ClipPlaneShaders.CLIP_PLANE, viewPlane, toClip);
         upload(program, DhClipTransformation.NEAR_PLANE, nearPlane, toClip);
     }
 

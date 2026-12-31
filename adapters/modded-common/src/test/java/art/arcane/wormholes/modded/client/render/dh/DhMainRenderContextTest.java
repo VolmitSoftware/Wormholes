@@ -2,7 +2,7 @@ package art.arcane.wormholes.modded.client.render.dh;
 
 import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.modded.MinecraftTestBase;
-import art.arcane.wormholes.modded.client.render.iris.IrisClipPlanes;
+import art.arcane.wormholes.modded.client.render.iris.IrisClipUniforms;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import art.arcane.wormholes.modded.mixin.client.DhPortalClientApiAccess;
 import art.arcane.wormholes.modded.mixin.client.IrisPortalDhCompatAccess;
@@ -143,9 +143,9 @@ public class DhMainRenderContextTest extends MinecraftTestBase {
 
     @Test
     public void aNestedPortalKeepsPriorityThenRestoresTheFullMainRender() {
-        try (Scene scene = new Scene(); MockedStatic<IrisClipPlanes> clipping = mockStatic(IrisClipPlanes.class);
+        try (Scene scene = new Scene(); MockedStatic<IrisClipUniforms> clipping = mockStatic(IrisClipUniforms.class);
              DhMainRenderContext main = DhMainRenderContext.open(scene.destination)) {
-            clipping.when(IrisClipPlanes::capture).thenReturn(mock(IrisClipPlanes.State.class));
+            clipping.when(IrisClipUniforms::capture).thenReturn(mock(IrisClipUniforms.State.class));
             DhPortalRendering.prepareLods();
             DhMat4f modelView = scene.state.mcModelViewMatrix;
             DhMat4f projection = scene.state.mcProjectionMatrix;

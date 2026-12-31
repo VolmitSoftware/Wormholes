@@ -38,7 +38,7 @@ public final class StencilPipelines {
     public static final RenderPipeline MASK_SHAPED = aperture("mask_shaped", PrimitiveTopology.TRIANGLES, DefaultVertexFormat.POSITION_TEX, TESTED);
     public static final RenderPipeline DEPTH = aperture("depth", PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION, WRITTEN);
     public static final RenderPipeline DEPTH_SHAPED = aperture("depth_shaped", PrimitiveTopology.TRIANGLES, DefaultVertexFormat.POSITION_TEX, WRITTEN);
-    public static final RenderPipeline CLAMP = fill("clamp", NO_COLOR, Optional.empty());
+    public static final RenderPipeline RESET = fill("reset", NO_COLOR, Optional.empty());
     public static final RenderPipeline CLEAR = fill("clear", ColorTargetState.DEFAULT, Optional.of(WRITTEN));
     public static final RenderPipeline VIEW_DEPTH = viewDepth("view_depth", PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION, false, false);
     public static final RenderPipeline VIEW_DEPTH_SHAPED = viewDepth("view_depth_shaped", PrimitiveTopology.TRIANGLES, DefaultVertexFormat.POSITION_TEX, true, false);
@@ -53,7 +53,7 @@ public final class StencilPipelines {
         .withVertexBinding(0, DefaultVertexFormat.POSITION).withPrimitiveTopology(PrimitiveTopology.QUADS).build();
     public static final RenderPipeline COATING = coating("coating", PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION);
     public static final RenderPipeline COATING_SHAPED = coating("coating_shaped", PrimitiveTopology.TRIANGLES, DefaultVertexFormat.POSITION_TEX);
-    public static final List<RenderPipeline> ALL = List.of(MASK, MASK_SHAPED, MARK, MARK_SHAPED, DEPTH, DEPTH_SHAPED, CLAMP, CLEAR, VIEW_DEPTH, VIEW_DEPTH_SHAPED, DEPTH_PUBLISH, COATING, COATING_SHAPED);
+    public static final List<RenderPipeline> ALL = List.of(MASK, MASK_SHAPED, MARK, MARK_SHAPED, DEPTH, DEPTH_SHAPED, RESET, CLEAR, VIEW_DEPTH, VIEW_DEPTH_SHAPED, DEPTH_PUBLISH, COATING, COATING_SHAPED);
 
     private StencilPipelines() {
     }

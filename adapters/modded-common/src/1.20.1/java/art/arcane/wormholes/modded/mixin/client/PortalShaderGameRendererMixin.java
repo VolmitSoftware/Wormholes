@@ -1,6 +1,6 @@
 package art.arcane.wormholes.modded.mixin.client;
 
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import net.minecraft.client.Camera;
 import net.minecraft.client.renderer.GameRenderer;
 import org.spongepowered.asm.mixin.Mixin;
@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class PortalShaderGameRendererMixin {
     @Inject(method = "getMainCamera()Lnet/minecraft/client/Camera;", at = @At("HEAD"), cancellable = true)
     private void wormholes$layerCamera(CallbackInfoReturnable<Camera> callback) {
-        Camera layer = PortalStencilRenderer.instance().camera();
+        Camera layer = PortalViewRenderer.instance().camera();
         if (layer != null) {
             callback.setReturnValue(layer);
         }

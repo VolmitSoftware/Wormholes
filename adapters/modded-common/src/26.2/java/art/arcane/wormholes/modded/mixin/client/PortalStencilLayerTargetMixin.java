@@ -1,6 +1,6 @@
 package art.arcane.wormholes.modded.mixin.client;
 
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencil;
+import art.arcane.wormholes.modded.client.render.stencil.StencilTargets;
 import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import org.spongepowered.asm.mixin.Final;
@@ -17,6 +17,6 @@ public abstract class PortalStencilLayerTargetMixin {
         target = "Lcom/mojang/blaze3d/systems/GpuDevice;createTexture(Ljava/util/function/Supplier;ILcom/mojang/blaze3d/GpuFormat;IIII)Lcom/mojang/blaze3d/textures/GpuTexture;",
         ordinal = 0), index = 2)
     private GpuFormat wormholes$stencilDepth(GpuFormat depth) {
-        return PortalStencil.stencilTarget((RenderTarget) (Object) this, label) ? PortalStencil.mainDepthFormat(depth) : depth;
+        return StencilTargets.stencilTarget((RenderTarget) (Object) this, label) ? StencilTargets.depthFormat(depth) : depth;
     }
 }

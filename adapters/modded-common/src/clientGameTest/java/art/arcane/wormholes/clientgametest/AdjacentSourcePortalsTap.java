@@ -5,7 +5,7 @@ import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.modded.client.ClientPortal;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import art.arcane.wormholes.network.client.TravelMessage;
 import art.arcane.wormholes.modded.client.ClientRenderAccess;
@@ -131,7 +131,7 @@ public final class AdjacentSourcePortalsTap {
     }
 
     public static synchronized void projection(Matrix4f matrix) {
-        if (active && frameInProgress && !PortalStencilRenderer.instance().nested()) {
+        if (active && frameInProgress && !PortalViewRenderer.instance().nested()) {
             if (projection != null) {
                 fail(new AssertionError("Multiple main projections in adjacent crossing frame " + frame));
             }

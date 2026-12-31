@@ -17,22 +17,28 @@ public final class StencilPipelines {
     private static final ColorTargetState NO_COLOR = new ColorTargetState(Optional.empty(), ColorTargetState.WRITE_NONE);
     private static final DepthStencilState TESTED = new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, false);
     private static final DepthStencilState WRITTEN = new DepthStencilState(CompareOp.ALWAYS_PASS, true);
+    private static final DepthStencilState TESTED_AND_WRITTEN = new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, true);
     public static final RenderPipeline MASK = aperture("mask", VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION, TESTED);
     public static final RenderPipeline MASK_SHAPED = aperture("mask_shaped", VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION_TEX, TESTED);
+    private static final RenderPipeline MARK = aperture("mark", VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION, TESTED_AND_WRITTEN);
+    private static final RenderPipeline MARK_SHAPED = aperture("mark_shaped", VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION_TEX, TESTED_AND_WRITTEN);
     public static final RenderPipeline DEPTH = aperture("depth", VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION, WRITTEN);
     public static final RenderPipeline DEPTH_SHAPED = aperture("depth_shaped", VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION_TEX, WRITTEN);
-    public static final RenderPipeline FAR = fill("far", NO_COLOR, Optional.of(WRITTEN));
-    public static final RenderPipeline CLAMP = fill("clamp", NO_COLOR, Optional.empty());
+    public static final RenderPipeline RESET = fill("reset", NO_COLOR, Optional.empty());
     public static final RenderPipeline CLEAR = fill("clear", ColorTargetState.DEFAULT, Optional.of(WRITTEN));
     public static final RenderPipeline COATING = coating("coating", VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION);
     public static final RenderPipeline COATING_SHAPED = coating("coating_shaped", VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION_TEX);
-    public static final List<RenderPipeline> ALL = List.of(MASK, MASK_SHAPED, DEPTH, DEPTH_SHAPED, FAR, CLAMP, CLEAR);
+    public static final List<RenderPipeline> ALL = List.of(MASK, MASK_SHAPED, MARK, MARK_SHAPED, DEPTH, DEPTH_SHAPED, RESET, CLEAR, COATING, COATING_SHAPED);
 
     private StencilPipelines() {
     }
 
     public static RenderPipeline mask(boolean shaped) {
         return shaped ? MASK_SHAPED : MASK;
+    }
+
+    static RenderPipeline mark(boolean shaped) {
+        return shaped ? MARK_SHAPED : MARK;
     }
 
     public static RenderPipeline depth(boolean shaped) {

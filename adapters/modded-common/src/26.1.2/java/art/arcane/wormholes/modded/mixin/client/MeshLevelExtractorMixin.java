@@ -2,7 +2,7 @@ package art.arcane.wormholes.modded.mixin.client;
 
 import art.arcane.wormholes.modded.client.ClientMeshEntities;
 import art.arcane.wormholes.modded.client.WormholesClient;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.Camera;
@@ -28,7 +28,7 @@ public abstract class MeshLevelExtractorMixin {
     @Inject(method = "extractLevel", at = @At("TAIL"))
     private void wormholesExtractPortalEntities(DeltaTracker delta, Camera camera, float partialTick, CallbackInfo callback) {
         WormholesClient client = WormholesClient.instance();
-        if (client != null && !PortalStencilRenderer.instance().nested()) {
+        if (client != null && !PortalViewRenderer.instance().nested()) {
             client.session().beginRenderFrame();
             client.meshViews().extract(camera, partialTick);
         }

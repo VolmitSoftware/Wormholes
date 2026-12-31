@@ -13,7 +13,8 @@ import art.arcane.wormholes.modded.MinecraftTestBase;
 import art.arcane.wormholes.modded.mixin.client.ParticleEngineAccess;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalViews;
-import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
+import art.arcane.wormholes.modded.client.world.LevelScenes;
+import art.arcane.wormholes.modded.client.world.SceneDiscovery;
 import art.arcane.wormholes.modded.mixin.client.PreparedPacketAccess;
 import art.arcane.wormholes.modded.seamless.StraddleHolder;
 import art.arcane.wormholes.modded.seamless.StraddleTracker;
@@ -312,7 +313,7 @@ public class ClientSeamlessTravelTest extends MinecraftTestBase {
             assertPosition(crossing.player, 101.0D, 99.0D);
             verify(crossing.player).setYRot(195.0F);
             assertSame(crossing.nether, crossing.scope.minecraft.level);
-            crossing.scope.worlds.verify(ClientWorldLoader::forceFullSectionDiscovery);
+            crossing.discovery.verify(SceneDiscovery::request);
         }
     }
 
@@ -329,7 +330,7 @@ public class ClientSeamlessTravelTest extends MinecraftTestBase {
             verify(crossing.source).addEntity(crossing.player);
             verify((PreparedChunkColumns) crossing.source.getChunkSource()).wormholes$announceColumns();
             verify(crossing.portalViews).resetReturn(crossing.source);
-            crossing.scope.worlds.verify(ClientWorldLoader::forceFullSectionDiscovery);
+            crossing.discovery.verify(SceneDiscovery::request);
         }
     }
 
@@ -348,7 +349,7 @@ public class ClientSeamlessTravelTest extends MinecraftTestBase {
             assertTrue(crossing.travel.receive(accept));
             assertSame(crossing.nether, crossing.scope.minecraft.level);
             verify(crossing.portalViews).crossed(null, crossing.source, crossing.nether, true);
-            crossing.scope.worlds.verify(ClientWorldLoader::forceFullSectionDiscovery);
+            crossing.discovery.verify(SceneDiscovery::request);
             assertFalse(crossing.travel.pending());
             assertEquals(1, crossing.scope.sent.stream().filter(TravelMessage.TravelCross.class::isInstance).count());
             Vec3d landing = new Vec3d(accept.pose().x(), accept.pose().y(), accept.pose().z());
@@ -367,7 +368,7 @@ public class ClientSeamlessTravelTest extends MinecraftTestBase {
             verify(crossing.scope.minecraft, never()).setLevel(any());
             assertSame(crossing.nether, crossing.scope.minecraft.level);
             NativeExtractorFixtures.untouched(crossing.scope.minecraft);
-            crossing.scope.worlds.verify(() -> ClientWorldLoader.changeLevel(same(crossing.nether), any()));
+            crossing.scope.worlds.verify(() -> LevelScenes.enter(same(crossing.nether), any()));
             verify(crossing.scope.minecraft.particleEngine, never()).setLevel(any());
             verify((ParticleEngineAccess) crossing.scope.minecraft.particleEngine).wormholes$level(crossing.nether);
             verify(crossing.scope.minecraft.gameRenderer).setLevel(crossing.nether);
@@ -379,7 +380,7 @@ public class ClientSeamlessTravelTest extends MinecraftTestBase {
             assertPosition(crossing.player, SeamlessTravelFixtures.EXPECTED_ARRIVAL.x, SeamlessTravelFixtures.EXPECTED_ARRIVAL.z);
             verify(crossing.client).dropProjectedEntities(crossing.begin.sourceGeometry());
             verify(crossing.portalViews).crossed(crossing.begin, crossing.source, crossing.nether, true);
-            crossing.scope.worlds.verify(ClientWorldLoader::forceFullSectionDiscovery);
+            crossing.discovery.verify(SceneDiscovery::request);
         }
     }
 
@@ -428,7 +429,7 @@ public class ClientSeamlessTravelTest extends MinecraftTestBase {
             assertTrue(crossing.scope.sent.contains(new TravelMessage.RemoteLevelReopen(3)));
             assertTrue(crossing.scope.sent.stream().noneMatch(TravelMessage.TravelCross.class::isInstance));
             verify(crossing.portalViews, never()).crossed(any(), any(), any(), anyBoolean());
-            crossing.scope.worlds.verify(ClientWorldLoader::forceFullSectionDiscovery, never());
+            crossing.discovery.verify(SceneDiscovery::request, never());
         }
     }
 
@@ -521,6 +522,7 @@ public class ClientSeamlessTravelTest extends MinecraftTestBase {
         final PortalViews portalViews = mock(PortalViews.class);
         final MockedStatic<WormholesClient> clients = mockStatic(WormholesClient.class);
         final MockedStatic<ClientPortalRenderer> renderers = mockStatic(ClientPortalRenderer.class);
+        final MockedStatic<SceneDiscovery> discovery = mockStatic(SceneDiscovery.class);
         final ClientPortalRenderer renderer = mock(ClientPortalRenderer.class);
         final ClientLevel nether;
 
@@ -614,6 +616,7 @@ public class ClientSeamlessTravelTest extends MinecraftTestBase {
 
         @Override
         public void close() {
+            discovery.close();
             renderers.close();
             clients.close();
             scope.close();

@@ -172,7 +172,7 @@ Closure<Void> configureModdedInputs = { Task task, String targetVersion, List<St
         file('gradle/modded-target.gradle'), file('gradle/modded-sources.gradle'), file('gradle/modded-artifact.gradle'),
         file('gradle/volmlib.settings.gradle'), file('gradle/optics.settings.gradle'), file('gradle/libs.versions.toml'),
         file("gradle/minecraft-versions/${targetVersion}.json"), fileTree('gradle/wrapper'),
-        file('gradlew'), file('gradlew.bat'), file('LICENSE.md'), file('THIRD-PARTY-NOTICES.md'))
+        file('gradlew'), file('gradlew.bat'), file('LICENSE.md'))
         .withPropertyName('buildDefinition').withPathSensitivity(PathSensitivity.RELATIVE)
     List<String> sourceRoots = ['adapters/modded-common'] + targetLoaders.collect { String loader -> "adapters/${loader}".toString() }
     Map<String, Object> overlayTarget = (Map<String, Object>) new JsonSlurper().parse(file("gradle/minecraft-versions/${targetVersion}.json"))

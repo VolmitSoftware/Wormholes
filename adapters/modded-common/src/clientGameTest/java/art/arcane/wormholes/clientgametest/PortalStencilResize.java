@@ -9,8 +9,8 @@ import art.arcane.wormholes.modded.MinecraftPortal;
 import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.client.ClientRenderAccess;
 import art.arcane.wormholes.modded.client.WormholesClient;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencil;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.StencilTargets;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import art.arcane.wormholes.portal.AmbientParticleStyle;
 import art.arcane.wormholes.portal.PortalType;
@@ -172,7 +172,7 @@ final class PortalStencilResize {
         awaitTicks(client, minecraft -> mainTargetIs(minecraft, size), RESIZE_TIMEOUT_TICKS,
             name + ": the main render target never reached the window size");
         Path output = output(client, label + "-" + phase);
-        boolean stencil = client.computeOnClient(minecraft -> PortalStencil.available(ClientRenderAccess.mainTarget(minecraft)));
+        boolean stencil = client.computeOnClient(minecraft -> StencilTargets.available(ClientRenderAccess.mainTarget(minecraft)));
         if (!stencil) {
             client.waitTicks(SETTLE_TICKS);
             capture(client, output);
@@ -180,9 +180,9 @@ final class PortalStencilResize {
         SeamlessScenario.assertTrue(stencil, name + ": the main render target has no stencil attachment (capture " + output + ")");
         awaitTicks(client, minecraft -> {
             PortalView view = sourceView();
-            return view != null && PortalStencilRenderer.instance().claims(view.surface().geometry());
+            return view != null && PortalViewRenderer.instance().claims(view.surface().geometry());
         }, CLAIM_TIMEOUT_TICKS, name + ": no stencil portal view rendered ("
-            + client.computeOnClient(minecraft -> PortalStencilRenderer.instance().debugLine()) + ")");
+            + client.computeOnClient(minecraft -> PortalViewRenderer.instance().debugLine()) + ")");
         client.waitTicks(SETTLE_TICKS);
         probe(client, name, output, size);
     }

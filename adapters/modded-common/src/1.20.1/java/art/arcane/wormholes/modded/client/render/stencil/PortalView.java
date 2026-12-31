@@ -4,15 +4,20 @@ import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.wormholes.modded.client.PortalOpening;
 import art.arcane.optics.aperture.AperturePolygon;
 import art.arcane.optics.frame.Similarity;
+import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.shape.ShapeMesh;
 import art.arcane.wormholes.modded.client.render.PortalApertureMesh;
 import art.arcane.wormholes.modded.client.render.PortalGpuMesh;
 import art.arcane.wormholes.modded.client.render.dh.DhPortalRendering;
+import art.arcane.wormholes.modded.client.world.LevelScenes;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 
 import java.util.Objects;
 
 public final class PortalView implements AutoCloseable {
+    private static final double CHUNK_BLOCKS = 16.0D;
+
     private final Kind kind;
     private final Object key;
     private final NativeMirrorHistory.Proof mirrorHistory;
@@ -127,6 +132,20 @@ public final class PortalView implements AutoCloseable {
 
     public void failed(long until) {
         failedUntil = until;
+    }
+
+    /** Whether there is terrain to look at behind the opening. {@code eye} is the camera in the level {@code home}. */
+    boolean renderable(ClientLevel home, Vec3d eye, long now) {
+        if (failing(now)) {
+            return false;
+        }
+        if (destination != home) {
+            return destination == LevelScenes.mainLevel() || LevelScenes.residentRenderer(destination) != null;
+        }
+        // The home level has terrain around the player only, wherever the opening leads.
+        Vec3d opening = toDestination.point(surface.planePoint());
+        double loaded = (Minecraft.getInstance().options.getEffectiveRenderDistance() - 1) * CHUNK_BLOCKS;
+        return Math.hypot(opening.x() - eye.x(), opening.z() - eye.z()) <= loaded;
     }
 
     public PortalGpuMesh mesh(int requestedSubdivisions) {

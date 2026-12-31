@@ -65,7 +65,7 @@ def fixture(game, side, name, benchmark, metal=False, door=False, native=False, 
                 if benchmark:
                     mixins("probe.mixins.json", "prism.probes", ["FrameProbe", "StreamOnly", "TerrainProbe"])
             elif benchmark:
-                probes = ["FrameProbe", "StreamProbe" if metal else "NativeProbe" if native else "CompositeProbe"]
+                probes = ["FrameProbe"] + (["StreamProbe"] if metal else ["NativeProbe", "ReuseProbe"] if native else ["CompositeProbe"])
                 if benchmark == "paired" and not metal:
                     probes.append("StencilBaseline")
                 mixins("probe.mixins.json", "prism.probes", probes)

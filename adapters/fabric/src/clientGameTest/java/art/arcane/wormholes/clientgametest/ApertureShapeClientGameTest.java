@@ -13,7 +13,7 @@ import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
 import art.arcane.wormholes.modded.client.render.PortalApertureMesh;
 import art.arcane.wormholes.modded.client.render.stencil.PortalBackends;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import art.arcane.wormholes.network.client.ClientViewExtensions;
 import art.arcane.wormholes.portal.AmbientParticleStyle;
@@ -218,7 +218,7 @@ public final class ApertureShapeClientGameTest implements FabricClientGameTest {
             if (stencilViews()) {
                 PortalView view = nativeView(min);
                 return view != null && view.shaped() && view.surface().geometry().shape().equals(shape)
-                    && PortalStencilRenderer.instance().claims(view.surface().geometry());
+                    && PortalViewRenderer.instance().claims(view.surface().geometry());
             }
             int key = NativeClientViewAssertions.portalKey(min);
             ClientPortal portal = key == 0 ? null : WormholesClient.instance().session().portal(key);
@@ -248,7 +248,7 @@ public final class ApertureShapeClientGameTest implements FabricClientGameTest {
             ShapeMesh mesh;
             if (stencilViews()) {
                 PortalView view = nativeView(min);
-                if (view == null || !view.shaped() || !PortalStencilRenderer.instance().claims(geometry)) {
+                if (view == null || !view.shaped() || !PortalViewRenderer.instance().claims(geometry)) {
                     return "no rendered shaped native aperture at " + min;
                 }
                 int subdivisions = PortalApertureMesh.subdivisions(WormholesClient.instance().config().portalShapeSubdivisions,

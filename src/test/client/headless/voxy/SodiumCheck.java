@@ -62,7 +62,7 @@ public final class SodiumCheck {
 
     private static void terrain() throws Exception {
         var forest = new RemovableMultiForest(128);
-        var clip = PortalClipFrustum.clipped(PortalClipFrustum.OPEN, new Vector4d(-1, 0, 0, 128), -0.25, 72, 8);
+        var clip = HalfSpaceFrustum.of(HalfSpaceFrustum.OPEN, new Vector4d(-1, 0, 0, 128), -0.25, 72, 8);
         var viewport = new Viewport(clip, new Vector3d(-0.25, 72, 8));
         for (int x : new int[]{-1, 0, 1, 80}) forest.add(x, 4, 0);
         Set<Integer> actual = new HashSet<>();

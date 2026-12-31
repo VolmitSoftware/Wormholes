@@ -1,7 +1,7 @@
 package art.arcane.wormholes.modded.client;
 
 import art.arcane.wormholes.modded.MinecraftTestBase;
-import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
+import art.arcane.wormholes.modded.client.world.LevelScenes;
 import art.arcane.wormholes.network.client.TravelMessage;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -48,8 +48,8 @@ public class ResidentLevelsMemoryBudgetTest extends MinecraftTestBase {
             assertFalse(residents.resident(first));
             assertTrue(residents.resident(second));
             assertTrue(residents.resident(third));
-            scope.worlds.verify(() -> ClientWorldLoader.forget(first));
-            scope.worlds.verify(() -> ClientWorldLoader.forget(second), never());
+            scope.worlds.verify(() -> LevelScenes.release(first));
+            scope.worlds.verify(() -> LevelScenes.release(second), never());
             assertEquals(20L * column, residents.bytes());
         }
     }
@@ -75,7 +75,7 @@ public class ResidentLevelsMemoryBudgetTest extends MinecraftTestBase {
             assertFalse(residents.resident(open));
             assertFalse(residents.resident(other));
             assertFalse(residents.resident(current));
-            scope.worlds.verify(() -> ClientWorldLoader.forget(open), never());
+            scope.worlds.verify(() -> LevelScenes.release(open), never());
         }
     }
 
@@ -93,10 +93,10 @@ public class ResidentLevelsMemoryBudgetTest extends MinecraftTestBase {
                 residents.retire(source, 3);
                 residents.open(ResidentTestFixtures.open(7, world, 500, 500));
                 assertSame(source, residents.open(ResidentTestFixtures.open(3, ResidentTestFixtures.OVERWORLD, 1, 1)));
-                scope.worlds.verify(() -> ClientWorldLoader.forget(source), never());
+                scope.worlds.verify(() -> LevelScenes.release(source), never());
                 residents.close(new TravelMessage.RemoteLevelClose(3));
                 assertFalse(residents.resident(source));
-                scope.worlds.verify(() -> ClientWorldLoader.forget(source));
+                scope.worlds.verify(() -> LevelScenes.release(source));
             }
         }
     }
@@ -110,10 +110,10 @@ public class ResidentLevelsMemoryBudgetTest extends MinecraftTestBase {
             columns(source, 2, 1);
             scope.minecraft.level = target;
             residents.retire(source, 3);
-            scope.worlds.verify(() -> ClientWorldLoader.forget(source), never());
+            scope.worlds.verify(() -> LevelScenes.release(source), never());
             residents.close(new TravelMessage.RemoteLevelClose(3));
             assertFalse(residents.resident(source));
-            scope.worlds.verify(() -> ClientWorldLoader.forget(source));
+            scope.worlds.verify(() -> LevelScenes.release(source));
         }
     }
 
@@ -132,7 +132,7 @@ public class ResidentLevelsMemoryBudgetTest extends MinecraftTestBase {
                 residents.tick();
             }
             assertFalse(residents.resident(source));
-            scope.worlds.verify(() -> ClientWorldLoader.forget(source));
+            scope.worlds.verify(() -> LevelScenes.release(source));
         }
     }
 

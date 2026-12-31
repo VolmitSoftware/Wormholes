@@ -11,7 +11,7 @@ import art.arcane.wormholes.modded.client.ClientPortal;
 import art.arcane.wormholes.modded.client.ClientViewSession;
 import art.arcane.wormholes.modded.client.ResidentLevels;
 import art.arcane.wormholes.modded.client.WormholesClient;
-import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
+import art.arcane.wormholes.modded.client.world.LevelScenes;
 import art.arcane.wormholes.network.client.TravelMessage;
 import net.minecraft.client.multiplayer.ClientLevel;
 
@@ -363,7 +363,7 @@ public final class PortalViews {
         if (arm == null || departed == null || home == null || !arm.returnTraversable()
             || !arm.sourceWorld().equals(departed.dimension().location().toString())
             || (local ? arm.resident() || !arm.sourceWorld().equals(arm.world().dimension())
-                : !arm.resident() || residents.level(arm.levelHandle()) != home || ClientWorldLoader.residentRenderer(departed) == null)) {
+                : !arm.resident() || residents.level(arm.levelHandle()) != home || LevelScenes.residentRenderer(departed) == null)) {
             resetReturn(home);
             return;
         }
@@ -515,7 +515,7 @@ public final class PortalViews {
 
     private void validateHistory(ClientLevel home) {
         if (traversalHistory != null && (traversalHistory.crossed().destination() != home
-            || ClientWorldLoader.residentRenderer(traversalHistory.crossed().source()) == null
+            || LevelScenes.residentRenderer(traversalHistory.crossed().source()) == null
             || returning == null && uniqueCamera(traversalHistory.inverse(), current) == null)) {
             invalidateHistory();
         }
@@ -851,7 +851,7 @@ public final class PortalViews {
             return;
         }
         if (returning.source() != home || returning.surface().distance(eye) > RETURN_VIEW_BLOCKS
-            || returning.destination() != home && ClientWorldLoader.residentRenderer(returning.destination()) == null
+            || returning.destination() != home && LevelScenes.residentRenderer(returning.destination()) == null
             || movedReturn(home, portals)) {
             closeReturn();
             invalidateHistory();
@@ -942,8 +942,8 @@ public final class PortalViews {
     }
 
     private static boolean preparationAvailable(ClientLevel destination, ClientLevel home) {
-        return destination == home || destination == ClientWorldLoader.mainLevel()
-            || ClientWorldLoader.residentRenderer(destination) != null;
+        return destination == home || destination == LevelScenes.mainLevel()
+            || LevelScenes.residentRenderer(destination) != null;
     }
 
     private static boolean withinPreparationReach(PortalView anchor, Vec3d eye, double range, double reach) {

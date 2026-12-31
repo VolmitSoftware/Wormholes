@@ -4,7 +4,7 @@ import art.arcane.optics.render.RenderPathDecision;
 import art.arcane.optics.render.RenderRole;
 import art.arcane.wormholes.modded.client.render.StreamedShading;
 import art.arcane.wormholes.modded.client.render.WormholesRenderers;
-import art.arcane.wormholes.modded.client.render.iris.IrisPipelineBackend;
+import art.arcane.wormholes.modded.client.render.iris.IrisViewBackend;
 import art.arcane.wormholes.modded.client.render.metal.MetalStreamedShading;
 import art.arcane.wormholes.modded.client.render.sodium.SodiumTerrainBackend;
 
@@ -19,11 +19,11 @@ public final class PortalBackends {
 
     /** Sodium's terrain backend when Sodium owns terrain; otherwise vanilla's, which also stands in for owners without one. */
     public static TerrainBackend terrain() {
-        return SODIUM_TERRAIN ? SodiumTerrainBackend.INSTANCE : VanillaTerrainBackend.INSTANCE;
+        return SODIUM_TERRAIN ? SodiumTerrainBackend.INSTANCE : VanillaViewTerrain.INSTANCE;
     }
 
     public static PipelineBackend pipeline() {
-        return IRIS_SHADING ? IrisPipelineBackend.INSTANCE : PipelineBackend.NONE;
+        return IRIS_SHADING ? IrisViewBackend.INSTANCE : PipelineBackend.NONE;
     }
 
     /** The shading owner's backend for streamed meshes: Metal Shaders' when it owns shading, otherwise none. */

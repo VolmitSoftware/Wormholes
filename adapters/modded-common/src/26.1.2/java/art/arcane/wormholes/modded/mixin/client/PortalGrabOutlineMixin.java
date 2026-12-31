@@ -1,7 +1,7 @@
 package art.arcane.wormholes.modded.mixin.client;
 
 import art.arcane.wormholes.modded.client.PortalGrabInput;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.gizmos.Gizmos;
 import net.minecraft.world.phys.Vec3;
@@ -14,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class PortalGrabOutlineMixin {
     @Inject(method = "finalizeGizmoCollection", at = @At("HEAD"))
     private void wormholes$grabOutline(CallbackInfo callback) {
-        if (!PortalGrabInput.showOutline() || PortalStencilRenderer.instance().nested()) {
+        if (!PortalGrabInput.showOutline() || PortalViewRenderer.instance().nested()) {
             return;
         }
         try (var ignored = ((LevelRenderer) (Object) this).collectPerFrameGizmos()) {

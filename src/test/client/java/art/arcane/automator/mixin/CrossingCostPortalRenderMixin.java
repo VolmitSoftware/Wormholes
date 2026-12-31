@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.lang.reflect.Method;
 
 @Pseudo
-@Mixin(targets = "art.arcane.wormholes.modded.client.render.stencil.PortalWorldRenderer", remap = false)
+@Mixin(targets = "art.arcane.wormholes.modded.client.render.stencil.DestinationRenderer", remap = false)
 public abstract class CrossingCostPortalRenderMixin {
     @Unique
     private static Method automator$destination;

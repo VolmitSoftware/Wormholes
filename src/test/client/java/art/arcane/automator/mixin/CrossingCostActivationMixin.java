@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Pseudo
-@Mixin(targets = "art.arcane.wormholes.modded.client.ClientLevelSwitch", remap = false)
+@Mixin(targets = "art.arcane.wormholes.modded.client.LevelTransfer", remap = false)
 public abstract class CrossingCostActivationMixin {
     @Inject(method = "activate", at = @At("HEAD"))
     private static void automator$activateBegin(@Coerce Object residents, ClientLevel destination, @Coerce Object pose, @Coerce Object carry,
@@ -23,13 +23,13 @@ public abstract class CrossingCostActivationMixin {
         CrossingCosts.end(CrossingCosts.Phase.ACTIVATE);
     }
 
-    @Inject(method = "activate", at = @At(value = "INVOKE",
+    @Inject(method = "moveClient", at = @At(value = "INVOKE",
         target = "Lart/arcane/wormholes/modded/client/PreparedChunkColumns;wormholes$announceColumns()V"))
     private static void automator$announceBegin(CallbackInfo callback) {
         CrossingCosts.begin(CrossingCosts.Phase.ANNOUNCE_CHUNKS);
     }
 
-    @Inject(method = "activate", at = @At(value = "INVOKE", shift = At.Shift.AFTER,
+    @Inject(method = "moveClient", at = @At(value = "INVOKE", shift = At.Shift.AFTER,
         target = "Lart/arcane/wormholes/modded/client/PreparedChunkColumns;wormholes$announceColumns()V"))
     private static void automator$announceEnd(CallbackInfo callback) {
         CrossingCosts.end(CrossingCosts.Phase.ANNOUNCE_CHUNKS);

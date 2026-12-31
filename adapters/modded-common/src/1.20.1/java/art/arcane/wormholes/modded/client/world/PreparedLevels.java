@@ -37,8 +37,8 @@ public final class PreparedLevels {
     }
 
     /**
-     * Builds the client level with the shared detached renderer; {@link ClientWorldLoader#worldRenderer(ClientLevel)}
-     * binds a real one when renderers are per level.
+     * Builds the client level with the shared detached renderer; {@link LevelScenes#scene(ClientLevel)}
+     * binds a real one.
      */
     private static ClientLevel create(TravelMessage.TravelWorld world, TravelMessage.TravelCoordinate center, int radius) {
         Minecraft minecraft = Minecraft.getInstance();

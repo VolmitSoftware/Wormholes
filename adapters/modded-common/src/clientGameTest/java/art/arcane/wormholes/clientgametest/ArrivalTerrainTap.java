@@ -2,7 +2,7 @@ package art.arcane.wormholes.clientgametest;
 
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.render.PortalShaderScope;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.network.client.TravelMessage;
 import art.arcane.wormholes.modded.client.ClientRenderAccess;
 import com.google.gson.GsonBuilder;
@@ -134,7 +134,7 @@ public final class ArrivalTerrainTap {
     }
 
     public static synchronized void projection(Matrix4f projection) {
-        if (!active || PortalStencilRenderer.instance().nested()) {
+        if (!active || PortalViewRenderer.instance().nested()) {
             return;
         }
         if (pose != null) {

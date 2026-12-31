@@ -2,7 +2,7 @@ package art.arcane.wormholes.modded.mixin.client;
 
 import art.arcane.wormholes.modded.client.render.sodium.SodiumLayers;
 import art.arcane.wormholes.modded.client.render.sodium.SodiumPortalRenderer;
-import art.arcane.wormholes.modded.client.render.sodium.SodiumSectionDiscovery;
+import art.arcane.wormholes.modded.client.render.sodium.SodiumSectionSearch;
 import me.jellysquid.mods.sodium.client.render.SodiumWorldRenderer;
 import me.jellysquid.mods.sodium.client.render.chunk.RenderSectionManager;
 import me.jellysquid.mods.sodium.client.render.viewport.Viewport;
@@ -73,6 +73,6 @@ public abstract class SodiumPortalRendererMixin implements SodiumPortalRenderer 
     @Inject(method = "setupTerrain", at = @At("TAIL"))
     private void wormholes$discoverAfterCrossing(Camera camera, Viewport viewport, int frame, boolean spectator, boolean immediate,
                                                 CallbackInfo callback) {
-        SodiumSectionDiscovery.terrainReady((SodiumWorldRenderer) (Object) this, camera, viewport, spectator);
+        SodiumSectionSearch.showArrival((SodiumWorldRenderer) (Object) this, camera, viewport, spectator);
     }
 }

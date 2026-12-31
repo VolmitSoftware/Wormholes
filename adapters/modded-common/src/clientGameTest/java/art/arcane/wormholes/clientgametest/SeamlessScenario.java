@@ -13,7 +13,7 @@ import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.client.ClientSeamlessTravel;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
-import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
+import art.arcane.wormholes.modded.client.world.LevelScenes;
 import art.arcane.wormholes.network.client.ClientViewExtensions;
 import art.arcane.wormholes.portal.PortalType;
 import art.arcane.wormholes.transit.OrientationPolicy;
@@ -330,15 +330,12 @@ final class SeamlessScenario {
 
     static boolean returnViewReady(Minecraft minecraft, ClientLevel destination, BlockPos origin) {
         Vec3d opening = new Vec3d(origin.getX() + 0.5D, origin.getY() + 0.5D, origin.getZ() + 0.5D);
-        if (!ClientWorldLoader.rendererPerLevel()) {
-            return NativeClientViewAssertions.sections(NativeClientViewAssertions.portalKey(origin)) > 0;
-        }
         for (PortalView view : WormholesClient.instance().portalViews().current()) {
             if (view.source() != minecraft.level || view.destination() != destination || !view.surface().area().contains(opening)) {
                 continue;
             }
             Vec3d point = view.toDestination().point(view.surface().planePoint());
-            return ClientWorldLoader.residentRenderer(destination) != null
+            return LevelScenes.residentRenderer(destination) != null
                 && destination.hasChunkAt(BlockPos.containing(point.x(), point.y(), point.z()));
         }
         return NativeClientViewAssertions.sections(NativeClientViewAssertions.portalKey(origin)) > 0;

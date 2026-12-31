@@ -1,6 +1,6 @@
 package art.arcane.wormholes.modded.mixin.client;
 
-import art.arcane.wormholes.modded.client.render.iris.IrisClipPlanes;
+import art.arcane.wormholes.modded.client.render.iris.IrisClipUniforms;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
@@ -12,6 +12,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class IrisPortalWorldPassMixin {
     @Inject(method = "end", at = @At("RETURN"))
     private void wormholes$unclip(CallbackInfo callback) {
-        IrisClipPlanes.release();
+        IrisClipUniforms.release();
     }
 }

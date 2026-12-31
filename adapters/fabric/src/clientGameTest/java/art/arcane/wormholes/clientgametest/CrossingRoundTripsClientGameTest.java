@@ -4,7 +4,7 @@ import art.arcane.optics.frame.Frame;
 import art.arcane.optics.math.Face;
 import art.arcane.wormholes.modded.MinecraftPortal;
 import art.arcane.wormholes.modded.WormholesModRuntime;
-import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
+import art.arcane.wormholes.modded.client.world.LevelScenes;
 import art.arcane.wormholes.portal.PortalType;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -91,7 +91,7 @@ public final class CrossingRoundTripsClientGameTest implements FabricClientGameT
             client.lookAt(180.0F, -15.0F);
             client.waitTicks(20);
             FramebufferProbe after = capture(client, "final");
-            client.runOnClient(minecraft -> ClientWorldLoader.rebuildMainTerrain());
+            client.runOnClient(minecraft -> LevelScenes.rebuildMainTerrain());
             client.waitTicks(200);
             FramebufferProbe rebuilt = capture(client, "rebuilt");
             double difference = difference(after, rebuilt);

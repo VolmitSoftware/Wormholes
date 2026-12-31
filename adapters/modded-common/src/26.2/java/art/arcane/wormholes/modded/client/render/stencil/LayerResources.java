@@ -28,13 +28,12 @@ final class LayerResources implements AutoCloseable {
     private static final int VISIBLE_SECTIONS = 4096;
     private static final int NEARBY_SECTIONS = 64;
 
-    private final int depth;
     private final LevelRenderState state = new LevelRenderState();
     private final LevelTargetBundle targets = new LevelTargetBundle();
     private final SubmitNodeStorage submits = new SubmitNodeStorage();
     private final ObjectArrayList<SectionRenderDispatcher.RenderSection> visible = new ObjectArrayList<>(VISIBLE_SECTIONS);
     private final ObjectArrayList<SectionRenderDispatcher.RenderSection> nearby = new ObjectArrayList<>(NEARBY_SECTIONS);
-    private final PortalCamera camera = new PortalCamera();
+    private final DestinationCamera camera = new DestinationCamera();
     private final LightmapRenderState light = new LightmapRenderState();
     private RenderBuffers buffers;
     private FeatureRenderDispatcher features;
@@ -42,10 +41,6 @@ final class LayerResources implements AutoCloseable {
     private GpuBuffer projection;
     private GpuBuffer fog;
     private boolean used;
-
-    LayerResources(int depth) {
-        this.depth = depth;
-    }
 
     LevelRenderState state() {
         return state;
@@ -67,7 +62,7 @@ final class LayerResources implements AutoCloseable {
         return nearby;
     }
 
-    PortalCamera camera() {
+    DestinationCamera camera() {
         return camera;
     }
 
@@ -94,7 +89,7 @@ final class LayerResources implements AutoCloseable {
 
     GpuBufferSlice projection(Matrix4fc matrix, Vector4fc clipPlane) {
         if (projection == null) {
-            projection = RenderSystem.getDevice().createBuffer(() -> "Wormholes portal layer " + depth + " projection", UNIFORM_USAGE,
+            projection = RenderSystem.getDevice().createBuffer(() -> "Wormholes portal layer projection", UNIFORM_USAGE,
                 PortalClipShaders.PROJECTION_UBO_SIZE);
         }
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -106,7 +101,7 @@ final class LayerResources implements AutoCloseable {
 
     GpuBufferSlice fog(FogData data) {
         if (fog == null) {
-            fog = RenderSystem.getDevice().createBuffer(() -> "Wormholes portal layer " + depth + " fog", UNIFORM_USAGE, FogRenderer.FOG_UBO_SIZE);
+            fog = RenderSystem.getDevice().createBuffer(() -> "Wormholes portal layer fog", UNIFORM_USAGE, FogRenderer.FOG_UBO_SIZE);
         }
         try (MemoryStack stack = MemoryStack.stackPush()) {
             ByteBuffer bytes = Std140Builder.onStack(stack, FogRenderer.FOG_UBO_SIZE).putVec4(data.color).putFloat(data.environmentalStart)

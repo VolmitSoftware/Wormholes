@@ -1,6 +1,6 @@
 package art.arcane.wormholes.modded.client;
 
-import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
+import art.arcane.wormholes.modded.client.world.LevelScenes;
 import art.arcane.wormholes.modded.client.world.PreparedLevels;
 import art.arcane.wormholes.modded.mixin.client.ClientLevelParticleAccess;
 import art.arcane.wormholes.modded.mixin.client.ParticleEngineAccess;
@@ -75,9 +75,7 @@ public final class ResidentLevels {
         if (resident == null) {
             resident = new ResidentLevel(PreparedLevels.create(open.world(), open.environment(), open.center()), open.world());
             levels.add(resident);
-            if (ClientWorldLoader.rendererPerLevel()) {
-                ClientWorldLoader.worldRenderer(resident.level());
-            }
+            LevelScenes.scene(resident.level());
         }
         resident.bind(open, ++clock);
         handles.put(open.levelHandle(), resident);
@@ -159,7 +157,7 @@ public final class ResidentLevels {
         access.wormholes$level(level);
         access.wormholes$data(level.getLevelData());
         try {
-            ClientWorldLoader.withWorldRenderer(level, action);
+            LevelScenes.show(level, action);
         } finally {
             routing = outer;
             if (minecraft.level == level && minecraft.getConnection() == connection) {
@@ -200,7 +198,7 @@ public final class ResidentLevels {
                 }
             });
         }
-        ClientWorldLoader.tick();
+        LevelScenes.tick();
         acknowledge();
     }
 
@@ -522,7 +520,7 @@ public final class ResidentLevels {
 
     private void forget(ClientLevel level) {
         particles.forget(level);
-        ClientWorldLoader.forget(level);
+        LevelScenes.release(level);
         ResidentLevel.discardEntities(level);
     }
 

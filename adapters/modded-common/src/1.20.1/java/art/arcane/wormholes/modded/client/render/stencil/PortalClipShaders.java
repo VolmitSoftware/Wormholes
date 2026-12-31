@@ -2,10 +2,7 @@ package art.arcane.wormholes.modded.client.render.stencil;
 
 import com.mojang.blaze3d.shaders.Program;
 import com.mojang.logging.LogUtils;
-import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
-import net.minecraft.client.renderer.ShaderInstance;
-import org.joml.Vector4fc;
 import org.lwjgl.opengl.GL20C;
 import org.slf4j.Logger;
 
@@ -13,26 +10,19 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Patches every core vertex shader to write {@code gl_ClipDistance[0]} from a {@code WormholesClipPlane} uniform, and
- * uploads {@link PortalClipState} into each program as it is applied. A shader that fails to compile with the patch is
- * recompiled from its original source and counted; while any core program failed, layers use the oblique projection
- * fallback instead of clip distances. Render thread only.
+ * Makes every core vertex shader clip at the plane of the open view, see {@link ClippedProgram}. A shader that does not
+ * compile that way is compiled as it was. While one of the game's own did not, views are cut by their projection instead.
+ * Render thread only.
  */
 public final class PortalClipShaders {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final int UNKNOWN = -2;
 
     private static final Int2ObjectOpenHashMap<List<String>> originals = new Int2ObjectOpenHashMap<>();
-    private static final Int2IntOpenHashMap locations = new Int2IntOpenHashMap();
     private static boolean loading;
     private static int patched;
     private static int failed;
     private static boolean ready;
     private static int generation;
-
-    static {
-        locations.defaultReturnValue(UNKNOWN);
-    }
 
     private PortalClipShaders() {
     }
@@ -42,7 +32,6 @@ public final class PortalClipShaders {
         loading = true;
         patched = 0;
         failed = 0;
-        locations.clear();
         originals.clear();
     }
 
@@ -78,7 +67,7 @@ public final class PortalClipShaders {
         if (type != Program.Type.VERTEX) {
             return source;
         }
-        Optional<String> transformed = ClipShaderTransformation.vertex(name, String.join("", source));
+        Optional<String> transformed = ClipPlaneShaders.vertex(name, String.join("", source));
         if (transformed.isEmpty()) {
             return source;
         }
@@ -106,19 +95,5 @@ public final class PortalClipShaders {
         GL20C.glShaderSource(shader, String.join("", original));
         GL20C.glCompileShader(shader);
         return GL20C.glGetShaderi(shader, GL20C.GL_COMPILE_STATUS);
-    }
-
-    /** Uploads the current clip plane into a program that was just applied. */
-    public static void apply(ShaderInstance shader) {
-        int program = shader.getId();
-        int location = locations.get(program);
-        if (location == UNKNOWN) {
-            location = GL20C.glGetUniformLocation(program, ClipShaderTransformation.CLIP_PLANE);
-            locations.put(program, location);
-        }
-        if (location >= 0) {
-            Vector4fc plane = PortalClipState.current();
-            GL20C.glUniform4f(location, plane.x(), plane.y(), plane.z(), plane.w());
-        }
     }
 }

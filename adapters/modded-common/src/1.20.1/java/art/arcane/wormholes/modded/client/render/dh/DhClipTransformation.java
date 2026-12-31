@@ -1,6 +1,6 @@
 package art.arcane.wormholes.modded.client.render.dh;
 
-import art.arcane.wormholes.modded.client.render.stencil.ClipShaderTransformation;
+import art.arcane.wormholes.modded.client.render.stencil.ClipPlaneShaders;
 
 /** Both Distant Horizons shader loaders and Iris/Oculus need the same two clip distances. */
 public final class DhClipTransformation {
@@ -14,6 +14,6 @@ public final class DhClipTransformation {
     }
 
     public static String vertex(String source) {
-        return source == null ? null : ClipShaderTransformation.vertex("dh", source, NEAR_PLANE).orElse(source);
+        return source == null ? null : ClipPlaneShaders.vertex("dh", source, NEAR_PLANE).orElse(source);
     }
 }

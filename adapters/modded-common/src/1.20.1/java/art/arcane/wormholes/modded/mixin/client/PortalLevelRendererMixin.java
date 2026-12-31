@@ -2,7 +2,7 @@ package art.arcane.wormholes.modded.mixin.client;
 
 import art.arcane.wormholes.modded.client.PortalGrabInput;
 import art.arcane.wormholes.modded.client.render.stencil.PortalFrameHooks;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -42,7 +42,7 @@ public abstract class PortalLevelRendererMixin {
     private void wormholes$afterLevel(PoseStack poseStack, float partialTicks, long nanos, boolean outline, Camera camera,
                                       GameRenderer gameRenderer, LightTexture lightTexture, Matrix4f projection, CallbackInfo callback) {
         PortalFrameHooks.afterLevel((LevelRenderer) (Object) this);
-        if (PortalGrabInput.showOutline() && !PortalStencilRenderer.instance().nested()) {
+        if (PortalGrabInput.showOutline() && !PortalViewRenderer.instance().nested()) {
             var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
             var lines = buffers.getBuffer(RenderType.lines());
             var eye = camera.getPosition();
@@ -60,7 +60,7 @@ public abstract class PortalLevelRendererMixin {
 
     @WrapOperation(method = "renderLevel(Lcom/mojang/blaze3d/vertex/PoseStack;FJZLnet/minecraft/client/Camera;Lnet/minecraft/client/renderer/GameRenderer;Lnet/minecraft/client/renderer/LightTexture;Lorg/joml/Matrix4f;)V", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;clear(IZ)V"))
     private void wormholes$clearPortalLayer(int mask, boolean checkError, Operation<Void> original) {
-        if (!PortalStencilRenderer.instance().clearLayer()) {
+        if (!PortalViewRenderer.instance().clearLayer()) {
             original.call(mask, checkError);
         }
     }
@@ -69,7 +69,7 @@ public abstract class PortalLevelRendererMixin {
         target = "Lnet/minecraft/client/particle/ParticleEngine;render(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource$BufferSource;Lnet/minecraft/client/renderer/LightTexture;Lnet/minecraft/client/Camera;F)V"))
     private void wormholes$layerParticles(ParticleEngine particles, PoseStack poseStack, MultiBufferSource.BufferSource buffers,
                                           LightTexture lightTexture, Camera camera, float partialTicks, Operation<Void> original) {
-        if (!PortalStencilRenderer.instance().foreignLayer()) {
+        if (!PortalViewRenderer.instance().foreignLayer()) {
             original.call(particles, poseStack, buffers, lightTexture, camera, partialTicks);
         }
     }
@@ -79,7 +79,7 @@ public abstract class PortalLevelRendererMixin {
     private void wormholes$layerParticlesForge(ParticleEngine particles, PoseStack poseStack, MultiBufferSource.BufferSource buffers,
                                                LightTexture lightTexture, Camera camera, float partialTicks, Frustum frustum,
                                                Operation<Void> original) {
-        if (!PortalStencilRenderer.instance().foreignLayer()) {
+        if (!PortalViewRenderer.instance().foreignLayer()) {
             original.call(particles, poseStack, buffers, lightTexture, camera, partialTicks, frustum);
         }
     }

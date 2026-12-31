@@ -8,7 +8,7 @@ import art.arcane.wormholes.modded.client.ClientRenderAccess;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
 import art.arcane.wormholes.modded.client.render.WormholesRenderers;
 import art.arcane.wormholes.modded.client.render.stencil.PortalBackends;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.portal.AmbientParticleStyle;
 import art.arcane.wormholes.portal.PortalType;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -152,12 +152,12 @@ public final class MeshBackendViewClientGameTest implements FabricClientGameTest
     }
 
     private static int drawnViews() {
-        return PortalStencilRenderer.instance().drawnViews() + ClientPortalRenderer.instance().drawnViews();
+        return PortalViewRenderer.instance().drawnViews() + ClientPortalRenderer.instance().drawnViews();
     }
 
     /** The path that drew the view must be the one the decision chose, and the run log records which it was and why. */
     private static void renderPath(FabricSeamlessClient client, List<String> failures) {
-        int stencil = client.computeOnClient(minecraft -> PortalStencilRenderer.instance().drawnViews());
+        int stencil = client.computeOnClient(minecraft -> PortalViewRenderer.instance().drawnViews());
         int mesh = client.computeOnClient(minecraft -> ClientPortalRenderer.instance().drawnViews());
         RenderPathDecision decision = client.computeOnClient(minecraft -> PortalBackends.decision());
         String device = client.computeOnClient(minecraft -> WormholesRenderers.device().key());

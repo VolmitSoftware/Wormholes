@@ -17,7 +17,7 @@ import art.arcane.wormholes.modded.client.render.dh.DhClipPrograms;
 import art.arcane.wormholes.modded.client.render.dh.DhClipTransformation;
 import art.arcane.wormholes.modded.client.render.iris.IrisClipPrograms;
 import art.arcane.wormholes.modded.client.render.iris.IrisViewPipelines;
-import art.arcane.wormholes.modded.client.render.iris.IrisClipPlanes;
+import art.arcane.wormholes.modded.client.render.iris.IrisClipUniforms;
 import art.arcane.wormholes.modded.client.render.iris.IrisClipTransformation;
 import art.arcane.wormholes.modded.client.render.stencil.PortalLayer;
 import art.arcane.wormholes.modded.mixin.client.DhPortalClientApiAccess;
@@ -830,22 +830,22 @@ public final class DistantHorizonsTap {
     }
 
     private static void verifyCopyClipScopes() {
-        IrisClipPlanes.State original = IrisClipPlanes.capture();
+        IrisClipUniforms.State original = IrisClipUniforms.capture();
         try {
-            IrisClipPlanes.State parent = new IrisClipPlanes.State(0x93, -1);
+            IrisClipUniforms.State parent = new IrisClipUniforms.State(0x93, -1);
             parent.restore();
             try (DhClipPrograms.Scope scope = DhClipPrograms.open(new Vector4d(0.0D, 0.0D, 1.0D, -20.0D),
                 new Vec3d(0.0D, 0.0D, 0.0D))) {
                 int outer = DhBlazeClipPrograms.enable();
                 try {
-                    if (outer != 0x93 || !IrisClipPlanes.capture().equals(new IrisClipPlanes.State(1, -1))) {
+                    if (outer != 0x93 || !IrisClipUniforms.capture().equals(new IrisClipUniforms.State(1, -1))) {
                         throw new AssertionError("DH terrain clipping did not capture its parent and enable only its own distance");
                     }
                     IllegalStateException expected = new IllegalStateException("dh-copy-scope-exit");
                     try {
                         int terrain = DhBlazeClipPrograms.suspend();
                         try {
-                            if (terrain != 1 || !IrisClipPlanes.capture().equals(new IrisClipPlanes.State(0, -1))) {
+                            if (terrain != 1 || !IrisClipUniforms.capture().equals(new IrisClipUniforms.State(0, -1))) {
                                 throw new AssertionError("DH full-screen copy did not suspend all eight clip distances");
                             }
                             throw expected;
@@ -857,17 +857,17 @@ public final class DistantHorizonsTap {
                             throw new AssertionError("DH copy scope failed during its exceptional exit", failure);
                         }
                     }
-                    if (!IrisClipPlanes.capture().equals(new IrisClipPlanes.State(1, -1))) {
+                    if (!IrisClipUniforms.capture().equals(new IrisClipUniforms.State(1, -1))) {
                         throw new AssertionError("DH full-screen copy did not restore its enclosing terrain clipping");
                     }
                 } finally {
                     DhBlazeClipPrograms.restore(outer);
                 }
-                if (!IrisClipPlanes.capture().equals(parent)) {
+                if (!IrisClipUniforms.capture().equals(parent)) {
                     throw new AssertionError("DH terrain clipping did not restore all parent clip flags");
                 }
             }
-            if (!IrisClipPlanes.capture().equals(parent)) {
+            if (!IrisClipUniforms.capture().equals(parent)) {
                 throw new AssertionError("DH copy scope changed its outer real GL mask or Iris tracker");
             }
             System.out.println("WORMHOLES_DH_BLAZE_COPY_SCOPE_PASS all-eight-bits=true nested=true exceptional=true");

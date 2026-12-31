@@ -1,7 +1,7 @@
 package art.arcane.wormholes.modded.client.render.stencil;
 
 import art.arcane.wormholes.modded.MinecraftTestBase;
-import art.arcane.wormholes.modded.mixin.client.ClientWorldOcclusionAccess;
+import art.arcane.wormholes.modded.mixin.client.SceneOcclusionAccess;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -47,9 +47,9 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 public class ArrivalVisibilityTest extends MinecraftTestBase {
-    private final VanillaTerrainBackend terrain = VanillaTerrainBackend.INSTANCE;
+    private final VanillaViewTerrain terrain = VanillaViewTerrain.INSTANCE;
     private final LevelRenderer renderer = mock(LevelRenderer.class);
-    private final SectionOcclusionGraph graph = mock(SectionOcclusionGraph.class, withSettings().extraInterfaces(ClientWorldOcclusionAccess.class));
+    private final SectionOcclusionGraph graph = mock(SectionOcclusionGraph.class, withSettings().extraInterfaces(SceneOcclusionAccess.class));
     private final ViewArea area = mock(ViewArea.class);
     private final Camera camera = mock(Camera.class);
     private final ObjectArrayList<RenderSection> visible = new ObjectArrayList<>();
@@ -73,7 +73,7 @@ public class ArrivalVisibilityTest extends MinecraftTestBase {
         }).when(renderer).clearVisibleSections();
         when(area.getCameraSectionPos()).thenReturn(SectionPos.of(0, 0, 0));
         when(area.getViewDistance()).thenReturn(6);
-        when(((ClientWorldOcclusionAccess) graph).wormholes$fullUpdateTask()).thenAnswer(invocation -> job);
+        when(((SceneOcclusionAccess) graph).wormholes$fullUpdateTask()).thenAnswer(invocation -> job);
     }
 
     @After
@@ -100,10 +100,10 @@ public class ArrivalVisibilityTest extends MinecraftTestBase {
         RenderSection corner = section(6, 0, -6, true);
         Frustum wide = new Frustum(new Matrix4f(), new Matrix4f().perspective(1.7F, 2.0F, 0.05F, 512));
         wide.prepare(8, 8, 8);
-        VanillaTerrainBackend.discover(area, wide, null, camera.position(), visible, nearby);
+        SectionSweep.collect(area, wide, null, camera.position(), visible, nearby);
         assertEquals(List.of(inside), visible);
         visible.clear();
-        VanillaTerrainBackend.discover(area, wide, new org.joml.Vector4d(0, 0, -1, 0), camera.position(), visible, nearby);
+        SectionSweep.collect(area, wide, new org.joml.Vector4d(0, 0, -1, 0), camera.position(), visible, nearby);
         assertEquals(List.of(inside, corner), visible);
     }
 
@@ -115,7 +115,7 @@ public class ArrivalVisibilityTest extends MinecraftTestBase {
         Frustum down = new Frustum(new Matrix4f().rotationX(1.4F), new Matrix4f().perspective(1.5F, 1.6F, 0.05F, 512));
         Vec3 high = new Vec3(8, 300, 8);
         down.prepare(high.x, high.y, high.z);
-        VanillaTerrainBackend.discover(area, down, null, high, visible, nearby);
+        SectionSweep.collect(area, down, null, high, visible, nearby);
         assertEquals(List.of(top), visible);
     }
 
@@ -147,7 +147,7 @@ public class ArrivalVisibilityTest extends MinecraftTestBase {
                 assertTrue(!expected.isEmpty() && expected.size() < all.size());
                 visible.clear();
                 nearby.clear();
-                VanillaTerrainBackend.discover(area, clip, plane, eye, visible, nearby);
+                SectionSweep.collect(area, clip, plane, eye, visible, nearby);
                 assertEquals(expected, visible);
                 assertEquals(expected.stream().filter(section -> section.getBoundingBox().distanceToSqr(eye) <= 32 * 32).toList(), nearby);
             }
@@ -167,7 +167,7 @@ public class ArrivalVisibilityTest extends MinecraftTestBase {
                 return box != rejected.getBoundingBox();
             }
         };
-        VanillaTerrainBackend.discover(area, custom, null, camera.position(), visible, nearby);
+        SectionSweep.collect(area, custom, null, camera.position(), visible, nearby);
         assertEquals(List.of(accepted), visible);
     }
 
@@ -363,7 +363,7 @@ public class ArrivalVisibilityTest extends MinecraftTestBase {
         }
     }
 
-    private static final class WorkerGraph extends SectionOcclusionGraph implements ClientWorldOcclusionAccess {
+    private static final class WorkerGraph extends SectionOcclusionGraph implements SceneOcclusionAccess {
         @Override
         public Future<?> wormholes$fullUpdateTask() {
             try {

@@ -457,7 +457,7 @@ public final class QaHarness {
     private Outcome views(int minimum, double timeout) {
         Integer drawn = drawnViews();
         if (drawn == null) {
-            return Outcome.fail("PortalStencilRenderer is not available in this build");
+            return Outcome.fail("PortalViewRenderer is not available in this build");
         }
         if (drawn >= minimum) {
             return Outcome.ok("drawnViews=" + drawn);
@@ -467,8 +467,8 @@ public final class QaHarness {
 
     // Counts views from both renderers: the stencil renderer, and the streamed renderer used under shader packs.
     private Integer drawnViews() {
-        art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer stencil =
-            art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer.instance();
+        art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer stencil =
+            art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer.instance();
         art.arcane.wormholes.modded.client.render.ClientPortalRenderer streamed =
             art.arcane.wormholes.modded.client.render.ClientPortalRenderer.instance();
         if (stencil == null && streamed == null) {

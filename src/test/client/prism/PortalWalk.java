@@ -3,7 +3,7 @@ package prism;
 import art.arcane.wormholes.modded.client.ClientRenderAccess;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.automator.ClientGui;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.KeyMapping;
@@ -129,7 +129,7 @@ public final class PortalWalk implements ClientModInitializer {
         if (++ready == 80) {
             dryFog = exitFog;
             System.out.println("PRISMCHECK linked dry=" + dryFog + " resident=" + arm.resident() + " wetEye="
-                + world.getBlockState(new BlockPos(center, 81, 98)) + " " + PortalStencilRenderer.instance().debugLine());
+                + world.getBlockState(new BlockPos(center, 81, 98)) + " " + PortalViewRenderer.instance().debugLine());
             capture(game, "dry");
         }
         if (ready < 90) return;
@@ -185,7 +185,7 @@ public final class PortalWalk implements ClientModInitializer {
         if (MIRRORS) {
             ready++;
             if (ready == 120 || ready == 180 || ready == 260) {
-                System.out.println("PRISMCHECK mirrors=" + peakReflections + " tick=" + ready + " " + PortalStencilRenderer.instance().debugLine());
+                System.out.println("PRISMCHECK mirrors=" + peakReflections + " tick=" + ready + " " + PortalViewRenderer.instance().debugLine());
                 peakReflections = 0;
                 capture(game, ready == 120 ? "mirror" : ready == 180 ? "mirror-pan" : "mirror-reverse");
             }
@@ -208,7 +208,7 @@ public final class PortalWalk implements ClientModInitializer {
         // Large openings remain full resolution. Only the three-portal scene uses the requested scale.
         double scale = scaled ? 0.75 : PAIRED && phase >= 2 ? PORTAL_SCALE : 1.0;
         WormholesClient.instance().config().shadedViewScale = scale;
-        if (!NATIVE && !STREAMED && ready == 130 && !PortalStencilRenderer.instance().deferredActive()) {
+        if (!NATIVE && !STREAMED && ready == 130 && !PortalViewRenderer.instance().deferredActive()) {
             stop(game, "FAIL Iris did not activate a deferred shader pipeline");
             return;
         }
@@ -220,13 +220,13 @@ public final class PortalWalk implements ClientModInitializer {
         }
         if (ready == 400 && PortalWalk.class.getResource("recursive") != null && samples == 0) {
             stop(game, "FAIL expected " + expected + " recursive views, saw " + rendered
-                + " " + PortalStencilRenderer.instance().debugLine()
+                + " " + PortalViewRenderer.instance().debugLine()
                 + " resident=" + WormholesClient.instance().seamlessTravel().arms().stream().anyMatch(a -> a.resident()));
             return;
         }
         if (ready % 400 == 0) {
             System.out.println("PRISMCHECK expecting " + expected + " rendered=" + rendered + " samples=" + samples + " " + game.player.position()
-                + " " + PortalStencilRenderer.instance().debugLine());
+                + " " + PortalViewRenderer.instance().debugLine());
         }
         if (ready < warmup || samples < intervals.length) {
             return;
@@ -617,7 +617,7 @@ public final class PortalWalk implements ClientModInitializer {
 
     private void capture(Minecraft game, String name) {
         System.out.println("PRISMCHECK " + name + " " + game.level.dimension() + " " + game.player.position()
-            + " " + PortalStencilRenderer.instance().debugLine()
+            + " " + PortalViewRenderer.instance().debugLine()
             + " shaded=" + ProbePlatform.shaded());
         saved = false;
         Screenshot.grab(game.gameDirectory, name + ".png", ClientGui.mainTarget(game), 1, message -> saved = true);

@@ -19,7 +19,7 @@ import art.arcane.wormholes.modded.client.ClientViewSession;
 import art.arcane.wormholes.modded.client.ResidentLevels;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.WormholesClientConfig;
-import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
+import art.arcane.wormholes.modded.client.world.LevelScenes;
 import art.arcane.wormholes.network.client.ClientViewExtensions;
 import art.arcane.wormholes.network.client.LocalDestination;
 import art.arcane.wormholes.network.client.LocalDestinationExtension;
@@ -894,7 +894,7 @@ public class PortalViewsTest extends MinecraftTestBase {
             travel.scene.views.crossed(travel.forward, travel.scene.home, travel.destination, true);
             assertNull(travel.scene.views.follow(travel.destination));
             when(travel.forward.sourceWorld()).thenReturn("minecraft:overworld");
-            travel.worlds.when(() -> ClientWorldLoader.residentRenderer(travel.scene.home)).thenReturn(null);
+            travel.worlds.when(() -> LevelScenes.residentRenderer(travel.scene.home)).thenReturn(null);
             travel.scene.views.crossed(travel.forward, travel.scene.home, travel.destination, true);
             assertNull(travel.scene.views.follow(travel.destination));
         }
@@ -1294,12 +1294,12 @@ public class PortalViewsTest extends MinecraftTestBase {
 
     @Test
     public void futureTravelViewsMatchLiveCameraRootsBeforeAndAfterPrediction() {
-        try (Scene scene = new Scene(); MockedStatic<ClientWorldLoader> worlds = mockStatic(ClientWorldLoader.class)) {
+        try (Scene scene = new Scene(); MockedStatic<LevelScenes> worlds = mockStatic(LevelScenes.class)) {
             ClientLevel destination = mock(ClientLevel.class);
             when(destination.dimension()).thenReturn(Level.END);
             when(scene.residents.level(1)).thenReturn(destination);
             LevelRenderer renderer = mock(LevelRenderer.class);
-            worlds.when(() -> ClientWorldLoader.residentRenderer(scene.home)).thenReturn(renderer);
+            worlds.when(() -> LevelScenes.residentRenderer(scene.home)).thenReturn(renderer);
             TravelMessage.TravelBegin arm = residentArm(UUID.randomUUID(), geometry(0, false));
             PortalView original = scene.arm(arm);
             List<PortalView> future = PortalViews.futureTravelViews(original);
@@ -1685,7 +1685,7 @@ public class PortalViewsTest extends MinecraftTestBase {
 
     private static final class TravelScene implements AutoCloseable {
         private final Scene scene = new Scene();
-        private final MockedStatic<ClientWorldLoader> worlds = mockStatic(ClientWorldLoader.class);
+        private final MockedStatic<LevelScenes> worlds = mockStatic(LevelScenes.class);
         private final ClientLevel destination = mock(ClientLevel.class);
         private final TravelMessage.TravelBegin forward = residentArm(UUID.randomUUID(), geometry(0, false));
         private final Similarity toward = translation(200.0D);
@@ -1696,8 +1696,8 @@ public class PortalViewsTest extends MinecraftTestBase {
             when(scene.residents.level(1)).thenReturn(destination);
             when(scene.residents.level(2)).thenReturn(scene.home);
             LevelRenderer renderer = mock(LevelRenderer.class);
-            worlds.when(() -> ClientWorldLoader.residentRenderer(scene.home)).thenReturn(renderer);
-            worlds.when(() -> ClientWorldLoader.residentRenderer(destination)).thenReturn(renderer);
+            worlds.when(() -> LevelScenes.residentRenderer(scene.home)).thenReturn(renderer);
+            worlds.when(() -> LevelScenes.residentRenderer(destination)).thenReturn(renderer);
             when(forward.sourceToDestination()).thenReturn(toward);
             scene.arm(forward);
         }

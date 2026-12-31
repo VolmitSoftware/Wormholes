@@ -40,7 +40,7 @@ public class PreparedChunkCacheTest {
         assertEquals("art/arcane/wormholes/modded/mixin/client/PreparedChunkCacheMixin", owner.owner);
         assertEquals("level", owner.name);
         assertGuard(instructions, 2, "art/arcane/wormholes/modded/client/WormholesClient", "activeLevel", owner.desc);
-        assertGuard(instructions, 6, "art/arcane/wormholes/modded/client/world/ClientWorldLoader", "switchedTo", owner.desc);
+        assertGuard(instructions, 6, "art/arcane/wormholes/modded/client/world/LevelScenes", "showing", owner.desc);
         assertEquals(3, ((VarInsnNode) instructions.get(8)).var);
         MethodInsnNode cancel = (MethodInsnNode) instructions.get(9);
         assertEquals("org/spongepowered/asm/mixin/injection/callback/CallbackInfo", cancel.owner);

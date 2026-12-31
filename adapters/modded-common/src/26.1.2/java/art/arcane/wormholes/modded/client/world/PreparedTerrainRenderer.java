@@ -54,7 +54,7 @@ public final class PreparedTerrainRenderer {
             initialized = true;
         }
         if (SODIUM) {
-            ClientWorldLoader.prepareArrivalTerrain(level, camera);
+            SceneArrivals.prepare(level, camera);
             allocated = SodiumArrivalTerrain.bytes(renderer());
             return;
         }
@@ -88,7 +88,7 @@ public final class PreparedTerrainRenderer {
         } finally {
             dispatcher.unlock();
         }
-        ClientWorldLoader.worldRenderer(level).rendered();
+        LevelScenes.scene(level).drawn();
     }
 
     public boolean ready() {
@@ -137,7 +137,7 @@ public final class PreparedTerrainRenderer {
     }
 
     private LevelRenderer renderer() {
-        return ClientWorldLoader.worldRenderer(level).renderer();
+        return LevelScenes.scene(level).renderer();
     }
 
     private void collectSections() {

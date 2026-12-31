@@ -32,7 +32,7 @@ final class LayerResources implements AutoCloseable {
     private final SubmitNodeStorage submits = new SubmitNodeStorage();
     private final ObjectArrayList<SectionRenderDispatcher.RenderSection> visible = new ObjectArrayList<>(VISIBLE_SECTIONS);
     private final ObjectArrayList<SectionRenderDispatcher.RenderSection> nearby = new ObjectArrayList<>(NEARBY_SECTIONS);
-    private final PortalCamera camera = new PortalCamera();
+    private final DestinationCamera camera = new DestinationCamera();
     private final LightmapRenderState light = new LightmapRenderState();
     private RenderBuffers buffers;
     private FeatureRenderDispatcher features;
@@ -59,7 +59,7 @@ final class LayerResources implements AutoCloseable {
         return nearby;
     }
 
-    PortalCamera camera() {
+    DestinationCamera camera() {
         return camera;
     }
 

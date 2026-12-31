@@ -2,7 +2,8 @@ package art.arcane.wormholes.modded.client;
 
 import art.arcane.optics.stream.ViewStreamMessage;
 import art.arcane.wormholes.modded.client.render.WormholesRenderers;
-import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
+import art.arcane.wormholes.modded.client.world.LevelScenes;
+import art.arcane.wormholes.modded.client.world.SceneArrivals;
 import art.arcane.wormholes.modded.client.world.PreparedLevels;
 import art.arcane.wormholes.modded.client.world.PreparedTerrain;
 import art.arcane.wormholes.modded.client.world.PreparedTerrainRenderer;
@@ -184,7 +185,7 @@ public final class ClientArrivalPreparation {
         Stage previous = stage;
         stage = null;
         if (previous != null && !previous.adopted) {
-            ClientWorldLoader.forget(previous.level);
+            LevelScenes.release(previous.level);
         }
     }
 
@@ -241,7 +242,7 @@ public final class ClientArrivalPreparation {
         } catch (RuntimeException failure) {
             LOGGER.error("Unable to install prepared arrival renderer", failure);
             reject();
-            ClientWorldLoader.bindMainRenderer(destination);
+            LevelScenes.bindMainRenderer(destination);
             return false;
         }
     }
@@ -251,7 +252,7 @@ public final class ClientArrivalPreparation {
         if (current == null || !current.respawning || destination != current.level || current.adopted) {
             return false;
         }
-        ClientWorldLoader.adoptArrival(current.level, current.level, current.position());
+        SceneArrivals.adopt(current.level, current.level, current.position());
         current.adopted = true;
         adopted++;
         return true;
@@ -263,7 +264,7 @@ public final class ClientArrivalPreparation {
         } catch (RuntimeException failure) {
             LOGGER.error("Unable to adopt prepared arrival terrain during position", failure);
             if (stage != null && stage.terrainMoved && !stage.adopted) {
-                ClientWorldLoader.rebuildMainTerrain();
+                LevelScenes.rebuildMainTerrain();
             }
             reject();
             return false;
@@ -298,7 +299,7 @@ public final class ClientArrivalPreparation {
             current.terrainMoved = true;
             PreparedTerrain.transfer(current.level, active);
             current.renderer.adoptChunks(active);
-            ClientWorldLoader.adoptArrival(current.level, active, current.position());
+            SceneArrivals.adopt(current.level, active, current.position());
             current.adopted = true;
             adopted++;
         }
@@ -326,7 +327,7 @@ public final class ClientArrivalPreparation {
         discard();
         Minecraft minecraft = Minecraft.getInstance();
         ClientPacketListener connection = minecraft.getConnection();
-        if (minecraft.level == null || connection == null || !ClientWorldLoader.rendererPerLevel() || available() <= RENDER_RESERVE_BYTES
+        if (minecraft.level == null || connection == null || available() <= RENDER_RESERVE_BYTES
             || !registryFingerprint(connection).equals(prepare.registryFingerprint())) {
             rejected++;
             sender.accept(new ArrivalMessage.Ready(prepare.token(), prepare.revision(), ArrivalMessage.Readiness.REJECTED));
@@ -339,7 +340,7 @@ public final class ClientArrivalPreparation {
             return;
         }
         stage = new Stage(prepare, level);
-        ClientWorldLoader.worldRenderer(level);
+        LevelScenes.scene(level);
         prepared++;
     }
 
@@ -438,7 +439,7 @@ public final class ClientArrivalPreparation {
         access.wormholes$level(level);
         access.wormholes$data(level.getLevelData());
         try {
-            ClientWorldLoader.withWorldRenderer(level, action);
+            LevelScenes.show(level, action);
         } finally {
             minecraft.level = previous;
             access.wormholes$level(previousConnection);

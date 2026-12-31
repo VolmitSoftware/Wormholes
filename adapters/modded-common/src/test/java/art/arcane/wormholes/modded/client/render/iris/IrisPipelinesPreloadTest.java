@@ -16,7 +16,7 @@ import art.arcane.wormholes.network.client.TravelMessage;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import art.arcane.wormholes.modded.client.render.stencil.PortalViews;
 import art.arcane.wormholes.modded.client.render.stencil.PortalViewSelection;
-import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
+import art.arcane.wormholes.modded.client.world.LevelScenes;
 import net.irisshaders.iris.shaderpack.ShaderPack;
 import net.minecraft.client.multiplayer.ClientChunkCache;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -238,7 +238,7 @@ public class IrisPipelinesPreloadTest extends MinecraftTestBase {
             when(scene.frustum.isVisible(any())).thenReturn(false);
             assertTrue(scene.paths(List.of(arm)).isEmpty());
             when(scene.frustum.isVisible(any())).thenReturn(true);
-            scene.worlds.when(() -> ClientWorldLoader.residentRenderer(scene.destination)).thenReturn(null);
+            scene.worlds.when(() -> LevelScenes.residentRenderer(scene.destination)).thenReturn(null);
             assertTrue(scene.paths(List.of(arm)).isEmpty());
         }
     }
@@ -688,7 +688,7 @@ public class IrisPipelinesPreloadTest extends MinecraftTestBase {
         private final ClientLevel destination = mock(ClientLevel.class);
         private final ShaderPack pack = mock(ShaderPack.class);
         private final Frustum frustum = mock(Frustum.class);
-        private final MockedStatic<ClientWorldLoader> worlds = mockStatic(ClientWorldLoader.class);
+        private final MockedStatic<LevelScenes> worlds = mockStatic(LevelScenes.class);
         private final Map<PortalView, List<PortalView>> children = new HashMap<>();
         private final Set<IrisViewPipelinePath> prepared = new HashSet<>();
         private final Set<String> lenders = new HashSet<>();
@@ -706,9 +706,9 @@ public class IrisPipelinesPreloadTest extends MinecraftTestBase {
             when(destination.dimensionType()).thenReturn(destinationType);
             when(pack.getDimensionMap()).thenReturn(Map.of());
             when(frustum.isVisible(any())).thenReturn(true);
-            worlds.when(ClientWorldLoader::mainLevel).thenReturn(source);
+            worlds.when(LevelScenes::mainLevel).thenReturn(source);
             LevelRenderer renderer = mock(LevelRenderer.class);
-            worlds.when(() -> ClientWorldLoader.residentRenderer(destination)).thenReturn(renderer);
+            worlds.when(() -> LevelScenes.residentRenderer(destination)).thenReturn(renderer);
         }
 
         private void sameDimension() {

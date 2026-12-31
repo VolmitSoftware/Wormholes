@@ -16,7 +16,7 @@ import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL32C;
 
 /**
- * The fixed draws of the stencil pass on 1.20.1: the aperture mask, the aperture depth write-back and three
+ * The fixed draws of the stencil pass on 1.20.1: the aperture mask, the aperture depth write-back and two
  * full-screen fills. 26.x expressed these as render pipelines; here they are vanilla core shaders plus explicit GL
  * state. Aperture draws use {@code position_color}, which receives the clip plane, so a nested aperture is cut by
  * its parent layer; fills use {@code position}, which is unclipped. Depth clamping stands in for the 26.x shader
@@ -38,19 +38,14 @@ public final class StencilPipelines {
         aperture(mesh, apertureView, true);
     }
 
-    /** Fills far depth inside the stencil so the destination draws over everything behind the opening. */
-    public static void far() {
-        fill(false, true, 1.0F, 1.0F, 1.0F);
-    }
-
     /** Runs the stencil operation over the screen without writing colour or depth. */
     public static void clamp() {
-        fill(false, false, 1.0F, 1.0F, 1.0F);
+        fill(false, 1.0F, 1.0F, 1.0F);
     }
 
     /** Fills colour and far depth inside the stencil; replaces the full-target clear inside a layer. */
     public static void clear(float red, float green, float blue) {
-        fill(true, true, red, green, blue);
+        fill(true, red, green, blue);
     }
 
     private static void aperture(PortalGpuMesh mesh, Matrix4fc apertureView, boolean writeDepth) {
@@ -76,9 +71,9 @@ public final class StencilPipelines {
         }
     }
 
-    private static void fill(boolean color, boolean depth, float red, float green, float blue) {
-        RenderSystem.colorMask(color, color, color, color);
-        if (depth) {
+    private static void fill(boolean visible, float red, float green, float blue) {
+        RenderSystem.colorMask(visible, visible, visible, visible);
+        if (visible) {
             RenderSystem.enableDepthTest();
             RenderSystem.depthFunc(GL11C.GL_ALWAYS);
             RenderSystem.depthMask(true);
@@ -88,8 +83,8 @@ public final class StencilPipelines {
         }
         RenderSystem.disableCull();
         RenderSystem.disableBlend();
-        boolean clipping = PortalStencil.clipping();
-        PortalStencil.clipping(false);
+        boolean clipping = ApertureStencil.clipping();
+        ApertureStencil.clipping(false);
         GL11C.glEnable(GL32C.GL_DEPTH_CLAMP);
         Matrix4f projection = new Matrix4f(RenderSystem.getProjectionMatrix());
         VertexSorting sorting = RenderSystem.getVertexSorting();
@@ -115,7 +110,7 @@ public final class StencilPipelines {
             modelView.popPose();
             RenderSystem.applyModelViewMatrix();
             GL11C.glDisable(GL32C.GL_DEPTH_CLAMP);
-            PortalStencil.clipping(clipping);
+            ApertureStencil.clipping(clipping);
             restoreDefaults();
         }
     }

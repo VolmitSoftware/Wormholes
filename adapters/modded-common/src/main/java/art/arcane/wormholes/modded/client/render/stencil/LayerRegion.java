@@ -5,6 +5,14 @@ record LayerRegion(int left, int bottom, int right, int top) {
     int width() { return right - left; }
     int height() { return top - bottom; }
 
+    /** The pixels a window touches, with one more on each side. */
+    static LayerRegion around(PortalViewSelection.Window window, int width, int height) {
+        return new LayerRegion(Math.max(0, (int) Math.floor((window.minX() + 1) * width * .5) - 1),
+            Math.max(0, (int) Math.floor((window.minY() + 1) * height * .5) - 1),
+            Math.min(width, (int) Math.ceil((window.maxX() + 1) * width * .5) + 1),
+            Math.min(height, (int) Math.ceil((window.maxY() + 1) * height * .5) + 1));
+    }
+
     LayerRegion mark(PortalViewSelection.Window window, int width, int height) {
         if (window == null || !(window.minX() < window.maxX() && window.minY() < window.maxY()
             && window.minX() >= -1 && window.maxX() <= 1 && window.minY() >= -1 && window.maxY() <= 1)) {

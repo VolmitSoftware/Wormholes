@@ -12,7 +12,7 @@ import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.WormholesClientConfig;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalBackends;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.portal.AmbientParticleStyle;
 import art.arcane.wormholes.portal.PortalType;
 import com.google.gson.GsonBuilder;
@@ -214,7 +214,7 @@ public final class UnstyledPortalBaselineClientGameTest implements FabricClientG
         JsonObject repeated = counters(count(context));
         String drawn = context.computeOnClient(minecraft -> StreamedBenchTap.path());
         String views = context.computeOnClient(minecraft -> "streamedDrawn=" + ClientPortalRenderer.instance().drawnViews()
-            + " stencilDrawn=" + PortalStencilRenderer.instance().drawnViews());
+            + " stencilDrawn=" + PortalViewRenderer.instance().drawnViews());
         boolean countersStatic = counters.equals(repeated);
         JsonObject difference = StreamedPathComparison.difference(frame, again);
         long differing = difference.get("differingPixels").getAsLong();
@@ -347,7 +347,7 @@ public final class UnstyledPortalBaselineClientGameTest implements FabricClientG
         boolean found = matcher.find();
         int meshes = found ? Integer.parseInt(matcher.group(3)) : -1;
         int pending = found ? Integer.parseInt(matcher.group(4)) : -1;
-        return new int[] {ClientPortalRenderer.instance().drawnViews() + PortalStencilRenderer.instance().drawnViews(), meshes, pending};
+        return new int[] {ClientPortalRenderer.instance().drawnViews() + PortalViewRenderer.instance().drawnViews(), meshes, pending};
     }
 
     /** The whole wall, or with {@code nearOnly} just the same-dimension portal and the mirror, which need no resident level. */

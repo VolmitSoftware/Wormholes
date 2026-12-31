@@ -17,7 +17,7 @@ abstract class MetalSkyTargetMixin {
     private void wormholes$bindSkyTarget(CallbackInfo ci) {
         SkyRenderer sky = ((LevelRenderer) (Object) this).skyRenderer();
         if (sky != null) {
-            ClientWorldSkyAccess access = (ClientWorldSkyAccess) sky;
+            SceneSkyAccess access = (SceneSkyAccess) sky;
             RenderTarget target = ClientRenderAccess.mainTarget(Minecraft.getInstance());
             if (access.wormholes$renderTarget() != target) {
                 access.wormholes$renderTarget(target);

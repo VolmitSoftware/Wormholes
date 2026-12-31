@@ -127,7 +127,7 @@ public class RouteDeliveryTest extends MinecraftTestBase {
     @Test
     public void aLaterPortalGetsItsLandingBeforeBulkOrLingeringViews() {
         var lingering = route(1);
-        lingering.lingerUntil(52);
+        lingering.lingerUntil(RouteStream.FORGET_HYSTERESIS_TICKS);
         var first = route(2);
         var near = route(3);
         var all = List.of(lingering, first, near);

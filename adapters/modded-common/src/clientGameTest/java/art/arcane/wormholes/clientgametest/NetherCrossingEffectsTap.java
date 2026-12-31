@@ -1,10 +1,10 @@
 package art.arcane.wormholes.clientgametest;
 
 import art.arcane.optics.math.Vec3d;
-import art.arcane.wormholes.modded.client.ClientCrossingView;
+import art.arcane.wormholes.modded.client.CrossingFrame;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalSurface;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import art.arcane.wormholes.network.client.TravelMessage;
@@ -35,6 +35,8 @@ public final class NetherCrossingEffectsTap {
     private static final int GRID = 8;
     private static final int MAX_FRAMES = 2048;
     private static final int MAX_ERRORS = 12;
+    /** The block outline is drawn this far, at most, outside the block it marks. */
+    private static final double OUTLINE_BLOCKS = 0.03D;
     private static final int MAX_READINESS_FRAMES = 256;
     private static final int MAX_PENDING_CAPTURES = 32;
     private static final List<Capture> CAPTURES = new ArrayList<>();
@@ -154,7 +156,7 @@ public final class NetherCrossingEffectsTap {
     }
 
     public static synchronized void projection(Matrix4f projection, Effects effects) {
-        if (!frameInProgress || PortalStencilRenderer.instance().nested()) {
+        if (!frameInProgress || PortalViewRenderer.instance().nested()) {
             return;
         }
         if (renderProjection != null) {
@@ -172,7 +174,7 @@ public final class NetherCrossingEffectsTap {
             return;
         }
         CameraRenderState camera = ClientRenderAccess.gameState(minecraft).levelRenderState.cameraRenderState;
-        ClientCrossingView crossingView = WormholesClient.instance().seamlessTravel().view();
+        CrossingFrame crossingView = WormholesClient.instance().seamlessTravel().view();
         float partial = ClientRenderAccess.mainCamera(minecraft).getCameraEntityPartialTicks(minecraft.getDeltaTracker());
         Vec3 physicalEye = minecraft.player.getEyePosition();
         Vec3 interpolatedEye = minecraft.player.getEyePosition(partial);
@@ -510,17 +512,18 @@ public final class NetherCrossingEffectsTap {
                     case 0 -> box.x();
                     case 1 -> box.y();
                     default -> box.z();
-                };
+                } - OUTLINE_BLOCKS;
+                double max = min + 1.0D + 2.0D * OUTLINE_BLOCKS;
                 double component = direction.component(axis);
                 if (Math.abs(component) < 0.000001D) {
-                    if (eye.component(axis) < min || eye.component(axis) > min + 1.0D) {
+                    if (eye.component(axis) < min || eye.component(axis) > max) {
                         exit = -1.0D;
                         break;
                     }
                     continue;
                 }
                 double first = (min - eye.component(axis)) / component;
-                double second = (min + 1.0D - eye.component(axis)) / component;
+                double second = (max - eye.component(axis)) / component;
                 entry = Math.max(entry, Math.min(first, second));
                 exit = Math.min(exit, Math.max(first, second));
             }

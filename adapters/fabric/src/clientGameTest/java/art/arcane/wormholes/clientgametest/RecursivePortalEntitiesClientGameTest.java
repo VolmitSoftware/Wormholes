@@ -4,7 +4,7 @@ import art.arcane.wormholes.modded.MinecraftPortal;
 import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.client.ClientProjectedEntities;
 import art.arcane.wormholes.modded.client.WormholesClient;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.portal.PortalType;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -118,7 +118,7 @@ public final class RecursivePortalEntitiesClientGameTest implements FabricClient
                     "the submitted recursive local player produced no visible GPU body: pixel difference " + playerPixels + ", idle noise " + playerNoise);
                 context.runOnClient(RecursivePortalEntitiesClientGameTest::assertHidden);
                 LOGGER.info("WORMHOLES_RECURSIVE_ENTITIES_PASS depth {} mob_pixels {} player_pixels {} {}", depth, mobPixels, playerPixels,
-                    context.computeOnClient(minecraft -> PortalStencilRenderer.instance().debugLine()));
+                    context.computeOnClient(minecraft -> PortalViewRenderer.instance().debugLine()));
             } finally {
                 context.runOnClient(minecraft -> {
                     PortalEntityRenderTap.stop();

@@ -18,7 +18,7 @@ import art.arcane.wormholes.modded.client.ClientViewSession;
 import art.arcane.wormholes.modded.client.ResidentLevels;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.WormholesClientConfig;
-import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
+import art.arcane.wormholes.modded.client.world.LevelScenes;
 import art.arcane.wormholes.network.client.ClientViewExtensions;
 import art.arcane.wormholes.network.client.LocalDestination;
 import art.arcane.wormholes.network.client.LocalDestinationExtension;
@@ -264,7 +264,7 @@ public class PortalViewsCrossingGraphTest extends MinecraftTestBase {
         public final TravelMessage.TravelBegin reverse;
         private final MockedStatic<PortalBackends> backends = mockStatic(PortalBackends.class);
         private final MockedStatic<WormholesClient> clients = mockStatic(WormholesClient.class);
-        private final MockedStatic<ClientWorldLoader> worlds = mockStatic(ClientWorldLoader.class);
+        private final MockedStatic<LevelScenes> worlds = mockStatic(LevelScenes.class);
         private final ClientViewSession session;
         private final ClientViewSession.Sink sink = mock(ClientViewSession.Sink.class);
         private final ClientPortal reverseRoot;
@@ -287,8 +287,8 @@ public class PortalViewsCrossingGraphTest extends MinecraftTestBase {
                 when(residents.level(1)).thenReturn(destination);
                 when(residents.level(2)).thenReturn(home);
                 LevelRenderer renderer = mock(LevelRenderer.class);
-                worlds.when(() -> ClientWorldLoader.residentRenderer(home)).thenReturn(renderer);
-                worlds.when(() -> ClientWorldLoader.residentRenderer(destination)).thenReturn(renderer);
+                worlds.when(() -> LevelScenes.residentRenderer(home)).thenReturn(renderer);
+                worlds.when(() -> LevelScenes.residentRenderer(destination)).thenReturn(renderer);
                 backends.when(PortalBackends::pipeline).thenReturn(PipelineBackend.NONE);
                 WormholesClientConfig config = new WormholesClientConfig();
                 config.normalize();

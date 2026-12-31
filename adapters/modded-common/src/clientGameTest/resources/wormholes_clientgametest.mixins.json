@@ -81,6 +81,7 @@
     "TravelRenderPhaseMixin",
     "TravelRenderPhaseMixin$World",
     "TravelRenderPhaseMixin$Terrain",
+    "TravelRenderPhaseMixin$Sweep",
     "TravelRenderPhaseMixin$Extraction",
     "AdjacentSourcePortalsProjectionTap",
     "AdjacentSourcePortalsProjectionTap$Crossings",

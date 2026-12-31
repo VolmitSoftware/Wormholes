@@ -17,7 +17,7 @@ import org.joml.Vector4fc;
  * @param shared         whether {@code renderer} is also the main renderer (same-level portals, mirrors)
  * @param camera         the inner camera for this layer
  * @param worldClipPlane destination clip plane in world space ({@code ax + by + cz + d >= 0} is kept)
- * @param clipSpacePlane the same plane in camera-relative view space, as uploaded to {@code WormholesClipPlane}
+ * @param clipSpacePlane the same plane in clip space, as uploaded to {@code WormholesClipPlane}
  */
 public record PortalLayer(int depth, PortalView view, ClientLevel level, LevelRenderer renderer, boolean shared, FrameCamera camera,
                           Vector4dc worldClipPlane, Vector4fc clipSpacePlane) {

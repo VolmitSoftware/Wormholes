@@ -1,6 +1,6 @@
 package art.arcane.wormholes.modded.mixin.client;
 
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencil;
+import art.arcane.wormholes.modded.client.render.stencil.StencilTargets;
 import com.mojang.blaze3d.opengl.DirectStateAccess;
 import com.mojang.blaze3d.opengl.GlTextureView;
 import org.spongepowered.asm.mixin.Mixin;
@@ -12,6 +12,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class PortalStencilViewAttachmentMixin {
     @Inject(method = "createFbo(Lcom/mojang/blaze3d/opengl/DirectStateAccess;I)I", at = @At("RETURN"))
     private void wormholes$attachStencil(DirectStateAccess access, int depth, CallbackInfoReturnable<Integer> callback) {
-        PortalStencil.attach(callback.getReturnValueI(), depth);
+        StencilTargets.attach(callback.getReturnValueI(), depth);
     }
 }

@@ -14,7 +14,7 @@ import art.arcane.wormholes.modded.client.ClientPortal;
 import art.arcane.wormholes.modded.client.ClientViewSession;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.ResidentLevels;
-import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
+import art.arcane.wormholes.modded.client.world.LevelScenes;
 import art.arcane.wormholes.modded.client.render.stencil.PipelineBackend;
 import art.arcane.wormholes.modded.client.render.stencil.PortalBackends;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
@@ -1037,7 +1037,7 @@ public class IrisViewPipelinePathTest extends MinecraftTestBase {
     private static final class PhysicalCrossing implements AutoCloseable {
         private final MockedStatic<PortalBackends> backends = mockStatic(PortalBackends.class);
         private final MockedStatic<WormholesClient> clients = mockStatic(WormholesClient.class);
-        private final MockedStatic<ClientWorldLoader> worlds = mockStatic(ClientWorldLoader.class);
+        private final MockedStatic<LevelScenes> worlds = mockStatic(LevelScenes.class);
         private final ClientLevel home = mock(ClientLevel.class);
         private final ClientLevel destination = mock(ClientLevel.class);
         private final ResidentLevels residents = mock(ResidentLevels.class);
@@ -1056,8 +1056,8 @@ public class IrisViewPipelinePathTest extends MinecraftTestBase {
             when(residents.level(1)).thenReturn(destination);
             when(residents.level(2)).thenReturn(home);
             LevelRenderer renderer = mock(LevelRenderer.class);
-            worlds.when(() -> ClientWorldLoader.residentRenderer(home)).thenReturn(renderer);
-            worlds.when(() -> ClientWorldLoader.residentRenderer(destination)).thenReturn(renderer);
+            worlds.when(() -> LevelScenes.residentRenderer(home)).thenReturn(renderer);
+            worlds.when(() -> LevelScenes.residentRenderer(destination)).thenReturn(renderer);
             WormholesClient client = mock(WormholesClient.class);
             ClientViewSession session = mock(ClientViewSession.class);
             clients.when(WormholesClient::instance).thenReturn(client);

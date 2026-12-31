@@ -5,7 +5,7 @@ import art.arcane.wormholes.modded.MinecraftPortal;
 import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.render.stencil.PortalBackends;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import art.arcane.wormholes.portal.PortalType;
 import art.arcane.wormholes.modded.MinecraftDyedItems;
@@ -99,7 +99,7 @@ public final class ShaderOcclusionClientGameTest implements FabricClientGameTest
                 UUID distant = server.computeOnServer(minecraftServer -> source(minecraftServer, player, FAR_SOURCE, scene.farDestination(), created));
                 awaitView(context, FAR_SOURCE, true);
                 assertTrue(context.computeOnClient(client -> view(NEAR_SOURCE) && view(FAR_SOURCE)
-                    && PortalStencilRenderer.instance().deferredActive()), "both native portal views must use the deferred shader renderer");
+                    && PortalViewRenderer.instance().deferredActive()), "both native portal views must use the deferred shader renderer");
                 double tolerance = Math.max(10.0D, contrast * 0.25D);
                 for (int frame = 0; frame < CHECK_FRAMES; frame++) {
                     int[] actual = capture(context, crop);
@@ -195,7 +195,7 @@ public final class ShaderOcclusionClientGameTest implements FabricClientGameTest
     }
 
     private static void awaitView(ClientGameTestContext context, BlockPos origin, boolean present) {
-        context.waitFor(client -> view(origin) == present && (!present || PortalStencilRenderer.instance().deferredActive()), TIMEOUT_TICKS);
+        context.waitFor(client -> view(origin) == present && (!present || PortalViewRenderer.instance().deferredActive()), TIMEOUT_TICKS);
         context.waitTicks(SETTLE_TICKS);
     }
 
@@ -203,7 +203,7 @@ public final class ShaderOcclusionClientGameTest implements FabricClientGameTest
         for (PortalView view : WormholesClient.instance().portalViews().current()) {
             ApertureDescriptor geometry = view.surface().geometry();
             if (view.kind() == PortalView.Kind.ARM && geometry.originX() == origin.getX() && geometry.originY() == origin.getY()
-                && geometry.originZ() == origin.getZ() && PortalStencilRenderer.instance().claims(geometry)) {
+                && geometry.originZ() == origin.getZ() && PortalViewRenderer.instance().claims(geometry)) {
                 return true;
             }
         }

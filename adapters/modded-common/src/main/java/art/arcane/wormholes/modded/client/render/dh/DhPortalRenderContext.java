@@ -1,8 +1,8 @@
 package art.arcane.wormholes.modded.client.render.dh;
 
 import art.arcane.optics.math.Vec3d;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencil;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.StencilTargets;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import art.arcane.wormholes.modded.mixin.client.DhPortalClientApiAccess;
 import art.arcane.wormholes.modded.client.ClientRenderAccess;
@@ -95,12 +95,12 @@ public final class DhPortalRenderContext implements DhPortalRendering.Scope {
     }
 
     public static GpuTextureView copyDepth(GpuTextureView color, GpuTextureView depth) {
-        PortalStencilRenderer renderer = PortalStencilRenderer.instance();
+        PortalViewRenderer renderer = PortalViewRenderer.instance();
         if (!renderer.nested() || renderer.deferredActive()) {
             return depth;
         }
         RenderTarget main = ClientRenderAccess.mainTarget(Minecraft.getInstance());
-        return color.texture() == main.getColorTexture() && PortalStencil.available(main) ? main.getDepthTextureView() : depth;
+        return color.texture() == main.getColorTexture() && StencilTargets.available(main) ? main.getDepthTextureView() : depth;
     }
 
     static DhPortalLodViews.Path temporalPath(RenderParams parameters) {

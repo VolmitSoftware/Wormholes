@@ -21,7 +21,7 @@ public class PortalCullingFrustumTest {
                         if (mirrored) {
                             view.scale(-1.0F, 1.0F, 1.0F);
                         }
-                        Frustum frustum = new Frustum(view, PortalLayerMath.cullingProjection(render, zeroToOne));
+                        Frustum frustum = new Frustum(view, ViewTransforms.cullingProjection(render, zeroToOne));
                         frustum.prepare(12.3D, 70.6D, -5.2D);
 
                         Frustum offset = new Frustum(frustum).offsetToFullyIncludeCameraCube(8);
@@ -44,7 +44,7 @@ public class PortalCullingFrustumTest {
             Matrix4f render = new Matrix4f().setPerspective((float) Math.toRadians(70.0D), 16.0F / 9.0F,
                 0.05F, 1024.0F, zeroToOne);
 
-            assertTrue(render.equals(PortalLayerMath.cullingProjection(render, zeroToOne), 0.0F));
+            assertTrue(render.equals(ViewTransforms.cullingProjection(render, zeroToOne), 0.0F));
         }
     }
 }

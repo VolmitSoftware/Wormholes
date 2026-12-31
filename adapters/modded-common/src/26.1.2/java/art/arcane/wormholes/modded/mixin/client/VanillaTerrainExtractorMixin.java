@@ -1,6 +1,6 @@
 package art.arcane.wormholes.modded.mixin.client;
 
-import art.arcane.wormholes.modded.client.render.stencil.VanillaTerrainBackend;
+import art.arcane.wormholes.modded.client.render.stencil.VanillaViewTerrain;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -14,6 +14,6 @@ public abstract class VanillaTerrainExtractorMixin {
     @Inject(method = "extractLevel", at = @At(value = "INVOKE",
         target = "Lnet/minecraft/client/renderer/LevelRenderer;prepareChunkRenders(Lorg/joml/Matrix4fc;)Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;"))
     private void wormholes$discoverInitializedTerrain(DeltaTracker tracker, Camera camera, float partialTicks, CallbackInfo callback) {
-        VanillaTerrainBackend.INSTANCE.discoverSections((LevelRenderer) (Object) this, camera);
+        VanillaViewTerrain.INSTANCE.discoverSections((LevelRenderer) (Object) this, camera);
     }
 }

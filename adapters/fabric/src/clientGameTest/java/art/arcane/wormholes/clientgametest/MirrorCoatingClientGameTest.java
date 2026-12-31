@@ -13,7 +13,7 @@ import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.WormholesClientConfig;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalBackends;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.portal.AmbientParticleStyle;
 import art.arcane.wormholes.portal.PortalType;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -139,7 +139,7 @@ public final class MirrorCoatingClientGameTest implements FabricClientGameTest {
         coat(context, server, player, mirror, ApertureCoating.NONE);
         Probe baseline = capture(context);
         String route = context.computeOnClient(client -> "stencilViews=" + PortalBackends.decision().stencilViews()
-            + " stencilDrawn=" + PortalStencilRenderer.instance().drawnViews() + " streamedDrawn=" + ClientPortalRenderer.instance().drawnViews() + " " + PortalStencilRenderer.instance().debugLine());
+            + " stencilDrawn=" + PortalViewRenderer.instance().drawnViews() + " streamedDrawn=" + ClientPortalRenderer.instance().drawnViews() + " " + PortalViewRenderer.instance().debugLine());
         LOGGER.info("WORMHOLES_COATING_PATH {} {}", label, route);
         context.takeScreenshot("mirror-coating-" + label + "-uncoated");
 

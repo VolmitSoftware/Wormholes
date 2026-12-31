@@ -1,6 +1,6 @@
 package art.arcane.wormholes.modded.mixin.client;
 
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
@@ -17,6 +17,6 @@ public interface VoxyPortalRendererMixin {
     @ModifyReturnValue(method = "getNullableHolder()Lme/cortex/voxy/client/core/IVoxyRenderSystemHolder;",
         at = @At("RETURN"), require = 0)
     private static VoxyPortalRendererMixin wormholes$outerRenderer(VoxyPortalRendererMixin holder) {
-        return holder != null && PortalStencilRenderer.instance().nested() ? null : holder;
+        return holder != null && PortalViewRenderer.instance().nested() ? null : holder;
     }
 }

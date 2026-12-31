@@ -1,7 +1,7 @@
 package art.arcane.wormholes.clientgametest;
 
 import art.arcane.wormholes.modded.client.render.iris.IrisProgramReserves;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -87,7 +87,7 @@ public final class FrameHitchTap {
     public static void frameStarted() {
         if (active) {
             frameStarted = System.nanoTime();
-            frameSkipBase = PortalStencilRenderer.instance().skippedViews();
+            frameSkipBase = PortalViewRenderer.instance().skippedViews();
             frameIdle = 0L;
         }
     }
@@ -115,7 +115,7 @@ public final class FrameHitchTap {
         RESERVED[count] = frameReserved;
         VIEWS[count] = frameViews;
         DEPTHS[count] = frameDepth;
-        SKIPS[count] = (int) (PortalStencilRenderer.instance().skippedViews() - frameSkipBase);
+        SKIPS[count] = (int) (PortalViewRenderer.instance().skippedViews() - frameSkipBase);
         CONSTRUCTION[count] = frameConstruction;
         LINKING[count] = frameLinking;
         count++;

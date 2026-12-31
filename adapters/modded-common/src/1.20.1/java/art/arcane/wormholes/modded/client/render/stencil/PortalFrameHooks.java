@@ -23,7 +23,7 @@ public final class PortalFrameHooks {
     /** Receives the projection {@code GameRenderer.renderLevel} hands to {@code LevelRenderer.renderLevel}. */
     public static void captureProjection(Matrix4f projection) {
         ClientPortalRenderer.instance().captureProjection(projection);
-        PortalStencilRenderer.instance().captureProjection(projection);
+        PortalViewRenderer.instance().captureProjection(projection);
     }
 
     /**
@@ -36,7 +36,7 @@ public final class PortalFrameHooks {
         Frustum frustum = access.wormholes$capturedFrustum() != null ? access.wormholes$capturedFrustum() : access.wormholes$cullingFrustum();
         FrameCamera frame = new FrameCamera(camera, camera.getPosition(), new Matrix4f(poseStack.last().pose()), new Matrix4f(projection), frustum,
             partialTicks);
-        PortalStencilRenderer stencil = PortalStencilRenderer.instance();
+        PortalViewRenderer stencil = PortalViewRenderer.instance();
         if (!inLayer()) {
             WormholesClient client = WormholesClient.instance();
             if (client != null) {
@@ -51,11 +51,11 @@ public final class PortalFrameHooks {
                 streamed.discardFrame();
             }
         }
-        stencil.crossPortalEntities(frame, poseStack);
-        if (stencil.renderPortals(frame)) {
+        stencil.drawStraddlingEntities(frame, poseStack);
+        if (stencil.drawViews(frame)) {
             ClientLevel level = access.wormholes$level();
             if (level != null) {
-                PortalWorldRenderer.restoreLighting(level, poseStack);
+                DestinationRenderer.restoreLighting(level, poseStack);
             }
         }
     }
@@ -63,8 +63,8 @@ public final class PortalFrameHooks {
     /** Called at the tail of {@code LevelRenderer.renderLevel} for every renderer, main or layer. */
     public static void afterLevel(LevelRenderer renderer) {
         if (!inLayer()) {
-            PortalStencil.restore(0);
-            PortalStencil.clipping(false);
+            ApertureStencil.leave(0);
+            ApertureStencil.clipping(false);
             PortalClipState.set(null);
         }
     }

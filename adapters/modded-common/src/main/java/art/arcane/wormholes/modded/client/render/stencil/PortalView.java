@@ -10,7 +10,7 @@ import art.arcane.optics.shape.ShapeMesh;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
 import art.arcane.wormholes.modded.client.render.PortalShaderScope;
-import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
+import art.arcane.wormholes.modded.client.world.LevelScenes;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import art.arcane.wormholes.modded.client.render.PortalApertureMesh;
 import art.arcane.wormholes.modded.client.render.PortalGpuMesh;
@@ -117,8 +117,8 @@ public final class PortalView implements AutoCloseable {
             && !ClientPortalRenderer.styleLive(surface.geometry(), eye)) {
             return false;
         }
-        if (destination != home && destination != ClientWorldLoader.mainLevel()
-            && ClientWorldLoader.residentRenderer(destination) == null) {
+        if (destination != home && destination != LevelScenes.mainLevel()
+            && LevelScenes.residentRenderer(destination) == null) {
             return false;
         }
         // A resident renderer can exist before the first destination column arrives.

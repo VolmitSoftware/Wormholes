@@ -3,7 +3,7 @@ package art.arcane.wormholes.modded.client.render.stencil;
 import art.arcane.optics.render.RenderPathDecision;
 import art.arcane.optics.render.RenderRole;
 import art.arcane.wormholes.modded.client.render.WormholesRenderers;
-import art.arcane.wormholes.modded.client.render.iris.IrisPipelineBackend;
+import art.arcane.wormholes.modded.client.render.iris.IrisViewBackend;
 import art.arcane.wormholes.modded.client.render.sodium.SodiumTerrainBackend;
 
 /** Maps the renderer modules that own terrain and shading to the stencil path's backends, and decides the portal render path. */
@@ -16,11 +16,11 @@ public final class PortalBackends {
 
     /** Sodium's terrain backend when Sodium owns terrain; otherwise vanilla's, which also stands in for owners without one. */
     public static TerrainBackend terrain() {
-        return SODIUM_TERRAIN ? SodiumTerrainBackend.INSTANCE : VanillaTerrainBackend.INSTANCE;
+        return SODIUM_TERRAIN ? SodiumTerrainBackend.INSTANCE : VanillaViewTerrain.INSTANCE;
     }
 
     public static PipelineBackend pipeline() {
-        return IRIS_SHADING ? IrisPipelineBackend.INSTANCE : PipelineBackend.NONE;
+        return IRIS_SHADING ? IrisViewBackend.INSTANCE : PipelineBackend.NONE;
     }
 
     /** Stencil views or streamed meshes for this frame, with the reasons when it is not stencil views. Render thread only. */

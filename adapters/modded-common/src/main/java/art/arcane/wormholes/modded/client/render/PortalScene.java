@@ -3,7 +3,7 @@ package art.arcane.wormholes.modded.client.render;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.wormholes.modded.client.ClientMeshSections;
 import art.arcane.wormholes.modded.client.PortalOpening;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.optics.aperture.ApertureCoating;
 import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.stream.EnvironmentState;
@@ -54,7 +54,7 @@ public interface PortalScene {
     /** A rigid native claim at the original coordinates cannot draw a moved surface. */
     static boolean streamedRoot(PortalScene scene) {
         return scene.geometry().parentPortalKey() == 0 && (scene.affine() != null
-            || !scene.fullWorld() && !PortalStencilRenderer.instance().claims(scene.geometry()));
+            || !scene.fullWorld() && !PortalViewRenderer.instance().claims(scene.geometry()));
     }
 
     default boolean fullWorld() {

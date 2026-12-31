@@ -1,6 +1,6 @@
 package art.arcane.wormholes.modded.mixin.client;
 
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencil;
+import art.arcane.wormholes.modded.client.render.stencil.StencilTargets;
 import com.mojang.blaze3d.opengl.GlTexture;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -15,6 +15,6 @@ public abstract class PortalStencilLayerTargetMixin {
 
     @Inject(method = "destroyImmediately", at = @At("HEAD"))
     private void wormholes$forgetStencil(CallbackInfo callback) {
-        PortalStencil.destroyed(id);
+        StencilTargets.destroyed(id);
     }
 }

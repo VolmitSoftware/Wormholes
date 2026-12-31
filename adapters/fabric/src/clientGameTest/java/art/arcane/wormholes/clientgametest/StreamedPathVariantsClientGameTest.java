@@ -10,7 +10,7 @@ import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.client.ClientPortal;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.portal.AmbientParticleStyle;
 import art.arcane.wormholes.portal.PortalType;
 import art.arcane.wormholes.transit.OrientationPolicy;
@@ -132,7 +132,7 @@ public final class StreamedPathVariantsClientGameTest implements FabricClientGam
             report.addProperty("settled", settled);
             String renderLine = context.computeOnClient(minecraft -> ClientPortalRenderer.instance().debugLine());
             int streamedRoots = context.computeOnClient(minecraft -> ClientPortalRenderer.instance().drawnViews());
-            int worldViews = context.computeOnClient(minecraft -> PortalStencilRenderer.instance().drawnViews());
+            int worldViews = context.computeOnClient(minecraft -> PortalViewRenderer.instance().drawnViews());
             report.addProperty("renderLine", renderLine);
             report.addProperty("streamedRoots", streamedRoots);
             report.addProperty("worldViews", worldViews);
@@ -205,7 +205,7 @@ public final class StreamedPathVariantsClientGameTest implements FabricClientGam
     private static JsonArray worldViewApertures() {
         JsonArray claimed = new JsonArray();
         for (ClientPortal portal : WormholesClient.instance().session().portals().values()) {
-            if (PortalStencilRenderer.instance().claims(portal.geometry())) {
+            if (PortalViewRenderer.instance().claims(portal.geometry())) {
                 claimed.add(portal.geometry().originX() + "," + portal.geometry().originY() + "," + portal.geometry().originZ()
                     + (portal.geometry().mirror() ? " mirror" : ""));
             }
@@ -220,7 +220,7 @@ public final class StreamedPathVariantsClientGameTest implements FabricClientGam
         for (int tick = 0; tick < SETTLE_TICKS; tick++) {
             String line = context.computeOnClient(minecraft -> ClientPortalRenderer.instance().debugLine());
             int drawn = context.computeOnClient(minecraft -> ClientPortalRenderer.instance().drawnViews()
-                + PortalStencilRenderer.instance().drawnViews());
+                + PortalViewRenderer.instance().drawnViews());
             boolean idle = line.contains(" pending=0 ") && drawn >= ROOTS && meshes(line).equals(meshes(lastLine));
             stableSince = idle ? stableSince < 0L ? tick : stableSince : -1L;
             if (idle && tick - stableSince >= STABLE_TICKS) {

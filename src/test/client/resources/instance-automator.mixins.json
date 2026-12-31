@@ -27,14 +27,17 @@
     "CrossingCostIrisConstructionMixin",
     "CrossingCostIrisPrepareMixin",
     "CrossingCostLayerTerrainMixin",
+    "CrossingCostLevelScenesMixin",
     "CrossingCostPortalRenderMixin",
     "CrossingCostProjectedEntitiesMixin",
     "CrossingCostResidentEstimateMixin",
     "CrossingCostResidentsMixin",
+    "CrossingCostSceneArrivalsMixin",
+    "CrossingCostSceneDiscoveryMixin",
     "CrossingCostSodiumSectionsMixin",
     "CrossingCostTaskSweepMixin",
-    "CrossingCostTravelMixin",
-    "CrossingCostWorldLoaderMixin"
+    "CrossingCostTerrainBuildMixin",
+    "CrossingCostTravelMixin"
   ],
   "injectors": {
     "defaultRequire": 1

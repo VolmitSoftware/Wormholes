@@ -5,13 +5,13 @@ import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
 import art.arcane.wormholes.modded.client.render.PortalFramebufferScope;
 import art.arcane.wormholes.modded.client.render.PortalTextureScope;
-import art.arcane.wormholes.modded.client.render.stencil.PortalLayerMath;
+import art.arcane.wormholes.modded.client.render.stencil.ViewTransforms;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import art.arcane.wormholes.modded.client.render.stencil.PortalViews;
 import art.arcane.wormholes.modded.client.render.stencil.PortalSurface;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalViewSelection;
-import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
+import art.arcane.wormholes.modded.client.world.LevelScenes;
 import art.arcane.wormholes.modded.mixin.client.IrisPortalPipelineAccess;
 import art.arcane.wormholes.modded.mixin.client.IrisPortalRenderingAccess;
 import art.arcane.wormholes.modded.mixin.client.IrisPortalStorageBufferAccess;
@@ -123,7 +123,7 @@ public final class IrisPipelines {
         IrisViewPipelines.continueCameras(client.portalViews().takeCameraContinuations(), options.views(), preparation.actual());
         IrisViewPipelines.retainPreparations(preparation.anchors(), client.portalViews(), options.home(), camera.eye(),
             chunks * 16.0D, (chunks - 1) * 16.0D);
-        PortalStencilRenderer.instance().preparedViews(preparation.actual().size());
+        PortalViewRenderer.instance().preparedViews(preparation.actual().size());
         IrisViewPipelines.beginPreparationPlan(preparation.paths(), preparation.actual(), preparation.lendable(), preparation.capacityMisses());
     }
 
@@ -276,7 +276,7 @@ public final class IrisPipelines {
         }
         ClientLevel destination = view.destination();
         if (destination != plan.home) {
-            return destination == ClientWorldLoader.mainLevel() || ClientWorldLoader.residentRenderer(destination) != null;
+            return destination == LevelScenes.mainLevel() || LevelScenes.residentRenderer(destination) != null;
         }
         Vec3d mapped = view.toDestination().point(view.surface().planePoint());
         double dx = mapped.x() - plan.homeEye.x();
@@ -307,7 +307,7 @@ public final class IrisPipelines {
         if (rotation == null || camera.projection() == null) {
             return new PreparationCamera(eye, null, null, null, PortalViewSelection.Window.FULL, null, camera.zeroToOne());
         }
-        Frustum frustum = new Frustum(new Matrix4f(rotation), PortalLayerMath.cullingProjection(camera.projection(),
+        Frustum frustum = new Frustum(new Matrix4f(rotation), ViewTransforms.cullingProjection(camera.projection(),
             camera.zeroToOne()));
         frustum.prepare(eye.x(), eye.y(), eye.z());
         return new PreparationCamera(eye, rotation, camera.projection(), frustum, PortalViewSelection.Window.FULL, null, camera.zeroToOne());

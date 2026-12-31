@@ -5,7 +5,7 @@ import art.arcane.wormholes.WormholesBuild;
 import art.arcane.wormholes.modded.client.menu.ClientMenus;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalBackends;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalViews;
 
 import art.arcane.wormholes.modded.mixin.client.DebugScreenEntriesAccessor;
@@ -234,7 +234,7 @@ public final class WormholesClient {
         seamlessTravel.clear();
         portalViews.clear();
         arrivals.clear();
-        PortalStencilRenderer.instance().clear();
+        PortalViewRenderer.instance().clear();
         PortalBackends.terrain().disconnected();
         detach();
         meshViews.clear();
@@ -353,7 +353,7 @@ public final class WormholesClient {
         WormholesDebugStatus.Protocols protocols = new WormholesDebugStatus.Protocols(current.offeredWire(), current.active(),
             current.active() && current.has(ClientViewExtensions.SEAMLESS_TRAVEL), ClientMenus.version());
         WormholesDebugStatus.Activity activity = new WormholesDebugStatus.Activity(seamlessTravel.armedCount(),
-            PortalStencilRenderer.instance().drawnViews() + ClientPortalRenderer.instance().drawnViews(), current.portals().size(),
+            PortalViewRenderer.instance().drawnViews() + ClientPortalRenderer.instance().drawnViews(), current.portals().size(),
             seamlessTravel.residents().count(), seamlessTravel.travelState());
         return new WormholesDebugStatus(current.connectionStatus(), WormholesBuild.version(), ClientMenus.server().orElse(null),
             protocols, activity);
@@ -376,7 +376,7 @@ public final class WormholesClient {
             + " entities=" + (state == null || state.entities() == null ? 0 : state.entities().spawned())
             + " fx=" + (state == null || state.fx() == null ? 0 : state.fx().emitters());
         String render = "Render: " + ClientPortalRenderer.instance().debugLine() + " local=" + localMeshes.pending();
-        String stencil = PortalStencilRenderer.instance().debugLine() + " residentMiB=" + (seamlessTravel.residents().bytes() >> 20);
+        String stencil = PortalViewRenderer.instance().debugLine() + " residentMiB=" + (seamlessTravel.residents().bytes() >> 20);
         return List.of(view, stream, render, stencil);
     }
 

@@ -202,7 +202,6 @@ tasks.named('shadowJar', ShadowJar).configure {
     }
     exclude('META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA', 'META-INF/versions/**', 'module-info.class')
     from('../../LICENSE.md')
-    from('../../THIRD-PARTY-NOTICES.md')
 }
 
 jvmdg.downgradeTo = JavaVersion.VERSION_17

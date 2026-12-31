@@ -1,6 +1,6 @@
 package art.arcane.wormholes.modded.mixin.client;
 
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.ScaledViewTarget;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import net.minecraft.client.renderer.GameRenderer;
@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.At;
 public abstract class IrisPortalTargetMixin {
     @ModifyReturnValue(method = "mainRenderTarget", at = @At("RETURN"))
     private RenderTarget wormholes$viewTarget(RenderTarget main) {
-        RenderTarget target = PortalStencilRenderer.instance().viewTarget();
+        RenderTarget target = ScaledViewTarget.current();
         return target == null ? main : target;
     }
 }

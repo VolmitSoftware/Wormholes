@@ -1,7 +1,7 @@
 package art.arcane.wormholes.modded.client.render.dh;
 
 import art.arcane.optics.math.Vec3d;
-import art.arcane.wormholes.modded.client.render.iris.IrisClipPlanes;
+import art.arcane.wormholes.modded.client.render.iris.IrisClipUniforms;
 import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhApiRenderParam;
 import com.seibel.distanthorizons.core.util.math.DhMat4f;
 import org.joml.Matrix4f;
@@ -37,8 +37,8 @@ public class DhBlazeClipProgramsTest {
     public void activeNestedPortalPlaneAndOrdinaryPassAreDistinct() {
         DhApiRenderParam parameters = new DhApiRenderParam();
         parameters.dhInverseMvmProjectionMatrix.set(new DhMat4f(new Matrix4f()));
-        try (MockedStatic<IrisClipPlanes> clipping = mockStatic(IrisClipPlanes.class)) {
-            clipping.when(IrisClipPlanes::capture).thenReturn(mock(IrisClipPlanes.State.class));
+        try (MockedStatic<IrisClipUniforms> clipping = mockStatic(IrisClipUniforms.class)) {
+            clipping.when(IrisClipUniforms::capture).thenReturn(mock(IrisClipUniforms.State.class));
             try (DhClipPrograms.Scope outer = DhClipPrograms.open(new Vector4d(1.0, 0.0, 0.0, -10.0), new Vec3d(11.0, 0.0, 0.0))) {
                 Vector4fc relative = DhClipPrograms.plane();
                 assertEquals(1.0F, DhBlazeClipPrograms.clipPlane(parameters, relative, new Vector4f()).w, 0.0F);

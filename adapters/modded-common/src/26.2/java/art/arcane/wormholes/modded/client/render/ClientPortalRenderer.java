@@ -8,11 +8,12 @@ import art.arcane.wormholes.modded.client.render.iris.IrisMeshFrame;
 import art.arcane.wormholes.modded.client.render.iris.IrisMeshCamera;
 import art.arcane.wormholes.modded.client.render.iris.IrisViewPipelines;
 import art.arcane.wormholes.modded.client.render.iris.IrisMeshMaterials;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalViews;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencil;
+import art.arcane.wormholes.modded.client.render.stencil.ApertureStencil;
 import art.arcane.wormholes.modded.client.render.stencil.PortalSurface;
 import art.arcane.wormholes.modded.client.render.stencil.PortalViewSelection;
+import art.arcane.wormholes.modded.client.render.stencil.StreamedScope;
 
 import art.arcane.optics.aperture.AperturePolygon;
 import art.arcane.optics.aperture.ApertureDescriptor;
@@ -557,12 +558,12 @@ public final class ClientPortalRenderer {
 
     private static boolean streamedContext() {
         WormholesClient client = WormholesClient.instance();
-        return !PortalStencilRenderer.instance().nested() && (client == null
+        return !PortalViewRenderer.instance().nested() && (client == null
             || client.viewsAttachedTo(activeLevel()) && !client.seamlessTravel().view().active());
     }
 
     private boolean frameCurrent() {
-        if (PortalStencilRenderer.instance().nested()) {
+        if (PortalViewRenderer.instance().nested()) {
             return false;
         }
         ClientLevel level = activeLevel();
@@ -590,14 +591,14 @@ public final class ClientPortalRenderer {
             return;
         }
         if (!streamedContext()) {
-            if (!PortalStencilRenderer.instance().nested()) {
+            if (!PortalViewRenderer.instance().nested()) {
                 discardFrame();
                 retiredMeshes.closeAll();
             }
             return;
         }
         preparedFrame++;
-        if (!PortalStencilRenderer.instance().nested()) {
+        if (!PortalViewRenderer.instance().nested()) {
             closeRetiredMeshes();
         }
         frameTerrainDraws = 0L;
@@ -732,7 +733,7 @@ public final class ClientPortalRenderer {
             }
         }
         if (shadedMaterials != null) {
-            for (IrisMeshCamera selected : selectedShadedCameras(PortalStencilRenderer.instance().streamedPreparationBudget())) {
+            for (IrisMeshCamera selected : selectedShadedCameras(PortalViewRenderer.instance().streamedPreparationBudget())) {
                 IrisViewPipelines.prepareMesh(selected);
             }
         }
@@ -797,7 +798,7 @@ public final class ClientPortalRenderer {
         }
         for (Portal portal : children.of(parentKey)) {
             if (streamedChild(portal.scene.geometry(), parentKey, depth, ceiling,
-                PortalStencilRenderer.instance().claimsChild(portal.key)) && portal.active && sourceCurrent(portal.scene, home)
+                PortalViewRenderer.instance().claimsChild(portal.key)) && portal.active && sourceCurrent(portal.scene, home)
                 && portal.scene.environment() != null) {
                 return true;
             }
@@ -828,7 +829,7 @@ public final class ClientPortalRenderer {
         try (PortalShaderScope scope = PortalShaderScope.rendering();
              PortalTextureScope.Batch textures = PortalTextureScope.batch();
              PortalFramebufferScope framebuffer = PortalFramebufferScope.capture();
-             PortalStencilRenderer.StreamedScope state = PortalStencilRenderer.instance().streamedScope()) {
+             StreamedScope state = PortalViewRenderer.instance().streamedScope()) {
             rootCamera = parentCamera;
             camera = parentCamera;
             frameProjection.set(projection);
@@ -863,14 +864,14 @@ public final class ClientPortalRenderer {
         ProjectionType outerType = RenderSystem.getProjectionType();
         for (Portal portal : children.of(parentKey)) {
             if (!streamedChild(portal.scene.geometry(), parentKey, dimensions.depth(), recursionCeiling,
-                PortalStencilRenderer.instance().claimsChild(portal.key))) {
+                PortalViewRenderer.instance().claimsChild(portal.key))) {
                 continue;
             }
             resetBranch(portal, dimensions.depth());
-            PortalStencil.restore(0);
+            ApertureStencil.leave(0);
             boolean rendered = renderTree(portal, new Matrix4d(), null, dimensions);
             if (rendered && shadedMaterials == null) {
-                PortalStencil.restore(dimensions.depth());
+                ApertureStencil.leave(dimensions.depth());
                 RenderSystem.setProjectionMatrix(outerProjection, outerType);
                 prepareComposite(portal);
                 try (RenderPass pass = PortalPasses.open("Wormholes nested apertures", main.getColorTextureView(), main.getDepthTextureView())) {
@@ -931,23 +932,23 @@ public final class ClientPortalRenderer {
     }
 
     private void renderShadedTree(Portal portal, RenderDimensions dimensions) {
-        if (!PortalStencilRenderer.instance().canDrawShadedView() || !streamedGeometry(portal)) {
+        if (!PortalViewRenderer.instance().canDrawShadedView() || !streamedGeometry(portal)) {
             return;
         }
         if (!IrisViewPipelines.prepareMesh(meshCamera(portal))) {
-            PortalStencilRenderer.instance().skipView();
+            PortalViewRenderer.instance().skipView();
             return;
         }
         PortalShaderCamera shaderCamera = new PortalShaderCamera(portal.scene.environment(), portal.contentCamera);
-        PortalStencilRenderer stencil = PortalStencilRenderer.instance();
+        PortalViewRenderer stencil = PortalViewRenderer.instance();
         stencil.shadedView(portal.apertureMesh, portal.shaped(), apertureView(portal),
             portal.scene.coating(), portal.scene.geometry().mirror(), shaderCamera,
             () -> drawShadedBranch(portal, shaderCamera, dimensions));
     }
 
     private void drawShadedBranch(Portal portal, PortalShaderCamera shaderCamera, RenderDimensions dimensions) {
-        PortalStencilRenderer stencil = PortalStencilRenderer.instance();
-        try (PortalStencilRenderer.StreamedScope state = stencil.streamedScope()) {
+        PortalViewRenderer stencil = PortalViewRenderer.instance();
+        try (StreamedScope state = stencil.streamedScope()) {
             drawShaded(portal, shaderCamera, dimensions);
         }
         int previousCeiling = recursionCeiling;
@@ -994,7 +995,7 @@ public final class ClientPortalRenderer {
     }
 
     public void compositeAfterShaders() {
-        if (PortalStencilRenderer.instance().nested() || !PortalShaderScope.shaders()) {
+        if (PortalViewRenderer.instance().nested() || !PortalShaderScope.shaders()) {
             return;
         }
         if (!frameCurrent() || layerMesh == null || visible.isEmpty() || portalLayer == null) {
@@ -1085,8 +1086,8 @@ public final class ClientPortalRenderer {
             portal.parentClip.close();
             portal.parentClip = null;
         }
-        if (toRoot.equals(new Matrix4d()) && PortalStencilRenderer.instance().nested()) {
-            PortalViewSelection.Camera selection = PortalStencilRenderer.instance().selectionCamera(rootCamera);
+        if (toRoot.equals(new Matrix4d()) && PortalViewRenderer.instance().nested()) {
+            PortalViewSelection.Camera selection = PortalViewRenderer.instance().selectionCamera(rootCamera);
             portal.updateAffine();
             if (!portal.visibleIn(selection)) {
                 return false;
@@ -2083,7 +2084,7 @@ public final class ClientPortalRenderer {
     }
 
     private static PortalTerrainMaterials shadedMaterials() {
-        if (!PortalShaderScope.shaders() || !PortalStencilRenderer.instance().deferredActive() || !IrisMeshFrame.available()) {
+        if (!PortalShaderScope.shaders() || !PortalViewRenderer.instance().deferredActive() || !IrisMeshFrame.available()) {
             return null;
         }
         return IrisMeshMaterials.current();

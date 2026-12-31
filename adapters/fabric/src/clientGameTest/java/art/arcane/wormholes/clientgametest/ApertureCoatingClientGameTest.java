@@ -13,7 +13,7 @@ import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.WormholesClientConfig;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalBackends;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.portal.AmbientParticleStyle;
 import art.arcane.wormholes.portal.PortalType;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -128,7 +128,7 @@ public final class ApertureCoatingClientGameTest implements FabricClientGameTest
                     context.waitTicks(SETTLE_TICKS);
                     String label = (seamless ? "seamless" : "streamed") + "-" + path.key();
                     String route = context.computeOnClient(client -> "stencilViews=" + PortalBackends.decision().stencilViews()
-                        + " stencilDrawn=" + PortalStencilRenderer.instance().drawnViews() + " streamedDrawn=" + ClientPortalRenderer.instance().drawnViews());
+                        + " stencilDrawn=" + PortalViewRenderer.instance().drawnViews() + " streamedDrawn=" + ClientPortalRenderer.instance().drawnViews());
                     LOGGER.info("WORMHOLES_WINDOW_COATING_PATH {} {}", label, route);
                     run(context, server, player, window, label, original, failures);
                     nested(context, server, player, inner, label, failures);
@@ -314,7 +314,7 @@ public final class ApertureCoatingClientGameTest implements FabricClientGameTest
         if (portal == null) {
             return false;
         }
-        return PortalStencilRenderer.instance().claims(portal.geometry()) || NativeClientViewAssertions.ready(portal.portalKey());
+        return PortalViewRenderer.instance().claims(portal.geometry()) || NativeClientViewAssertions.ready(portal.portalKey());
     }
 
     private static Probe captureCoated(ClientGameTestContext context, TestServerContext server, ServerPlayer player, UUID window, ApertureCoating coating) {

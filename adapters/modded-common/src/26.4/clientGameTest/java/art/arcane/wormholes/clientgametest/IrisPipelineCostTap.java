@@ -1,6 +1,6 @@
 package art.arcane.wormholes.clientgametest;
 
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 
 import java.util.IdentityHashMap;
@@ -52,7 +52,7 @@ public final class IrisPipelineCostTap {
     }
 
     public static boolean drawing() {
-        PortalStencilRenderer renderer = PortalStencilRenderer.instance();
+        PortalViewRenderer renderer = PortalViewRenderer.instance();
         return renderer.nested() && renderer.camera() != null;
     }
 

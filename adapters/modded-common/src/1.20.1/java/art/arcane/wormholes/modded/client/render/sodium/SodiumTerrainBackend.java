@@ -16,7 +16,7 @@ public final class SodiumTerrainBackend implements TerrainBackend {
 
     @Override
     public boolean clipsTerrain() {
-        return SodiumClipShaders.ready();
+        return SodiumClipBlock.ready();
     }
 
     @Override

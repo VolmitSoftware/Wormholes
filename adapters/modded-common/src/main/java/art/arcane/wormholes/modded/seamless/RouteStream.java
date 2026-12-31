@@ -19,7 +19,7 @@ import java.util.function.LongFunction;
 import java.util.function.LongPredicate;
 
 public final class RouteStream {
-    public static final int FORGET_HYSTERESIS_TICKS = 52;
+    public static final int FORGET_HYSTERESIS_TICKS = 60;
 
     private final Long2IntOpenHashMap delivered = new Long2IntOpenHashMap();
     private final LongOpenHashSet dirty = new LongOpenHashSet();

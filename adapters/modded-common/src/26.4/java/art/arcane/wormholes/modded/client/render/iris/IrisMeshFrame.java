@@ -37,7 +37,7 @@ public final class IrisMeshFrame implements AutoCloseable {
     private final boolean renderingLevel;
     private final boolean extendedFormat;
     private boolean modelView;
-    private boolean clipping;
+    private IrisClipUniforms.Scope clipping;
 
     private IrisMeshFrame(IrisViewPipelines.Scope ownership) {
         this.ownership = ownership;
@@ -158,8 +158,7 @@ public final class IrisMeshFrame implements AutoCloseable {
         pipeline.onBeginClear();
         pipeline.setPhase(WorldRenderingPhase.NONE);
         Vector4f viewPlane = new Matrix4f(view.projection()).transpose().transform(new Vector4f(view.clipPlane()));
-        IrisClipPlanes.push(viewPlane, view.clipPlane(), null);
-        clipping = true;
+        clipping = IrisClipUniforms.open(viewPlane, view.clipPlane(), null);
         IrisApertureClip.plane(viewPlane);
     }
 
@@ -177,9 +176,9 @@ public final class IrisMeshFrame implements AutoCloseable {
     private void restore() {
         try {
             IrisApertureClip.clear();
-            if (clipping) {
-                clipping = false;
-                IrisClipPlanes.pop();
+            if (clipping != null) {
+                clipping.close();
+                clipping = null;
             }
             if (modelView) {
                 modelView = false;

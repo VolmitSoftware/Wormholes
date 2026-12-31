@@ -8,7 +8,7 @@ import art.arcane.wormholes.modded.client.ClientRenderAccess;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
 import art.arcane.wormholes.modded.client.render.WormholesRenderers;
 import art.arcane.wormholes.modded.client.render.stencil.PortalBackends;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.modded.mixin.client.IrisPortalPipelineAccess;
 import art.arcane.wormholes.portal.AmbientParticleStyle;
 import art.arcane.wormholes.portal.PortalType;
@@ -173,13 +173,13 @@ public final class ShaderPackBackendClientGameTest implements FabricClientGameTe
         client.waitFor(minecraft -> minecraft.player.position().distanceTo(new Vec3(eye.x, eye.y - EYE_HEIGHT, eye.z)) < 0.05D, TIMEOUT_TICKS);
         client.lookAt(180.0F, 0.0F);
         client.waitForChunksRender();
-        client.waitFor(minecraft -> PortalStencilRenderer.instance().drawnViews() + ClientPortalRenderer.instance().drawnViews() > 0, TIMEOUT_TICKS);
+        client.waitFor(minecraft -> PortalViewRenderer.instance().drawnViews() + ClientPortalRenderer.instance().drawnViews() > 0, TIMEOUT_TICKS);
         client.waitTicks(SETTLE_TICKS);
     }
 
     private static void renderPath(FabricSeamlessClient client) {
         RenderPathDecision decision = client.computeOnClient(minecraft -> PortalBackends.decision());
-        int stencil = client.computeOnClient(minecraft -> PortalStencilRenderer.instance().drawnViews());
+        int stencil = client.computeOnClient(minecraft -> PortalViewRenderer.instance().drawnViews());
         int mesh = client.computeOnClient(minecraft -> ClientPortalRenderer.instance().drawnViews());
         LOGGER.info("{} path={} decided={} backends={} stencilViews={} meshViews={} reasons={}", MeshBackendViewClientGameTest.PATH_LINE,
             stencil > 0 ? "stencil" : "mesh", decision.stencilViews() ? "stencil" : "mesh",

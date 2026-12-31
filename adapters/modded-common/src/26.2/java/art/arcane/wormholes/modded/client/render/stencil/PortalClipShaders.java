@@ -3,7 +3,7 @@ package art.arcane.wormholes.modded.client.render.stencil;
 import art.arcane.wormholes.modded.client.ClientRenderAccess;
 import art.arcane.wormholes.modded.client.render.WormholesRenderers;
 import art.arcane.wormholes.modded.client.render.dh.DhBlazeClipTransformation;
-import art.arcane.wormholes.modded.client.render.sodium.SodiumClipShaders;
+import art.arcane.wormholes.modded.client.render.sodium.SodiumClipBlock;
 import com.mojang.logging.LogUtils;
 import com.mojang.blaze3d.shaders.ShaderType;
 import net.minecraft.resources.Identifier;
@@ -28,7 +28,7 @@ public final class PortalClipShaders {
     }
 
     public static void beginLoad(ResourceManager manager) {
-        SodiumClipShaders.reset();
+        SodiumClipBlock.reset();
         loading = WormholesRenderers.device().shaderClipPlanes() && transformable(manager);
     }
 
@@ -50,15 +50,15 @@ public final class PortalClipShaders {
         if (!loading) {
             return contents;
         }
-        if (SodiumClipShaders.GLOBALS.equals(location)) {
-            return SodiumClipShaders.include(contents);
+        if (SodiumClipBlock.GLOBALS.equals(location)) {
+            return SodiumClipBlock.extend(contents);
         }
-        return PROJECTION.equals(location) ? ClipShaderTransformation.projection(contents).orElse(contents) : contents;
+        return PROJECTION.equals(location) ? ClipPlaneShaders.projection(contents).orElse(contents) : contents;
     }
 
     public static String shader(Identifier location, ShaderType type, String contents) {
-        if ("wormholes".equals(location.getNamespace()) && contents.contains(ClipShaderTransformation.DEPTH_ZERO_TO_ONE_DEFINE)) {
-            contents = ClipShaderTransformation.stencilDepth(contents, ClientRenderAccess.zeroToOneDepth());
+        if ("wormholes".equals(location.getNamespace()) && contents.contains(ClipPlaneShaders.DEPTH_ZERO_TO_ONE_DEFINE)) {
+            contents = ClipPlaneShaders.stencilDepth(contents, ClientRenderAccess.zeroToOneDepth());
         }
         if (!loading || type != ShaderType.VERTEX) {
             return contents;
@@ -67,7 +67,7 @@ public final class PortalClipShaders {
             && DhBlazeClipTransformation.owns(type.idConverter().fileToId(location).getPath())) {
             return contents;
         }
-        return ClipShaderTransformation.vertex(type.idConverter().fileToId(location).toString(), contents).orElse(contents);
+        return ClipPlaneShaders.vertex(type.idConverter().fileToId(location).toString(), contents).orElse(contents);
     }
 
     private static boolean transformable(ResourceManager manager) {
@@ -77,7 +77,7 @@ public final class PortalClipShaders {
             return false;
         }
         try (InputStream input = resource.get().open()) {
-            if (ClipShaderTransformation.projection(new String(input.readAllBytes(), StandardCharsets.UTF_8)).isPresent()) {
+            if (ClipPlaneShaders.projection(new String(input.readAllBytes(), StandardCharsets.UTF_8)).isPresent()) {
                 return true;
             }
             LOGGER.warn("Portal views render without clipping: {} has no Projection block to extend", PROJECTION);

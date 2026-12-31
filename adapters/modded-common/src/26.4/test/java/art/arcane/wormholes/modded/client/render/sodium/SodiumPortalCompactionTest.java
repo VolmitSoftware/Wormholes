@@ -69,7 +69,7 @@ public class SodiumPortalCompactionTest extends MinecraftTestBase {
         try (var access = mockStatic(ClientRenderAccess.class); var os = mockStatic(Platform.class)) {
             access.when(ClientRenderAccess::backendName).thenReturn("OpenGL");
             os.when(Platform::get).thenReturn(Platform.MACOSX);
-            SodiumSectionDiscovery.request(renderer);
+            SodiumSectionSearch.request(renderer);
             assertTrue(terrain.skipInPlaceCompaction());
             verify((SodiumPortalRenderer) world).wormholes$discoveryArmed(true);
         }

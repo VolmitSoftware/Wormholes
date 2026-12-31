@@ -36,19 +36,19 @@ public final class PortalViewSelection {
 
     private static AperturePolygon.Bounds bounds(AperturePolygon aperture, Matrix4dc transform, boolean zeroToOne, Projection projection) {
         double[] matrix = transform.get(projection.matrix);
-        return aperture.projectedBounds(matrix, PortalLayerMath.coverageDepth(matrix, zeroToOne), projection.scratch);
+        return aperture.projectedBounds(matrix, ViewTransforms.coverageDepth(matrix, zeroToOne), projection.scratch);
     }
 
     private PortalViewSelection() {
     }
 
     public static Camera through(Camera camera, PortalView view) {
-        Vec3d eye = PortalLayerMath.innerCamera(view.toDestination(), camera.eye());
-        Matrix4f rotation = camera.view() == null ? null : PortalLayerMath.innerView(camera.view(), view.toDestination());
+        Vec3d eye = ViewTransforms.destinationEye(view.toDestination(), camera.eye());
+        Matrix4f rotation = camera.view() == null ? null : ViewTransforms.destinationView(camera.view(), view.toDestination());
         // Vanilla offsets this frustum backwards until it contains the camera cube. That loop
         // cannot converge for an off-axis crop. Only crop independent section visibility tests.
         Frustum frustum = rotation == null || camera.projection() == null ? null
-            : new Frustum(rotation, PortalLayerMath.cullingProjection(camera.projection(), camera.zeroToOne()));
+            : new Frustum(rotation, ViewTransforms.cullingProjection(camera.projection(), camera.zeroToOne()));
         if (frustum != null) {
             frustum.prepare(eye.x(), eye.y(), eye.z());
         }

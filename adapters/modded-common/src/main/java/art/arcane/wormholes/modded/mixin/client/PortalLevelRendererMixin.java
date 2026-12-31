@@ -2,7 +2,8 @@ package art.arcane.wormholes.modded.mixin.client;
 
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.ViewCutCaps;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
@@ -38,10 +39,10 @@ public abstract class PortalLevelRendererMixin {
     private void wormholes$prepare(GpuBufferSlice fog, boolean improvedTransparency, ChunkSectionsToRender sections,
                                   FeatureRenderDispatcher.PreparedFrame frame, boolean outlines, boolean panorama,
                                   CallbackInfo callback) {
-        PortalStencilRenderer.instance().prepareFrame((LevelRenderer) (Object) this, levelRenderState.cameraRenderState);
+        PortalViewRenderer.instance().prepareFrame((LevelRenderer) (Object) this, levelRenderState.cameraRenderState);
         if (wormholes$meshViews()) {
             ClientPortalRenderer.instance().prepare(levelRenderState.cameraRenderState, fog);
-        } else if (!PortalStencilRenderer.instance().nested()) {
+        } else if (!PortalViewRenderer.instance().nested()) {
             ClientPortalRenderer.instance().discardFrame();
         }
     }
@@ -49,13 +50,13 @@ public abstract class PortalLevelRendererMixin {
     @Inject(method = "lambda$addMainPass$0", at = @At(value = "INVOKE",
         target = "Lnet/minecraft/client/renderer/LevelRenderer;prepareTranslucents()V", shift = At.Shift.AFTER))
     private void wormholes$renderPortals(CallbackInfo callback) {
-        PortalStencilRenderer.instance().renderPortals(levelRenderState.cameraRenderState);
+        PortalViewRenderer.instance().drawViews(levelRenderState.cameraRenderState);
     }
 
     @Inject(method = "render", at = @At("RETURN"))
-    private void wormholes$deferredPortals(GraphicsResourceAllocator allocator, boolean outline, CameraRenderState camera, GpuBufferSlice fog,
+    private void wormholes$deferredViews(GraphicsResourceAllocator allocator, boolean outline, CameraRenderState camera, GpuBufferSlice fog,
                                           Vector4f fogColor, boolean sky, boolean consistentDepth, CallbackInfo callback) {
-        PortalStencilRenderer.instance().renderDeferredPortals(camera);
+        PortalViewRenderer.instance().drawDeferredViews(camera);
         if (wormholes$meshViews()) {
             ClientPortalRenderer.instance().publishViewDepth();
         }
@@ -67,20 +68,23 @@ public abstract class PortalLevelRendererMixin {
         if (wormholes$meshViews()) {
             ClientPortalRenderer.instance().composite(pass);
         }
-        PortalStencilRenderer.instance().drawCutCaps(pass, chunkLayerSampler, false);
+        ViewCutCaps.draw(pass, chunkLayerSampler, false);
     }
 
     @Inject(method = "executeClassicTransparency", at = @At(value = "INVOKE",
         target = "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;executeTranslucentAfterTerrain(Lcom/mojang/renderpearl/api/commands/RenderPass;)V"))
     private void wormholes$translucentCutCaps(ChunkSectionsToRender sections, FeatureRenderDispatcher.PreparedFrame frame, RenderPass pass, CallbackInfo callback) {
-        PortalStencilRenderer.instance().drawCutCaps(pass, chunkLayerSampler, true);
+        ViewCutCaps.draw(pass, chunkLayerSampler, true);
     }
 
     @WrapOperation(method = "lambda$render$0", at = @At(value = "INVOKE",
         target = "Lcom/mojang/renderpearl/api/commands/CommandEncoder;clearColorAndDepthTextures(Lcom/mojang/renderpearl/api/textures/GpuTexture;Lorg/joml/Vector4fc;Lcom/mojang/renderpearl/api/textures/GpuTexture;D)V"))
     private void wormholes$clearPortalLayer(CommandEncoder encoder, GpuTexture color, Vector4fc clear, GpuTexture depth, double clearDepth,
                                            Operation<Void> original) {
-        if (!PortalStencilRenderer.instance().clearLayer(clear)) {
+        PortalViewRenderer views = PortalViewRenderer.instance();
+        if (views.clearsLayer()) {
+            views.clearLayer(clear);
+        } else {
             original.call(encoder, color, clear, depth, clearDepth);
         }
     }
@@ -88,7 +92,7 @@ public abstract class PortalLevelRendererMixin {
     @WrapOperation(method = "render", at = @At(value = "INVOKE",
         target = "Lnet/minecraft/client/renderer/LevelRenderer;repositionCamera(Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V"))
     private void wormholes$keepSharedViewArea(LevelRenderer renderer, CameraRenderState camera, Operation<Void> original) {
-        if (!PortalStencilRenderer.instance().sharedLayer()) {
+        if (!PortalViewRenderer.instance().sharedLayer()) {
             original.call(renderer, camera);
         }
     }
@@ -96,7 +100,7 @@ public abstract class PortalLevelRendererMixin {
     @WrapOperation(method = "render", at = @At(value = "INVOKE",
         target = "Lnet/minecraft/client/renderer/chunk/SectionRenderDispatcher;uploadTerrainBuffersToGpu()V"))
     private void wormholes$keepSharedTerrainBuffers(SectionRenderDispatcher dispatcher, Operation<Void> original) {
-        if (!PortalStencilRenderer.instance().sharedLayer()) {
+        if (!PortalViewRenderer.instance().sharedLayer()) {
             original.call(dispatcher);
         }
     }
@@ -104,7 +108,7 @@ public abstract class PortalLevelRendererMixin {
     @WrapOperation(method = "compileSections", at = @At(value = "INVOKE",
         target = "Lnet/minecraft/client/renderer/LevelRenderer;scheduleTranslucentSectionResort(Lnet/minecraft/world/phys/Vec3;)V"))
     private void wormholes$keepSharedSorting(LevelRenderer renderer, Vec3 camera, Operation<Void> original) {
-        if (!PortalStencilRenderer.instance().sharedLayer()) {
+        if (!PortalViewRenderer.instance().sharedLayer()) {
             original.call(renderer, camera);
         }
     }
@@ -112,7 +116,7 @@ public abstract class PortalLevelRendererMixin {
     @Unique
     private static boolean wormholes$meshViews() {
         WormholesClient client = WormholesClient.instance();
-        return !PortalStencilRenderer.instance().nested() && (client == null
+        return !PortalViewRenderer.instance().nested() && (client == null
             || client.viewsAttachedTo(Minecraft.getInstance().level) && !client.seamlessTravel().view().active());
     }
 }

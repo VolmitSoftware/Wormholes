@@ -1,7 +1,7 @@
 package art.arcane.wormholes.clientgametest.mixin;
 
 import art.arcane.wormholes.clientgametest.FrameHitchTap;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import net.minecraft.client.FramerateLimiter;
 import net.minecraft.client.Minecraft;
@@ -37,7 +37,7 @@ public abstract class FrameHitchFrameTap {
         }
     }
 
-    @Mixin(targets = "art.arcane.wormholes.modded.client.render.stencil.PortalWorldRenderer", remap = false)
+    @Mixin(targets = "art.arcane.wormholes.modded.client.render.stencil.DestinationRenderer", remap = false)
     public abstract static class Views {
         @Inject(method = "render(Lart/arcane/wormholes/modded/client/render/stencil/PortalView;Lnet/minecraft/client/renderer/state/level/CameraRenderState;Lorg/joml/Matrix4f;IZZ)V", at = @At("HEAD"))
         private void wormholesHitch$viewDrawn(PortalView view, CameraRenderState outer, Matrix4f projection, int depth, boolean mirrored,
@@ -46,11 +46,11 @@ public abstract class FrameHitchFrameTap {
         }
     }
 
-    @Mixin(targets = "art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer", remap = false)
+    @Mixin(targets = "art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer", remap = false)
     public abstract static class Shaded {
         @Inject(method = "shadedView", at = @At("HEAD"))
         private void wormholesHitch$shadedViewDrawn(CallbackInfo callback) {
-            FrameHitchTap.viewDrawn(((PortalStencilRenderer) (Object) this).nested() ? 2 : 1);
+            FrameHitchTap.viewDrawn(((PortalViewRenderer) (Object) this).nested() ? 2 : 1);
         }
     }
 }

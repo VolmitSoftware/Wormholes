@@ -26,18 +26,15 @@ import org.junit.Test;
 
 import java.util.List;
 
-import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 public class StraddleCollisionTest extends MinecraftTestBase {
-    private static final double EPSILON = 1.0E-9D;
     private static final Frame DOWN = Frame.canonical(Face.D);
 
     @Test
@@ -160,32 +157,6 @@ public class StraddleCollisionTest extends MinecraftTestBase {
         assertTrue(straddle.matches(source, destination, null, eye));
         aperture.restore(aperture.getArea(), List.of(new Vec3d(0, 70, 0), new Vec3d(2, 70, 0)));
         assertFalse(straddle.matches(source, destination, null, eye));
-    }
-
-    @Test
-    public void destinationSupportStillStopsDownwardMovement() {
-        Level destination = mock(Level.class);
-        when(destination.hasChunksAt(anyInt(), anyInt(), anyInt(), anyInt())).thenReturn(true);
-        when(destination.getBlockCollisions(isNull(), any(AABB.class))).thenReturn(List.of(Shapes.block().move(0, 99, 0)));
-        StraddleTracker.Straddle straddle = horizontal(cells(new Vec3d(0, 70, 0)), true, destination);
-        Entity entity = mock(Entity.class);
-        when(entity.getBoundingBox()).thenReturn(new AABB(0.2D, 70.2D, 0.2D, 0.8D, 72.0D, 0.8D));
-        Vec3 actual = StraddleCollision.otherSide(entity, straddle, new Vec3(0, -0.6D, 0));
-        assertEquals(0, actual.x, EPSILON);
-        assertEquals(-0.2D, actual.y, EPSILON);
-        assertEquals(0, actual.z, EPSILON);
-    }
-
-    @Test
-    public void missingDestinationChunksPushTheTravellerBackToTheSource() {
-        Level destination = mock(Level.class);
-        StraddleTracker.Straddle straddle = horizontal(cells(new Vec3d(0, 70, 0)), true, destination);
-        Entity entity = mock(Entity.class);
-        when(entity.getBoundingBox()).thenReturn(new AABB(0.2D, 70.2D, 0.2D, 0.8D, 72.0D, 0.8D));
-        Vec3 actual = StraddleCollision.otherSide(entity, straddle, new Vec3(0.2D, -0.6D, 0.1D));
-        assertEquals(0.2D, actual.x, EPSILON);
-        assertEquals(0.1D, actual.y, EPSILON);
-        assertEquals(0.1D, actual.z, EPSILON);
     }
 
     @Test

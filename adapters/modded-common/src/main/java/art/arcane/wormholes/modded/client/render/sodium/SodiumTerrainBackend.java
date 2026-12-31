@@ -38,7 +38,7 @@ public final class SodiumTerrainBackend implements TerrainBackend {
 
     @Override
     public boolean clipsTerrain() {
-        return SodiumClipShaders.ready() || shaderTerrain();
+        return SodiumClipBlock.ready() || shaderTerrain();
     }
 
     // Iris already sets up terrain and shadow lists for a dedicated destination renderer.

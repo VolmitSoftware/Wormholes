@@ -1,6 +1,6 @@
 package art.arcane.wormholes.modded.client;
 
-import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
+import art.arcane.wormholes.modded.client.world.LevelScenes;
 import art.arcane.optics.fidelity.BlockEntitySample;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
@@ -153,7 +153,7 @@ public final class ClientLevelSurface implements ClientViewSurface {
         for (int dx = minX; dx <= maxX; dx++) {
             for (int dy = minY; dy <= maxY; dy++) {
                 for (int dz = minZ; dz <= maxZ; dz++) {
-                    ClientWorldLoader.sectionDirty(sectionX + dx, sectionY + dy, sectionZ + dz);
+                    LevelScenes.sectionDirty(sectionX + dx, sectionY + dy, sectionZ + dz);
                 }
             }
         }
@@ -181,7 +181,7 @@ public final class ClientLevelSurface implements ClientViewSurface {
         }
         touched.clear();
         for (long key : dirtySections) {
-            ClientWorldLoader.sectionDirty(SectionPos.x(key), SectionPos.y(key), SectionPos.z(key));
+            LevelScenes.sectionDirty(SectionPos.x(key), SectionPos.y(key), SectionPos.z(key));
         }
         dirtySections.clear();
     }

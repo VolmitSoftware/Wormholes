@@ -72,18 +72,6 @@ public class RemoteRoutesRankingTest extends MinecraftTestBase {
     }
 
     @Test
-    public void windowRadiusFollowsTheImmersivePortalsLoaderTiers() {
-        assertEquals(12, RemoteRoutes.radius(12, 0.0D));
-        assertEquals(12, RemoteRoutes.radius(12, 4.9D));
-        assertEquals(8, RemoteRoutes.radius(12, 5.0D));
-        assertEquals(8, RemoteRoutes.radius(12, 14.9D));
-        assertEquals(4, RemoteRoutes.radius(12, 15.0D));
-        assertEquals(5, RemoteRoutes.radius(16, 40.0D));
-        assertEquals(1, RemoteRoutes.radius(2, 10.0D));
-        assertEquals(1, RemoteRoutes.radius(2, 100.0D));
-    }
-
-    @Test
     public void distanceIsMeasuredToTheNearestPointOfThePortal() {
         Box area = new Box(10.0D, 13.0D, 64.0D, 67.0D, 5.0D, 5.0D);
 
@@ -101,6 +89,33 @@ public class RemoteRoutesRankingTest extends MinecraftTestBase {
         assertEquals(19, RemoteRoutes.fullRadius(19, 19));
         assertEquals(32, RemoteRoutes.fullRadius(32, 32));
         assertEquals(32, RouteWindow.MAX_RADIUS);
+    }
+
+    @Test
+    public void theWindowShrinksInProportionToTheDistanceOfTheOpening() {
+        assertEquals(12, RemoteRoutes.radius(12, 0.0D));
+        assertEquals(12, RemoteRoutes.radius(12, 6.0D));
+        assertEquals(12, RemoteRoutes.radius(12, 6.5D));
+        assertEquals(11, RemoteRoutes.radius(12, 6.6D));
+        assertEquals(6, RemoteRoutes.radius(12, 12.0D));
+        assertEquals(4, RemoteRoutes.radius(12, 20.0D));
+        assertEquals(3, RemoteRoutes.radius(12, 24.0D));
+        assertEquals(3, RemoteRoutes.radius(12, 500.0D));
+        assertEquals(3, RemoteRoutes.radius(9, 500.0D));
+        assertEquals(2, RemoteRoutes.radius(2, 6.1D));
+        assertEquals(1, RemoteRoutes.radius(2, 500.0D));
+        assertEquals(1, RemoteRoutes.radius(1, 0.0D));
+        assertEquals(1, RemoteRoutes.radius(1, 500.0D));
+    }
+
+    @Test
+    public void theWindowGrowsAtOnceAndShrinksByTwoChunksOrMore() {
+        assertEquals(7, RemoteRoutes.steadyRadius(6, 12, 11.0D));
+        assertEquals(12, RemoteRoutes.steadyRadius(3, 12, 2.0D));
+        assertEquals(6, RemoteRoutes.steadyRadius(6, 12, 12.0D));
+        assertEquals(7, RemoteRoutes.steadyRadius(7, 12, 12.0D));
+        assertEquals(6, RemoteRoutes.steadyRadius(8, 12, 12.0D));
+        assertEquals("a lower view distance applies at once", 11, RemoteRoutes.steadyRadius(12, 11, 0.0D));
     }
 
     @Test

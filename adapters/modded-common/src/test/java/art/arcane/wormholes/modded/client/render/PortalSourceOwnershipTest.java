@@ -6,7 +6,7 @@ import art.arcane.optics.math.Face;
 import art.arcane.optics.shape.ShapeDescriptor;
 import art.arcane.wormholes.modded.MinecraftTestBase;
 import art.arcane.wormholes.modded.client.WormholesClient;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.portal.ApertureKind;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -53,12 +53,12 @@ public class PortalSourceOwnershipTest extends MinecraftTestBase {
         when(scene.style()).thenReturn(ViewStyle.NONE);
         when(scene.sourceLevel()).thenReturn(source);
         when(scene.geometry()).thenReturn(geometry());
-        PortalStencilRenderer stencil = mock(PortalStencilRenderer.class);
+        PortalViewRenderer stencil = mock(PortalViewRenderer.class);
         try (MockedStatic<Minecraft> game = mockStatic(Minecraft.class);
              MockedStatic<WormholesClient> clients = mockStatic(WormholesClient.class);
-             MockedStatic<PortalStencilRenderer> stencils = mockStatic(PortalStencilRenderer.class)) {
+             MockedStatic<PortalViewRenderer> stencils = mockStatic(PortalViewRenderer.class)) {
             game.when(Minecraft::getInstance).thenReturn(minecraft);
-            stencils.when(PortalStencilRenderer::instance).thenReturn(stencil);
+            stencils.when(PortalViewRenderer::instance).thenReturn(stencil);
             renderer.replaceScene(7, scene);
             Map<Integer, Object> portals = (Map<Integer, Object>) field("portals").get(renderer);
             List<Object> visible = (List<Object>) field("visible").get(renderer);

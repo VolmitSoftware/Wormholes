@@ -14,7 +14,7 @@ import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.WormholesClientConfig;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalBackends;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.portal.AmbientParticleStyle;
 import art.arcane.wormholes.portal.PortalType;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -359,9 +359,9 @@ public final class ViewStyleClientGameTest implements FabricClientGameTest {
     private static void nativeViews(Ctx ctx) {
         boolean stencil = ctx.context.computeOnClient(client -> PortalBackends.decision().stencilViews());
         place(ctx.context, ctx.server, ctx.player, HEAD_ON_EYE, CENTER);
-        boolean claimedPlain = ctx.context.computeOnClient(client -> PortalStencilRenderer.instance().claims(portal(WINDOW).geometry()));
+        boolean claimedPlain = ctx.context.computeOnClient(client -> PortalViewRenderer.instance().claims(portal(WINDOW).geometry()));
         style(ctx, ctx.scene.window, WINDOW, GRID);
-        boolean claimedStyled = ctx.context.computeOnClient(client -> PortalStencilRenderer.instance().claims(portal(WINDOW).geometry()));
+        boolean claimedStyled = ctx.context.computeOnClient(client -> PortalViewRenderer.instance().claims(portal(WINDOW).geometry()));
         Probe styled = capture(ctx.context);
         columns(ctx, "native-window", styled, WINDOW_FRAME, true);
         ctx.check("native-window-route", claimedPlain == stencil && !claimedStyled && proof(ctx.context, WINDOW).surfaceDrawn(),
@@ -374,11 +374,11 @@ public final class ViewStyleClientGameTest implements FabricClientGameTest {
             ctx.check("native-mirror", false, "the mirror has no streamed portal on this client");
             return;
         }
-        boolean mirrorClaimedPlain = ctx.context.computeOnClient(client -> PortalStencilRenderer.instance().claims(portal(MIRROR).geometry()));
+        boolean mirrorClaimedPlain = ctx.context.computeOnClient(client -> PortalViewRenderer.instance().claims(portal(MIRROR).geometry()));
         style(ctx, ctx.scene.mirror, MIRROR, GRID);
         Probe mirror = capture(ctx.context);
         ctx.context.takeScreenshot("view-style-" + ctx.label + "-mirror");
-        boolean mirrorClaimed = ctx.context.computeOnClient(client -> PortalStencilRenderer.instance().claims(portal(MIRROR).geometry()));
+        boolean mirrorClaimed = ctx.context.computeOnClient(client -> PortalViewRenderer.instance().claims(portal(MIRROR).geometry()));
         columns(ctx, "native-mirror", mirror, MIRROR_FRAME, false);
         StyleTap.Proof proof = proof(ctx.context, MIRROR);
         ctx.check("native-mirror-route", mirrorClaimedPlain == stencil && !mirrorClaimed && proof != null && proof.surfaceDrawn(),
@@ -499,7 +499,7 @@ public final class ViewStyleClientGameTest implements FabricClientGameTest {
     }
 
     private static String route(BlockPos origin) {
-        return "stencilViews=" + PortalBackends.decision().stencilViews() + " stencilDrawn=" + PortalStencilRenderer.instance().drawnViews()
+        return "stencilViews=" + PortalBackends.decision().stencilViews() + " stencilDrawn=" + PortalViewRenderer.instance().drawnViews()
             + " streamedDrawn=" + ClientPortalRenderer.instance().drawnViews();
     }
 
@@ -508,7 +508,7 @@ public final class ViewStyleClientGameTest implements FabricClientGameTest {
         if (portal == null) {
             return false;
         }
-        return PortalStencilRenderer.instance().claims(portal.geometry()) || NativeClientViewAssertions.ready(portal.portalKey());
+        return PortalViewRenderer.instance().claims(portal.geometry()) || NativeClientViewAssertions.ready(portal.portalKey());
     }
 
     private record Scene(UUID window, UUID neighbour, UUID outer, UUID inner, UUID mirror) {

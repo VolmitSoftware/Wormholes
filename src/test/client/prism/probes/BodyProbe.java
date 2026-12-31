@@ -2,7 +2,7 @@ package prism.probes;
 
 import art.arcane.wormholes.modded.client.ClientEntityIds;
 import art.arcane.wormholes.modded.client.render.PortalShaderScope;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -34,7 +34,7 @@ abstract class BodyProbe {
         if (distanceSquared < 0.8 * 0.8 && ++PortalWalk.closeBodies <= 4) {
             System.out.println("PRISMCHECK avatar=" + avatar.id + " local=" + Minecraft.getInstance().player.getId()
                 + " distance=" + Math.sqrt(distanceSquared) + " camera=" + camera.pos
-                + " frame=" + PortalWalk.frameCount + " nested=" + PortalStencilRenderer.instance().nested());
+                + " frame=" + PortalWalk.frameCount + " nested=" + PortalViewRenderer.instance().nested());
         }
     }
 }

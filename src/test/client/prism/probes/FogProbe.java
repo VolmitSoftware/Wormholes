@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import prism.PortalWalk;
 
-@Mixin(targets = "art.arcane.wormholes.modded.client.render.stencil.PortalWorldRenderer", remap = false)
+@Mixin(targets = "art.arcane.wormholes.modded.client.render.stencil.LevelCalls", remap = false)
 abstract class FogProbe {
     @Inject(method = "fillCamera", at = @At("TAIL"))
     private static void sample(CameraRenderState target, CameraRenderState outer, @Coerce Camera camera, Vec3 pos,

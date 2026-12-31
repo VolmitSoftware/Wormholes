@@ -1,8 +1,8 @@
 package art.arcane.wormholes.modded.mixin.client;
 
 import art.arcane.wormholes.modded.client.render.WormholesRenderers;
-import art.arcane.wormholes.modded.client.render.sodium.SodiumClipShaders;
-import art.arcane.wormholes.modded.client.render.stencil.ClipShaderTransformation;
+import art.arcane.wormholes.modded.client.render.sodium.SodiumClipBlock;
+import art.arcane.wormholes.modded.client.render.stencil.ClipPlaneShaders;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import net.caffeinemc.mods.sodium.client.gl.shader.ShaderLoader;
 import net.minecraft.resources.Identifier;
@@ -21,8 +21,8 @@ public abstract class SodiumPortalShaderSourceMixin {
             return source;
         }
         if (GLOBALS.equals(name.getPath())) {
-            return SodiumClipShaders.include(source);
+            return SodiumClipBlock.extend(source);
         }
-        return name.getPath().endsWith(VERTEX) ? ClipShaderTransformation.vertex(name.toString(), source).orElse(source) : source;
+        return name.getPath().endsWith(VERTEX) ? ClipPlaneShaders.vertex(name.toString(), source).orElse(source) : source;
     }
 }

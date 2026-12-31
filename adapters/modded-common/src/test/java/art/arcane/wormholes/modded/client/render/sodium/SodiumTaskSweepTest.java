@@ -200,7 +200,7 @@ public class SodiumTaskSweepTest extends MinecraftTestBase {
     }
 
     private static Viewport viewport(double x) {
-        return new Viewport(PortalClipFrustum.OPEN, new Vector3d(x, 72.0D, 8.0D));
+        return new Viewport(HalfSpaceFrustum.OPEN, new Vector3d(x, 72.0D, 8.0D));
     }
 
     private static Viewport facing(double x, boolean east) {

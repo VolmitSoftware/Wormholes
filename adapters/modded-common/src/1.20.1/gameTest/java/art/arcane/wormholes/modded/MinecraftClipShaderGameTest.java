@@ -1,6 +1,6 @@
 package art.arcane.wormholes.modded;
 
-import art.arcane.wormholes.modded.client.render.stencil.ClipShaderTransformation;
+import art.arcane.wormholes.modded.client.render.stencil.ClipPlaneShaders;
 import net.minecraft.gametest.framework.GameTestHelper;
 
 public final class MinecraftClipShaderGameTest {
@@ -21,11 +21,11 @@ public final class MinecraftClipShaderGameTest {
     }
 
     public static void run(GameTestHelper helper) {
-        String patched = ClipShaderTransformation.vertex("rendertype_solid", EXTENDED).orElseThrow();
-        int uniform = patched.indexOf("uniform vec4 " + ClipShaderTransformation.CLIP_PLANE);
+        String patched = ClipPlaneShaders.vertex("rendertype_solid", EXTENDED).orElseThrow();
+        int uniform = patched.indexOf("uniform vec4 " + ClipPlaneShaders.CLIP_PLANE);
         helper.assertTrue(uniform > patched.lastIndexOf("#extension"), "Clip plane uniform was declared before an #extension directive");
         helper.assertTrue(patched.indexOf("#version 150") == 0, "Clip plane patch moved the #version directive");
-        helper.assertTrue(patched.contains("gl_ClipDistance[0] = dot(gl_Position, " + ClipShaderTransformation.CLIP_PLANE + ");"),
+        helper.assertTrue(patched.contains("gl_ClipDistance[0] = dot(gl_Position, " + ClipPlaneShaders.CLIP_PLANE + ");"),
             "Clip plane patch did not write the clip distance");
         helper.succeed();
     }

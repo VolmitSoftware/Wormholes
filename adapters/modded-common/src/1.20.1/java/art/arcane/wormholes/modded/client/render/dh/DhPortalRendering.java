@@ -2,7 +2,7 @@ package art.arcane.wormholes.modded.client.render.dh;
 
 import art.arcane.optics.math.Vec3d;
 import art.arcane.wormholes.modded.client.render.WormholesRenderers;
-import art.arcane.wormholes.modded.client.render.stencil.PortalLayerMath;
+import art.arcane.wormholes.modded.client.render.stencil.ViewTransforms;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.logging.LogUtils;
@@ -69,7 +69,7 @@ public final class DhPortalRendering {
         }
         try {
             return DhPortalLods.openLayer(destination, new Vec3(camera.x(), camera.y(), camera.z()),
-                PortalLayerMath.viewPlane(worldPlane, camera, modelView));
+                ViewTransforms.toView(worldPlane, camera, modelView));
         } catch (RuntimeException | LinkageError failure) {
             fail(failure);
             return NONE;

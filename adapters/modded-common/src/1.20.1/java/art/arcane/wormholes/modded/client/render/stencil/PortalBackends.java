@@ -4,7 +4,7 @@ import art.arcane.optics.render.PortalRenderPath;
 import art.arcane.optics.render.RenderPathDecision;
 import art.arcane.optics.render.RenderRole;
 import art.arcane.wormholes.modded.client.render.WormholesRenderers;
-import art.arcane.wormholes.modded.client.render.iris.IrisPipelineBackend;
+import art.arcane.wormholes.modded.client.render.iris.IrisViewBackend;
 import art.arcane.wormholes.modded.client.render.sodium.SodiumTerrainBackend;
 
 import java.util.ArrayList;
@@ -24,11 +24,11 @@ public final class PortalBackends {
 
     /** Sodium's terrain backend when Sodium or Embeddium owns terrain; otherwise vanilla's. */
     public static TerrainBackend terrain() {
-        return SODIUM_TERRAIN ? SodiumTerrainBackend.INSTANCE : VanillaTerrainBackend.INSTANCE;
+        return SODIUM_TERRAIN ? SodiumTerrainBackend.INSTANCE : VanillaViewTerrain.INSTANCE;
     }
 
     public static PipelineBackend pipeline() {
-        return IRIS_SHADING ? IrisPipelineBackend.INSTANCE : PipelineBackend.NONE;
+        return IRIS_SHADING ? IrisViewBackend.INSTANCE : PipelineBackend.NONE;
     }
 
     /** Stencil views or streamed meshes for this frame, with the reasons when it is not stencil views. Render thread only. */

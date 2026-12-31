@@ -20,7 +20,7 @@ import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mockStatic;
 
 public class StencilDepthShaderTest {
-    private static final String DEFINE = ClipShaderTransformation.DEPTH_ZERO_TO_ONE_DEFINE;
+    private static final String DEFINE = ClipPlaneShaders.DEPTH_ZERO_TO_ONE_DEFINE;
     private static final Pattern DEPTH_REMAP = Pattern.compile("depth = depth \\* ([0-9.]+) \\+ ([0-9.]+);");
     private static final Pattern FILL_DEPTH = Pattern.compile("gl_Position = vec4\\(uv \\* 2\\.0 - 1\\.0, (-?[0-9.]+), 1\\.0\\);");
 

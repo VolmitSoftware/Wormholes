@@ -5,7 +5,7 @@ import art.arcane.wormholes.modded.MinecraftPortal;
 import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.render.dh.DhClipPrograms;
-import art.arcane.wormholes.modded.client.render.iris.IrisClipPlanes;
+import art.arcane.wormholes.modded.client.render.iris.IrisClipUniforms;
 import art.arcane.wormholes.modded.client.render.stencil.PortalBackends;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import art.arcane.wormholes.modded.mixin.client.DhPortalClientApiAccess;
@@ -277,33 +277,33 @@ public final class DistantHorizonsClientGameTest implements FabricClientGameTest
     }
 
     private static void verifyClipScopes() {
-        IrisClipPlanes.State original = IrisClipPlanes.capture();
+        IrisClipUniforms.State original = IrisClipUniforms.capture();
         try {
             for (int mask : new int[] {0, 0xFF, 0xA5}) {
-                IrisClipPlanes.State parent = new IrisClipPlanes.State(mask, -1);
+                IrisClipUniforms.State parent = new IrisClipUniforms.State(mask, -1);
                 parent.restore();
                 try (DhClipPrograms.Scope outer = DhClipPrograms.open(new Vector4d(0.0D, 0.0D, 1.0D, -20.0D), new Vec3d(0.0D, 0.0D, 0.0D))) {
-                    IrisClipPlanes.State nested = new IrisClipPlanes.State(0x5A, 3);
+                    IrisClipUniforms.State nested = new IrisClipUniforms.State(0x5A, 3);
                     nested.restore();
                     try (DhClipPrograms.Scope inner = DhClipPrograms.open(new Vector4d(1.0D, 0.0D, 0.0D, -40.0D), new Vec3d(0.0D, 0.0D, 0.0D))) {
-                        new IrisClipPlanes.State(0x81, 7).restore();
-                        IrisClipPlanes.release();
-                        assertTrue(IrisClipPlanes.capture().equals(new IrisClipPlanes.State(1, -1)), "Iris release changed an unrelated clip distance");
+                        new IrisClipUniforms.State(0x81, 7).restore();
+                        IrisClipUniforms.release();
+                        assertTrue(IrisClipUniforms.capture().equals(new IrisClipUniforms.State(1, -1)), "Iris release changed an unrelated clip distance");
                     }
-                    assertTrue(IrisClipPlanes.capture().equals(nested), "Nested DH clipping did not restore the real GL mask and Iris tracker");
-                    IrisClipPlanes.release();
-                    assertTrue(IrisClipPlanes.capture().equals(new IrisClipPlanes.State(0x52, -1)), "Restored Iris tracker did not release its clip distance");
+                    assertTrue(IrisClipUniforms.capture().equals(nested), "Nested DH clipping did not restore the real GL mask and Iris tracker");
+                    IrisClipUniforms.release();
+                    assertTrue(IrisClipUniforms.capture().equals(new IrisClipUniforms.State(0x52, -1)), "Restored Iris tracker did not release its clip distance");
                 }
-                assertTrue(IrisClipPlanes.capture().equals(parent), "DH clipping did not restore all eight real GL clip distances");
+                assertTrue(IrisClipUniforms.capture().equals(parent), "DH clipping did not restore all eight real GL clip distances");
             }
             IllegalStateException expected = new IllegalStateException("clip-scope-exit");
             try (DhClipPrograms.Scope scope = DhClipPrograms.open(new Vector4d(0.0D, 1.0D, 0.0D, -70.0D), new Vec3d(0.0D, 0.0D, 0.0D))) {
-                new IrisClipPlanes.State(0xFF, 5).restore();
+                new IrisClipUniforms.State(0xFF, 5).restore();
                 throw expected;
             } catch (IllegalStateException failure) {
                 assertTrue(failure == expected, "DH clip scope failed while restoring an exceptional exit");
             }
-            assertTrue(IrisClipPlanes.capture().equals(new IrisClipPlanes.State(0xA5, -1)), "Exceptional DH scope did not restore its GL mask");
+            assertTrue(IrisClipUniforms.capture().equals(new IrisClipUniforms.State(0xA5, -1)), "Exceptional DH scope did not restore its GL mask");
             System.out.println("WORMHOLES_DH_CLIP_SCOPE_PASS all-eight-bits=true nested=true tracker=true exceptional=true");
         } finally {
             original.restore();

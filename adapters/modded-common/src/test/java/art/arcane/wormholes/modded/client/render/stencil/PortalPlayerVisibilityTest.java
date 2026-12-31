@@ -15,24 +15,24 @@ public class PortalPlayerVisibilityTest {
     @Test
     public void linkedViewsKeepTheAvatarVisibleWithoutDependingOnPerspective() {
         for (PortalView.Kind kind : new PortalView.Kind[]{PortalView.Kind.ARM, PortalView.Kind.RETURN, PortalView.Kind.CROSSING}) {
-            assertTrue(PortalWorldRenderer.selfVisible(kind, false));
-            assertTrue(PortalWorldRenderer.selfVisible(kind, true));
+            assertTrue(SelfVisibility.selfVisible(kind, false));
+            assertTrue(SelfVisibility.selfVisible(kind, true));
         }
     }
 
     @Test
     public void mirrorsRespectTheirSelfReflectionSetting() {
-        assertTrue(PortalWorldRenderer.selfVisible(PortalView.Kind.MIRROR, true));
-        assertFalse(PortalWorldRenderer.selfVisible(PortalView.Kind.MIRROR, false));
+        assertTrue(SelfVisibility.selfVisible(PortalView.Kind.MIRROR, true));
+        assertFalse(SelfVisibility.selfVisible(PortalView.Kind.MIRROR, false));
     }
 
     @Test
     public void recursiveCamerasShowRemoteBodiesButHideTheBodyAtTheirEye() {
         Vec3 eye = new Vec3(48.5D, 71.62D, 30.5D);
-        assertFalse(PortalWorldRenderer.detached(eye, eye));
-        assertFalse(PortalWorldRenderer.detached(eye, eye.add(0.0D, 0.0D, 1.0D)));
-        assertTrue(PortalWorldRenderer.detached(eye, eye.add(0.0D, 0.0D, 1.01D)));
-        assertTrue(PortalWorldRenderer.detached(eye, eye.add(0.0D, 0.0D, 24.0D)));
+        assertFalse(SelfVisibility.detached(eye, eye));
+        assertFalse(SelfVisibility.detached(eye, eye.add(0.0D, 0.0D, 1.0D)));
+        assertTrue(SelfVisibility.detached(eye, eye.add(0.0D, 0.0D, 1.01D)));
+        assertTrue(SelfVisibility.detached(eye, eye.add(0.0D, 0.0D, 24.0D)));
     }
 
     @Test
@@ -43,9 +43,9 @@ public class PortalPlayerVisibilityTest {
         local.y = 65.0D;
         local.z = 9.0D;
         List<EntityRenderState> states = List.of(local);
-        assertTrue(CrossPortalEntities.playerAlreadyVisible(states, 7, new Vec3d(4.0D, 65.0D, 9.0D)));
-        assertFalse(CrossPortalEntities.playerAlreadyVisible(states, 7, new Vec3d(104.0D, 65.0D, 9.0D)));
-        assertFalse(CrossPortalEntities.playerAlreadyVisible(states, 8, new Vec3d(4.0D, 65.0D, 9.0D)));
-        assertFalse(CrossPortalEntities.playerAlreadyVisible(List.of(), 7, new Vec3d(4.0D, 65.0D, 9.0D)));
+        assertTrue(StraddlingEntities.playerAlreadyVisible(states, 7, new Vec3d(4.0D, 65.0D, 9.0D)));
+        assertFalse(StraddlingEntities.playerAlreadyVisible(states, 7, new Vec3d(104.0D, 65.0D, 9.0D)));
+        assertFalse(StraddlingEntities.playerAlreadyVisible(states, 8, new Vec3d(4.0D, 65.0D, 9.0D)));
+        assertFalse(StraddlingEntities.playerAlreadyVisible(List.of(), 7, new Vec3d(4.0D, 65.0D, 9.0D)));
     }
 }

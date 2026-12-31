@@ -4,7 +4,7 @@ import art.arcane.wormholes.modded.client.ClientRenderAccess;
 import art.arcane.wormholes.modded.client.render.iris.IrisCutShading;
 import art.arcane.wormholes.modded.client.render.iris.IrisMeshFrame;
 import art.arcane.wormholes.modded.client.render.iris.IrisProbeFrame;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.ScaledViewTarget;
 import com.mojang.blaze3d.ProjectionType;
 import com.mojang.blaze3d.buffers.Std140Builder;
 import com.mojang.blaze3d.pipeline.RenderTarget;
@@ -69,7 +69,7 @@ final class PackRenderRegions implements AutoCloseable {
         RenderTarget main = ClientRenderAccess.mainTarget(Minecraft.getInstance());
         if (measuredPack == null || measuredPack != IrisProbeFrame.pack()
             || (measuredWidth != main.width || measuredHeight != main.height)
-            && PortalStencilRenderer.instance().viewTarget() == null) {
+            && ScaledViewTarget.current() == null) {
             return PackRenderRegion.IDENTITY;
         }
         return measured;

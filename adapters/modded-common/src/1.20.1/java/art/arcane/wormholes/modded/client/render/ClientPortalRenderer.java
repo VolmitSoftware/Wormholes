@@ -17,7 +17,7 @@ import art.arcane.wormholes.modded.client.WormholesClientConfig;
 import art.arcane.wormholes.modded.client.render.dh.DhPortalRendering;
 import art.arcane.wormholes.modded.client.render.iris.IrisShadedViews;
 import art.arcane.wormholes.modded.client.render.stencil.FrameCamera;
-import art.arcane.wormholes.modded.client.render.stencil.PortalLayerMath;
+import art.arcane.wormholes.modded.client.render.stencil.ViewTransforms;
 import art.arcane.wormholes.modded.client.render.stencil.PortalViewSelection;
 import art.arcane.wormholes.portal.ApertureKind;
 import com.mojang.blaze3d.pipeline.RenderTarget;
@@ -1411,7 +1411,7 @@ public final class ClientPortalRenderer {
         ClientLevel destination = client == null || dimension.equals(frameLevel.dimension().location().toString()) ? null
             : client.seamlessTravel().residents().level(dimension);
         // The streamed shaders discard where the camera plane is positive; gl_ClipDistance keeps the positive side.
-        Vector4f clipPlane = portal.fullWorld() ? null : PortalLayerMath.clipPlane(PortalLayerMath.viewPlane(
+        Vector4f clipPlane = portal.fullWorld() ? null : ViewTransforms.toClip(ViewTransforms.toView(
             new Vector4d(cameraPlane(portal)).negate(), new Vec3d(0.0D, 0.0D, 0.0D), camera.viewRotation()), frameProjection);
         // The pack's sun, sky and lighting directions follow its model-view, so it is the camera turned into the
         // destination's world; the view's geometry is drawn in source space with the camera's own rotation.
@@ -1585,7 +1585,7 @@ public final class ClientPortalRenderer {
         }
         PortalViewCamera eye = rootCamera.transformed(destinationToRoot, frameProjection);
         // The streamed shaders discard where the camera plane is positive; DH keeps the positive side of its plane.
-        Vector4f plane = portal.fullWorld() ? null : PortalLayerMath.viewPlane(new Vector4d(cameraPlane(portal)).negate(),
+        Vector4f plane = portal.fullWorld() ? null : ViewTransforms.toView(new Vector4d(cameraPlane(portal)).negate(),
             new Vec3d(0.0D, 0.0D, 0.0D), camera.viewRotation());
         return DhPortalRendering.drawLods(level, portal.target, eye.pos(), eye.viewRotation(), frameProjection, plane,
             depthMerged ? streamedReach(portal) : 0.0F, translucent);

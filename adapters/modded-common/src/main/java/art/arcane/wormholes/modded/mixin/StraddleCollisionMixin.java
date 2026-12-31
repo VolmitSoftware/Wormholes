@@ -1,10 +1,10 @@
 package art.arcane.wormholes.modded.mixin;
 
 import art.arcane.wormholes.modded.seamless.StraddleCollision;
+import art.arcane.wormholes.modded.seamless.StraddleDestination;
 import art.arcane.wormholes.modded.seamless.StraddleHolder;
 import art.arcane.wormholes.modded.seamless.StraddleTracker;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
-import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
@@ -12,6 +12,9 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
+
+import java.util.List;
 
 @Mixin(Entity.class)
 public abstract class StraddleCollisionMixin implements StraddleHolder {
@@ -28,10 +31,19 @@ public abstract class StraddleCollisionMixin implements StraddleHolder {
         wormholes$straddle = straddle;
     }
 
-    @ModifyReturnValue(method = "collide", at = @At("RETURN"))
-    private Vec3 wormholesStraddleCollide(Vec3 thisSide) {
+    @ModifyVariable(method = "collide", at = @At("HEAD"), argsOnly = true)
+    private Vec3 wormholesStraddleApproach(Vec3 movement) {
         StraddleTracker.Straddle straddle = wormholes$straddle;
-        return straddle == null ? thisSide : StraddleCollision.otherSide((Entity) (Object) this, straddle, thisSide);
+        return straddle == null ? movement : StraddleDestination.approach((Entity) (Object) this, straddle, movement);
+    }
+
+    // The destination's blocks go with the entity shapes: vanilla solves and steps against those as against blocks, and mods that
+    // collect the blocks themselves still pass them on.
+    @ModifyExpressionValue(method = "collide", at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/world/level/Level;getEntityCollisions(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/phys/AABB;)Ljava/util/List;"))
+    private List<VoxelShape> wormholesStraddleDestination(List<VoxelShape> shapes, @Local(argsOnly = true) Vec3 movement) {
+        StraddleTracker.Straddle straddle = wormholes$straddle;
+        return straddle == null ? shapes : StraddleDestination.colliders(shapes, (Entity) (Object) this, straddle, movement);
     }
 
     @ModifyExpressionValue(method = "collectCollidersIgnoringWorldBorder(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/level/Level;Ljava/util/List;Lnet/minecraft/world/phys/AABB;)Ljava/util/List;",

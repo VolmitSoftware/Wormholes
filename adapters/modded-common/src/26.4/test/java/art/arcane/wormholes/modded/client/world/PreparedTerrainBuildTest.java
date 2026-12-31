@@ -35,7 +35,7 @@ public class PreparedTerrainBuildTest extends MinecraftTestBase {
         field.setAccessible(true);
         field.set(game, mock(GameRenderer.class));
         var level = mock(ClientLevel.class);
-        var world = mock(ClientWorldLoader.WorldRenderer.class);
+        var scene = mock(LevelScene.class);
         var renderer = mock(LevelRenderer.class);
         var dispatcher = mock(SectionRenderDispatcher.class);
         var view = mock(ViewArea.class);
@@ -51,7 +51,7 @@ public class PreparedTerrainBuildTest extends MinecraftTestBase {
         when(column.getPos()).thenReturn(new ChunkPos(-2, 1));
         when(column.getSections()).thenReturn(new LevelChunkSection[]{air, blocks});
         when(level.getSectionYFromSectionIndex(1)).thenReturn(5);
-        when(world.renderer()).thenReturn(renderer);
+        when(scene.renderer()).thenReturn(renderer);
         when(renderer.viewArea()).thenReturn(view);
         when(renderer.sectionRenderDispatcher()).thenReturn(dispatcher);
         when(dispatcher.isQueueEmpty()).thenReturn(true);
@@ -67,12 +67,11 @@ public class PreparedTerrainBuildTest extends MinecraftTestBase {
         var snapshot = new ArrivalMessage.Prepare(UUID.randomUUID(), 1L, UUID.randomUUID(), descriptor,
             pose, 2, "0".repeat(64), 0L, 0L, 0F, 0F, 100);
         try (var singleton = mockStatic(Minecraft.class);
-             var loader = mockStatic(ClientWorldLoader.class);
+             var loader = mockStatic(LevelScenes.class);
              var vanilla = mockStatic(WormholesRenderers.class);
              var regions = mockConstruction(RenderRegionCache.class)) {
             singleton.when(Minecraft::getInstance).thenReturn(game);
-            loader.when(() -> ClientWorldLoader.worldRenderer(level)).thenReturn(world);
-            loader.when(() -> ClientWorldLoader.compiling(any(), anyBoolean())).thenCallRealMethod();
+            loader.when(() -> LevelScenes.scene(level)).thenReturn(scene);
             var prepared = new PreparedTerrainRenderer(level, snapshot);
             assertFalse(prepared.ready());
             prepared.prepare();

@@ -65,8 +65,8 @@ public final class RemoteRoutes implements AutoCloseable {
     private static final int MAX_LEASES_PER_TICK = 16;
     private static final int HANDOVER_TICKS = 40;
     private static final int MAX_NEAR_ROUTES = 16;
-    private static final double FULL_RADIUS_BLOCKS = 5.0D;
-    private static final double PARTIAL_RADIUS_BLOCKS = 15.0D;
+    private static final double FULL_RADIUS_BLOCKS = 6.0D;
+    private static final int SHRINK_STEP = 2;
     private static final Comparator<Candidate> NEAREST = Comparator.comparingDouble(Candidate::distance);
 
     private final WormholesModRuntime runtime;
@@ -90,14 +90,22 @@ public final class RemoteRoutes implements AutoCloseable {
         return Math.min(RouteWindow.MAX_RADIUS, view);
     }
 
-    public static int radius(int fullRadius, double distance) {
-        if (distance < FULL_RADIUS_BLOCKS) {
-            return fullRadius;
+    /** The chunk radius streamed around the arrival: an opening looks smaller in proportion to its distance, and so does what it shows. */
+    public static int radius(int full, double distance) {
+        if (distance <= FULL_RADIUS_BLOCKS) {
+            return full;
         }
-        if (distance < PARTIAL_RADIUS_BLOCKS) {
-            return Math.max(1, fullRadius * 2 / 3);
-        }
-        return Math.max(1, fullRadius / 3);
+        return Math.clamp((long) Math.ceil(full * FULL_RADIUS_BLOCKS / distance), (full + 3) / 4, full);
+    }
+
+    /** A window grows at once, but holds its radius against a smaller one until it has {@link #SHRINK_STEP} chunks to give up. */
+    static int steadyRadius(int current, int full, double distance) {
+        int radius = radius(full, distance);
+        return current > radius && current - radius < SHRINK_STEP ? Math.min(current, full) : radius;
+    }
+
+    private static int steadyRadius(RemoteRoute route, int full, double distance) {
+        return route == null ? radius(full, distance) : steadyRadius(route.window().radius(), full, distance);
     }
 
     public static double distance(Box area, Vec3d point) {
@@ -184,8 +192,8 @@ public final class RemoteRoutes implements AutoCloseable {
         List<Candidate> far = new ArrayList<>(candidates.size());
         for (int index = 0; index < candidates.size(); index++) {
             Candidate candidate = candidates.get(index);
-            if (candidate.level() == player.level()
-                && window(arrival(candidate.source(), candidate.destination(), feet), radius(full, candidate.distance())).within(TrackingView.of(player))) {
+            if (candidate.level() == player.level() && window(arrival(candidate.source(), candidate.destination(), feet),
+                steadyRadius(state.find(player.getUUID(), candidate), full, candidate.distance())).within(TrackingView.of(player))) {
                 nearby.add(candidate);
             } else {
                 far.add(candidate);
@@ -201,8 +209,8 @@ public final class RemoteRoutes implements AutoCloseable {
             Vec3d arrival = arrival(candidate.source(), candidate.destination(), feet);
             int centerX = (int) Math.floor(arrival.x()) >> 4;
             int centerZ = (int) Math.floor(arrival.z()) >> 4;
-            int radius = radius(full, candidate.distance());
             RemoteRoute route = state.find(player.getUUID(), candidate);
+            int radius = steadyRadius(route, full, candidate.distance());
             boolean near = index >= residents;
             if (route == null) {
                 RouteWindow window = new RouteWindow(centerX, centerZ, radius);

@@ -1,6 +1,6 @@
 package art.arcane.wormholes.modded.mixin.client;
 
-import art.arcane.wormholes.modded.client.render.stencil.VanillaTerrainBackend;
+import art.arcane.wormholes.modded.client.render.stencil.VanillaViewTerrain;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.Camera;
@@ -17,7 +17,7 @@ public abstract class VanillaTerrainRendererMixin {
             target = "Lnet/minecraft/client/renderer/LevelRenderer;setupRender(Lnet/minecraft/client/Camera;Lnet/minecraft/client/renderer/culling/Frustum;ZZ)V"))
     private void wormholes$layerSections(LevelRenderer renderer, Camera camera, Frustum frustum, boolean captured, boolean spectator,
                                          Operation<Void> original) {
-        if (!VanillaTerrainBackend.INSTANCE.setupLayer(renderer, camera)) {
+        if (!VanillaViewTerrain.INSTANCE.setupLayer(renderer, camera)) {
             original.call(renderer, camera, frustum, captured, spectator);
         }
     }

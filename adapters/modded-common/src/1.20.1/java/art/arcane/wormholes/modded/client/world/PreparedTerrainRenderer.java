@@ -5,7 +5,7 @@ import art.arcane.wormholes.modded.client.PreparedChunkColumns;
 import art.arcane.wormholes.modded.client.render.WormholesRenderers;
 import art.arcane.wormholes.modded.client.render.iris.IrisPipelines;
 import art.arcane.wormholes.modded.client.render.sodium.SodiumArrivalTerrain;
-import art.arcane.wormholes.modded.mixin.client.ClientWorldLevelRendererAccess;
+import art.arcane.wormholes.modded.mixin.client.SceneLevelRendererAccess;
 import art.arcane.wormholes.modded.mixin.client.PreparedVertexBufferAccess;
 import art.arcane.wormholes.modded.mixin.client.PreparedViewAreaAccess;
 import art.arcane.wormholes.network.client.ArrivalMessage;
@@ -55,7 +55,7 @@ public final class PreparedTerrainRenderer implements ClientArrivalPreparation.T
             initialized = true;
         }
         if (SODIUM) {
-            ClientWorldLoader.prepareArrivalTerrain(level, camera, true);
+            SceneArrivals.prepare(level, camera, true);
             allocated = SodiumArrivalTerrain.bytes(renderer());
             return;
         }
@@ -83,7 +83,7 @@ public final class PreparedTerrainRenderer implements ClientArrivalPreparation.T
         });
         dispatcher.uploadAllPendingUploads();
         allocated = vanillaBytes();
-        ClientWorldLoader.worldRenderer(level).rendered();
+        LevelScenes.scene(level).drawn();
     }
 
     @Override
@@ -120,7 +120,7 @@ public final class PreparedTerrainRenderer implements ClientArrivalPreparation.T
         if (SODIUM) {
             SodiumArrivalTerrain.rebind(renderer(), target);
         } else {
-            ((ClientWorldLevelRendererAccess) renderer()).wormholes$level(target);
+            ((SceneLevelRendererAccess) renderer()).wormholes$level(target);
             dispatcher().setLevel(target);
         }
     }
@@ -133,11 +133,11 @@ public final class PreparedTerrainRenderer implements ClientArrivalPreparation.T
     }
 
     private LevelRenderer renderer() {
-        return ClientWorldLoader.worldRenderer(level).renderer();
+        return LevelScenes.scene(level).renderer();
     }
 
     private ViewArea viewArea() {
-        return ((ClientWorldLevelRendererAccess) renderer()).wormholes$viewArea();
+        return ((SceneLevelRendererAccess) renderer()).wormholes$viewArea();
     }
 
     private ChunkRenderDispatcher dispatcher() {

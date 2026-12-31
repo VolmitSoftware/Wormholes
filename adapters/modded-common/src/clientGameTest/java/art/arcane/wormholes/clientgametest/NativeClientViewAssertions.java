@@ -8,7 +8,7 @@ import art.arcane.wormholes.modded.client.ClientPortal;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalBackends;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -69,7 +69,7 @@ final class NativeClientViewAssertions {
     static boolean drawn(PortalView view) {
         ApertureDescriptor geometry = view.surface().geometry();
         if (PortalBackends.decision().stencilViews()) {
-            return PortalStencilRenderer.instance().claims(geometry);
+            return PortalViewRenderer.instance().claims(geometry);
         }
         return ready(portalKey(new BlockPos(geometry.originX(), geometry.originY(), geometry.originZ())))
             && ClientPortalRenderer.instance().drawnViews() > 0;

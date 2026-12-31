@@ -12,10 +12,10 @@ import art.arcane.optics.shape.ShapeDescriptor;
 import art.arcane.wormholes.modded.MinecraftPortal;
 import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.client.WormholesClient;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
-import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
+import art.arcane.wormholes.modded.client.world.LevelScenes;
 import art.arcane.wormholes.network.client.TravelMessage;
 import art.arcane.wormholes.portal.AmbientParticleStyle;
 import art.arcane.wormholes.portal.PortalType;
@@ -337,7 +337,7 @@ public final class PortalRotationClientGameTest implements FabricClientGameTest 
             ClientLevel home = client.level;
             LightmapRenderState lightmap = ClientRenderAccess.gameState(client).lightmapRenderState;
             StringBuilder state = new StringBuilder("home ").append(System.identityHashCode(home))
-                .append(" main ").append(System.identityHashCode(ClientWorldLoader.mainLevel()))
+                .append(" main ").append(System.identityHashCode(LevelScenes.mainLevel()))
                 .append(" sky_darken ").append(home.getSkyDarken())
                 .append(" light_work ").append(home.getChunkSource().getLightEngine().hasLightWork())
                 .append(" sky_factor ").append(lightmap.skyFactor)
@@ -499,7 +499,7 @@ public final class PortalRotationClientGameTest implements FabricClientGameTest 
     private static String clientViewFailure(Minecraft client, Phase phase, PortalDefinition destination, ViewTarget target) {
         LocalPlayer player = client.player;
         Camera camera = ClientRenderAccess.mainCamera(client);
-        if (client.level == null || player == null || player.level() != client.level || ClientWorldLoader.mainLevel() != client.level
+        if (client.level == null || player == null || player.level() != client.level || LevelScenes.mainLevel() != client.level
             || client.getCameraEntity() != player || camera.entity() != player || !camera.isInitialized() || camera.isDetached()
             || client.options.getCameraType() != CameraType.FIRST_PERSON) {
             return "native main level or camera ownership differs from fixture";
@@ -520,8 +520,8 @@ public final class PortalRotationClientGameTest implements FabricClientGameTest 
             return "native client input or motion is not idle";
         }
         if (WormholesClient.instance().seamlessTravel().pending() || WormholesClient.instance().seamlessTravel().view().active()
-            || WormholesClient.instance().seamlessTravel().crossing() != null || ClientWorldLoader.switching()
-            || PortalStencilRenderer.instance().camera() != null) {
+            || WormholesClient.instance().seamlessTravel().crossing() != null || LevelScenes.showingOther()
+            || PortalViewRenderer.instance().camera() != null) {
             return "portal travel or virtual camera remains active outside rendering";
         }
         Vec3d forward = Angles.direction(target.look().yaw(), target.look().pitch());
@@ -571,10 +571,10 @@ public final class PortalRotationClientGameTest implements FabricClientGameTest 
     private static String clientViewState(Minecraft client, Phase phase) {
         LocalPlayer player = client.player;
         Camera camera = ClientRenderAccess.mainCamera(client);
-        Camera virtual = PortalStencilRenderer.instance().camera();
+        Camera virtual = PortalViewRenderer.instance().camera();
         CameraRenderState rendered = ClientRenderAccess.gameState(client).levelRenderState.cameraRenderState;
         StringBuilder state = new StringBuilder("home ").append(System.identityHashCode(client.level))
-            .append(" main ").append(System.identityHashCode(ClientWorldLoader.mainLevel()))
+            .append(" main ").append(System.identityHashCode(LevelScenes.mainLevel()))
             .append(" player ").append(System.identityHashCode(player))
             .append(" player_level ").append(System.identityHashCode(player.level()))
             .append(" camera_type ").append(client.options.getCameraType())
@@ -601,15 +601,15 @@ public final class PortalRotationClientGameTest implements FabricClientGameTest 
             .append(" pending ").append(WormholesClient.instance().seamlessTravel().pending())
             .append(" crossing ").append(WormholesClient.instance().seamlessTravel().crossing())
             .append(" crossing_view ").append(WormholesClient.instance().seamlessTravel().view().active())
-            .append(" switching ").append(ClientWorldLoader.switching())
-            .append(" stencil ").append(PortalStencilRenderer.instance().debugLine())
+            .append(" switching ").append(LevelScenes.showingOther())
+            .append(" stencil ").append(PortalViewRenderer.instance().debugLine())
             .append(" streamed ").append(ClientPortalRenderer.instance().debugLine());
         for (PortalView view : WormholesClient.instance().portalViews().current()) {
             state.append(" route ").append(view.key()).append(" kind ").append(view.kind())
                 .append(" source ").append(System.identityHashCode(view.source()))
                 .append(" destination ").append(System.identityHashCode(view.destination()))
                 .append(" transform ").append(view.toDestination())
-                .append(" claimed ").append(PortalStencilRenderer.instance().claims(view.surface().geometry()));
+                .append(" claimed ").append(PortalViewRenderer.instance().claims(view.surface().geometry()));
         }
         for (PortalEntityRenderTap.Sample sample : PortalEntityRenderTap.samples()) {
             state.append(" render_layer ").append(sample.frame()).append(" depth ").append(sample.depth())

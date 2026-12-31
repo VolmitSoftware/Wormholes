@@ -12,6 +12,7 @@ import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.shape.ShapeDescriptor;
 import art.arcane.optics.shape.FitMode;
 import art.arcane.optics.shape.Polygon;
+import art.arcane.wormholes.portal.ApertureKind;
 import org.junit.Test;
 
 import java.util.List;
@@ -206,6 +207,18 @@ public class PortalSurfaceTest {
         PortalSurface reflected = masked.through(reflection).through(Similarity.IDENTITY);
         assertFalse(masked.sameOpening(reflected));
         assertTrue(reflected.sameOpening(PortalSurface.of(geometry(0, 0, 0, 2, 3, 42L, ShapeDescriptor.FULL, 0.0D))));
+    }
+
+    @Test
+    public void duplicateSelectionKeepsDifferentlyPlacedAndReversedOpenings() {
+        ApertureDescriptor geometry = new ApertureDescriptor(100, 64, -56, Face.U.ordinal(), true, 0, false, 3, 3,
+            new long[] {511L}, ShapeDescriptor.FULL, 0, 0, 1, 64, 3, 0, 0, 0, 0, 0, ApertureKind.FRAME, 0.0D, 17, 11, List.of());
+        PortalSurface surface = PortalSurface.of(geometry);
+        PortalSurface shifted = surface.through(Similarity.of(OpticTransform.of(AxisPermutation.IDENTITY, 24.0D, 0.0D, 0.0D), 1.0D))
+            .through(Similarity.IDENTITY);
+        assertTrue(surface.sameOpening(PortalSurface.of(geometry)));
+        assertFalse(surface.sameOpening(shifted));
+        assertFalse(surface.sameOpening(surface.through(Similarity.IDENTITY)));
     }
 
     private static ApertureDescriptor mirror(Face facing, int frameTurns, int mirrorTurns, double offset) {

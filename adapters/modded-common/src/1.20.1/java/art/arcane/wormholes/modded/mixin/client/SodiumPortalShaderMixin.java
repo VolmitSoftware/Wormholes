@@ -1,6 +1,6 @@
 package art.arcane.wormholes.modded.mixin.client;
 
-import art.arcane.wormholes.modded.client.render.sodium.SodiumClipShaders;
+import art.arcane.wormholes.modded.client.render.sodium.SodiumClipBlock;
 import art.arcane.wormholes.modded.client.render.sodium.SodiumLayers;
 import me.jellysquid.mods.sodium.client.gl.shader.uniform.GlUniformFloat4v;
 import me.jellysquid.mods.sodium.client.render.chunk.shader.ChunkShaderInterface;
@@ -23,7 +23,7 @@ public abstract class SodiumPortalShaderMixin {
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void wormholes$bindClipPlane(ShaderBindingContext context, ChunkShaderOptions options, CallbackInfo callback) {
-        wormholes$clipPlane = SodiumClipShaders.bind(context);
+        wormholes$clipPlane = SodiumClipBlock.bind(context);
     }
 
     @Inject(method = "setProjectionMatrix", at = @At("TAIL"))

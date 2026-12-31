@@ -1,6 +1,6 @@
 package art.arcane.wormholes.modded.mixin.client;
 
-import art.arcane.wormholes.modded.client.render.stencil.VanillaTerrainBackend;
+import art.arcane.wormholes.modded.client.render.stencil.VanillaViewTerrain;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
@@ -20,13 +20,13 @@ public abstract class VanillaTerrainRendererMixin {
         shift = At.Shift.AFTER))
     private void wormholes$prepareTerrainBeforeDraw(GraphicsResourceAllocator allocator, boolean outline, CameraRenderState camera,
                                                   GpuBufferSlice fog, boolean consistentDepth, CallbackInfo callback) {
-        VanillaTerrainBackend.INSTANCE.prepareDraw((LevelRenderer) (Object) this, camera);
+        VanillaViewTerrain.INSTANCE.prepareDraw((LevelRenderer) (Object) this, camera);
     }
 
     @WrapOperation(method = "render", at = @At(value = "INVOKE",
         target = "Lnet/minecraft/client/renderer/LevelRenderer;compileSections(Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V"))
     private void wormholes$consumeTerrainUpdatesOnce(LevelRenderer renderer, CameraRenderState camera, Operation<Void> original) {
-        if (!VanillaTerrainBackend.INSTANCE.preparedDraw(renderer)) {
+        if (!VanillaViewTerrain.INSTANCE.preparedDraw(renderer)) {
             original.call(renderer, camera);
         }
     }
@@ -34,7 +34,7 @@ public abstract class VanillaTerrainRendererMixin {
     @WrapOperation(method = "render", at = @At(value = "INVOKE",
         target = "Lnet/minecraft/client/renderer/chunk/SectionRenderDispatcher;uploadTerrainBuffersToGpu()V"))
     private void wormholes$uploadPreparedTerrainOnce(SectionRenderDispatcher dispatcher, Operation<Void> original) {
-        if (!VanillaTerrainBackend.INSTANCE.preparedDraw((LevelRenderer) (Object) this)) {
+        if (!VanillaViewTerrain.INSTANCE.preparedDraw((LevelRenderer) (Object) this)) {
             original.call(dispatcher);
         }
     }

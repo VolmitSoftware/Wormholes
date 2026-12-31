@@ -41,15 +41,15 @@ public final class IrisClipPrograms {
         for (int distance = 0; distance < IrisClipTransformation.MAX_DISTANCES; distance++) {
             int world = GL20C.glGetUniformLocation(program, IrisClipTransformation.worldUniform(distance));
             if (world >= 0) {
-                return new Binding(world, distance, IrisClipPlanes.Space.WORLD);
+                return new Binding(world, distance, IrisClipUniforms.Space.WORLD);
             }
             int view = GL20C.glGetUniformLocation(program, IrisClipTransformation.viewUniform(distance));
             if (view >= 0) {
-                return new Binding(view, distance, IrisClipPlanes.Space.VIEW);
+                return new Binding(view, distance, IrisClipUniforms.Space.VIEW);
             }
             int location = GL20C.glGetUniformLocation(program, IrisClipTransformation.uniform(distance));
             if (location >= 0) {
-                return new Binding(location, distance, IrisClipPlanes.Space.CLIP);
+                return new Binding(location, distance, IrisClipUniforms.Space.CLIP);
             }
         }
         return Binding.NONE;
@@ -69,7 +69,7 @@ public final class IrisClipPrograms {
         if (distantScopes > 0) {
             applyDistant(binding);
         } else {
-            IrisClipPlanes.apply(binding.clipping().location(), binding.clipping().distance(), binding.clipping().space());
+            binding.clipping().upload();
         }
     }
 
@@ -79,7 +79,7 @@ public final class IrisClipPrograms {
     }
 
     public static void applyDistant(DistantBinding binding) {
-        IrisClipPlanes.apply(binding.clipping().location(), binding.clipping().distance(), DhClipPrograms.plane());
+        IrisClipUniforms.upload(binding.clipping().location(), binding.clipping().distance(), DhClipPrograms.plane());
         if (binding.depth() < 0) {
             return;
         }
@@ -104,8 +104,12 @@ public final class IrisClipPrograms {
         };
     }
 
-    public record Binding(int location, int distance, IrisClipPlanes.Space space) {
-        public static final Binding NONE = new Binding(-1, -1, IrisClipPlanes.Space.CLIP);
+    public record Binding(int location, int distance, IrisClipUniforms.Space space) {
+        public static final Binding NONE = new Binding(-1, -1, IrisClipUniforms.Space.CLIP);
+
+        public void upload() {
+            IrisClipUniforms.upload(location, distance, space);
+        }
     }
 
     public record DistantBinding(Binding clipping, int depth) {
@@ -124,7 +128,7 @@ public final class IrisClipPrograms {
             }
             closed = true;
             distantScopes--;
-            IrisClipPlanes.release();
+            IrisClipUniforms.release();
         }
     }
 }

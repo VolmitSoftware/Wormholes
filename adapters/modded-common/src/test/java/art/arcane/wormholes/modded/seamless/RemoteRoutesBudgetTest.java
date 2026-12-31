@@ -183,6 +183,24 @@ public class RemoteRoutesBudgetTest extends MinecraftTestBase {
         assertFalse(stream.plan(64, column -> true).contains(undelivered));
     }
 
+    @Test
+    public void aWindowThatGrowsByOneChunkSendsOnlyItsNewColumns() {
+        RouteWindow full = new RouteWindow(0, 0, 6);
+        RouteWindow before = new RouteWindow(0, 0, 3);
+        RouteWindow after = new RouteWindow(0, 0, 4);
+        RouteStream stream = new RouteStream(before);
+        stream.window(before, full, 0L);
+        before.keys().forEach((long key) -> stream.markDelivered(key));
+
+        stream.window(after, full, 10L);
+
+        LongList planned = stream.plan(1_000, column -> true);
+        assertEquals(after.keys().size() - before.keys().size(), planned.size());
+        assertTrue(planned.longStream().noneMatch(before::contains));
+        assertTrue(before.keys().longStream().allMatch(key -> stream.revision(key) == 1 && stream.delivered(key)));
+        assertTrue(stream.forgets(10_000L).isEmpty());
+    }
+
     @Test(expected = IllegalArgumentException.class)
     public void aWindowWiderThanItsRetainedWindowIsRejected() {
         new RouteStream(new RouteWindow(0, 0, 3)).window(new RouteWindow(0, 0, 3), new RouteWindow(0, 0, 2), 0L);
@@ -199,8 +217,8 @@ public class RemoteRoutesBudgetTest extends MinecraftTestBase {
 
         assertTrue(stream.delivered(inside));
         assertTrue(stream.delivered(outside));
-        assertTrue(stream.forgets(101L).isEmpty());
-        assertEquals(1, stream.forgets(102L).size());
+        assertTrue(stream.forgets(50L + RouteStream.FORGET_HYSTERESIS_TICKS - 1).isEmpty());
+        assertEquals(1, stream.forgets(50L + RouteStream.FORGET_HYSTERESIS_TICKS).size());
         assertTrue(stream.delivered(inside));
     }
 

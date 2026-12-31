@@ -2,7 +2,7 @@ package art.arcane.wormholes.modded.client.render.iris;
 
 import art.arcane.wormholes.modded.client.render.PortalDrawScope;
 import art.arcane.wormholes.modded.client.render.WormholesRenderers;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import com.mojang.blaze3d.opengl.GlStateManager;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL30C;
@@ -17,10 +17,10 @@ public final class IrisFullscreenScope implements AutoCloseable {
     }
 
     public static IrisFullscreenScope open() {
-        if (!WormholesRenderers.openGl() || !PortalStencilRenderer.instance().nested() && PortalDrawScope.current() == null) {
+        if (!WormholesRenderers.openGl() || !PortalViewRenderer.instance().nested() && PortalDrawScope.current() == null) {
             return INACTIVE;
         }
-        IrisFullscreenScope scope = new IrisFullscreenScope(new State(IrisClipPlanes.capture(), GL11C.glGetInteger(GL11C.GL_FRONT_FACE),
+        IrisFullscreenScope scope = new IrisFullscreenScope(new State(IrisClipUniforms.capture(), GL11C.glGetInteger(GL11C.GL_FRONT_FACE),
             GL11C.glIsEnabled(GL11C.GL_CULL_FACE)));
         for (int distance = 0; distance < 8; distance++) {
             GL11C.glDisable(GL30C.GL_CLIP_DISTANCE0 + distance);
@@ -47,6 +47,6 @@ public final class IrisFullscreenScope implements AutoCloseable {
         }
     }
 
-    private record State(IrisClipPlanes.State clipping, int frontFace, boolean culling) {
+    private record State(IrisClipUniforms.State clipping, int frontFace, boolean culling) {
     }
 }

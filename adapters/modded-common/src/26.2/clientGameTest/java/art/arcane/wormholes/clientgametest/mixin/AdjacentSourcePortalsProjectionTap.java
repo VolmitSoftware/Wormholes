@@ -3,6 +3,7 @@ package art.arcane.wormholes.clientgametest.mixin;
 import art.arcane.wormholes.clientgametest.AdjacentSourcePortalsTap;
 import art.arcane.wormholes.modded.client.ClientSeamlessTravel;
 import art.arcane.wormholes.modded.client.render.PortalScene;
+import art.arcane.wormholes.modded.client.render.stencil.LevelEngine;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import art.arcane.wormholes.network.client.TravelMessage;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
@@ -10,8 +11,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.extract.LevelExtractor;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4d;
@@ -55,13 +54,12 @@ public abstract class AdjacentSourcePortalsProjectionTap {
         }
     }
 
-    @Mixin(targets = "art.arcane.wormholes.modded.client.render.stencil.PortalWorldRenderer", remap = false)
+    @Mixin(targets = "art.arcane.wormholes.modded.client.render.stencil.DestinationRenderer", remap = false)
     public abstract static class Layers {
-        @Inject(method = "render(Lart/arcane/wormholes/modded/client/render/stencil/PortalView;Lnet/minecraft/client/renderer/state/level/CameraRenderState;Lorg/joml/Matrix4f;IZZLnet/minecraft/client/renderer/LevelRenderer;Lnet/minecraft/client/renderer/extract/LevelExtractor;)V",
+        @Inject(method = "drawLayer(Lart/arcane/wormholes/modded/client/render/stencil/PortalView;Lnet/minecraft/client/renderer/state/level/CameraRenderState;Lorg/joml/Matrix4f;IZZLart/arcane/wormholes/modded/client/render/stencil/LevelEngine;)V",
             at = @At("HEAD"), require = 1, allow = 1)
         private void wormholesTest$adjacentLayer(PortalView view, CameraRenderState camera, Matrix4f projection,
-                                                int depth, boolean mirrored, boolean outerMirrored, LevelRenderer renderer,
-                                                LevelExtractor extractor, CallbackInfo callback) {
+                                                int depth, boolean mirrored, boolean outerMirrored, LevelEngine engine, CallbackInfo callback) {
             AdjacentSourcePortalsTap.layer(view, depth);
         }
     }

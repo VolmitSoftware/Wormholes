@@ -2,7 +2,7 @@ package art.arcane.wormholes.clientgametest;
 
 import art.arcane.optics.frame.Similarity;
 import art.arcane.optics.math.Vec3d;
-import art.arcane.wormholes.modded.client.ClientCrossingView;
+import art.arcane.wormholes.modded.client.CrossingFrame;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.render.stencil.PortalSurface;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
@@ -82,7 +82,7 @@ final class NetherCrossingCompositionTap {
             return;
         }
         WormholesClient client = WormholesClient.instance();
-        ClientCrossingView view = client.seamlessTravel().view();
+        CrossingFrame view = client.seamlessTravel().view();
         PortalViews.Crossing crossing = view.crossing();
         Matrix4f projection = camera.getViewRotationProjectionMatrix(new Matrix4f());
         float[] matrix = projection.get(new float[16]);

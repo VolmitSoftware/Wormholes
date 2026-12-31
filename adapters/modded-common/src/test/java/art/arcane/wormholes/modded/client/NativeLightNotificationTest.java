@@ -1,7 +1,7 @@
 package art.arcane.wormholes.modded.client;
 
 import art.arcane.wormholes.modded.MinecraftTestBase;
-import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
+import art.arcane.wormholes.modded.client.world.LevelScenes;
 import art.arcane.wormholes.modded.mixin.client.LocalMeshChunkMixin;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.minecraft.client.Minecraft;
@@ -45,10 +45,10 @@ public class NativeLightNotificationTest extends MinecraftTestBase {
             int.class, int.class, int.class, Operation.class);
         update.setAccessible(true);
         try (MockedStatic<Minecraft> clients = mockStatic(Minecraft.class);
-             MockedStatic<ClientWorldLoader> worlds = mockStatic(ClientWorldLoader.class)) {
+             MockedStatic<LevelScenes> worlds = mockStatic(LevelScenes.class)) {
             clients.when(Minecraft::getInstance).thenReturn(minecraft);
-            worlds.when(() -> ClientWorldLoader.residentRenderer(resident)).thenReturn(mock(LevelRenderer.class));
-            worlds.when(() -> ClientWorldLoader.withWorldRenderer(eq(resident), any())).thenAnswer(call -> {
+            worlds.when(() -> LevelScenes.residentRenderer(resident)).thenReturn(mock(LevelRenderer.class));
+            worlds.when(() -> LevelScenes.show(eq(resident), any())).thenAnswer(call -> {
                 extractor(minecraft, residentExtractor);
                 try {
                     call.<Runnable>getArgument(1).run();

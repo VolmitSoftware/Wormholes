@@ -10,7 +10,7 @@ import art.arcane.wormholes.modded.client.menu.MenuConfirmOverlay;
 import art.arcane.wormholes.modded.client.menu.NativeMenuListener;
 import art.arcane.wormholes.modded.client.menu.NativeMenuScreen;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import art.arcane.wormholes.network.client.TravelMessage;
 import net.minecraft.client.Minecraft;
@@ -54,7 +54,7 @@ final class PortalPairViews {
         for (PortalPairScene.Side side : PortalPairScene.Side.values()) {
             for (PortalView view : viewsAt(minecraft, pair, side)) {
                 remaining.add(side + " " + view.kind() + " view into " + view.destination().dimension().identifier()
-                    + (PortalStencilRenderer.instance().claims(view.surface().geometry()) ? " (claimed)" : ""));
+                    + (PortalViewRenderer.instance().claims(view.surface().geometry()) ? " (claimed)" : ""));
             }
             for (ClientPortal portal : streams(client, pair, side)) {
                 if (side != removed && NativeClientViewAssertions.sections(portal.portalKey()) == 0
@@ -90,7 +90,7 @@ final class PortalPairViews {
             .append(" yaw ").append(minecraft.player.getYRot()).append(" pitch ").append(minecraft.player.getXRot())
             .append(" armed ").append(client.seamlessTravel().armed()).append(" pending ").append(client.seamlessTravel().pending())
             .append(" unprepared [").append(client.seamlessTravel().unprepared()).append(']')
-            .append(" stencil [").append(PortalStencilRenderer.instance().debugLine()).append(']');
+            .append(" stencil [").append(PortalViewRenderer.instance().debugLine()).append(']');
         for (TravelMessage.TravelBegin arm : client.seamlessTravel().arms()) {
             state.append(" arm ").append(arm.sourcePortal()).append(' ').append(arm.sourceWorld()).append("->").append(arm.world().dimension())
                 .append(" resident ").append(arm.resident()).append(" handle ").append(arm.levelHandle());

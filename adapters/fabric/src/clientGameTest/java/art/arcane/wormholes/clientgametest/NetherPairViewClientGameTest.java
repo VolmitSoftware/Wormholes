@@ -4,7 +4,7 @@ import art.arcane.wormholes.modded.MinecraftPortal;
 import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalBackends;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.portal.AmbientParticleStyle;
 import art.arcane.wormholes.portal.PortalType;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -182,7 +182,7 @@ public final class NetherPairViewClientGameTest implements FabricClientGameTest 
         int ticks = 0;
         int drawn = 0;
         while (ticks < TIMEOUT_TICKS) {
-            drawn = client.computeOnClient(minecraft -> PortalStencilRenderer.instance().drawnViews() + ClientPortalRenderer.instance().drawnViews());
+            drawn = client.computeOnClient(minecraft -> PortalViewRenderer.instance().drawnViews() + ClientPortalRenderer.instance().drawnViews());
             if (drawn >= wanted) {
                 return;
             }

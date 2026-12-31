@@ -54,12 +54,12 @@ public final class PreparedTerrainRenderer {
             if (sodium) {
                 renderer().viewArea().repositionCamera(SectionPos.of(camera));
                 renderer().sectionRenderDispatcher().setCameraPosition(camera);
-                ClientWorldLoader.retainArrivalGeometry(level);
+                LevelScenes.scene(level).keepGeometry();
             }
             initialized = true;
         }
         if (sodium) {
-            ClientWorldLoader.prepareArrivalTerrain(level, camera);
+            SceneArrivals.prepare(level, camera);
             allocated = SodiumArrivalTerrain.bytes(renderer());
             return;
         }
@@ -72,7 +72,7 @@ public final class PreparedTerrainRenderer {
         if (!required.bound(area)) {
             area.repositionCamera(SectionPos.of(camera));
             dispatcher.setCameraPosition(camera);
-            ClientWorldLoader.retainArrivalGeometry(level);
+            LevelScenes.scene(level).keepGeometry();
         }
         RenderRegionCache regions = new RenderRegionCache();
         required.submit(area, dispatcher.getFreeBufferCount(), dispatcher.getCompileQueueSize(), (section, origin, submitted) -> {
@@ -80,7 +80,7 @@ public final class PreparedTerrainRenderer {
             if (render == null || render.getSectionNode() != section) {
                 throw new IllegalStateException("Prepared arrival section is outside the renderer view area");
             }
-            if (ClientWorldLoader.compiling(render, submitted) || render.getSectionMesh() != CompiledSectionMesh.UNCOMPILED) {
+            if (ArrivalTerrain.compiling(render, submitted) || render.getSectionMesh() != CompiledSectionMesh.UNCOMPILED) {
                 return false;
             }
             render.compileAsync(regions.createRegion(level, section));
@@ -93,7 +93,7 @@ public final class PreparedTerrainRenderer {
         } finally {
             dispatcher.unlock();
         }
-        ClientWorldLoader.worldRenderer(level).rendered();
+        LevelScenes.scene(level).drawn();
     }
 
     public boolean ready() {
@@ -138,7 +138,7 @@ public final class PreparedTerrainRenderer {
     }
 
     private LevelRenderer renderer() {
-        return ClientWorldLoader.worldRenderer(level).renderer();
+        return LevelScenes.scene(level).renderer();
     }
 
     private void collectSections() {

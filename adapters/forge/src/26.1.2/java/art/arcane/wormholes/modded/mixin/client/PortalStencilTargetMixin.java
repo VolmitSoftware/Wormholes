@@ -1,6 +1,6 @@
 package art.arcane.wormholes.modded.mixin.client;
 
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencil;
+import art.arcane.wormholes.modded.client.render.stencil.StencilTargets;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.opengl.GlConst;
@@ -18,24 +18,24 @@ public abstract class PortalStencilTargetMixin {
     @WrapOperation(method = CREATE, at = @At(value = "INVOKE",
         target = "Lcom/mojang/blaze3d/opengl/GlConst;toGlInternalId(Lcom/mojang/blaze3d/textures/TextureFormat;Z)I"))
     private int wormholes$stencilInternal(TextureFormat format, boolean stencil, Operation<Integer> original) {
-        return PortalStencil.internalFormat(format, original.call(format, stencil));
+        return StencilTargets.internalFormat(format, original.call(format, stencil));
     }
 
     @WrapOperation(method = CREATE, at = @At(value = "INVOKE",
         target = "Lcom/mojang/blaze3d/opengl/GlConst;toGlExternalId(Lcom/mojang/blaze3d/textures/TextureFormat;Z)I"))
     private int wormholes$stencilExternal(TextureFormat format, boolean stencil, Operation<Integer> original) {
-        return PortalStencil.externalFormat(format, original.call(format, stencil));
+        return StencilTargets.externalFormat(format, original.call(format, stencil));
     }
 
     @WrapOperation(method = CREATE, at = @At(value = "INVOKE",
         target = "Lcom/mojang/blaze3d/opengl/GlConst;toGlType(Lcom/mojang/blaze3d/textures/TextureFormat;Z)I"))
     private int wormholes$stencilType(TextureFormat format, boolean stencil, Operation<Integer> original) {
-        return PortalStencil.pixelType(format, original.call(format, stencil));
+        return StencilTargets.pixelType(format, original.call(format, stencil));
     }
 
     @Inject(method = CREATE, at = @At("RETURN"))
     private void wormholes$stencilCreated(String label, int usage, TextureFormat format, int width, int height, int depthOrLayers,
                                           int mipLevels, boolean stencil, CallbackInfoReturnable<GpuTexture> callback) {
-        PortalStencil.created(callback.getReturnValue());
+        StencilTargets.created(callback.getReturnValue());
     }
 }

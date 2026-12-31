@@ -1,7 +1,7 @@
 package art.arcane.wormholes.modded.client.render.dh;
 
 import art.arcane.optics.math.Vec3d;
-import art.arcane.wormholes.modded.client.render.iris.IrisClipPlanes;
+import art.arcane.wormholes.modded.client.render.iris.IrisClipUniforms;
 import com.seibel.distanthorizons.api.objects.math.DhApiMat4f;
 import org.joml.Matrix4f;
 import org.joml.Vector4d;
@@ -56,11 +56,11 @@ public class DhClipProgramsTest {
 
     @Test
     public void nestedScopesRestoreTheirParentAndRejectOutOfOrderClose() {
-        IrisClipPlanes.State outerState = mock(IrisClipPlanes.State.class);
-        IrisClipPlanes.State innerState = mock(IrisClipPlanes.State.class);
+        IrisClipUniforms.State outerState = mock(IrisClipUniforms.State.class);
+        IrisClipUniforms.State innerState = mock(IrisClipUniforms.State.class);
         assertNull(DhClipPrograms.plane());
-        try (MockedStatic<IrisClipPlanes> clipping = mockStatic(IrisClipPlanes.class)) {
-            clipping.when(IrisClipPlanes::capture).thenReturn(outerState, innerState);
+        try (MockedStatic<IrisClipUniforms> clipping = mockStatic(IrisClipUniforms.class)) {
+            clipping.when(IrisClipUniforms::capture).thenReturn(outerState, innerState);
             try (DhClipPrograms.Scope outer = DhClipPrograms.open(new Vector4d(1.0, 0.0, 0.0, -10.0), new Vec3d(11.0, 0.0, 0.0))) {
                 Vector4fc parent = DhClipPrograms.plane();
                 assertEquals(1.0F, parent.w(), 0.0F);
@@ -74,7 +74,7 @@ public class DhClipProgramsTest {
                 verify(innerState).restore();
                 verify(outerState, never()).restore();
             }
-            clipping.verify(IrisClipPlanes::capture, times(2));
+            clipping.verify(IrisClipUniforms::capture, times(2));
             InOrder restored = inOrder(innerState, outerState);
             restored.verify(innerState).restore();
             restored.verify(outerState).restore();
@@ -84,10 +84,10 @@ public class DhClipProgramsTest {
 
     @Test
     public void failedNestedLayerRestoresClipSnapshotsOnceInParentOrder() {
-        IrisClipPlanes.State outerState = mock(IrisClipPlanes.State.class);
-        IrisClipPlanes.State innerState = mock(IrisClipPlanes.State.class);
-        try (MockedStatic<IrisClipPlanes> clipping = mockStatic(IrisClipPlanes.class)) {
-            clipping.when(IrisClipPlanes::capture).thenReturn(outerState, innerState);
+        IrisClipUniforms.State outerState = mock(IrisClipUniforms.State.class);
+        IrisClipUniforms.State innerState = mock(IrisClipUniforms.State.class);
+        try (MockedStatic<IrisClipUniforms> clipping = mockStatic(IrisClipUniforms.class)) {
+            clipping.when(IrisClipUniforms::capture).thenReturn(outerState, innerState);
             DhClipPrograms.Scope outer = DhClipPrograms.open(new Vector4d(1.0, 0.0, 0.0, -5.0), Vec3d.ZERO);
             try (outer) {
                 Vector4fc parent = DhClipPrograms.plane();

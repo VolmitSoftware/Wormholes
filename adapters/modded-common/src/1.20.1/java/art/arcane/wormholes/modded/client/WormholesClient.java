@@ -3,7 +3,7 @@ package art.arcane.wormholes.modded.client;
 import art.arcane.wormholes.WormholesBuild;
 import art.arcane.wormholes.modded.client.menu.ClientMenus;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalViews;
 
 import art.arcane.optics.stream.ViewStreamCapability;
@@ -30,7 +30,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.nio.file.Path;
-import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -81,27 +80,6 @@ public final class WormholesClient {
         this.arrivals.otherMemory(() -> seamlessTravel.residents().bytes());
         this.seamlessTravel.residents().otherMemory(arrivals::bytes);
         this.portalViews = new PortalViews(seamlessTravel.residents());
-        PortalStencilRenderer.instance().inputs(new PortalStencilRenderer.FrameInputs() {
-            @Override
-            public PortalViews views() {
-                return portalViews;
-            }
-
-            @Override
-            public Collection<TravelMessage.TravelBegin> arms() {
-                return seamlessTravel.arms();
-            }
-
-            @Override
-            public PortalViews.Crossing crossing() {
-                return seamlessTravel.crossing();
-            }
-
-            @Override
-            public boolean travelViewActive() {
-                return seamlessTravel.view().active();
-            }
-        });
         this.dataVersion = SharedConstants.getCurrentVersion().getDataVersion().getVersion();
         this.brandTag = ClientBrandRetriever.getClientModName();
         freshSession();
@@ -246,7 +224,7 @@ public final class WormholesClient {
         }
         seamlessTravel.clear();
         portalViews.clear();
-        PortalStencilRenderer.instance().clear();
+        PortalViewRenderer.instance().clear();
         arrivals.clear();
         detach();
         meshViews.clear();
@@ -373,7 +351,7 @@ public final class WormholesClient {
             + " entities=" + (state == null || state.entities() == null ? 0 : state.entities().spawned())
             + " fx=" + (state == null || state.fx() == null ? 0 : state.fx().emitters());
         String render = "Render: " + ClientPortalRenderer.instance().debugLine() + " residentMiB=" + (seamlessTravel.residents().bytes() >> 20);
-        String stencil = PortalStencilRenderer.instance().debugLine();
+        String stencil = PortalViewRenderer.instance().debugLine();
         return List.of(view, stream, render, stencil);
     }
 

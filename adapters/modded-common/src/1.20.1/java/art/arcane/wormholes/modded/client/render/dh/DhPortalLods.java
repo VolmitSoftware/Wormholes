@@ -1,7 +1,7 @@
 package art.arcane.wormholes.modded.client.render.dh;
 
 import art.arcane.wormholes.modded.mixin.client.CameraPoseAccess;
-import art.arcane.wormholes.modded.mixin.client.ClientWorldMinecraftAccess;
+import art.arcane.wormholes.modded.mixin.client.SceneMinecraftAccess;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -70,7 +70,7 @@ final class DhPortalLods {
              Loan lent = lend(destination, eye)) {
             write(MODEL_VIEW, state, view);
             write(PROJECTION, state, projection);
-            ((ClientWorldMinecraftAccess) minecraft).wormholes$mainRenderTarget(target);
+            ((SceneMinecraftAccess) minecraft).wormholes$mainRenderTarget(target);
             DhLodPasses.beginView();
             if (translucent) {
                 ClientApi.INSTANCE.renderDeferredLodsForShaders();
@@ -79,7 +79,7 @@ final class DhPortalLods {
             }
         } finally {
             DhLodPasses.endView();
-            ((ClientWorldMinecraftAccess) minecraft).wormholes$mainRenderTarget(main);
+            ((SceneMinecraftAccess) minecraft).wormholes$mainRenderTarget(main);
             restore(MODEL_VIEW, state, modelView);
             restore(PROJECTION, state, lens);
         }
@@ -123,12 +123,12 @@ final class DhPortalLods {
             GL11C.glDisable(GL11C.GL_STENCIL_TEST);
             try (Loan lent = lend(layer.destination(), layer.eye())) {
                 scratch.clear(Minecraft.ON_OSX);
-                ((ClientWorldMinecraftAccess) minecraft).wormholes$mainRenderTarget(scratch);
+                ((SceneMinecraftAccess) minecraft).wormholes$mainRenderTarget(scratch);
                 DhLodPasses.beginView();
                 ClientApi.INSTANCE.renderLods();
             } finally {
                 DhLodPasses.endView();
-                ((ClientWorldMinecraftAccess) minecraft).wormholes$mainRenderTarget(main);
+                ((SceneMinecraftAccess) minecraft).wormholes$mainRenderTarget(main);
                 enable(GL11C.GL_SCISSOR_TEST, scissor);
                 GL11C.glStencilFunc(stencilFunc, stencilRef, stencilMask);
                 enable(GL11C.GL_STENCIL_TEST, stencil);

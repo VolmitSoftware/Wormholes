@@ -1,6 +1,6 @@
 package art.arcane.wormholes.modded.mixin.client;
 
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -13,7 +13,7 @@ public abstract class VanillaTerrainUploadMixin {
     @WrapOperation(method = "prepareChunkRenders", at = @At(value = "INVOKE",
         target = "Lnet/minecraft/client/renderer/chunk/SectionRenderDispatcher;uploadGlobalGeomBuffersToGPU()V"))
     private void wormholes$keepSharedTerrainBuffers(SectionRenderDispatcher dispatcher, Operation<Void> original) {
-        if (!PortalStencilRenderer.instance().sharedLayer()) {
+        if (!PortalViewRenderer.instance().sharedLayer()) {
             original.call(dispatcher);
         }
     }

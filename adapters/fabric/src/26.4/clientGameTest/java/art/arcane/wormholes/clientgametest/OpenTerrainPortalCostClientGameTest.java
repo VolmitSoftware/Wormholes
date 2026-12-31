@@ -7,7 +7,7 @@ import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
 import art.arcane.wormholes.modded.client.render.PortalShaderScope;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.portal.AmbientParticleStyle;
 import art.arcane.wormholes.portal.PortalType;
 import com.google.gson.GsonBuilder;
@@ -263,7 +263,7 @@ public final class OpenTerrainPortalCostClientGameTest implements FabricClientGa
         boolean found = matcher.find();
         int meshes = found ? Integer.parseInt(matcher.group(3)) : -1;
         int pending = found ? Integer.parseInt(matcher.group(4)) : -1;
-        int drawn = ClientPortalRenderer.instance().drawnViews() + PortalStencilRenderer.instance().drawnViews();
+        int drawn = ClientPortalRenderer.instance().drawnViews() + PortalViewRenderer.instance().drawnViews();
         return new Settle(false, 0, drawn, meshes, pending, line);
     }
 

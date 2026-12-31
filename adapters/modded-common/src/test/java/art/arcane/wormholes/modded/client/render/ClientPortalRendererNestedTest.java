@@ -12,7 +12,7 @@ import art.arcane.optics.stream.EnvironmentState;
 import art.arcane.optics.stream.ViewStreamMessage;
 import art.arcane.optics.transform.Affine;
 import art.arcane.wormholes.modded.MinecraftTestBase;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import net.minecraft.client.multiplayer.ClientLevel;
 import art.arcane.wormholes.portal.ApertureKind;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
@@ -69,9 +69,9 @@ public class ClientPortalRendererNestedTest extends MinecraftTestBase {
         pipelines.setAccessible(true);
         Object previous = pipelines.get(renderer);
         pipelines.set(renderer, mock(PortalPipelines.class));
-        PortalStencilRenderer stencil = mock(PortalStencilRenderer.class);
-        try (MockedStatic<PortalStencilRenderer> nativeRenderer = mockStatic(PortalStencilRenderer.class)) {
-            nativeRenderer.when(PortalStencilRenderer::instance).thenReturn(stencil);
+        PortalViewRenderer stencil = mock(PortalViewRenderer.class);
+        try (MockedStatic<PortalViewRenderer> nativeRenderer = mockStatic(PortalViewRenderer.class)) {
+            nativeRenderer.when(PortalViewRenderer::instance).thenReturn(stencil);
             assertTrue(renderer.nestedViews(17, home, 1, 3));
             assertFalse(renderer.nestedViews(17, resident, 1, 3));
             when(stencil.claimsChild(18)).thenReturn(true);

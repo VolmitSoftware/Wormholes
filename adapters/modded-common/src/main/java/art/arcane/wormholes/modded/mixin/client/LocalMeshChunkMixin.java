@@ -1,7 +1,7 @@
 package art.arcane.wormholes.modded.mixin.client;
 
 import art.arcane.wormholes.modded.client.WormholesClient;
-import art.arcane.wormholes.modded.client.world.ClientWorldLoader;
+import art.arcane.wormholes.modded.client.world.LevelScenes;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.Minecraft;
@@ -34,8 +34,8 @@ public abstract class LocalMeshChunkMixin {
             original.call(extractor, x, y, z);
             return;
         }
-        if (ClientWorldLoader.residentRenderer(level) != null) {
-            ClientWorldLoader.withWorldRenderer(level, () -> original.call(Minecraft.getInstance().levelExtractor, x, y, z));
+        if (LevelScenes.residentRenderer(level) != null) {
+            LevelScenes.show(level, () -> original.call(Minecraft.getInstance().levelExtractor, x, y, z));
         }
     }
 

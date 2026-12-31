@@ -7,7 +7,7 @@ import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.client.WormholesClient;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalBackends;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import art.arcane.wormholes.portal.AmbientParticleStyle;
 import art.arcane.wormholes.portal.PortalType;
@@ -177,7 +177,7 @@ public final class PortalLayerOrderClientGameTest implements FabricClientGameTes
     private static void verify(SeamlessClient client) {
         Path output = client.computeOnClient(minecraft -> minecraft.gameDirectory.toPath().resolve("screenshots/portal-layer-order.png"));
         String path = client.computeOnClient(minecraft -> PortalBackends.decision().describe() + " stencil "
-            + PortalStencilRenderer.instance().drawnViews() + " streamed " + ClientPortalRenderer.instance().drawnViews());
+            + PortalViewRenderer.instance().drawnViews() + " streamed " + ClientPortalRenderer.instance().drawnViews());
         String failure = null;
         for (int attempt = 0; attempt < PROBE_ATTEMPTS; attempt++) {
             FramebufferProbe probe = capture(client, output);
@@ -238,7 +238,7 @@ public final class PortalLayerOrderClientGameTest implements FabricClientGameTes
     }
 
     private static int drawnViews() {
-        return PortalStencilRenderer.instance().drawnViews() + ClientPortalRenderer.instance().drawnViews();
+        return PortalViewRenderer.instance().drawnViews() + ClientPortalRenderer.instance().drawnViews();
     }
 
     private static PortalView sourceView() {

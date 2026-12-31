@@ -9,7 +9,7 @@
     "client.EmbeddiumPortalViewportMixin",
     "client.SodiumArrivalRendererAccess",
     "client.SodiumArrivalSectionsAccess",
-    "client.SodiumPortalRegionMixin",
+    "client.SodiumRegionViewsMixin",
     "client.SodiumPortalRendererMixin",
     "client.SodiumPortalSectionsMixin",
     "client.SodiumPortalShaderMixin",

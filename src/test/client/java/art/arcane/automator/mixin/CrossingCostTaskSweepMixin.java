@@ -10,13 +10,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Pseudo
 @Mixin(targets = "art.arcane.wormholes.modded.client.render.sodium.SodiumTaskSweep", remap = false)
 public abstract class CrossingCostTaskSweepMixin {
-    @Inject(method = {"pending", "arrival"}, at = @At("HEAD"))
-    private static void automator$pendingBegin(CallbackInfoReturnable<Object> callback) {
+    @Inject(method = "collect", at = @At("HEAD"))
+    private static void automator$collectBegin(CallbackInfoReturnable<Object> callback) {
         CrossingCosts.begin(CrossingCosts.Phase.TASK_SWEEP);
     }
 
-    @Inject(method = {"pending", "arrival"}, at = @At("RETURN"))
-    private static void automator$pendingEnd(CallbackInfoReturnable<Object> callback) {
+    @Inject(method = "collect", at = @At("RETURN"))
+    private static void automator$collectEnd(CallbackInfoReturnable<Object> callback) {
         CrossingCosts.end(CrossingCosts.Phase.TASK_SWEEP);
     }
 }

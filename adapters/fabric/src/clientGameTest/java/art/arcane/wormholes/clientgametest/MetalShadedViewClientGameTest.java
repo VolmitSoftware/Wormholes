@@ -5,7 +5,7 @@ import art.arcane.wormholes.modded.MinecraftPortal;
 import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalBackends;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.portal.AmbientParticleStyle;
 import art.arcane.wormholes.portal.PortalType;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -363,7 +363,7 @@ public final class MetalShadedViewClientGameTest implements FabricClientGameTest
         client.lookAt(yaw, pitch);
         client.waitForChunksRender();
         if (portal) {
-            client.waitFor(minecraft -> PortalStencilRenderer.instance().drawnViews() + ClientPortalRenderer.instance().drawnViews() > 0, TIMEOUT_TICKS);
+            client.waitFor(minecraft -> PortalViewRenderer.instance().drawnViews() + ClientPortalRenderer.instance().drawnViews() > 0, TIMEOUT_TICKS);
         }
         client.waitTicks(SETTLE_TICKS);
     }
@@ -388,7 +388,7 @@ public final class MetalShadedViewClientGameTest implements FabricClientGameTest
         String backend = client.computeOnClient(minecraft -> ClientPortalRenderer.instance().streamedShading().name());
         boolean active = client.computeOnClient(minecraft -> ClientPortalRenderer.instance().streamedShadingActive());
         String backends = client.computeOnClient(minecraft -> PortalBackends.describe());
-        int stencil = client.computeOnClient(minecraft -> PortalStencilRenderer.instance().drawnViews());
+        int stencil = client.computeOnClient(minecraft -> PortalViewRenderer.instance().drawnViews());
         int mesh = client.computeOnClient(minecraft -> ClientPortalRenderer.instance().drawnViews());
         LOGGER.info("{} backend={} active={} backends={} stencilViews={} meshViews={}", SHADING_LINE, backend, active, backends, stencil, mesh);
     }

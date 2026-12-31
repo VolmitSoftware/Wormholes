@@ -2,9 +2,10 @@ package art.arcane.wormholes.clientgametest.mixin;
 
 import art.arcane.wormholes.clientgametest.TravelRenderPhaseTap;
 import art.arcane.wormholes.modded.client.render.ClientPortalRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.LevelEngine;
 import art.arcane.wormholes.modded.client.render.stencil.PortalLayer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
-import art.arcane.wormholes.modded.client.render.stencil.VanillaTerrainBackend;
+import art.arcane.wormholes.modded.client.render.stencil.VanillaViewTerrain;
 import art.arcane.wormholes.modded.mixin.client.PortalLevelRendererAccess;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -84,19 +85,19 @@ public abstract class TravelRenderPhaseMixin {
         }
     }
 
-    @Mixin(targets = "art.arcane.wormholes.modded.client.render.stencil.PortalWorldRenderer", remap = false)
+    @Mixin(targets = "art.arcane.wormholes.modded.client.render.stencil.DestinationRenderer", remap = false)
     public abstract static class World {
-        @WrapMethod(method = "render(Lart/arcane/wormholes/modded/client/render/stencil/PortalView;Lnet/minecraft/client/renderer/state/level/CameraRenderState;Lorg/joml/Matrix4f;IZZLnet/minecraft/client/renderer/LevelRenderer;)V", require = 1, allow = 1)
-        private void wormholesTest$innerRender(PortalView view, CameraRenderState outer, Matrix4f projection, int depth,
-                                              boolean mirrored, boolean outerMirrored, LevelRenderer renderer,
+        @WrapMethod(method = "drawLayer(Lart/arcane/wormholes/modded/client/render/stencil/PortalView;Lnet/minecraft/client/renderer/state/level/CameraRenderState;Lorg/joml/Matrix4f;IZZLart/arcane/wormholes/modded/client/render/stencil/LevelEngine;)V", require = 1, allow = 1)
+        private void wormholesTest$drawLayer(PortalView view, CameraRenderState outer, Matrix4f projection, int depth,
+                                              boolean mirrored, boolean outerMirrored, LevelEngine engine,
                                               Operation<Void> original) {
             if (!TravelRenderPhaseTap.enabled()) {
-                original.call(view, outer, projection, depth, mirrored, outerMirrored, renderer);
+                original.call(view, outer, projection, depth, mirrored, outerMirrored, engine);
                 return;
             }
-            TravelRenderPhaseTap.Span span = TravelRenderPhaseTap.begin("PortalWorldRenderer.render.inner", view.destination(), view);
+            TravelRenderPhaseTap.Span span = TravelRenderPhaseTap.begin("DestinationRenderer.drawLayer", view.destination(), view);
             try {
-                original.call(view, outer, projection, depth, mirrored, outerMirrored, renderer);
+                original.call(view, outer, projection, depth, mirrored, outerMirrored, engine);
             } finally {
                 TravelRenderPhaseTap.end(span);
             }
@@ -109,7 +110,7 @@ public abstract class TravelRenderPhaseMixin {
                 original.call(gameRenderer, destination, lightmap, layer);
                 return;
             }
-            TravelRenderPhaseTap.Span span = TravelRenderPhaseTap.begin("PortalWorldRenderer.refreshLightmap", destination, lightmap);
+            TravelRenderPhaseTap.Span span = TravelRenderPhaseTap.begin("DestinationRenderer.refreshLightmap", destination, lightmap);
             try {
                 original.call(gameRenderer, destination, lightmap, layer);
             } finally {
@@ -118,7 +119,7 @@ public abstract class TravelRenderPhaseMixin {
         }
     }
 
-    @Mixin(value = VanillaTerrainBackend.class, remap = false)
+    @Mixin(value = VanillaViewTerrain.class, remap = false)
     public abstract static class Terrain {
         @WrapMethod(method = "beginLayer(Lart/arcane/wormholes/modded/client/render/stencil/PortalLayer;)V", require = 1, allow = 1)
         private void wormholesTest$beginLayer(PortalLayer layer, Operation<Void> original) {
@@ -126,23 +127,26 @@ public abstract class TravelRenderPhaseMixin {
                 original.call(layer);
                 return;
             }
-            TravelRenderPhaseTap.Span span = TravelRenderPhaseTap.begin("VanillaTerrainBackend.beginLayer", layer.level(), layer);
+            TravelRenderPhaseTap.Span span = TravelRenderPhaseTap.begin("VanillaViewTerrain.beginLayer", layer.level(), layer);
             try {
                 original.call(layer);
             } finally {
                 TravelRenderPhaseTap.end(span);
             }
         }
+    }
 
-        @WrapMethod(method = "discover(Lnet/minecraft/client/renderer/ViewArea;Lnet/minecraft/client/renderer/culling/Frustum;Lorg/joml/Vector4dc;Lnet/minecraft/world/phys/Vec3;Lit/unimi/dsi/fastutil/objects/ObjectArrayList;Lit/unimi/dsi/fastutil/objects/ObjectArrayList;)V", require = 1, allow = 1)
-        private static void wormholesTest$discover(ViewArea area, Frustum frustum, Vector4dc plane, Vec3 camera,
+    @Mixin(targets = "art.arcane.wormholes.modded.client.render.stencil.SectionSweep", remap = false)
+    public abstract static class Sweep {
+        @WrapMethod(method = "collect(Lnet/minecraft/client/renderer/ViewArea;Lnet/minecraft/client/renderer/culling/Frustum;Lorg/joml/Vector4dc;Lnet/minecraft/world/phys/Vec3;Lit/unimi/dsi/fastutil/objects/ObjectArrayList;Lit/unimi/dsi/fastutil/objects/ObjectArrayList;)V", require = 1, allow = 1)
+        private static void wormholesTest$collectSections(ViewArea area, Frustum frustum, Vector4dc plane, Vec3 camera,
                                                    ObjectArrayList<SectionRenderDispatcher.RenderSection> visible,
                                                    ObjectArrayList<SectionRenderDispatcher.RenderSection> nearby, Operation<Void> original) {
             if (!TravelRenderPhaseTap.enabled()) {
                 original.call(area, frustum, plane, camera, visible, nearby);
                 return;
             }
-            TravelRenderPhaseTap.Span span = TravelRenderPhaseTap.begin("VanillaTerrainBackend.discover", null, area);
+            TravelRenderPhaseTap.Span span = TravelRenderPhaseTap.begin("SectionSweep.collect", null, area);
             try {
                 original.call(area, frustum, plane, camera, visible, nearby);
             } finally {

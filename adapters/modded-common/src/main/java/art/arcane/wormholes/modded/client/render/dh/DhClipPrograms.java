@@ -1,7 +1,7 @@
 package art.arcane.wormholes.modded.client.render.dh;
 
 import art.arcane.optics.math.Vec3d;
-import art.arcane.wormholes.modded.client.render.iris.IrisClipPlanes;
+import art.arcane.wormholes.modded.client.render.iris.IrisClipUniforms;
 import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhApiRenderParam;
 import com.seibel.distanthorizons.api.objects.math.DhApiMat4f;
 import org.joml.Matrix4f;
@@ -114,7 +114,7 @@ public final class DhClipPrograms {
 
     public static final class Scope implements AutoCloseable {
         private final Vector4fc plane;
-        private final IrisClipPlanes.State clipState = IrisClipPlanes.capture();
+        private final IrisClipUniforms.State clipState = IrisClipUniforms.capture();
         private boolean closed;
 
         private Scope(Vector4fc plane) {

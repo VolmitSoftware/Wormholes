@@ -1,6 +1,6 @@
 package art.arcane.wormholes.modded.mixin.client;
 
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.SkyRenderer;
@@ -16,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class PortalSkyRendererMixin {
     @Inject(method = "extractRenderState", at = @At("TAIL"))
     private void wormholes$destinationHorizon(ClientLevel level, float partialTicks, Camera camera, SkyRenderState state, CallbackInfo callback) {
-        if (!PortalStencilRenderer.instance().nested() || state.skybox != DimensionType.Skybox.OVERWORLD) {
+        if (!PortalViewRenderer.instance().nested() || state.skybox != DimensionType.Skybox.OVERWORLD) {
             return;
         }
         state.shouldRenderDarkDisc = camera.position().y < level.getLevelData().getHorizonHeight(level)

@@ -2,11 +2,11 @@ package art.arcane.wormholes.modded.client.render.iris;
 
 import art.arcane.wormholes.modded.client.render.PortalSkyPass;
 import art.arcane.wormholes.modded.client.render.dh.DhPortalRendering;
-import art.arcane.wormholes.modded.client.render.stencil.ClipShaderTransformation;
-import art.arcane.wormholes.modded.client.render.stencil.PortalClipShaders;
+import art.arcane.wormholes.modded.client.render.stencil.ClipPlaneShaders;
+import art.arcane.wormholes.modded.client.render.stencil.ClippedProgram;
 import art.arcane.wormholes.modded.client.render.stencil.PortalClipState;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencil;
-import art.arcane.wormholes.modded.mixin.client.ClientWorldMinecraftAccess;
+import art.arcane.wormholes.modded.client.render.stencil.ApertureStencil;
+import art.arcane.wormholes.modded.mixin.client.SceneMinecraftAccess;
 import art.arcane.wormholes.modded.mixin.client.IrisPortalFinalPassAccess;
 import art.arcane.wormholes.modded.mixin.client.IrisPortalPipelineAccess;
 import art.arcane.wormholes.modded.mixin.client.IrisPortalRenderingAccess;
@@ -309,7 +309,7 @@ public final class IrisShadedViews {
     private static boolean clipPatched(IrisRenderingPipeline pipeline) {
         for (ShaderKey key : new ShaderKey[] {ShaderKey.TERRAIN_SOLID, ShaderKey.TERRAIN_CUTOUT, ShaderKey.TERRAIN_TRANSLUCENT}) {
             ShaderInstance shader = pipeline.getShaderMap().getShader(key);
-            if (shader == null || GL20C.glGetUniformLocation(shader.getId(), ClipShaderTransformation.CLIP_PLANE) < 0) {
+            if (shader == null || GL20C.glGetUniformLocation(shader.getId(), ClipPlaneShaders.CLIP_PLANE) < 0) {
                 return false;
             }
         }
@@ -345,7 +345,7 @@ public final class IrisShadedViews {
         private final boolean renderingLevel;
         private final boolean extendedFormat;
         private final Vector4fc previousPlane = PortalClipState.current();
-        private final boolean previousClipping = PortalStencil.clipping();
+        private final boolean previousClipping = ApertureStencil.clipping();
         private Matrix4f viewProjection;
         private boolean swapped;
         private boolean begun;
@@ -372,7 +372,7 @@ public final class IrisShadedViews {
         private void swap() {
             rendering = true;
             biome = destinationBiome;
-            ((ClientWorldMinecraftAccess) minecraft).wormholes$mainRenderTarget(target);
+            ((SceneMinecraftAccess) minecraft).wormholes$mainRenderTarget(target);
             swapped = true;
             if (level != null) {
                 // The pack's uniforms (time of day, sky and fog colours, weather, dimension effects) read the client
@@ -394,7 +394,7 @@ public final class IrisShadedViews {
             }
             viewProjection = new Matrix4f(planeClip || clipPlane == null ? projection : obliqueProjection);
             PortalClipState.set(planeClip ? clipPlane : null);
-            PortalStencil.clipping(planeClip);
+            ApertureStencil.clipping(planeClip);
             ((IrisPortalPipelineAccess) Iris.getPipelineManager()).wormholes$pipeline(pipeline);
             RenderTargets targets = ((IrisPortalRenderingAccess) pipeline).wormholes$renderTargets();
             boolean retargeted = entry.target != target || targets.getDepthTexture() != target.getDepthTextureId();
@@ -455,7 +455,7 @@ public final class IrisShadedViews {
 
         /** Uploads the portal clip plane into a pack program just applied; Iris's apply skips the game's upload hook. */
         public void clip(ShaderInstance shader) {
-            PortalClipShaders.apply(shader);
+            ((ClippedProgram) shader).wormholes$uploadClipPlane();
         }
 
         /** The pack's terrain program for a chunk layer, or {@code null} when the pack has none. */
@@ -579,7 +579,7 @@ public final class IrisShadedViews {
                 IrisRenderSystem.unbindAllSamplers();
             } finally {
                 PortalClipState.set(previousPlane == PortalClipState.NONE ? null : previousPlane);
-                PortalStencil.clipping(previousClipping);
+                ApertureStencil.clipping(previousClipping);
                 ImmediateState.isRenderingLevel = renderingLevel;
                 ImmediateState.renderWithExtendedVertexFormat = extendedFormat;
                 CapturedRenderingState state = CapturedRenderingState.INSTANCE;
@@ -594,7 +594,7 @@ public final class IrisShadedViews {
                 }
                 state.setTickDelta(tickDelta);
                 if (swapped) {
-                    ((ClientWorldMinecraftAccess) minecraft).wormholes$mainRenderTarget(main);
+                    ((SceneMinecraftAccess) minecraft).wormholes$mainRenderTarget(main);
                     if (level != null && minecraft.level == level) {
                         minecraft.level = camera;
                     }

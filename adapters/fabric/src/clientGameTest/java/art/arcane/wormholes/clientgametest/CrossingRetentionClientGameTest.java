@@ -6,7 +6,7 @@ import art.arcane.wormholes.modded.MinecraftPortal;
 import art.arcane.wormholes.modded.WormholesModRuntime;
 import art.arcane.wormholes.modded.client.ClientRenderAccess;
 import art.arcane.wormholes.modded.client.WormholesClient;
-import art.arcane.wormholes.modded.client.render.stencil.PortalStencilRenderer;
+import art.arcane.wormholes.modded.client.render.stencil.PortalViewRenderer;
 import art.arcane.wormholes.modded.client.render.stencil.PortalView;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -595,7 +595,7 @@ public final class CrossingRetentionClientGameTest implements FabricClientGameTe
             }
             String detail = String.format(Locale.ROOT, "dim=%s eye=%.2f,%.2f,%.2f yaw=%.1f chunks=%d pixels=%d..%d,%d..%d views=%s %s", dimension, eye.x, eye.y,
                 eye.z, minecraft.player.getYRot(), minecraft.level.getChunkSource().getLoadedChunksCount(), minX, maxX, minY, maxY, views,
-                PortalStencilRenderer.instance().debugLine());
+                PortalViewRenderer.instance().debugLine());
             return new FrameReadbackTap.Plan(mode, xs, ys, groups, 2, detail);
         }
     }
