@@ -1,7 +1,6 @@
 package art.arcane.wormholes.clientgametest;
 
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.commands.CommandSourceStack;
@@ -27,27 +26,27 @@ public final class SeamlessQaCommand {
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("wormholesqa")
-            .then(Commands.literal("route").then(Commands.argument(ARGUMENT, StringArgumentType.greedyString()).executes(SeamlessQaCommand::route)))
-            .then(Commands.literal("approach").then(Commands.argument(ARGUMENT, StringArgumentType.greedyString()).executes(SeamlessQaCommand::approach)))
-            .then(Commands.literal("remove").then(Commands.argument(ARGUMENT, StringArgumentType.greedyString()).executes(SeamlessQaCommand::remove)))
-            .then(Commands.literal("light").then(Commands.argument(ARGUMENT, StringArgumentType.greedyString()).executes(SeamlessQaCommand::light)))
+            .then(Commands.literal("route").then(Commands.argument(ARGUMENT, QaText.rest()).executes(SeamlessQaCommand::route)))
+            .then(Commands.literal("approach").then(Commands.argument(ARGUMENT, QaText.rest()).executes(SeamlessQaCommand::approach)))
+            .then(Commands.literal("remove").then(Commands.argument(ARGUMENT, QaText.rest()).executes(SeamlessQaCommand::remove)))
+            .then(Commands.literal("light").then(Commands.argument(ARGUMENT, QaText.rest()).executes(SeamlessQaCommand::light)))
             .then(Commands.literal("fallloop").executes(SeamlessQaCommand::fallLoop))
             .then(Commands.literal("stencilresize").executes(SeamlessQaCommand::stencilResize))
             .then(Commands.literal("startfallloop").executes(SeamlessQaCommand::startFallLoop))
-            .then(Commands.literal("releasefallers").then(Commands.argument(ARGUMENT, StringArgumentType.greedyString())
+            .then(Commands.literal("releasefallers").then(Commands.argument(ARGUMENT, QaText.rest())
                 .executes(SeamlessQaCommand::releaseFallers)))
-            .then(Commands.literal("centers").then(Commands.argument(ARGUMENT, StringArgumentType.greedyString()).executes(SeamlessQaCommand::centers)))
-            .then(Commands.literal("lit").then(Commands.argument(ARGUMENT, StringArgumentType.greedyString()).executes(SeamlessQaCommand::lit)))
-            .then(Commands.literal("loaded").then(Commands.argument(ARGUMENT, StringArgumentType.greedyString()).executes(SeamlessQaCommand::loaded)))
-            .then(Commands.literal("approachfrom").then(Commands.argument(ARGUMENT, StringArgumentType.greedyString())
+            .then(Commands.literal("centers").then(Commands.argument(ARGUMENT, QaText.rest()).executes(SeamlessQaCommand::centers)))
+            .then(Commands.literal("lit").then(Commands.argument(ARGUMENT, QaText.rest()).executes(SeamlessQaCommand::lit)))
+            .then(Commands.literal("loaded").then(Commands.argument(ARGUMENT, QaText.rest()).executes(SeamlessQaCommand::loaded)))
+            .then(Commands.literal("approachfrom").then(Commands.argument(ARGUMENT, QaText.rest())
                 .executes(SeamlessQaCommand::approachFrom)))
             .then(Commands.literal("position").executes(SeamlessQaCommand::position))
-            .then(Commands.literal("pair").then(Commands.argument(ARGUMENT, StringArgumentType.greedyString()).executes(SeamlessQaCommand::pair)))
-            .then(Commands.literal("stance").then(Commands.argument(ARGUMENT, StringArgumentType.greedyString()).executes(SeamlessQaCommand::stance)))
-            .then(Commands.literal("removepair").then(Commands.argument(ARGUMENT, StringArgumentType.greedyString())
+            .then(Commands.literal("pair").then(Commands.argument(ARGUMENT, QaText.rest()).executes(SeamlessQaCommand::pair)))
+            .then(Commands.literal("stance").then(Commands.argument(ARGUMENT, QaText.rest()).executes(SeamlessQaCommand::stance)))
+            .then(Commands.literal("removepair").then(Commands.argument(ARGUMENT, QaText.rest())
                 .executes(SeamlessQaCommand::removePair)))
-            .then(Commands.literal("exists").then(Commands.argument(ARGUMENT, StringArgumentType.greedyString()).executes(SeamlessQaCommand::exists)))
-            .then(Commands.literal("projection").then(Commands.argument(ARGUMENT, StringArgumentType.greedyString())
+            .then(Commands.literal("exists").then(Commands.argument(ARGUMENT, QaText.rest()).executes(SeamlessQaCommand::exists)))
+            .then(Commands.literal("projection").then(Commands.argument(ARGUMENT, QaText.rest())
                 .executes(SeamlessQaCommand::projection)))
             .then(Commands.literal("fall").executes(SeamlessQaCommand::fall))
             .then(Commands.literal("dimension").executes(SeamlessQaCommand::dimension))
@@ -58,7 +57,7 @@ public final class SeamlessQaCommand {
         ServerPlayer player = context.getSource().getPlayerOrException();
         MinecraftServer server = context.getSource().getServer();
         try {
-            SeamlessScenario.Route route = SeamlessScenario.build(player, server, RouteCodec.spec(StringArgumentType.getString(context, ARGUMENT)));
+            SeamlessScenario.Route route = SeamlessScenario.build(player, server, RouteCodec.spec(QaText.get(context, ARGUMENT)));
             reply(player, "route " + RouteCodec.route(route));
         } catch (RuntimeException | AssertionError failure) {
             fail(player, "route", failure);
@@ -69,7 +68,7 @@ public final class SeamlessQaCommand {
     private static int approach(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         ServerPlayer player = context.getSource().getPlayerOrException();
         try {
-            String[] fields = StringArgumentType.getString(context, ARGUMENT).trim().split(" ");
+            String[] fields = QaText.get(context, ARGUMENT).trim().split(" ");
             ServerLevel level = Objects.requireNonNull(context.getSource().getServer().getLevel(RouteCodec.level(fields[0])), "level " + fields[0]);
             SeamlessScenario.teleportToApproach(player, level, RouteCodec.position(fields[1]));
             reply(player, "approached");
@@ -82,7 +81,7 @@ public final class SeamlessQaCommand {
     private static int remove(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         ServerPlayer player = context.getSource().getPlayerOrException();
         try {
-            for (String portal : StringArgumentType.getString(context, ARGUMENT).trim().split(" ")) {
+            for (String portal : QaText.get(context, ARGUMENT).trim().split(" ")) {
                 SeamlessScenario.removePortal(player, context.getSource().getServer(), UUID.fromString(portal));
             }
             reply(player, "removed");
@@ -95,7 +94,7 @@ public final class SeamlessQaCommand {
     private static int light(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         ServerPlayer player = context.getSource().getPlayerOrException();
         try {
-            SeamlessWalkThrough.light(context.getSource().getServer(), player, RouteCodec.position(StringArgumentType.getString(context, ARGUMENT).trim()));
+            SeamlessWalkThrough.light(context.getSource().getServer(), player, RouteCodec.position(QaText.get(context, ARGUMENT).trim()));
             reply(player, "lighting");
         } catch (RuntimeException | AssertionError failure) {
             fail(player, "light", failure);
@@ -107,7 +106,7 @@ public final class SeamlessQaCommand {
         ServerPlayer player = context.getSource().getPlayerOrException();
         try {
             reply(player, "lit " + SeamlessWalkThrough.lit(context.getSource().getServer(),
-                RouteCodec.position(StringArgumentType.getString(context, ARGUMENT).trim())));
+                RouteCodec.position(QaText.get(context, ARGUMENT).trim())));
         } catch (RuntimeException | AssertionError failure) {
             fail(player, "lit", failure);
         }
@@ -117,7 +116,7 @@ public final class SeamlessQaCommand {
     private static int loaded(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         ServerPlayer player = context.getSource().getPlayerOrException();
         try {
-            String[] fields = StringArgumentType.getString(context, ARGUMENT).trim().split(" ");
+            String[] fields = QaText.get(context, ARGUMENT).trim().split(" ");
             ServerLevel level = Objects.requireNonNull(context.getSource().getServer().getLevel(RouteCodec.level(fields[0])), "level " + fields[0]);
             reply(player, "loaded " + LoadedChunks.everLoaded(level, Integer.parseInt(fields[1]), Integer.parseInt(fields[2])));
         } catch (RuntimeException | AssertionError failure) {
@@ -152,7 +151,7 @@ public final class SeamlessQaCommand {
         try {
             StringBuilder reply = new StringBuilder("centers");
             for (Vec3 center : SeamlessWalkThrough.centers(context.getSource().getServer(),
-                RouteCodec.position(StringArgumentType.getString(context, ARGUMENT).trim()))) {
+                RouteCodec.position(QaText.get(context, ARGUMENT).trim()))) {
                 reply.append(' ').append(center.x).append(',').append(center.y).append(',').append(center.z);
             }
             reply(player, reply.toString());
@@ -165,7 +164,7 @@ public final class SeamlessQaCommand {
     private static int releaseFallers(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         ServerPlayer player = context.getSource().getPlayerOrException();
         try {
-            SeamlessFallLoop.release(context.getSource().getServer(), RouteCodec.ids(StringArgumentType.getString(context, ARGUMENT).trim()));
+            SeamlessFallLoop.release(context.getSource().getServer(), RouteCodec.ids(QaText.get(context, ARGUMENT).trim()));
             reply(player, "fallersreleased");
         } catch (RuntimeException | AssertionError failure) {
             fail(player, "releasefallers", failure);
@@ -187,7 +186,7 @@ public final class SeamlessQaCommand {
     private static int approachFrom(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         ServerPlayer player = context.getSource().getPlayerOrException();
         try {
-            String[] fields = StringArgumentType.getString(context, ARGUMENT).trim().split(" ");
+            String[] fields = QaText.get(context, ARGUMENT).trim().split(" ");
             ServerLevel level = Objects.requireNonNull(context.getSource().getServer().getLevel(RouteCodec.level(fields[0])), "level " + fields[0]);
             String[] position = fields[1].split(",");
             player.teleportTo(level, Double.parseDouble(position[0]), Double.parseDouble(position[1]), Double.parseDouble(position[2]), Set.of(),
@@ -210,7 +209,7 @@ public final class SeamlessQaCommand {
         ServerPlayer player = context.getSource().getPlayerOrException();
         try {
             PortalPairScene.Pair pair = PortalPairScene.build(player, context.getSource().getServer(),
-                RouteCodec.pairSpec(StringArgumentType.getString(context, ARGUMENT)));
+                RouteCodec.pairSpec(QaText.get(context, ARGUMENT)));
             reply(player, "pair " + RouteCodec.pair(pair));
         } catch (RuntimeException | AssertionError failure) {
             fail(player, "pair", failure);
@@ -221,7 +220,7 @@ public final class SeamlessQaCommand {
     private static int stance(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         ServerPlayer player = context.getSource().getPlayerOrException();
         try {
-            String[] fields = StringArgumentType.getString(context, ARGUMENT).trim().split(" ");
+            String[] fields = QaText.get(context, ARGUMENT).trim().split(" ");
             PortalPairScene.stance(player, context.getSource().getServer(), RouteCodec.pair(fields[0]), PortalPairScene.Side.valueOf(fields[1]),
                 PortalPairScene.Stance.valueOf(fields[2]));
             reply(player, "stance");
@@ -234,7 +233,7 @@ public final class SeamlessQaCommand {
     private static int removePair(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         ServerPlayer player = context.getSource().getPlayerOrException();
         try {
-            PortalPairScene.remove(player, context.getSource().getServer(), RouteCodec.pair(StringArgumentType.getString(context, ARGUMENT)));
+            PortalPairScene.remove(player, context.getSource().getServer(), RouteCodec.pair(QaText.get(context, ARGUMENT)));
             reply(player, "pairremoved");
         } catch (RuntimeException | AssertionError failure) {
             fail(player, "removepair", failure);
@@ -246,7 +245,7 @@ public final class SeamlessQaCommand {
         ServerPlayer player = context.getSource().getPlayerOrException();
         try {
             reply(player, "exists " + PortalPairScene.exists(context.getSource().getServer(),
-                UUID.fromString(StringArgumentType.getString(context, ARGUMENT).trim())));
+                UUID.fromString(QaText.get(context, ARGUMENT).trim())));
         } catch (RuntimeException | AssertionError failure) {
             fail(player, "exists", failure);
         }
@@ -257,7 +256,7 @@ public final class SeamlessQaCommand {
         ServerPlayer player = context.getSource().getPlayerOrException();
         try {
             reply(player, "projection " + NativeMenuDriverPass.projection(context.getSource().getServer(),
-                UUID.fromString(StringArgumentType.getString(context, ARGUMENT).trim())).name());
+                UUID.fromString(QaText.get(context, ARGUMENT).trim())).name());
         } catch (RuntimeException | AssertionError failure) {
             fail(player, "projection", failure);
         }

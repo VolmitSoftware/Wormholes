@@ -166,11 +166,18 @@ def replay_command(launch: dict, build: Path, directory: Path) -> list[str]:
             + [snapshot.argument(argument) for argument in launch["programArgs"]])
 
 
-def init_script(platform: str, run: Path, resources: Path, bridge: Path, properties: Path, jvm_args: list[str]) -> str:
+def graphics_backend(game_version: str) -> str:
+    """The driver reads OpenGL buffers, and 26.4.1 starts on Vulkan where the machine has it."""
+    return "opengl" if "26.4" in version_overlays(game_version) else ""
+
+
+def init_script(platform: str, run: Path, resources: Path, bridge: Path, properties: Path, jvm_args: list[str],
+                graphics_backend: str = "") -> str:
     configure = """
         project.extensions.getByName('neoForge').runs.named('clientGameTest').configure { run ->
             run.gameDirectory.set(runDirectory)
             run.systemProperties.putAll(properties)
+            GRAPHICS_BACKEND
             if (System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('mac')) {
                 run.jvmArgument('-XstartOnFirstThread')
             }
@@ -180,6 +187,7 @@ def init_script(platform: str, run: Path, resources: Path, bridge: Path, propert
         project.extensions.getByName('minecraft').runs.named('client').configure { run ->
             run.workingDir.set(runDirectory)
             run.systemProperties(properties)
+            GRAPHICS_BACKEND
             if (System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('mac')) {
                 run.jvmArgs('-XstartOnFirstThread')
             }
@@ -194,6 +202,8 @@ def init_script(platform: str, run: Path, resources: Path, bridge: Path, propert
 """
     method: str = "jvmArgument" if platform == "neoforge" else "jvmArgs"
     configure = configure.replace("JVM_ARGUMENTS", "\n            ".join("run." + method + "(" + groovy(argument) + ")" for argument in jvm_args))
+    program: str = "run.programArguments.addAll" if platform == "neoforge" else "run.args"
+    configure = configure.replace("GRAPHICS_BACKEND", program + "('--graphicsBackend', " + groovy(graphics_backend) + ")" if graphics_backend else "")
     return """import groovy.json.JsonSlurper
 gradle.beforeProject { Project project ->
     project.afterEvaluate {
@@ -363,7 +373,8 @@ def execute(args: argparse.Namespace) -> int:
         launch_file: Path = evidence / "launch.json"
         adapter: Path = ROOT / "adapters" / args.platform
         build: Path = target_build_directory(adapter, args.minecraft_version)
-        script.write_text(volmlib_script(build / "volmlib") + init_script(args.platform, run, resources, bridge, properties, client_jvm_args(agent, args.jvm_arg))
+        script.write_text(volmlib_script(build / "volmlib") + init_script(args.platform, run, resources, bridge, properties, client_jvm_args(agent, args.jvm_arg),
+                                      graphics_backend(args.minecraft_version))
                           + (record_script(launch_file) if args.platform == "neoforge" else ""))
         log = evidence / "runtime.log"
         print("Evidence: " + str(evidence), flush=True)

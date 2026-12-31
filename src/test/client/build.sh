@@ -128,6 +128,8 @@ try:
         overrides: pathlib.Path = source / overlay / 'java'
         if overrides.is_dir():
             sources.update({path.relative_to(overrides): path for path in overrides.rglob('*.java')})
+            for removed in overrides.rglob('*.java.removed'):
+                sources.pop(removed.relative_to(overrides).with_suffix(''), None)
     if platform != 'fabric':
         hidden_source: pathlib.Path = sources[pathlib.Path('art/arcane/automator/HiddenRenderer.java')]
         hidden_text: str = hidden_source.read_text().replace('import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;\n', '').replace(' implements PreLaunchEntrypoint', '').replace('    @Override\n', '')
